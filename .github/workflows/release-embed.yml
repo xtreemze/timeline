@@ -21,6 +21,7 @@ on:
       - "vite.config.ts"
       - "vite.project-site.config.ts"
       - ".github/workflows/release-embed.yml"
+      - ".github/workflows/timeline-view.yml"
     tags:
       - "v*"
 

@@ -31,6 +31,9 @@ on:
       - 'site/index.html'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'tests/project-site-kit.test.mjs'
+      - 'tests/embed-release-contract.test.mjs'
+      - '.github/workflows/release-embed.yml'
       - 'src/orb-graph-entry.js'
       - 'src/leaflet-entry.js'
       - 'src/domain/**'
@@ -153,6 +156,9 @@ on:
       - 'site/index.html'
       - 'package.json'
       - 'pnpm-lock.yaml'
+      - 'tests/project-site-kit.test.mjs'
+      - 'tests/embed-release-contract.test.mjs'
+      - '.github/workflows/release-embed.yml'
       - 'src/orb-graph-entry.js'
       - 'src/leaflet-entry.js'
       - 'src/domain/**'
@@ -378,8 +384,12 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Certify embed SDK and project-site contract
+        run: pnpm test:embed-release && pnpm test:project-site-kit
       - name: Build production site
         run: pnpm build
+      - name: Build standalone project-site kit
+        run: pnpm build:project-site
       - name: Certify built Pages runtime
         run: pnpm exec playwright test --config=playwright.pages.config.ts
 
