@@ -142,7 +142,7 @@ Browser and focused test commands are available through the scripts in `package.
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md).
+Start with the [task-oriented documentation index](docs/README.md). For investigative use, review the [evidence review gates](docs/EVIDENCE-REVIEW-GATES.md): structural validity, source authenticity, factual assessment, legal reasoning and disclosure approval are distinct. Public examples must be synthetic or approved for disclosure.
 
 | Area | Canonical document |
 | --- | --- |
