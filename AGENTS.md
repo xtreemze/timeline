@@ -21,3 +21,7 @@ Documentation-only and non-behavioral metadata changes do not require a new test
 Use the narrowest command during RED/GREEN, then run the relevant broader suite. Before considering work complete, run `pnpm check` and any browser certification directly affected by the change.
 
 Prefer small changes that turn one named failing contract green.
+
+## Evidence and disclosure boundary
+
+For investigative/evidence changes, apply [the evidence review gates](docs/EVIDENCE-REVIEW-GATES.md) alongside the owning domain contract. Use synthetic or explicitly disclosure-approved public fixtures; never bring restricted case material into this public repository, CI, or showcase assets. Structural validation must not be described as authentication or adjudication.
