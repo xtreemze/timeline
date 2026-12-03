@@ -1,0 +1,93 @@
+name: Vite+ migration candidate
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/vite-plus-migration-candidate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vite-plus-candidate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      QUALITY_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install original locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Baseline quality and architecture
+        id: baseline_check
+        continue-on-error: true
+        run: pnpm check
+      - name: Baseline unit suite
+        id: baseline_test
+        continue-on-error: true
+        run: pnpm test
+      - name: Baseline production build
+        id: baseline_build
+        continue-on-error: true
+        run: pnpm build
+      - name: Generate migration candidate
+        run: |
+          pnpm dlx --package=vite-plus@1.9.0 vp migrate --no-interactive --no-agent --no-editor --no-hooks
+          pnpm install
+          pnpm install --frozen-lockfile
+      - name: Export candidate for review
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/migration-candidate"
+          git add -N .
+          git diff --binary HEAD > "$RUNNER_TEMP/migration-candidate/vite-plus.patch"
+          git diff --stat HEAD > "$RUNNER_TEMP/migration-candidate/diff-stat.txt"
+          git status --short > "$RUNNER_TEMP/migration-candidate/status.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/migration-candidate/base-sha.txt"
+      - name: Upload candidate
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vite-plus-migration-candidate
+          path: ${{ runner.temp }}/migration-candidate
+          retention-days: 7
+      - name: Preserve contributor and quality contracts
+        run: |
+          git diff --exit-code HEAD -- AGENTS.md biome.json biome.strict.json tests/quality-tooling-policy.test.mjs tests/tdd-policy.test.mjs scripts/lint-architecture.mjs scripts/check-quality-changed.mjs scripts/check-test-accompaniment.mjs
+      - name: Validate migrated toolchain
+        run: |
+          pnpm exec vp --version
+          pnpm check
+          pnpm types:migrated
+          pnpm test
+          pnpm build
+          pnpm build:project-site
+          pnpm test:embed-release
+      - name: Install browser
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Certify browser and reusable components
+        run: |
+          pnpm test:reusable-components-browser
+          pnpm test:contextual-authoring-browser
+      - name: Require clean baseline
+        if: always()
+        env:
+          CHECK: ${{ steps.baseline_check.outcome }}
+          TEST: ${{ steps.baseline_test.outcome }}
+          BUILD: ${{ steps.baseline_build.outcome }}
+        run: |
+          printf 'Baseline: check=%s test=%s build=%s\n' "$CHECK" "$TEST" "$BUILD"
+          test "$CHECK" = success && test "$TEST" = success && test "$BUILD" = success
