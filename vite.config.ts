@@ -1,12 +1,18 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vite";
+import { defineConfig } from "vite-plus";
 
 const deckLayersSourceEntry = fileURLToPath(
   new URL("./node_modules/@deck.gl/layers/src/index.ts", import.meta.url),
 );
 
 export default defineConfig({
+  fmt: {},
+  lint: {
+    jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }],
+    rules: { "vite-plus/prefer-vite-plus-imports": "error" },
+    options: { typeAware: true, typeCheck: true },
+  },
   root: "site",
   // Keep production assets relative so the same build works under GitHub Pages' /timeline/ subpath.
   base: "./",
