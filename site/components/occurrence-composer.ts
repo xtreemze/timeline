@@ -136,7 +136,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       position: relative;
       display: block;
       min-inline-size: 0;
-      color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font-family: inherit;
     }
 
@@ -151,20 +151,20 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-block-size: 44px;
       box-sizing: border-box;
       padding: 0 0.62rem;
-      border: 1px solid var(--line, #d1ccc4);
+      border: 1px solid var(--line, light-dark(#d1ccc4, #393633));
       border-radius: var(--toolbar-control-radius, 0.58rem);
-      background: color-mix(in srgb, var(--paper, #fff) 86%, transparent);
-      color: var(--muted, #615d56);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 86%, transparent);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       cursor: text;
       text-align: start;
       touch-action: manipulation;
     }
 
     .compact:is(:hover, :focus-visible) {
-      border-color: var(--line-strong, #b8b1a5);
-      background: var(--paper-2, #f5f3ef);
-      color: var(--ink, #191714);
-      outline: 2px solid var(--focus, #315fbd);
+      border-color: var(--line-strong, light-dark(#b8b1a5, #57514b));
+      background: var(--paper-2, light-dark(#f5f3ef, #10100f));
+      color: var(--ink, light-dark(#191714, #f1ede7));
+      outline: 2px solid var(--focus, light-dark(#315fbd, #78a9ff));
       outline-offset: -3px;
     }
 
@@ -188,14 +188,14 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inline-size: 100%;
       min-inline-size: 0;
       pointer-events: auto;
-      --composer-semantic-accent: var(--ink, #191714);
+      --composer-semantic-accent: var(--ink, light-dark(#191714, #f1ede7));
     }
 
     .composer[data-semantic-color="true"] .input-shell {
       border-color: color-mix(
         in srgb,
         var(--composer-semantic-accent) 34%,
-        var(--line, #d1ccc4)
+        var(--line, light-dark(#d1ccc4, #393633))
       );
     }
 
@@ -203,7 +203,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border-color: color-mix(
         in srgb,
         var(--composer-semantic-accent) 48%,
-        var(--line-strong, #b8b1a5)
+        var(--line-strong, light-dark(#b8b1a5, #57514b))
       );
     }
 
@@ -224,10 +224,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       box-sizing: border-box;
       padding: 0.18rem 0.46rem;
       overflow: hidden;
-      border: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 82%, transparent);
+      border: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 82%, transparent);
       border-radius: 999px;
-      background: color-mix(in srgb, var(--paper, #fff) 78%, transparent);
-      color: var(--muted, #615d56);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 78%, transparent);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       font-size: 0.66rem;
       font-weight: 720;
       line-height: 1.15;
@@ -237,21 +237,21 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
     .composer-chip[data-chip-tone="strong"],
     .composer-chip[data-chip-tone="active"] {
-      border-color: color-mix(in srgb, var(--focus, #315fbd) 44%, var(--line, #d1ccc4));
-      background: color-mix(in srgb, var(--focus, #315fbd) 8%, var(--paper, #fff));
-      color: var(--ink, #191714);
+      border-color: color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 44%, var(--line, light-dark(#d1ccc4, #393633)));
+      background: color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 8%, var(--paper, light-dark(#fff, #171716)));
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
 
     .composer-chip[data-chip-tone="investigative"] {
-      border-color: color-mix(in srgb, var(--accent, #b7472a) 58%, var(--line, #d1ccc4));
-      background: color-mix(in srgb, var(--accent, #b7472a) 9%, var(--paper, #fff));
-      color: var(--ink, #191714);
+      border-color: color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 58%, var(--line, light-dark(#d1ccc4, #393633)));
+      background: color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 9%, var(--paper, light-dark(#fff, #171716)));
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
 
     .composer-chip[data-chip-variant="ghost"] {
       border-style: dashed;
-      background: color-mix(in srgb, var(--paper, #fff) 50%, transparent);
-      color: var(--muted, #615d56);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 50%, transparent);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       font-weight: 620;
     }
 
@@ -259,8 +259,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
       appearance: none;
       min-block-size: 44px;
       padding-inline: 0.58rem;
-      background: var(--paper, #fff);
-      color: var(--ink, #191714);
+      background: var(--paper, light-dark(#fff, #171716));
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font: inherit;
       font-size: 0.7rem;
       font-weight: 700;
@@ -269,8 +269,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .composer-chip-button:is(:hover, :focus-visible) {
-      border-color: var(--focus, #315fbd);
-      outline: 2px solid color-mix(in srgb, var(--focus, #315fbd) 42%, transparent);
+      border-color: var(--focus, light-dark(#315fbd, #78a9ff));
+      outline: 2px solid color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 42%, transparent);
       outline-offset: -2px;
     }
 
@@ -292,9 +292,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-inline-size: 0;
       box-sizing: border-box;
       overflow: hidden;
-      border: 1px solid var(--line, #d1ccc4);
+      border: 1px solid var(--line, light-dark(#d1ccc4, #393633));
       border-radius: var(--toolbar-control-radius, 0.58rem);
-      background: color-mix(in srgb, var(--paper, #fff) 92%, transparent);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 92%, transparent);
       anchor-name: --occurrence-composer-input;
     }
 
@@ -327,9 +327,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       position: relative;
       display: inline-block;
       border-radius: 0.34rem;
-      background: color-mix(in srgb, var(--ink, #191714) 12%, var(--paper, #fff));
+      background: color-mix(in srgb, var(--ink, light-dark(#191714, #f1ede7)) 12%, var(--paper, light-dark(#fff, #171716)));
       box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--ink, #191714) 34%, transparent),
+        0 0 0 1px color-mix(in srgb, var(--ink, light-dark(#191714, #f1ede7)) 34%, transparent),
         0 1px 2px color-mix(in srgb, #000 8%, transparent);
       color: transparent;
       box-decoration-break: clone;
@@ -345,10 +345,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inline-size: 0.72rem;
       block-size: 0.72rem;
       place-items: center;
-      border: 1px solid color-mix(in srgb, var(--line-strong, #b8b1a5) 70%, transparent);
+      border: 1px solid color-mix(in srgb, var(--line-strong, light-dark(#b8b1a5, #57514b)) 70%, transparent);
       border-radius: 50%;
-      background: var(--paper, #fff);
-      color: var(--muted, #615d56);
+      background: var(--paper, light-dark(#fff, #171716));
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       transform: translate(-45%, -50%);
       pointer-events: none;
     }
@@ -368,22 +368,22 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-token[data-active="true"] {
-      background: color-mix(in srgb, var(--focus, #315fbd) 16%, var(--paper, #fff));
+      background: color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 16%, var(--paper, light-dark(#fff, #171716)));
       box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--focus, #315fbd) 58%, transparent),
+        0 0 0 2px color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 58%, transparent),
         0 1px 2px color-mix(in srgb, #000 8%, transparent);
     }
 
     .input-token[data-active="true"] .input-token-icon {
-      border-color: color-mix(in srgb, var(--focus, #315fbd) 70%, transparent);
-      color: var(--focus, #315fbd);
+      border-color: color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 70%, transparent);
+      color: var(--focus, light-dark(#315fbd, #78a9ff));
     }
 
     .composer[data-semantic-color="true"] .input-token[data-active="true"] {
       background: color-mix(
         in srgb,
         var(--composer-semantic-accent) 16%,
-        var(--paper, #fff)
+        var(--paper, light-dark(#fff, #171716))
       );
       box-shadow:
         0 0 0 2px color-mix(in srgb, var(--composer-semantic-accent) 58%, transparent),
@@ -396,26 +396,26 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-token[data-investigative="true"] {
-      background: color-mix(in srgb, var(--accent, #b7472a) 14%, var(--paper, #fff));
+      background: color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 14%, var(--paper, light-dark(#fff, #171716)));
       box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--accent, #b7472a) 48%, transparent),
-        inset 0 -2px 0 color-mix(in srgb, var(--accent, #b7472a) 88%, transparent);
+        0 0 0 1px color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 48%, transparent),
+        inset 0 -2px 0 color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 88%, transparent);
     }
 
     .input-token[data-investigative="true"] .input-token-icon {
-      border-color: color-mix(in srgb, var(--accent, #b7472a) 70%, transparent);
-      color: var(--accent, #b7472a);
+      border-color: color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 70%, transparent);
+      color: var(--accent, light-dark(#b7472a, #df7658));
     }
 
     .input-token[data-investigative="true"][data-active="true"] {
-      background: color-mix(in srgb, var(--accent, #b7472a) 20%, var(--paper, #fff));
+      background: color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 20%, var(--paper, light-dark(#fff, #171716)));
       box-shadow:
-        0 0 0 2px color-mix(in srgb, var(--accent, #b7472a) 72%, transparent),
-        inset 0 -2px 0 var(--accent, #b7472a);
+        0 0 0 2px color-mix(in srgb, var(--accent, light-dark(#b7472a, #df7658)) 72%, transparent),
+        inset 0 -2px 0 var(--accent, light-dark(#b7472a, #df7658));
     }
 
     .ghost-suffix {
-      color: color-mix(in srgb, var(--muted, #615d56) 58%, transparent);
+      color: color-mix(in srgb, var(--muted, light-dark(#615d56, #aaa39a)) 58%, transparent);
     }
 
     input {
@@ -430,19 +430,19 @@ export class LuumOccurrenceComposerElement extends LitElement {
       padding: 0.55rem 0.7rem;
       outline: none;
       background: transparent;
-      color: var(--ink, #191714);
-      caret-color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
+      caret-color: var(--ink, light-dark(#191714, #f1ede7));
       font: 500 0.88rem/1.3 ui-monospace, "SFMono-Regular", Consolas, monospace;
     }
 
     input::placeholder {
-      color: var(--muted, #615d56);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       opacity: 0.72;
     }
 
     input::selection {
-      background: color-mix(in srgb, var(--focus, #315fbd) 24%, transparent);
-      color: var(--ink, #191714);
+      background: color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 24%, transparent);
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
 
     input:focus-visible {
@@ -450,8 +450,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-shell:focus-within {
-      border-color: var(--focus, #315fbd);
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus, #315fbd) 20%, transparent);
+      border-color: var(--focus, light-dark(#315fbd, #78a9ff));
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 20%, transparent);
     }
 
     .close {
@@ -462,7 +462,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border: 1px solid transparent;
       border-radius: var(--toolbar-control-radius, 0.58rem);
       background: transparent;
-      color: var(--muted, #615d56);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       cursor: pointer;
       touch-action: manipulation;
     }
@@ -480,9 +480,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
     .close:focus-visible,
     .close:hover {
-      border-color: color-mix(in srgb, var(--line-strong, #b8b1a5) 70%, transparent);
-      background: var(--paper-2, #f5f3ef);
-      color: var(--ink, #191714);
+      border-color: color-mix(in srgb, var(--line-strong, light-dark(#b8b1a5, #57514b)) 70%, transparent);
+      background: var(--paper-2, light-dark(#f5f3ef, #10100f));
+      color: var(--ink, light-dark(#191714, #f1ede7));
       outline: none;
     }
 
@@ -497,9 +497,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       grid-template-rows: minmax(0, 1fr) auto;
       max-block-size: min(32rem, var(--composer-completion-max-height, 65dvh));
       overflow: hidden;
-      border: 1px solid var(--line-strong, #b8b1a5);
+      border: 1px solid var(--line-strong, light-dark(#b8b1a5, #57514b));
       border-radius: 0.72rem;
-      background: color-mix(in srgb, var(--paper, #fff) 98%, transparent);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 98%, transparent);
       box-shadow: 0 -10px 30px color-mix(in srgb, #000 16%, transparent);
       backdrop-filter: blur(14px);
     }
@@ -515,9 +515,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       gap: 0.5rem;
       min-inline-size: 0;
       padding: 0.65rem;
-      border-block-end: 1px solid var(--line, #d1ccc4);
+      border-block-end: 1px solid var(--line, light-dark(#d1ccc4, #393633));
       border-inline-start: 3px solid transparent;
-      background: var(--panel, #f5f3ef);
+      background: var(--panel, light-dark(#f5f3ef, #1d1b19));
     }
 
     .composer[data-semantic-color="true"] .composer-occurrence-card {
@@ -528,14 +528,14 @@ export class LuumOccurrenceComposerElement extends LitElement {
       );
       background: linear-gradient(
         112deg,
-        color-mix(in srgb, var(--composer-semantic-accent) 7%, var(--panel, #f5f3ef)),
-        var(--panel, #f5f3ef) 42%
+        color-mix(in srgb, var(--composer-semantic-accent) 7%, var(--panel, light-dark(#f5f3ef, #1d1b19))),
+        var(--panel, light-dark(#f5f3ef, #1d1b19)) 42%
       );
     }
 
     .composer-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
     .composer-card-heading-main { display: inline-flex; min-inline-size: 0; align-items: center; gap: 0.42rem; }
-    .composer-heading-icon { display: inline-grid; flex: 0 0 auto; inline-size: 20px; block-size: 20px; place-items: center; color: var(--muted, #615d56); }
+    .composer-heading-icon { display: inline-grid; flex: 0 0 auto; inline-size: 20px; block-size: 20px; place-items: center; color: var(--muted, light-dark(#615d56, #aaa39a)); }
     .composer[data-semantic-color="true"] .composer-heading-icon { color: var(--composer-semantic-accent); }
     .composer-heading-icon svg { inline-size: 20px; block-size: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .composer-card-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -560,11 +560,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       grid-template-columns: minmax(0, 1fr);
       min-inline-size: 0;
       overflow: hidden;
-      border: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 78%, transparent);
+      border: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 78%, transparent);
       border-radius: 0.6rem;
-      background: var(--paper, #fff);
-      color: var(--ink, #191714);
-      color-scheme: light dark;
+      background: var(--paper, light-dark(#fff, #171716));
+      color: var(--ink, light-dark(#191714, #f1ede7));
       isolation: isolate;
     }
     .composer-card-media {
@@ -572,7 +571,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-inline-size: 0;
       min-block-size: clamp(9rem, 22vh, 14rem);
       overflow: hidden;
-      background: color-mix(in srgb, var(--panel, #f5f3ef) 78%, var(--paper, #fff));
+      background: color-mix(in srgb, var(--panel, light-dark(#f5f3ef, #1d1b19)) 78%, var(--paper, light-dark(#fff, #171716)));
       isolation: isolate;
     }
     .composer-card-context {
@@ -582,20 +581,20 @@ export class LuumOccurrenceComposerElement extends LitElement {
       gap: 0.5rem;
       box-sizing: border-box;
       padding: 1rem;
-      border-block-start: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 70%, transparent);
+      border-block-start: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 70%, transparent);
       background: linear-gradient(
         145deg,
-        color-mix(in srgb, var(--panel, #f5f3ef) 88%, var(--paper, #fff)),
-        var(--paper, #fff)
+        color-mix(in srgb, var(--panel, light-dark(#f5f3ef, #1d1b19)) 88%, var(--paper, light-dark(#fff, #171716))),
+        var(--paper, light-dark(#fff, #171716))
       );
-      color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
     .composer-card-context-label,
     .composer-card-context-body {
       margin: 0;
     }
     .composer-card-context-label {
-      color: var(--muted, #615d56);
+      color: var(--muted, light-dark(#615d56, #aaa39a));
       font-size: 0.68rem;
       font-weight: 760;
       letter-spacing: 0.05em;
@@ -618,7 +617,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inset: 0;
       overflow: hidden;
       outline: none;
-      background: var(--paper, #fff);
+      background: var(--paper, light-dark(#fff, #171716));
       cursor: grab;
       touch-action: none;
       user-select: none;
@@ -630,7 +629,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       cursor: grabbing;
     }
     .composer-context-deck .timeline-occurrence-deck-image-viewport:focus-visible {
-      box-shadow: inset 0 0 0 2px var(--focus, #315fbd);
+      box-shadow: inset 0 0 0 2px var(--focus, light-dark(#315fbd, #78a9ff));
     }
     .composer-context-deck .timeline-occurrence-deck-native-media-viewport {
       position: absolute;
@@ -640,7 +639,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-block-size: 0;
       place-items: center;
       overflow: hidden;
-      background: var(--paper, #fff);
+      background: var(--paper, light-dark(#fff, #171716));
     }
     .composer-context-deck .timeline-occurrence-deck-video {
       display: block;
@@ -649,7 +648,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       max-inline-size: 100%;
       max-block-size: 100%;
       object-fit: contain;
-      background: var(--paper, #fff);
+      background: var(--paper, light-dark(#fff, #171716));
     }
     .composer-context-deck .timeline-occurrence-deck-audio {
       display: block;
@@ -680,8 +679,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
     .composer-context-deck .timeline-focus-hero-fallback {
       background:
-        radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--preview-accent, var(--focus, #315fbd)) 32%, transparent), transparent 42%),
-        linear-gradient(135deg, var(--paper, #fff), var(--panel, #f5f3ef));
+        radial-gradient(circle at 18% 20%, color-mix(in srgb, var(--preview-accent, var(--focus, light-dark(#315fbd, #78a9ff))) 32%, transparent), transparent 42%),
+        linear-gradient(135deg, var(--paper, light-dark(#fff, #171716)), var(--panel, light-dark(#f5f3ef, #1d1b19)));
     }
     .composer-context-deck .timeline-occurrence-deck-caption {
       position: absolute;
@@ -693,9 +692,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       margin: 0;
       padding: 0.3rem 0.46rem;
       border-radius: 0.42rem;
-      border: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 72%, transparent);
-      background: color-mix(in srgb, var(--paper, #fff) 88%, transparent);
-      color: var(--ink, #191714);
+      border: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 72%, transparent);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 88%, transparent);
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font-size: 0.7rem;
       line-height: 1.35;
     }
@@ -706,7 +705,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       gap: 0.45rem;
       box-sizing: border-box;
       padding: 1rem;
-      color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
     .composer-context-deck .timeline-occurrence-deck-context-label,
     .composer-context-deck .timeline-occurrence-deck-context-body {
@@ -742,10 +741,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       block-size: 44px;
       padding: 0;
       place-items: center;
-      border: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 72%, transparent);
+      border: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 72%, transparent);
       border-radius: 50%;
-      background: color-mix(in srgb, var(--paper, #fff) 82%, transparent);
-      color: var(--ink, #191714);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 82%, transparent);
+      color: var(--ink, light-dark(#191714, #f1ede7));
       cursor: pointer;
       backdrop-filter: blur(10px);
     }
@@ -760,20 +759,20 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .composer-context-deck .timeline-focus-slide-dot::before {
       inline-size: 0.5rem;
       block-size: 0.5rem;
-      border: 1px solid color-mix(in srgb, var(--ink, #191714) 68%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ink, light-dark(#191714, #f1ede7)) 68%, transparent);
       border-radius: 50%;
-      background: color-mix(in srgb, var(--paper, #fff) 72%, transparent);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 72%, transparent);
       content: "";
     }
     .composer-context-deck .timeline-focus-slide-dot.is-active::before {
-      background: var(--ink, #191714);
+      background: var(--ink, light-dark(#191714, #f1ede7));
     }
     .composer-context-deck .timeline-focus-slide-count {
       display: grid;
       min-inline-size: 3rem;
       min-block-size: 44px;
       place-items: center;
-      color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font: 700 0.68rem/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
     }
     .composer-context-deck .timeline-occurrence-deck-zoom-controls {
@@ -783,9 +782,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inset-block-end: 0.4rem;
       display: flex;
       align-items: center;
-      border: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 72%, transparent);
+      border: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 72%, transparent);
       border-radius: 999px;
-      background: color-mix(in srgb, var(--paper, #fff) 86%, transparent);
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 86%, transparent);
       box-shadow: 0 4px 16px color-mix(in srgb, #000 12%, transparent);
       backdrop-filter: blur(10px);
     }
@@ -800,7 +799,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
     .composer-context-deck .timeline-occurrence-deck-zoom-level {
       min-inline-size: 3.2rem;
-      color: var(--ink, #191714);
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font: 700 0.66rem/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
       text-align: center;
       font-variant-numeric: tabular-nums;
@@ -818,41 +817,41 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-block-size: 8rem;
       padding: 0.65rem 0.5rem 1.2rem;
       overflow: hidden;
-      border: 1px solid var(--preview-accent, var(--line, #d1ccc4));
+      border: 1px solid var(--preview-accent, var(--line, light-dark(#d1ccc4, #393633)));
       border-radius: 0.65rem;
       background:
-        radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--preview-accent, var(--focus, #315fbd)) 16%, transparent), transparent 65%),
-        var(--paper, #fff);
-      color: var(--ink, #191714);
+        radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--preview-accent, var(--focus, light-dark(#315fbd, #78a9ff))) 16%, transparent), transparent 65%),
+        var(--paper, light-dark(#fff, #171716));
+      color: var(--ink, light-dark(#191714, #f1ede7));
     }
-    .mini-world-pin { position: absolute; inset-inline-start: 50%; inset-block-end: 0.45rem; inline-size: 0.4rem; block-size: 0.4rem; border-radius: 50%; background: color-mix(in srgb, var(--success, #3e6d5b) 78%, var(--ink, #191714)); box-shadow: 0 0 0 2px var(--paper, #fff); transform: translateX(-50%); }
-    .mini-world-place { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.3rem; max-inline-size: calc(100% - 1rem); overflow: hidden; color: var(--muted, #615d56); text-overflow: ellipsis; white-space: nowrap; font-size: 0.66rem; }
+    .mini-world-pin { position: absolute; inset-inline-start: 50%; inset-block-end: 0.45rem; inline-size: 0.4rem; block-size: 0.4rem; border-radius: 50%; background: color-mix(in srgb, var(--success, light-dark(#3e6d5b, #79c7a2)) 78%, var(--ink, light-dark(#191714, #f1ede7))); box-shadow: 0 0 0 2px var(--paper, light-dark(#fff, #171716)); transform: translateX(-50%); }
+    .mini-world-place { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.3rem; max-inline-size: calc(100% - 1rem); overflow: hidden; color: var(--muted, light-dark(#615d56, #aaa39a)); text-overflow: ellipsis; white-space: nowrap; font-size: 0.66rem; }
     .preview-node { position: relative; z-index: 1; display: grid; justify-items: center; gap: 0.3rem; min-inline-size: 0; font-size: 0.72rem; font-weight: 650; text-align: center; }
     .preview-node img { inline-size: 44px; block-size: 44px; object-fit: contain; }
     .preview-node span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .preview-edge { position: relative; z-index: 1; display: grid; gap: 0.3rem; min-inline-size: 0; color: var(--preview-accent, #a79bf4); font-size: 0.72rem; text-align: center; overflow-wrap: anywhere; }
     .preview-edge svg { inline-size: 100%; block-size: 14px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .preview-pending { opacity: 0.4; }
-    .interpretation-chip { flex: 0 0 auto; min-block-size: 44px; padding: 0.2rem 0.5rem; border: 1px solid var(--line, #d1ccc4); border-radius: 0.5rem; background: var(--paper, #fff); color: inherit; font: inherit; cursor: pointer; }
-    .interpretation-chip:focus-visible { outline: 2px solid var(--accent, #315fbd); outline-offset: -2px; }
-    .investigation-panel { display: grid; gap: 0.3rem; padding: 0.45rem 0.65rem; border-block-end: 1px solid var(--line, #d1ccc4); font-size: 0.75rem; }
+    .interpretation-chip { flex: 0 0 auto; min-block-size: 44px; padding: 0.2rem 0.5rem; border: 1px solid var(--line, light-dark(#d1ccc4, #393633)); border-radius: 0.5rem; background: var(--paper, light-dark(#fff, #171716)); color: inherit; font: inherit; cursor: pointer; }
+    .interpretation-chip:focus-visible { outline: 2px solid var(--accent, light-dark(#315fbd, #78a9ff)); outline-offset: -2px; }
+    .investigation-panel { display: grid; gap: 0.3rem; padding: 0.45rem 0.65rem; border-block-end: 1px solid var(--line, light-dark(#d1ccc4, #393633)); font-size: 0.75rem; }
     .interpretation-row { display: flex; gap: 0.25rem; overflow-x: auto; }
     .candidate-matrix { display: grid; gap: 0.3rem; max-block-size: 12rem; overflow: auto; overscroll-behavior: contain; }
-    .candidate-row { display: grid; grid-template-columns: minmax(6rem, 0.8fr) auto minmax(10rem, 1.8fr); gap: 0.4rem; align-items: start; padding: 0.35rem 0.4rem; border: 1px solid var(--line, #d1ccc4); border-radius: 0.45rem; background: color-mix(in srgb, var(--paper, #fff) 92%, transparent); }
+    .candidate-row { display: grid; grid-template-columns: minmax(6rem, 0.8fr) auto minmax(10rem, 1.8fr); gap: 0.4rem; align-items: start; padding: 0.35rem 0.4rem; border: 1px solid var(--line, light-dark(#d1ccc4, #393633)); border-radius: 0.45rem; background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 92%, transparent); }
     .candidate-row[data-scope="none-known"] { border-style: dashed; }
-    .candidate-row[data-active="true"] { outline: 2px solid var(--focus, #315fbd); outline-offset: -2px; }
+    .candidate-row[data-active="true"] { outline: 2px solid var(--focus, light-dark(#315fbd, #78a9ff)); outline-offset: -2px; }
     .candidate-assessment { justify-self: start; font-weight: 760; text-transform: lowercase; }
     .candidate-assessment[data-assessment="consistent"] {
-      border-color: color-mix(in srgb, var(--success, #18794e) 46%, var(--line, #d1ccc4));
-      color: var(--success, #18794e);
+      border-color: color-mix(in srgb, var(--success, light-dark(#18794e, #79c7a2)) 46%, var(--line, light-dark(#d1ccc4, #393633)));
+      color: var(--success, light-dark(#18794e, #79c7a2));
     }
     .candidate-assessment[data-assessment="contradicts"] {
-      border-color: color-mix(in srgb, var(--danger, #b42318) 46%, var(--line, #d1ccc4));
-      color: var(--danger, #b42318);
+      border-color: color-mix(in srgb, var(--danger, light-dark(#b42318, #ee7c7c)) 46%, var(--line, light-dark(#d1ccc4, #393633)));
+      color: var(--danger, light-dark(#b42318, #ee7c7c));
     }
-    .candidate-reason { color: var(--muted, #615d56); line-height: 1.3; }
+    .candidate-reason { color: var(--muted, light-dark(#615d56, #aaa39a)); line-height: 1.3; }
     .candidate-select { appearance: none; inline-size: 100%; min-block-size: 44px; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: start; cursor: pointer; touch-action: manipulation; }
-    .candidate-select:focus-visible { outline: 2px solid var(--focus, #315fbd); outline-offset: 2px; }
+    .candidate-select:focus-visible { outline: 2px solid var(--focus, light-dark(#315fbd, #78a9ff)); outline-offset: 2px; }
     .candidate-sources {
       grid-column: 1 / -1;
       display: flex;
@@ -861,17 +860,17 @@ export class LuumOccurrenceComposerElement extends LitElement {
       align-items: center;
       min-inline-size: 0;
     }
-    .approval { min-inline-size: 44px; min-block-size: 44px; border: 1px solid var(--line, #d1ccc4); border-radius: 0.58rem; background: var(--paper, #fff); color: var(--ink, #191714); cursor: pointer; }
+    .approval { min-inline-size: 44px; min-block-size: 44px; border: 1px solid var(--line, light-dark(#d1ccc4, #393633)); border-radius: 0.58rem; background: var(--paper, light-dark(#fff, #171716)); color: var(--ink, light-dark(#191714, #f1ede7)); cursor: pointer; }
 
     .pending-selection-action {
       appearance: none;
       justify-self: start;
       min-block-size: 36px;
       padding: 0.32rem 0.55rem;
-      border: 1px solid color-mix(in srgb, var(--focus, #315fbd) 42%, var(--line, #d1ccc4));
+      border: 1px solid color-mix(in srgb, var(--focus, light-dark(#315fbd, #78a9ff)) 42%, var(--line, light-dark(#d1ccc4, #393633)));
       border-radius: 0.45rem;
-      background: var(--paper, #fff);
-      color: var(--ink, #191714);
+      background: var(--paper, light-dark(#fff, #171716));
+      color: var(--ink, light-dark(#191714, #f1ede7));
       font: inherit;
       font-size: 0.72rem;
       font-weight: 600;
@@ -879,7 +878,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .pending-selection-action:is(:hover, :focus-visible) {
-      outline: 2px solid var(--focus, #315fbd);
+      outline: 2px solid var(--focus, light-dark(#315fbd, #78a9ff));
       outline-offset: -2px;
     }
 
@@ -904,7 +903,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
       .composer-card-details[data-split="true"] .composer-card-context {
         border-block-start: 0;
-        border-inline-start: 1px solid color-mix(in srgb, var(--line, #d1ccc4) 55%, transparent);
+        border-inline-start: 1px solid color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 55%, transparent);
       }
     }
 
@@ -952,8 +951,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .diagnostic {
       margin: 0;
       padding: 0.5rem 0.65rem;
-      border-block-end: 1px solid var(--line, #d1ccc4);
-      color: var(--danger, #b42318);
+      border-block-end: 1px solid var(--line, light-dark(#d1ccc4, #393633));
+      color: var(--danger, light-dark(#b42318, #ee7c7c));
       font-size: 0.72rem;
     }
 
@@ -963,8 +962,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
       max-block-size: min(14rem, 34dvh);
       overflow-y: auto;
       overscroll-behavior: contain;
-      border-block-start: 1px solid var(--line-strong, #b8b1a5);
-      background: color-mix(in srgb, var(--paper, #fff) 99%, transparent);
+      border-block-start: 1px solid var(--line-strong, light-dark(#b8b1a5, #57514b));
+      background: color-mix(in srgb, var(--paper, light-dark(#fff, #171716)) 99%, transparent);
       box-shadow: 0 -8px 18px color-mix(in srgb, #000 8%, transparent);
       scrollbar-gutter: stable;
     }
@@ -979,7 +978,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       padding: 0.48rem 0.65rem;
       border: 0;
       border-inline-start: 3px solid transparent;
-      border-block-end: 1px solid var(--line, #d1ccc4);
+      border-block-end: 1px solid var(--line, light-dark(#d1ccc4, #393633));
       background: transparent;
       color: inherit;
       text-align: start;
@@ -991,7 +990,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border-inline-start-color: color-mix(
         in srgb,
         var(--suggestion-accent) 42%,
-        var(--line, #d1ccc4)
+        var(--line, light-dark(#d1ccc4, #393633))
       );
     }
 
@@ -1002,7 +1001,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .option[data-active="true"],
     .option:focus-visible,
     .option:hover {
-      background: color-mix(in srgb, var(--panel, #f5f3ef) 88%, transparent);
+      background: color-mix(in srgb, var(--panel, light-dark(#f5f3ef, #1d1b19)) 88%, transparent);
     }
 
     .option[data-semantic-color="true"][data-active="true"],
@@ -1012,7 +1011,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       background: color-mix(
         in srgb,
         var(--suggestion-accent) 10%,
-        var(--panel, #f5f3ef)
+        var(--panel, light-dark(#f5f3ef, #1d1b19))
       );
     }
 
@@ -1031,18 +1030,18 @@ export class LuumOccurrenceComposerElement extends LitElement {
       place-items: center;
       border: 1px solid transparent;
       border-radius: 0.36rem;
-      color: var(--muted, #6b6965);
+      color: var(--muted, light-dark(#6b6965, #aaa39a));
     }
 
     .option[data-semantic-color="true"] .option-icon {
-      border-color: color-mix(in srgb, var(--suggestion-accent) 38%, var(--line, #d1ccc4));
-      background: color-mix(in srgb, var(--suggestion-accent) 9%, var(--paper, #fff));
-      color: color-mix(in srgb, var(--suggestion-accent) 72%, var(--muted, #6b6965));
+      border-color: color-mix(in srgb, var(--suggestion-accent) 38%, var(--line, light-dark(#d1ccc4, #393633)));
+      background: color-mix(in srgb, var(--suggestion-accent) 9%, var(--paper, light-dark(#fff, #171716)));
+      color: color-mix(in srgb, var(--suggestion-accent) 72%, var(--muted, light-dark(#6b6965, #aaa39a)));
     }
 
     .option[data-semantic-color="true"]:is([data-active="true"], :focus-visible, :hover) .option-icon {
-      border-color: color-mix(in srgb, var(--suggestion-accent) 68%, var(--line, #d1ccc4));
-      background: color-mix(in srgb, var(--suggestion-accent) 15%, var(--paper, #fff));
+      border-color: color-mix(in srgb, var(--suggestion-accent) 68%, var(--line, light-dark(#d1ccc4, #393633)));
+      background: color-mix(in srgb, var(--suggestion-accent) 15%, var(--paper, light-dark(#fff, #171716)));
       color: var(--suggestion-accent);
     }
 
@@ -1051,10 +1050,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       flex: 0 0 auto;
       inline-size: 0.62rem;
       block-size: 0.62rem;
-      border: 1px solid color-mix(in srgb, var(--ink, #191714) 24%, transparent);
+      border: 1px solid color-mix(in srgb, var(--ink, light-dark(#191714, #f1ede7)) 24%, transparent);
       border-radius: 50%;
-      background: color-mix(in srgb, var(--suggestion-accent) 54%, var(--paper, #fff));
-      box-shadow: 0 0 0 1px color-mix(in srgb, var(--line, #d1ccc4) 76%, transparent);
+      background: color-mix(in srgb, var(--suggestion-accent) 54%, var(--paper, light-dark(#fff, #171716)));
+      box-shadow: 0 0 0 1px color-mix(in srgb, var(--line, light-dark(#d1ccc4, #393633)) 76%, transparent);
     }
 
     .option:is([data-active="true"], :focus-visible, :hover) .option-color {
@@ -2612,7 +2611,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
                 : nothing
             }
             <div class="composer-world-preview" role="img"
-              style=${`--preview-accent: ${deckAccent ?? "var(--accent, #315fbd)"}`}
+              style=${`--preview-accent: ${deckAccent ?? "var(--accent, light-dark(#315fbd, #78a9ff))"}`}
               aria-label=${`World preview: ${preview.subject?.label ?? "subject pending"}, ${preview.edge?.label ?? "action pending"}, ${preview.object?.label ?? "target pending"}${preview.place ? ` at ${preview.place.label}${preview.place.longitude === null ? " (coordinates unknown)" : ""}` : ""}`}>
               ${preview.place ? html`<span class="mini-world-place">${preview.place.label}</span>` : nothing}
               ${
