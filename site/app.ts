@@ -7503,6 +7503,14 @@ investigationWorkspace = createInvestigationWorkspace({
   },
 });
 
+function hasTimelineRecords(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return ["items", "events", "stories"].some(
+    (key) => Array.isArray(candidate[key]) && (candidate[key] as unknown[]).length > 0,
+  );
+}
+
 async function importProjectFile(file: File, statusPrefix = "Imported"): Promise<boolean> {
   try {
     if (file.size > 5_000_000) throw new Error("Import is limited to 5 MB.");
@@ -7522,8 +7530,17 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       return true;
     }
     const adapter = interchangeAdapter;
-    const converted = adapter?.isLikelyInterchange(raw) ? adapter.importData(raw) : null;
+    const canonical = adapter?.isLumProjectInterchange?.(raw)
+      ? adapter.lumInterchangeToTimeline(raw)
+      : null;
+    const converted =
+      canonical ?? (adapter?.isLikelyInterchange(raw) ? adapter.importData(raw) : null);
     const imported = converted?.timeline || raw;
+    if (!hasTimelineRecords(imported)) {
+      throw new Error(
+        "That file has no occurrences or stories Lūm can open, so the current project was left unchanged.",
+      );
+    }
     if (
       (state.items.length || state.stories.length) &&
       !window.confirm("Replace the current timeline with the imported file?")

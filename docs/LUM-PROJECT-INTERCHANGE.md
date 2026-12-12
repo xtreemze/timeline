@@ -96,6 +96,10 @@ Legacy `.luum` handling is tracked by #930. New format work must use `lum`, neve
 
 `timeline.interchange` is an external/legacy adapter format. It can emit canonical Lūm through the fail-closed `TimelineInterchangeAdapter.toLumInterchange(...)` bridge; generic chronology that lacks canonical participant/relationship/story semantics remains legacy rather than being silently promoted. `lum-story-proposal-v1` remains a proposal/review envelope whose embedded project targets this same canonical Lūm representation.
 
+### Opening canonical envelopes in the workspace
+
+**Open project** accepts a `lum-project` envelope directly. `TimelineInterchangeAdapter.lumInterchangeToTimeline(...)` validates the envelope first and refuses an invalid file without touching the current project. Each canonical occurrence becomes a workspace item. A timed relationship that a story lists as a member becomes a derived item `<relationshipId>-occurrence`, because workspace IDs must be unique across items and relationships. Entities that only appear as occurrence participants are listed in `extensions.lumProject.participantOnlyEntities` and reported as conversion warnings, since the workspace graph only draws entities that take part in a relationship. A file with no occurrences or stories is refused instead of replacing the project with an empty one.
+
 ## Current model scope
 
 The current canonical project owns entities, relationships, occurrences, and trajectory manifests. #720 expands canonical ownership for stories, reusable places, evidence/provenance, custody, analysis, and other authoritative records.
