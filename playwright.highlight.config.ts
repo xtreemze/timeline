@@ -15,6 +15,17 @@ export default defineConfig({
     screenshot: "off",
     video: "off",
     actionTimeout: 10_000,
+    // The showcase records authoring, so it starts with editing on (Lūm
+    // otherwise opens projects in reading mode).
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://localhost:5173",
+          localStorage: [{ name: "lum:editing", value: "on" }],
+        },
+      ],
+    },
     headless: false,
     launchOptions: {
       args: [
