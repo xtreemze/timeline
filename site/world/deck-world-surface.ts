@@ -4077,6 +4077,12 @@ export class DeckWorldSurface implements WorldSurface {
    */
   #readableContentCamera(fitted: WorldCameraState | null): WorldCameraState | null {
     if (!fitted) return null;
+    // Several places in view: the frame must keep all of them. Zooming into
+    // the busiest one would drop the rest off the map.
+    const anchoredPlaces = new Set(
+      this.#projection.instances.map((instance) => instance.geographicAnchors[0]?.placeId).filter(Boolean),
+    );
+    if (anchoredPlaces.size > 1) return fitted;
     const typical = this.#typicalOffsetMeters();
     if (typical <= 0) return fitted;
     const readableAt = (zoom: number) =>
@@ -4105,6 +4111,20 @@ export class DeckWorldSurface implements WorldSurface {
       zoom,
       ...(busiest ? { longitude: busiest.longitude, latitude: busiest.latitude } : {}),
     });
+  }
+
+  /**
+   * A committed projection (new time window or project) arrived as a delta.
+   * Re-frame on it only while the camera is still the automatic frame; a
+   * camera the user moved stays where they put it.
+   */
+  refitCommittedProjection(): void {
+    this.#assertAlive();
+    if (!this.#autoFitted) return;
+    this.#cameraOwned = false;
+    this.#autoFitCamera(this.#autoFitMode);
+    this.#reclusterIfZoomCrossedThreshold();
+    this.#render();
   }
 
   /** Re-frames the camera on everything in the current projection. */
