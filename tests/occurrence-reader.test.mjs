@@ -71,3 +71,12 @@ test("reading mode is on until editing is explicitly turned on", () => {
   assert.equal(readingModeEnabled(storage), true);
   assert.equal(readingModeEnabled(null), true, "no storage still starts in reading mode");
 });
+
+test("reader preserves intraday chronology and recorded fractional precision", () => {
+  assert.equal(occurrenceDateLabel({
+    time: { start: { value: "2025-06-30T09:15", precision: "minute" }, end: { value: "2025-06-30T11:31", precision: "minute" } },
+  }), "30 June 2025, 09:15 – 30 June 2025, 11:31");
+  assert.equal(occurrenceDateLabel({
+    time: { start: { value: "2025-06-30T11:31:42.123Z", precision: "millisecond" } },
+  }), "30 June 2025, 11:31:42.123Z");
+});
