@@ -470,6 +470,9 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  readingHint: requiredElement<HTMLElement>("#reading-hint"),
+  readingHintText: requiredElement<HTMLElement>("#reading-hint-text"),
+  readingHintDismiss: requiredElement<HTMLButtonElement>("#reading-hint-dismiss"),
   editingModeToggle: requiredElement<HTMLButtonElement>("#editing-mode-toggle"),
   storyStrip: requiredElement<HTMLElement>("#story-strip"),
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
@@ -2801,6 +2804,7 @@ function renderStoryStrip(): void {
 function renderTimeline() {
   renderBrowserStories();
   renderStoryStrip();
+  if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
@@ -6833,6 +6837,7 @@ function applyReadingMode(): void {
       ? "Show the tools to add and change events"
       : "Hide the editing tools and just read";
   }
+  if (typeof syncReadingHint === "function") syncReadingHint();
   if (readingMode) {
     if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
     if (ui.editorOpen) setEditorSurfaceOpen(false);
@@ -6906,6 +6911,60 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
   else setEditorSurfaceOpen(true);
 });
 els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMode));
+
+// While the details panel is open, left/right arrows move between events
+// (taking precedence over timeline panning); form fields keep their arrows.
+window.addEventListener("keydown", (event) => {
+  if (els.occurrenceReader.hidden) return;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+}, true);
+
+// A horizontal swipe on the details panel moves to the next or previous event.
+let readerSwipe: { id: number; x: number; y: number } | null = null;
+els.occurrenceReaderBody.addEventListener("pointerdown", (event) => {
+  readerSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+});
+els.occurrenceReaderBody.addEventListener("pointercancel", () => {
+  readerSwipe = null;
+});
+els.occurrenceReaderBody.addEventListener("pointerup", (event) => {
+  const start = readerSwipe;
+  readerSwipe = null;
+  if (!start || start.id !== event.pointerId) return;
+  const dx = event.clientX - start.x;
+  const dy = event.clientY - start.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  stepOccurrenceReader(dx < 0 ? 1 : -1);
+});
+
+const READING_HINT_KEY = "lum:reading-hint";
+function syncReadingHint(): void {
+  let dismissed = false;
+  try {
+    dismissed = safeLocalStorage()?.getItem(READING_HINT_KEY) === "dismissed";
+  } catch {
+    dismissed = false;
+  }
+  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
+  els.readingHintText.textContent = coarse
+    ? "Tap any event to read it. Swipe the details left or right to move between events. Stories are listed under the title."
+    : "Click any event to read it. Use the arrow keys to move between events. Stories are listed under the title.";
+  els.readingHint.hidden = !readingMode || dismissed || state.items.length === 0;
+}
+els.readingHintDismiss.addEventListener("click", () => {
+  try {
+    safeLocalStorage()?.setItem(READING_HINT_KEY, "dismissed");
+  } catch {
+    // In-memory dismissal still applies.
+  }
+  els.readingHint.hidden = true;
+});
 applyReadingMode();
 
 els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) => {

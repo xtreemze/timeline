@@ -37,6 +37,28 @@ export interface TemporalCommittedLayoutInput {
   readonly maxLanes?: number;
   readonly laneGapPx?: number;
   readonly clusterThresholds?: ClusterThresholds;
+  /**
+   * When set, cards hang to one side of their anchor (after it in the first
+   * half of the axis, before it in the second), offset by this inset, instead
+   * of being centred on it.
+   */
+  readonly cardAnchorInsetPx?: number;
+}
+
+/** The pixel interval a card occupies along the primary axis. */
+type CardExtent = (position: number, inlineSize: number) => { start: number; end: number };
+
+function cardExtentFor(pixelLength: number, insetPx: number | null): CardExtent {
+  if (insetPx === null) {
+    return (position, inlineSize) => ({
+      start: position - inlineSize / 2,
+      end: position + inlineSize / 2,
+    });
+  }
+  return (position, inlineSize) =>
+    position / pixelLength > 0.5
+      ? { start: position - inlineSize + insetPx, end: position + insetPx }
+      : { start: position - insetPx, end: position + inlineSize - insetPx };
 }
 
 export interface TemporalLayoutCluster {
@@ -193,6 +215,9 @@ export interface TemporalAggregateLaneObstacle {
 export interface TemporalAggregateLaneOptions {
   readonly maxLanes?: number;
   readonly laneGapPx?: number;
+  /** With `cardAnchorInsetPx`, obstacle cards hang to one side of their anchor. */
+  readonly pixelLength?: number;
+  readonly cardAnchorInsetPx?: number;
 }
 
 /**
@@ -212,11 +237,16 @@ export function planAggregateLanes(
     () => [] as Array<{ start: number; end: number }>,
   );
 
-  const normalizedInterval = (position: number, inlineSize: number) => {
-    const center = finite(position, 0);
-    const half = Math.max(1, finite(inlineSize, 1)) / 2;
-    return { start: center - half, end: center + half };
-  };
+  const sided =
+    Number.isFinite(options.cardAnchorInsetPx) && Number(options.pixelLength) > 0
+      ? cardExtentFor(Number(options.pixelLength), Math.max(0, Number(options.cardAnchorInsetPx)))
+      : cardExtentFor(1, null);
+  // Cards may hang to one side of their anchor; aggregates sit centred on theirs.
+  const centred = cardExtentFor(1, null);
+  const obstacleInterval = (position: number, inlineSize: number) =>
+    sided(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
+  const normalizedInterval = (position: number, inlineSize: number) =>
+    centred(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
   const overlaps = (
     candidate: { start: number; end: number },
     interval: { start: number; end: number },
@@ -225,7 +255,7 @@ export function planAggregateLanes(
   for (const obstacle of obstacles) {
     const lane = Math.trunc(finite(obstacle.lane, -1));
     if (lane < 0 || lane >= maxLanes) continue;
-    laneIntervals[lane]?.push(normalizedInterval(obstacle.position, obstacle.inlineSize));
+    laneIntervals[lane]?.push(obstacleInterval(obstacle.position, obstacle.inlineSize));
   }
 
   const result: Record<string, number> = {};
@@ -506,13 +536,13 @@ function requiredLaneCount(
   positions: ReadonlyMap<string, number>,
   measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
   laneGapPx: number,
+  extentOf: CardExtent,
 ): number {
   const intervals = group
     .map((occurrence) => {
       const measurement = measurementFor(occurrence.id, measurements);
       const position = positions.get(occurrence.id) ?? 0;
-      const half = measurement.inlineSize / 2;
-      return { id: occurrence.id, start: position - half, end: position + half };
+      return { id: occurrence.id, ...extentOf(position, measurement.inlineSize) };
     })
     .sort(
       (left, right) =>
@@ -528,6 +558,83 @@ function requiredLaneCount(
   return laneEnds.length;
 }
 
+/**
+ * Cards wider than their spacing can overlap even when their centres are
+ * outside the cluster threshold (phone-width cards). Sweep the cards in
+ * position order and, when one fits no lane, gather it with the cards blocking
+ * it into a cluster that keeps absorbing cards it still collides with.
+ */
+function overflowGroups(
+  occurrences: readonly TemporalLayoutOccurrence[],
+  positions: ReadonlyMap<string, number>,
+  measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
+  maxLanes: number,
+  laneGapPx: number,
+  extentOf: CardExtent,
+): TemporalLayoutOccurrence[][] {
+  type Lane = { end: number; occupant: TemporalLayoutOccurrence | null; previousEnd: number };
+  const lanes: Lane[] = Array.from({ length: maxLanes }, () => ({
+    end: Number.NEGATIVE_INFINITY,
+    occupant: null,
+    previousEnd: Number.NEGATIVE_INFINITY,
+  }));
+  const groups: TemporalLayoutOccurrence[][] = [];
+  const isInstant = (candidate: TemporalLayoutOccurrence): boolean =>
+    !(Number.isFinite(candidate.end) && Number(candidate.end) > candidate.start);
+  let group: { members: TemporalLayoutOccurrence[]; end: number; lane: Lane } | null = null;
+
+  for (const occurrence of occurrences) {
+    const position = positions.get(occurrence.id) ?? 0;
+    const { start, end } = extentOf(
+      position,
+      measurementFor(occurrence.id, measurements).inlineSize,
+    );
+
+    if (group && isInstant(occurrence) && start < group.end + laneGapPx) {
+      group.members.push(occurrence);
+      group.end = Math.max(group.end, end);
+      group.lane.end = group.end;
+      continue;
+    }
+    if (group) {
+      groups.push(group.members);
+      group = null;
+    }
+
+    const free = lanes.find((lane) => start >= lane.end + laneGapPx);
+    if (free) {
+      free.previousEnd = free.end;
+      free.end = end;
+      free.occupant = occurrence;
+      continue;
+    }
+
+    // Gather the new card with the nearest exact-date card blocking it. Range
+    // cards keep their flexible anchors and never collapse into a cluster.
+    if (!isInstant(occurrence)) continue;
+    const home = lanes
+      .filter(
+        (lane) => lane.occupant && isInstant(lane.occupant) && lane.end + laneGapPx > start,
+      )
+      .sort(
+        (left, right) =>
+          Math.abs((positions.get(left.occupant?.id ?? "") ?? 0) - position) -
+          Math.abs((positions.get(right.occupant?.id ?? "") ?? 0) - position),
+      )[0];
+    if (!home?.occupant) continue;
+    const members = [home.occupant, occurrence];
+    const groupEnd = Math.max(end, home.end);
+    home.end = groupEnd;
+    group = { members, end: groupEnd, lane: home };
+  }
+  if (group) groups.push(group.members);
+  // Coincident timestamps gain extra lanes instead of collapsing.
+  return groups.filter(
+    (members) =>
+      members.length > 1 && !members.every((member) => member.start === members[0]?.start),
+  );
+}
+
 function clusterGroups(
   occurrences: readonly TemporalLayoutOccurrence[],
   positions: ReadonlyMap<string, number>,
@@ -536,6 +643,7 @@ function clusterGroups(
   maxLanes: number,
   measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
   laneGapPx: number,
+  extentOf: CardExtent,
 ): TemporalLayoutCluster[] {
   const previousPairs = previousClusterPairs(previous);
   const groups: TemporalLayoutOccurrence[][] = [];
@@ -569,8 +677,7 @@ function clusterGroups(
   }
   if (current.length) groups.push(current);
 
-  return groups
-    .filter((group) => {
+  const thresholdGroups = groups.filter((group) => {
       if (group.length <= 1) return false;
       const allCoincident = group.every((occurrence) => occurrence.start === group[0]?.start);
       if (allCoincident) return false;
@@ -582,8 +689,19 @@ function clusterGroups(
       );
       if (retainedByHysteresis) return true;
 
-      return requiredLaneCount(group, positions, measurements, laneGapPx) > maxLanes;
-    })
+      return requiredLaneCount(group, positions, measurements, laneGapPx, extentOf) > maxLanes;
+    });
+  const thresholdIds = new Set(thresholdGroups.flat().map((occurrence) => occurrence.id));
+  const overflow = overflowGroups(
+    occurrences.filter((occurrence) => !thresholdIds.has(occurrence.id)),
+    positions,
+    measurements,
+    maxLanes,
+    laneGapPx,
+    extentOf,
+  );
+
+  return [...thresholdGroups, ...overflow]
     .map((group) => {
       const itemIds = group.map((occurrence) => occurrence.id).sort();
       const start = Math.min(...group.map((occurrence) => occurrence.start));
@@ -613,6 +731,10 @@ export function planCommittedTemporalLayout(
   const maxLanes = Math.max(1, Math.trunc(finite(input.maxLanes, DEFAULT_MAX_LANES)));
   const laneGapPx = Math.max(0, finite(input.laneGapPx, DEFAULT_LANE_GAP_PX));
   const thresholds = normalizedThresholds(input.clusterThresholds);
+  const insetPx = Number.isFinite(input.cardAnchorInsetPx)
+    ? Math.max(0, Number(input.cardAnchorInsetPx))
+    : null;
+  const extentOf = cardExtentFor(pixelLength, insetPx);
 
   const occurrences = input.occurrences
     .map((occurrence) => ({
@@ -665,6 +787,7 @@ export function planCommittedTemporalLayout(
     maxLanes,
     input.measurements,
     laneGapPx,
+    extentOf,
   );
   const clusteredIds = new Set(clusters.flatMap((cluster) => cluster.itemIds));
 
@@ -698,9 +821,7 @@ export function planCommittedTemporalLayout(
   for (const occurrence of placementOrder) {
     const measurement = measurementFor(occurrence.id, input.measurements);
     const position = positions.get(occurrence.id) ?? 0;
-    const half = measurement.inlineSize / 2;
-    const startPx = position - half;
-    const endPx = position + half;
+    const { start: startPx, end: endPx } = extentOf(position, measurement.inlineSize);
     const legalLanes = laneIntervals
       .map((intervals, lane) => ({ intervals, lane }))
       .filter(({ intervals }) =>

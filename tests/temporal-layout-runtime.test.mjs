@@ -653,3 +653,64 @@ test("portrait edge dates live on the outer rail rather than beside the timeline
   assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*inset-inline-start:\s*auto/s);
   assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*writing-mode:\s*vertical-rl/s);
 });
+
+test("wide cards spaced beyond the cluster threshold still cluster instead of overlapping", () => {
+  // Phone-width cards: centres 90 px apart (outside the 80 px enter threshold)
+  // but each card is 200 px wide, so two lanes cannot hold six of them.
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1_000 },
+    pixelLength: 1_000,
+    maxLanes: 2,
+    occurrences: ids.map((id, index) => ({ id, start: 100 + index * 90 })),
+    measurements: Object.fromEntries(ids.map((id) => [id, { inlineSize: 200, blockSize: 52 }])),
+  });
+
+  assert.ok(plan.clusters.length > 0, "overflowing cards must form a cluster");
+  const free = plan.placements.filter((placement) => !placement.clustered);
+  for (const [index, left] of free.entries()) {
+    for (const right of free.slice(index + 1)) {
+      if (left.lane !== right.lane) continue;
+      const gap = Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
+      assert.ok(gap >= 0, `${left.id} and ${right.id} overlap in lane ${left.lane}`);
+    }
+  }
+});
+
+test("cards that hang to one side of their anchor are packed by their real extent", () => {
+  // Left of the middle a card hangs after its anchor; right of it, before.
+  const common = {
+    viewport: { start: 0, end: 1_000 },
+    pixelLength: 1_000,
+    occurrences: [
+      { id: "left", start: 450 },
+      { id: "right", start: 580 },
+    ],
+    measurements: {
+      left: { inlineSize: 100, blockSize: 52 },
+      right: { inlineSize: 100, blockSize: 52 },
+    },
+  };
+  const centred = planCommittedTemporalLayout(common);
+  assert.equal(centred.lanes.left, centred.lanes.right);
+
+  const sided = planCommittedTemporalLayout({ ...common, cardAnchorInsetPx: 30 });
+  assert.notEqual(sided.lanes.left, sided.lanes.right);
+});
+
+test("cluster aggregates avoid cards by the cards' one-sided extent", () => {
+  // A card left of the middle hangs after its anchor (100 → 300). Centred, it
+  // would end at 200 and leave lane 0 free for an aggregate at 260.
+  const options = { maxLanes: 2, laneGapPx: 0 };
+  const obstacles = [{ lane: 0, position: 100, inlineSize: 200 }];
+  const aggregates = [{ id: "cluster", position: 260, inlineSize: 60 }];
+  assert.equal(planAggregateLanes(aggregates, obstacles, options).cluster, 0);
+  assert.equal(
+    planAggregateLanes(aggregates, obstacles, {
+      ...options,
+      pixelLength: 1_000,
+      cardAnchorInsetPx: 0,
+    }).cluster,
+    1,
+  );
+});

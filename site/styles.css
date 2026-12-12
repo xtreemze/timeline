@@ -4657,3 +4657,54 @@ body {
   padding: 6px 10px;
   color: inherit;
 }
+
+
+/* Reading mode keeps the toolbar to what a reader needs. */
+.app-shell[data-reading="true"] .world-layout-controls,
+.app-shell[data-reading="true"] .toolbar-number-control {
+  display: none !important;
+}
+
+.occurrence-reader-body {
+  touch-action: pan-y;
+}
+
+.reading-hint {
+  position: fixed;
+  z-index: 55;
+  /* Top right, clear of the timeline cards along the bottom edge. */
+  top: calc(env(safe-area-inset-top, 0px) + 92px);
+  right: 16px;
+  max-width: min(360px, calc(100vw - 32px));
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 12px;
+  background: var(--surface, #fffdf8);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.reading-hint[hidden] {
+  display: none;
+}
+
+.reading-hint button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.app-shell:has(.occurrence-reader:not([hidden])) .reading-hint {
+  display: none;
+}

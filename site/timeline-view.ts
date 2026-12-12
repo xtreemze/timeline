@@ -80,6 +80,8 @@ const TOUCH_DOUBLE_TAP_MS = 320;
 const TOUCH_DOUBLE_TAP_DISTANCE_PX = 28;
 const TOUCH_TAP_MOVE_TOLERANCE_PX = 12;
 const CLICK_SUPPRESSION_MS = 450;
+/** A stationary touch held this long is a long press. */
+const TOUCH_LONG_PRESS_MS = 480;
 const CONNECTOR_ROUTE_OFFSET_PX = 22;
 const CONNECTOR_ROUTE_EDGE_INSET_PX = 32;
 const TIMELINE_CARD_AXIS_OFFSET_PX = 44;
@@ -94,6 +96,8 @@ const TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX = 240;
 const MAX_COMMITTED_LANES = 3;
 const COMPACT_HORIZONTAL_RAIL_MAX_PX = 300;
 const COMPACT_HORIZONTAL_MAX_LANES = 2;
+/** Distance from a horizontal card's near edge to its time anchor. */
+const HORIZONTAL_CARD_ANCHOR_INSET_PX = 32;
 const CLUSTER_ENTER_PX = 80;
 const CLUSTER_EXIT_PX = 120;
 const CLUSTER_DEFAULT_PRIMARY_SIZE_PX = 180;
@@ -678,6 +682,13 @@ export class TimelineViewController {
   touchPointers = new Map<number, TouchPointerState>();
   pinch: PinchState | null = null;
   touchTap: TouchTapState | null = null;
+  /** A mouse press on an event card that becomes a camera drag once it moves. */
+  mousePress: { pointerId: number; startX: number; startY: number } | null = null;
+  longPressTimer = 0;
+  /** The window to return to when a second long press leaves the overview. */
+  overviewReturn: TemporalWindow | null = null;
+  /** log2 of the pinch zoom factor at the last haptic detent. */
+  pinchDetent = 0;
   lastTouchTap: LastTouchTap | null = null;
   suppressClickUntil = 0;
   interactionVelocity = 0;
@@ -900,16 +911,71 @@ export class TimelineViewController {
       };
     };
 
+    const cancelLongPress = (): void => {
+      if (this.longPressTimer) clearTimeout(this.longPressTimer);
+      this.longPressTimer = 0;
+    };
+
+    const toggleOverview = (): void => {
+      const previous = this.overviewReturn;
+      if (previous) {
+        this.overviewReturn = null;
+        this.viewport = { ...previous };
+        this.commitInteraction();
+        return;
+      }
+      this.overviewReturn = { ...this.viewport };
+      this.fitAll();
+    };
+
+    const centreOnOccurrence = (target: HTMLElement): void => {
+      const item = this.items.find((candidate) => candidate.id === target.dataset.id);
+      if (!item) return;
+      const span = this.viewport.end - this.viewport.start;
+      const end = Number.isFinite(item.end) ? Number(item.end) : item.start;
+      const middle = (item.start + end) / 2;
+      this.viewport = { start: middle - span / 2, end: middle + span / 2 };
+      this.commitInteraction();
+    };
+
+    const scheduleLongPress = (pointerId: number, target: HTMLElement | null): void => {
+      cancelLongPress();
+      this.longPressTimer = window.setTimeout(() => {
+        this.longPressTimer = 0;
+        const tap = this.touchTap;
+        if (!tap || tap.pointerId !== pointerId || tap.cancelled || this.pinch) return;
+        // The press is spent: no tap, double-tap or click follows its release.
+        tap.cancelled = true;
+        tap.interactive = true;
+        this.lastTouchTap = null;
+        if (this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
+        void motion.pulseHaptic("selection");
+        if (target) {
+          // Hold a card: bring it to the middle of the timeline and open it.
+          centreOnOccurrence(target);
+          this.suppressClickUntil = 0;
+          target.click();
+        } else {
+          // Hold empty time: show the whole chronology; hold again to return.
+          toggleOverview();
+        }
+        this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+      }, TOUCH_LONG_PRESS_MS);
+    };
+
     const beginPinch = (): boolean => {
       const geometry = pinchGeometry();
       if (!geometry) return false;
       this.cancelWheelGesture();
       this.cancelInertia();
       this.beginInteraction();
+      cancelLongPress();
       this.touchTap = null;
       this.lastTouchTap = null;
       this.pointerDrag = null;
       const span = this.viewport.end - this.viewport.start;
+      this.pinchDetent = 0;
+      void motion.pulseHaptic("tick");
       this.pinch = {
         distance: geometry.distance,
         viewport: { ...this.viewport },
@@ -986,6 +1052,7 @@ export class TimelineViewController {
         this.pointerDrag || this.pinch || this.touchPointers.size || this.wheelGestureMode,
       );
 
+      cancelLongPress();
       this.touchPointers.clear();
       this.pinch = null;
       this.touchTap = null;
@@ -1063,8 +1130,16 @@ export class TimelineViewController {
           beginPinch();
           return;
         }
+        if (!interactiveTarget || timelineOccurrenceTarget) {
+          scheduleLongPress(event.pointerId, timelineOccurrenceTarget);
+        }
         if (interactiveTarget) return;
       } else if (interactiveTarget) {
+        // Cards stay clickable, but a press that moves past the tap tolerance
+        // pans the chronology, so dragging works wherever it starts.
+        this.mousePress = timelineInteractionTarget
+          ? { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY }
+          : null;
         return;
       }
 
@@ -1089,6 +1164,19 @@ export class TimelineViewController {
     });
 
     this.surface.addEventListener("pointermove", (event) => {
+      const press = this.mousePress;
+      if (press?.pointerId === event.pointerId && !this.pointerDrag) {
+        if ((event.buttons & 1) !== 1) {
+          this.mousePress = null;
+        } else if (
+          Math.hypot(event.clientX - press.startX, event.clientY - press.startY) >
+          TOUCH_TAP_MOVE_TOLERANCE_PX
+        ) {
+          this.mousePress = null;
+          this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+          beginSurfaceDrag(event.pointerId, { x: press.startX, y: press.startY });
+        }
+      }
       if (event.pointerType === "touch" && this.touchPointers.has(event.pointerId)) {
         this.touchPointers.set(event.pointerId, {
           pointerId: event.pointerId,
@@ -1104,6 +1192,8 @@ export class TimelineViewController {
             const tap = this.touchTap;
             tap.cancelled = true;
             this.lastTouchTap = null;
+            cancelLongPress();
+            if (!this.pinch) void motion.pulseHaptic("drag");
             if (tap.interactive && !this.pointerDrag && !this.pinch) {
               // A finger may start on a large occurrence target and still mean
               // to move the chronology. Promote the pending tap to a camera
@@ -1127,6 +1217,12 @@ export class TimelineViewController {
           this.pinch.viewport.end - this.pinch.viewport.start,
         );
         const nextSpan = Math.max(MIN_SPAN_MS, originalSpan * factor);
+        // A light detent each time the zoom doubles or halves.
+        const detent = Math.trunc(Math.log2(nextSpan / originalSpan));
+        if (detent !== this.pinchDetent) {
+          this.pinchDetent = detent;
+          void motion.pulseHaptic("tick");
+        }
         const start = this.pinch.anchorTime - nextSpan * geometry.ratio;
         this.viewport = { start, end: start + nextSpan };
         this.interactionVelocity = 0;
@@ -1157,6 +1253,8 @@ export class TimelineViewController {
     });
 
     const finishPointer = (event: PointerEvent): void => {
+      if (this.mousePress?.pointerId === event.pointerId) this.mousePress = null;
+      if (this.touchTap?.pointerId === event.pointerId) cancelLongPress();
       const wasPinching = Boolean(this.pinch);
       const tap =
         event.pointerType === "touch" && this.touchTap?.pointerId === event.pointerId
@@ -2785,6 +2883,11 @@ export class TimelineViewController {
       occurrences,
       pixelLength: usable,
       maxLanes,
+      // Horizontal cards hang to one side of their anchor, so pack them by
+      // that real extent rather than as if they were centred on it.
+      ...(this.orientation === "horizontal"
+        ? { cardAnchorInsetPx: HORIZONTAL_CARD_ANCHOR_INSET_PX }
+        : {}),
       clusterThresholds: {
         enterPx: CLUSTER_ENTER_PX,
         exitPx: CLUSTER_EXIT_PX,
@@ -2885,8 +2988,13 @@ export class TimelineViewController {
         inlineSize: placement.inlineSize,
       })),
       {
-        maxLanes,
+        // A compact rail caps cards at two lanes; a cluster that fits nowhere
+        // may still take the third rather than cover a card.
+        maxLanes: Math.max(maxLanes, Math.min(MAX_COMMITTED_LANES, maxLanes + 1)),
         laneGapPx: TIMELINE_CARD_LANE_GAP_PX,
+        ...(this.orientation === "horizontal"
+          ? { pixelLength: usable, cardAnchorInsetPx: HORIZONTAL_CARD_ANCHOR_INSET_PX }
+          : {}),
       },
     );
 

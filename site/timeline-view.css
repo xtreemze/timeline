@@ -4760,6 +4760,23 @@ luum-occurrence-deck {
   pointer-events: none;
 }
 
+/* Cards for events outside the visible window are kept for smooth panning but
+   not shown: they hang into view from beyond the edge and are not packed with
+   the visible cards, so they would cover them. They fade in as they enter. */
+.timeline-retained-scene .timeline-event .timeline-event-terminal {
+  transition: opacity 140ms ease-out;
+}
+
+.timeline-retained-scene .timeline-event.is-buffered .timeline-event-terminal {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-retained-scene .timeline-event .timeline-event-terminal {
+    transition: none;
+  }
+}
+
 #app-shell .timeline-event-terminal,
 #app-shell .timeline-cluster-terminal,
 #app-shell .timeline-range-segment {
