@@ -46,7 +46,7 @@ jobs:
       - name: Generate migration candidate
         run: |
           pnpm dlx --package=vite-plus@1.9.0 vp migrate --no-interactive --no-agent --no-editor --no-hooks
-          pnpm install
+          pnpm install --prefer-frozen-lockfile
           pnpm install --frozen-lockfile
       - name: Export candidate for review
         if: always()
@@ -63,22 +63,32 @@ jobs:
         with:
           name: vite-plus-migration-candidate
           path: ${{ runner.temp }}/migration-candidate
-          retention-days: 7
+          retention-days: 30
       - name: Preserve contributor and quality contracts
         run: |
           git diff --exit-code HEAD -- AGENTS.md biome.json biome.strict.json tests/quality-tooling-policy.test.mjs tests/tdd-policy.test.mjs scripts/lint-architecture.mjs scripts/check-quality-changed.mjs scripts/check-test-accompaniment.mjs
       - name: Validate migrated toolchain
+        run: pnpm exec vp --version
+      - name: Migrated quality
+        if: always()
+        run: pnpm check
+      - name: Migrated types
+        if: always()
+        run: pnpm types:migrated
+      - name: Migrated unit suite
+        if: always()
+        run: pnpm test
+      - name: Migrated builds and embeds
+        if: always()
         run: |
-          pnpm exec vp --version
-          pnpm check
-          pnpm types:migrated
-          pnpm test
           pnpm build
           pnpm build:project-site
           pnpm test:embed-release
       - name: Install browser
+        if: always()
         run: pnpm exec playwright install --with-deps chromium
       - name: Certify browser and reusable components
+        if: always()
         run: |
           pnpm test:reusable-components-browser
           pnpm test:contextual-authoring-browser
