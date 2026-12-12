@@ -1318,6 +1318,11 @@ export class TimelineViewController {
     this.surface.addEventListener("pointerup", finishPointer);
     this.surface.addEventListener("pointercancel", finishPointer);
     this.surface.addEventListener("lostpointercapture", (event) => {
+      // A touch that starts on a card is implicitly captured by that card.
+      // When the press becomes a drag the surface takes the capture, and the
+      // card's own lostpointercapture bubbles here: that hand-over must not
+      // abort the drag it just started.
+      if (event.target !== this.surface) return;
       if (
         this.pointerDrag?.pointerId === event.pointerId ||
         this.touchPointers.has(event.pointerId)

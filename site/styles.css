@@ -4404,11 +4404,11 @@ body {
   max-height: calc(100dvh - 120px);
   display: flex;
   flex-direction: column;
-  background: var(--surface, #fffdf8);
-  color: var(--ink, #1f2937);
-  border: 1px solid var(--line, rgba(15, 23, 42, 0.14));
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
   border-radius: 14px;
-  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--shadow);
   overflow: hidden;
 }
 
@@ -4443,7 +4443,7 @@ body {
 
 .occurrence-reader-icon:hover,
 .occurrence-reader-icon:focus-visible {
-  background: rgba(15, 23, 42, 0.07);
+  background: var(--panel);
 }
 
 .occurrence-reader-icon:disabled {
@@ -4476,13 +4476,15 @@ body {
 .occurrence-reader-chip {
   padding: 2px 10px;
   border-radius: 999px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--line);
   font-size: 0.78rem;
 }
 
 .occurrence-reader-chip.is-category {
   border-color: var(--chip-color, #64748b);
-  color: var(--chip-color, #64748b);
+  /* A category colour is chosen for fills; blend it toward the text colour so
+     the label keeps contrast on both the light and the dark panel. */
+  color: color-mix(in srgb, var(--chip-color, #64748b) 55%, var(--ink));
   font-weight: 600;
 }
 
@@ -4516,7 +4518,7 @@ body {
   display: block;
   width: 100%;
   padding: 0;
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: #fff;
   cursor: zoom-in;
@@ -4557,7 +4559,7 @@ body {
   align-items: center;
   gap: 4px;
   padding: 6px 10px;
-  border-top: 1px solid rgba(15, 23, 42, 0.1);
+  border-top: 1px solid var(--line);
 }
 
 .occurrence-reader-position {
@@ -4602,10 +4604,10 @@ body {
   flex: none;
   min-height: 36px;
   padding: 4px 12px;
-  border: 1px solid rgba(15, 23, 42, 0.16);
+  border: 1px solid var(--line);
   border-radius: 999px;
-  background: var(--surface, #fffdf8);
-  color: inherit;
+  background: var(--paper);
+  color: var(--ink);
   font: inherit;
   font-size: 0.8rem;
   cursor: pointer;
@@ -4681,10 +4683,11 @@ body {
   gap: 10px;
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid rgba(15, 23, 42, 0.14);
+  border: 1px solid var(--line);
   border-radius: 12px;
-  background: var(--surface, #fffdf8);
-  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.14);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
   font-size: 0.85rem;
   line-height: 1.45;
 }
@@ -4697,7 +4700,7 @@ body {
   flex: none;
   min-height: 36px;
   padding: 0 12px;
-  border: 1px solid rgba(15, 23, 42, 0.18);
+  border: 1px solid var(--line-strong);
   border-radius: 999px;
   background: transparent;
   color: inherit;
