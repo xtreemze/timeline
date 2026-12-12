@@ -6,6 +6,10 @@ packages:
 # good bundler until a deterministic code-splitting fix is validated.
 overrides:
   rolldown: 1.2.10
+  vite@*: "catalog:"
 
 allowBuilds:
   core-js: false
+catalog:
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0

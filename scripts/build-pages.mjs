@@ -4,8 +4,8 @@ import { cp, mkdir } from "node:fs/promises";
 const run = (command, args) =>
   execFileSync(command, args, { stdio: "inherit", env: process.env });
 
-run("pnpm", ["exec", "vite", "build"]);
-run("pnpm", ["exec", "vite", "build", "--config", "vite.project-site.config.ts"]);
+run("pnpm", ["exec", "vp", "build"]);
+run("pnpm", ["exec", "vp", "build", "--config", "vite.project-site.config.ts"]);
 
 await mkdir("dist/project-site", { recursive: true });
 await cp(

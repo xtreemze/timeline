@@ -130,3 +130,9 @@ test("workspace redirect keeps canonical URL build-safe", async () => {
   );
   assert.doesNotMatch(workspace, /<link rel="canonical" href="\.\/lum\/">/);
 });
+
+test("Pages builds use the installed Vite+ CLI for both production entrypoints", async () => {
+  const script = await readFile(new URL("../scripts/build-pages.mjs", import.meta.url), "utf8");
+  assert.match(script, /\["exec", "vp", "build"\]/);
+  assert.match(script, /\["exec", "vp", "build", "--config", "vite.project-site.config.ts"\]/);
+});
