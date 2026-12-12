@@ -91,6 +91,7 @@ import {
 // Import ESM modules
 import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
+import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -783,6 +784,7 @@ try {
 } catch (error) {
   console.error("Failed to initialize TemporalGraphView:", error);
 }
+let surfaceHistory: SurfaceHistoryController | null = null;
 const applicationSelection = createApplicationSelectionController();
 applicationSelection.subscribe((change) => {
   const { selection } = change;
@@ -1839,6 +1841,7 @@ function syncApplicationSurfaces() {
   syncContextualPresentationPanels();
   syncTimelineContextControls();
   schedulePresentationGeometryRefresh({ recenterGraph: true });
+  surfaceHistory?.sync();
 }
 
 function closeLargeUtilitySurfaces(except = "") {
@@ -5864,6 +5867,27 @@ els.relatedFit.addEventListener("click", () => {
   }
 });
 
+surfaceHistory = createSurfaceHistory({
+  history: window.history,
+  isAnySurfaceOpen: () =>
+    !ui.importReviewOpen &&
+    Boolean(
+      ui.browserOpen ||
+        ui.editorOpen ||
+        ui.investigationOpen ||
+        els.occurrenceComposer.active ||
+        timelineView?.hasFocusedItem?.(),
+    ),
+  closeTopSurface: () => {
+    if (ui.browserOpen) setBrowserSurfaceOpen(false);
+    else if (ui.editorOpen) setEditorSurfaceOpen(false);
+    else if (ui.investigationOpen) setInvestigationSurfaceOpen(false);
+    else if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
+    else if (timelineView?.hasFocusedItem?.()) timelineView.closeFocus();
+  },
+});
+window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
+
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if (ui.importReviewOpen) {
@@ -6738,6 +6762,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
     closeProjectMenu();
   }
   els.appShell.classList.toggle("is-event-focused", focused && !cardFocused);
+  surfaceHistory?.sync();
   els.appShell.classList.toggle("is-event-card-focused", cardFocused);
   temporalGraphView?.setFocus(focused ? event.detail?.id : null);
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
@@ -6757,10 +6782,11 @@ els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) =
       }>
     ).detail ?? {};
   if (!id) return;
-  applicationSelection.select(
-    selectionForTimelineFocus(id, state.relationships, relationshipId),
-    "timeline",
-  );
+  const selection = selectionForTimelineFocus(id, state.relationships, relationshipId);
+  applicationSelection.select(selection, "timeline");
+  // A tap on an occurrence with no single editable fact (unary or multi-fact)
+  // stays a read-only inspection; never fall through to a blank "New occurrence".
+  if (selection?.kind !== "relationship") return;
   setOccurrenceComposerOpen(true);
   if (field) els.occurrenceComposer.focusSection(field);
 });
