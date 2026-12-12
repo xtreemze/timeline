@@ -444,7 +444,7 @@ jobs:
         run: pnpm test:reusable-components-browser
       - name: Certify light and dark mode
         if: always()
-        run: pnpm exec playwright test --config=playwright.config.ts tests/browser/dark-mode.spec.ts --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape"
+        run: pnpm exec playwright test --config=playwright.config.ts tests/browser/dark-mode.spec.ts tests/browser/reading-mode.spec.ts --grep "color scheme|dark fallbacks" --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape"
 
   interaction-browser:
     continue-on-error: true

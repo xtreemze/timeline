@@ -16,3 +16,10 @@ test("standalone composer fallback colors honor light and dark schemes", async (
   assert.match(source, /var\(--ink, light-dark\(#191714, #f1ede7\)\)/);
   assert.match(source, /var\(--paper, light-dark\(#fff, #171716\)\)/);
 });
+
+test("reading mode surfaces and controls use workspace theme tokens", async () => {
+  const css = await readFile(new URL("../site/styles.css", import.meta.url), "utf8");
+  assert.match(css, /\.occurrence-reader\s*\{[^}]*background:\s*var\(--paper\)/);
+  assert.match(css, /\.story-strip-chip\s*\{[^}]*background:\s*var\(--paper\)/);
+  assert.match(css, /\.occurrence-reader-media-toggle\s*\{[^}]*background:\s*var\(--panel\)/);
+});
