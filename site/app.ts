@@ -92,6 +92,8 @@ import {
 import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
+import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
+import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -460,6 +462,16 @@ const els = {
   controlPanel: requiredElement<HTMLElement>("#control-panel"),
   controlPanelClose: requiredElement<HTMLButtonElement>("#control-panel-close"),
   editorToggle: requiredElement<HTMLButtonElement>("#editor-toggle"),
+  occurrenceReader: requiredElement<HTMLElement>("#occurrence-reader"),
+  occurrenceReaderTitle: requiredElement<HTMLElement>("#occurrence-reader-title"),
+  occurrenceReaderBody: requiredElement<HTMLElement>("#occurrence-reader-body"),
+  occurrenceReaderClose: requiredElement<HTMLButtonElement>("#occurrence-reader-close"),
+  occurrenceReaderPrev: requiredElement<HTMLButtonElement>("#occurrence-reader-prev"),
+  occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
+  occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
+  occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  editingModeToggle: requiredElement<HTMLButtonElement>("#editing-mode-toggle"),
+  storyStrip: requiredElement<HTMLElement>("#story-strip"),
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
   panelOpeners: requiredElements<HTMLElement>("[data-open-panel]"),
   semanticIconTargets: requiredElements<HTMLElement>("[data-semantic-icon]"),
@@ -785,13 +797,15 @@ try {
   console.error("Failed to initialize TemporalGraphView:", error);
 }
 let surfaceHistory: SurfaceHistoryController | null = null;
+// Projects open for reading; editing tools appear once the reader asks.
+let readingMode = readingModeEnabled(safeLocalStorage());
 const applicationSelection = createApplicationSelectionController();
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
   timelineView?.setSelection(selection);
   syncOccurrenceComposerSelection(selection);
-  if (shouldOpenComposerForSelection(change)) {
+  if (!readingMode && shouldOpenComposerForSelection(change)) {
     requestAnimationFrame(() => {
       if (applicationSelection.current === selection) setOccurrenceComposerOpen(true);
     });
@@ -2768,8 +2782,25 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
   els.list.replaceChildren(...groups);
 }
 
+function renderStoryStrip(): void {
+  const stories = state.stories.filter((story) => story.itemIds.length > 0);
+  els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
+  els.storyStrip.replaceChildren(
+    ...stories.map((story) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "story-strip-chip";
+      button.textContent = story.title;
+      button.title = story.description || story.title;
+      button.addEventListener("click", () => focusStory(story.id));
+      return button;
+    }),
+  );
+}
+
 function renderTimeline() {
   renderBrowserStories();
+  renderStoryStrip();
   const activeStory = getStory(ui.activeStoryId);
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
@@ -5876,10 +5907,12 @@ surfaceHistory = createSurfaceHistory({
         ui.editorOpen ||
         ui.investigationOpen ||
         els.occurrenceComposer.active ||
+        !els.occurrenceReader.hidden ||
         timelineView?.hasFocusedItem?.(),
     ),
   closeTopSurface: () => {
-    if (ui.browserOpen) setBrowserSurfaceOpen(false);
+    if (!els.occurrenceReader.hidden) closeOccurrenceReader();
+    else if (ui.browserOpen) setBrowserSurfaceOpen(false);
     else if (ui.editorOpen) setEditorSurfaceOpen(false);
     else if (ui.investigationOpen) setInvestigationSurfaceOpen(false);
     else if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
@@ -5890,6 +5923,11 @@ window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
 
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  if (!els.occurrenceReader.hidden) {
+    event.preventDefault();
+    closeOccurrenceReader();
+    return;
+  }
   if (ui.importReviewOpen) {
     event.preventDefault();
     pendingProjectImportReview = null;
@@ -6754,7 +6792,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
     requestAnimationFrame(() => timelineView?.closeFocus());
     return;
   }
-  if (focusSelection?.kind === "relationship" && ui.mode !== "edit") {
+  if (focusSelection?.kind === "relationship" && ui.mode !== "edit" && !readingMode) {
     setOccurrenceComposerOpen(true);
   }
   if (focused) {
@@ -6772,6 +6810,104 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   schedulePresentationGeometryRefresh({ recenterGraph: !cardFocused });
 });
 
+let readerItemId: string | null = null;
+
+function safeLocalStorage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function applyReadingMode(): void {
+  els.appShell.dataset.reading = String(readingMode);
+  const label = readingMode ? "Turn editing on" : "Turn editing off";
+  els.editingModeToggle.setAttribute("aria-label", label);
+  els.editingModeToggle.title = label;
+  const text = els.editingModeToggle.querySelector("span");
+  if (text) text.textContent = label;
+  const hint = els.editingModeToggle.querySelector("small");
+  if (hint) {
+    hint.textContent = readingMode
+      ? "Show the tools to add and change events"
+      : "Hide the editing tools and just read";
+  }
+  if (readingMode) {
+    if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
+    if (ui.editorOpen) setEditorSurfaceOpen(false);
+  }
+}
+
+function setReadingMode(next: boolean): void {
+  readingMode = next;
+  setEditingEnabled(safeLocalStorage(), !next);
+  applyReadingMode();
+}
+
+function readerSequence(): TimelineItemRecord[] {
+  return getVisibleItems();
+}
+
+function openOccurrenceReader(id: string): void {
+  const item = getItem(id);
+  if (!item) return;
+  readerItemId = id;
+  const model = occurrenceReaderModel(
+    { ...item, placeId: placeForItem(item.id)?.id ?? null } as never,
+    state as never,
+  );
+  els.occurrenceReaderTitle.textContent = model.title;
+  renderOccurrenceReader(els.occurrenceReaderBody, model);
+  els.occurrenceReaderBody.scrollTop = 0;
+  const sequence = readerSequence();
+  const index = sequence.findIndex((candidate) => candidate.id === id);
+  els.occurrenceReaderPrev.disabled = index <= 0;
+  els.occurrenceReaderNext.disabled = index < 0 || index >= sequence.length - 1;
+  els.occurrenceReaderPosition.textContent = index >= 0 ? `${index + 1} of ${sequence.length}` : "";
+  els.occurrenceReader.hidden = false;
+  surfaceHistory?.sync();
+}
+
+function closeOccurrenceReader(): void {
+  if (els.occurrenceReader.hidden) return;
+  els.occurrenceReader.hidden = true;
+  readerItemId = null;
+  surfaceHistory?.sync();
+}
+
+function stepOccurrenceReader(delta: number): void {
+  const sequence = readerSequence();
+  const index = sequence.findIndex((candidate) => candidate.id === readerItemId);
+  const next = sequence[index + delta];
+  if (!next) return;
+  timelineView?.focusItem?.(next.id, { direction: delta < 0 ? -1 : 1 });
+  openOccurrenceReader(next.id);
+}
+
+els.occurrenceReaderClose.addEventListener("click", () => closeOccurrenceReader());
+els.occurrenceReaderPrev.addEventListener("click", () => stepOccurrenceReader(-1));
+els.occurrenceReaderNext.addEventListener("click", () => stepOccurrenceReader(1));
+els.occurrenceReaderBody.addEventListener("click", (event) => {
+  const toggle = (event.target as Element | null)?.closest?.(".occurrence-reader-media-toggle");
+  if (!toggle) return;
+  const figure = toggle.closest("figure");
+  const expanded = figure?.classList.toggle("is-expanded") ?? false;
+  toggle.setAttribute("aria-pressed", String(expanded));
+});
+els.occurrenceReaderEdit.addEventListener("click", () => {
+  const id = readerItemId;
+  closeOccurrenceReader();
+  setReadingMode(false);
+  if (!id) return;
+  const selection = selectionForTimelineFocus(id, state.relationships);
+  applicationSelection.select(selection, "timeline");
+  if (selection?.kind === "relationship") setOccurrenceComposerOpen(true);
+  else setEditorSurfaceOpen(true);
+});
+els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMode));
+applyReadingMode();
+
 els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) => {
   const { id, relationshipId, field } =
     (
@@ -6784,6 +6920,10 @@ els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) =
   if (!id) return;
   const selection = selectionForTimelineFocus(id, state.relationships, relationshipId);
   applicationSelection.select(selection, "timeline");
+  if (readingMode) {
+    openOccurrenceReader(id);
+    return;
+  }
   // A tap on an occurrence with no single editable fact (unary or multi-fact)
   // stays a read-only inspection; never fall through to a blank "New occurrence".
   if (selection?.kind !== "relationship") return;
