@@ -9,6 +9,7 @@ import {
   type LegacyExampleSample,
 } from "../src/application/example-story-compiler.ts";
 import {
+  LUM_PROJECT_INTERCHANGE_FORMAT,
   serializeProjectInterchange,
   validateProjectInterchange,
 } from "../src/application/project-interchange.ts";
@@ -989,6 +990,267 @@ export function toLumInterchange(
   });
 }
 
+export interface LumProjectOpenResult {
+  readonly timeline: Record<string, unknown>;
+  readonly warnings: readonly string[];
+}
+
+/** True when the input is a canonical `lum-project` envelope rather than a workspace timeline. */
+export function isLumProjectInterchange(input: unknown): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const envelope = input as Record<string, unknown>;
+  return (
+    envelope.format === LUM_PROJECT_INTERCHANGE_FORMAT &&
+    !!envelope.project &&
+    typeof envelope.project === "object"
+  );
+}
+
+/** Derived workspace item ID for a timed relationship listed as a story member. */
+export function relationshipItemId(relationshipIdValue: string): string {
+  return `${relationshipIdValue}-occurrence`;
+}
+
+function temporalValue(extent: unknown, edge: "start" | "end"): string | null {
+  const point = record(record(extent)[edge]);
+  return typeof point.value === "string" && point.value.trim() ? point.value.trim() : null;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    : [];
+}
+
+/**
+ * Opens a canonical Lūm project envelope as a workspace timeline.
+ *
+ * Every story member becomes a timeline item: canonical occurrences map directly, and a timed
+ * relationship that a story lists as a member becomes an item whose relationship context points
+ * back at it. The envelope is validated first, so an invalid file fails closed instead of
+ * replacing the workspace with an empty timeline.
+ */
+export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
+  if (!isLumProjectInterchange(input)) {
+    throw new Error("Expected a canonical Lūm project envelope (format \"lum-project\").");
+  }
+  const validation = validateProjectInterchange(
+    typeof input === "string" ? input : JSON.stringify(input),
+  );
+  if (!validation.valid) {
+    throw new Error(
+      `This Lūm project file is invalid and was not opened: ${validation.diagnostics
+        .slice(0, 5)
+        .map((finding) => `${finding.path || "/"}: ${finding.message}`)
+        .join(" ")}`,
+    );
+  }
+  const snapshot = validation.snapshot;
+  const project = snapshot.project as unknown as Record<string, unknown>;
+  const warnings: string[] = [];
+  const entities = (project.entities as Record<string, unknown>[] | undefined) ?? [];
+  const relationships = (project.relationships as Record<string, unknown>[] | undefined) ?? [];
+  const occurrences = (project.occurrences as Record<string, unknown>[] | undefined) ?? [];
+  const sources = (project.sources as Record<string, unknown>[] | undefined) ?? [];
+  const categories = (project.categories as Record<string, unknown>[] | undefined) ?? [];
+  const places = (project.places as Record<string, unknown>[] | undefined) ?? [];
+  const stories = (project.stories as Record<string, unknown>[] | undefined) ?? [];
+  const entityNames = new Map(entities.map((entity) => [String(entity.id), String(entity.name)]));
+
+  const items: Record<string, unknown>[] = [];
+  const itemIds = new Set<string>();
+  const relationshipItemIds = new Map<string, string[]>();
+  const linkRelationship = (relationshipIdValue: string, itemIdValue: string) => {
+    const linked = relationshipItemIds.get(relationshipIdValue) ?? [];
+    if (!linked.includes(itemIdValue)) linked.push(itemIdValue);
+    relationshipItemIds.set(relationshipIdValue, linked);
+  };
+
+  const pushItem = (
+    id: string,
+    title: string,
+    time: unknown,
+    attributes: Record<string, unknown>,
+    evidenceIds: string[],
+    confidence: unknown,
+    origin: "occurrence" | "relationship",
+  ) => {
+    const start = temporalValue(time, "start");
+    if (!start) {
+      warnings.push(`${origin} ${id} has no locatable start and is not shown on the timeline.`);
+      return;
+    }
+    const end = temporalValue(time, "end");
+    const kind = record(time).type === "interval" && end ? "range" : "event";
+    items.push({
+      id,
+      kind,
+      start,
+      end: kind === "range" ? end : null,
+      time: structuredClone(time),
+      title,
+      description: typeof attributes.description === "string" ? attributes.description : "",
+      ...(typeof attributes.categoryId === "string" ? { categoryId: attributes.categoryId } : {}),
+      ...(Array.isArray(attributes.categoryIds)
+        ? { categoryIds: stringList(attributes.categoryIds) }
+        : {}),
+      ...(Array.isArray(attributes.tags) ? { tags: structuredClone(attributes.tags) } : {}),
+      ...(Array.isArray(attributes.media) ? { media: structuredClone(attributes.media) } : {}),
+      evidenceIds,
+      confidence: typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null,
+      extensions: { lumProject: { origin } },
+    });
+    itemIds.add(id);
+  };
+
+  for (const occurrence of occurrences) {
+    const id = String(occurrence.id);
+    const attributes = record(occurrence.attributes);
+    pushItem(
+      id,
+      typeof occurrence.title === "string" && occurrence.title.trim() ? occurrence.title : id,
+      occurrence.time,
+      attributes,
+      stringList(occurrence.sourceIds),
+      occurrence.confidence,
+      "occurrence",
+    );
+    for (const relationshipIdValue of stringList(occurrence.relationshipIds)) {
+      linkRelationship(relationshipIdValue, id);
+    }
+  }
+
+  const storyMemberIds = new Set(stories.flatMap((story) => stringList(story.occurrenceIds)));
+  for (const relationship of relationships) {
+    const id = String(relationship.id);
+    for (const itemIdValue of stringList(relationship.itemIds)) linkRelationship(id, itemIdValue);
+    if (!storyMemberIds.has(id) || !relationship.time) continue;
+    // Workspace IDs are unique across items and relationships, so the timed relationship's
+    // timeline position gets its own derived item ID that points back at the relationship.
+    const itemId = relationshipItemId(id);
+    if (itemIds.has(itemId)) continue;
+    const subject = entityNames.get(String(relationship.subjectId)) ?? String(relationship.subjectId);
+    const object = entityNames.get(String(relationship.objectId)) ?? String(relationship.objectId);
+    pushItem(
+      itemId,
+      `${subject} ${String(relationship.predicate)} ${object}`,
+      relationship.time,
+      record(relationship.attributes),
+      stringList(relationship.sourceIds),
+      relationship.confidence,
+      "relationship",
+    );
+    linkRelationship(id, itemId);
+  }
+
+  const timelineRelationships = relationships.map((relationship) => {
+    const id = String(relationship.id);
+    const { itemIds: _ignored, ...rest } = relationship;
+    return {
+      ...structuredClone(rest),
+      itemIds: (relationshipItemIds.get(id) ?? []).filter((itemIdValue) => itemIds.has(itemIdValue)),
+    };
+  });
+
+  const timelineStories = stories.map((story) => {
+    const members = stringList(story.occurrenceIds).map((member) =>
+      itemIds.has(member) ? member : relationshipItemId(member),
+    );
+    const missing = members.filter((member) => !itemIds.has(member));
+    if (missing.length) {
+      warnings.push(
+        `Story ${String(story.id)} lists members without a timeline position: ${missing.join(", ")}.`,
+      );
+    }
+    return {
+      id: String(story.id),
+      title: String(story.title ?? story.id),
+      description: typeof story.description === "string" ? story.description : "",
+      itemIds: members.filter((member) => itemIds.has(member)),
+      placeIds: stringList(story.placeIds),
+      ...(Object.keys(record(story.attributes)).length
+        ? { extensions: structuredClone(record(story.attributes)) }
+        : {}),
+    };
+  });
+
+  const evidence = sources.map((source) => ({
+    id: String(source.id),
+    type: typeof source.kind === "string" ? source.kind : "document",
+    title: String(source.title ?? source.id),
+    ...(typeof source.sourceName === "string" ? { sourceName: source.sourceName } : {}),
+    ...(typeof source.url === "string" ? { url: source.url } : {}),
+    ...(typeof source.publishedAt === "string" ? { publishedAt: source.publishedAt } : {}),
+    note: typeof source.note === "string" ? source.note : "",
+    file: null,
+  }));
+
+  // The workspace graph only holds entities that take part in a relationship. Entities that
+  // appear only as occurrence participants are listed in the project extension instead of
+  // being dropped silently, and the caller surfaces the warning.
+  const connected = new Set(
+    relationships.flatMap((relationship) => [
+      String(relationship.subjectId),
+      String(relationship.objectId),
+    ]),
+  );
+  const participantOnlyEntities = entities
+    .filter((entity) => !connected.has(String(entity.id)))
+    .map((entity) => ({
+      id: String(entity.id),
+      name: String(entity.name ?? entity.id),
+      occurrenceIds: occurrences
+        .filter((occurrence) =>
+          (Array.isArray(occurrence.participantContexts) ? occurrence.participantContexts : []).some(
+            (context) => String(record(context).entityId) === String(entity.id),
+          ),
+        )
+        .map((occurrence) => String(occurrence.id)),
+    }));
+  for (const entity of participantOnlyEntities) {
+    warnings.push(
+      `Entity ${entity.id} (${entity.name}) has no relationship, so it is listed as a participant only and not drawn in the graph.`,
+    );
+  }
+
+  const firstStory = stories[0];
+  const title =
+    stories.length === 1 && firstStory && typeof firstStory.title === "string"
+      ? firstStory.title
+      : String(snapshot.projectKey);
+
+  return Object.freeze({
+    timeline: {
+      title,
+      categories: categories.map((category) => ({
+        id: String(category.id),
+        name: String(category.name ?? category.id),
+        ...(typeof category.color === "string" ? { color: category.color } : {}),
+      })),
+      items,
+      stories: timelineStories,
+      entities: structuredClone(entities.filter((entity) => connected.has(String(entity.id)))),
+      places: structuredClone(places),
+      relationships: timelineRelationships,
+      evidence,
+      extensions: {
+        lumProject: {
+          projectKey: snapshot.projectKey,
+          revision: snapshot.revision,
+          ...(participantOnlyEntities.length ? { participantOnlyEntities } : {}),
+        },
+      },
+    },
+    warnings: Object.freeze(warnings),
+  });
+}
+
 // Export public API as frozen object for backward compatibility
 const TimelineInterchangeAdapterObj = {
   FORMAT,
@@ -998,6 +1260,8 @@ const TimelineInterchangeAdapterObj = {
   isLikelyInterchange,
   toLumInterchange,
   timelineToLumInterchange,
+  isLumProjectInterchange,
+  lumInterchangeToTimeline,
 } as const;
 
 export const TimelineInterchangeAdapter = Object.freeze(TimelineInterchangeAdapterObj);
