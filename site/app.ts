@@ -694,6 +694,7 @@ const els = {
 
   search: requiredElement<HTMLInputElement>("#timeline-search"),
   categoryFilter: requiredElement<HTMLSelectElement>("#category-filter"),
+  tagFilter: requiredElement<HTMLSelectElement>("#tag-filter"),
   clearFilters: requiredElement<HTMLButtonElement>("#clear-filters"),
   timelineViewRoot: requiredElement<HTMLElement>("#timeline-view"),
   autoToggle: requiredElement<HTMLButtonElement>("#timeline-auto-toggle"),
@@ -739,6 +740,7 @@ const ui = {
   activePanel: "items",
   search: "",
   categoryFilter: "all",
+  tagFilter: "all",
   activeStoryId: null,
   storyCursor: 0,
   mode: "view",
@@ -1741,6 +1743,9 @@ function getVisibleItems() {
   if (ui.categoryFilter !== "all") {
     items = items.filter((item) => item.categoryId === ui.categoryFilter);
   }
+  if (ui.tagFilter !== "all") {
+    items = items.filter((item) => (item.tags || []).some((tag) => tag.label === ui.tagFilter));
+  }
   if (ui.search.trim()) {
     const needle = ui.search.trim().toLocaleLowerCase();
     items = items.filter((item) => {
@@ -2622,6 +2627,27 @@ function renderCategoryOptions() {
   const itemSelected = els.itemCategory.value || state.categories[0]?.id || "";
   fillCategorySelect(els.itemCategory, false, itemSelected);
   fillCategorySelect(els.categoryFilter, true, ui.categoryFilter);
+  fillTagFilter();
+}
+
+/** Lists every tag label used in the project, so a chronology can be narrowed by source basis. */
+function fillTagFilter(): void {
+  const labels = [
+    ...new Set(state.items.flatMap((item) => (item.tags || []).map((tag) => tag.label))),
+  ].sort((a, b) => a.localeCompare(b));
+  const all = document.createElement("option");
+  all.value = "all";
+  all.textContent = "All tags";
+  const options = labels.map((label) => {
+    const option = document.createElement("option");
+    option.value = label;
+    option.textContent = label;
+    return option;
+  });
+  els.tagFilter.replaceChildren(all, ...options);
+  if (!labels.includes(ui.tagFilter)) ui.tagFilter = "all";
+  els.tagFilter.value = ui.tagFilter;
+  els.tagFilter.hidden = labels.length === 0;
 }
 
 function fillItemStoryContext(selectedStoryId = "") {
@@ -4539,8 +4565,10 @@ function focusStory(id) {
   ui.storyCursor = 0;
   ui.search = "";
   ui.categoryFilter = "all";
+  ui.tagFilter = "all";
   els.search.value = "";
   els.categoryFilter.value = "all";
+  els.tagFilter.value = "all";
   closeLargeUtilitySurfaces();
   syncApplicationSurfaces();
   renderTimeline();
@@ -6642,11 +6670,18 @@ els.categoryFilter.addEventListener("change", () => {
   renderTimeline();
 });
 
+els.tagFilter.addEventListener("change", () => {
+  ui.tagFilter = els.tagFilter.value;
+  renderTimeline();
+});
+
 els.clearFilters.addEventListener("click", () => {
   ui.search = "";
   ui.categoryFilter = "all";
+  ui.tagFilter = "all";
   els.search.value = "";
   els.categoryFilter.value = "all";
+  els.tagFilter.value = "all";
   renderTimeline();
 });
 
@@ -7068,6 +7103,7 @@ els.loadSample.addEventListener("click", () => {
   collapseAllCategories();
   ui.search = "";
   ui.categoryFilter = "all";
+  ui.tagFilter = "all";
   ui.activeStoryId = null;
   ui.storyCursor = 0;
   els.search.value = "";
@@ -7179,6 +7215,7 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   collapseAllCategories();
   ui.search = "";
   ui.categoryFilter = "all";
+  ui.tagFilter = "all";
   ui.activeStoryId = null;
   ui.storyCursor = 0;
   els.search.value = "";
@@ -7672,6 +7709,7 @@ els.clear.addEventListener("click", () => {
   collapseAllCategories();
   ui.search = "";
   ui.categoryFilter = "all";
+  ui.tagFilter = "all";
   ui.activeStoryId = null;
   ui.storyCursor = 0;
   els.search.value = "";
