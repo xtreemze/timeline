@@ -82,6 +82,8 @@ export interface WorldSurface {
    */
   previewProjection?(projection: WorldProjection): void;
   applyProjectionDelta?(delta: WorldProjectionDelta): void;
+  /** Re-frames an automatic camera on a newly committed projection. */
+  refitCommittedProjection?(): void;
   /** Presentation-only local DAG routing hints; canonical topology stays in WorldProjection. */
   setRelationshipRoutes?(routes: readonly WorldRelationshipRouteHint[]): void;
   setTemporalWindow(range: WorldTemporalWindow): void;

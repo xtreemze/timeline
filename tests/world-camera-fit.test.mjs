@@ -245,3 +245,43 @@ test("globe overview faces the content and stays valid on tiny viewports", async
   const tiny = globeOverviewCamera(content, { width: 320, height: 90 }, CURRENT);
   assert.ok(tiny.zoom >= 0, `zoom ${tiny.zoom}`);
 });
+
+function placedAt(points) {
+  return createWorldProjection({
+    instances: points.map(([longitude, latitude]) =>
+      createProjectedWorldInstance({
+        id: `e-${longitude}::o`,
+        canonicalId: `e-${longitude}`,
+        occurrenceId: "o",
+        geographicAnchors: [{ placeId: `p-${longitude}`, longitude, latitude, influence: 1 }],
+        temporalWeight: 1,
+        visualWeight: 1,
+        retained: false,
+      }),
+    ),
+    edges: [],
+  });
+}
+
+test("content fit keeps every place in frame instead of zooming into the busiest", () => {
+  const r = runtime();
+  const surface = new DeckWorldSurface({ clientWidth: 1000, clientHeight: 600 }, r);
+  surface.setProjection(placedAt([[-87.2, 14.1], [18.1, 59.3]]));
+  const camera = surface.getCamera();
+  assert.ok(camera.zoom <= 3, `two places ~9,000 km apart need a continental frame, got zoom ${camera.zoom}`);
+  assert.ok(camera.longitude > -87.2 && camera.longitude < 18.1, "the frame is centred between the places");
+});
+
+test("a committed projection re-frames an automatic camera but never one the user moved", () => {
+  const r = runtime();
+  const surface = new DeckWorldSurface({ clientWidth: 1000, clientHeight: 600 }, r);
+  surface.setProjection(placed(30, 40));
+  surface.setProjection(placed(-60, -10));
+  surface.refitCommittedProjection();
+  assert.equal(surface.getCamera().longitude, -60, "an untouched automatic frame follows the new window");
+
+  surface.setCamera({ longitude: 5, latitude: 5, zoom: 4, bearing: 0, pitch: 20 });
+  surface.setProjection(placed(100, 20));
+  surface.refitCommittedProjection();
+  assert.equal(surface.getCamera().longitude, 5, "a camera the user placed stays put");
+});
