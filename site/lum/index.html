@@ -1309,6 +1309,26 @@
         </section>
       </aside>
 
+      <aside id="occurrence-reader" class="occurrence-reader" aria-label="Event details" hidden>
+        <header class="occurrence-reader-header">
+          <h2 id="occurrence-reader-title" class="occurrence-reader-title"></h2>
+          <button id="occurrence-reader-close" class="occurrence-reader-icon" type="button" data-semantic-icon="close" aria-label="Close details" title="Close details">
+            <span class="sr-only">Close details</span>
+          </button>
+        </header>
+        <div id="occurrence-reader-body" class="occurrence-reader-body"></div>
+        <footer class="occurrence-reader-footer">
+          <button id="occurrence-reader-prev" class="occurrence-reader-icon" type="button" data-semantic-icon="chevron-left" aria-label="Previous event" title="Previous event">
+            <span class="sr-only">Previous event</span>
+          </button>
+          <span id="occurrence-reader-position" class="occurrence-reader-position" aria-live="polite"></span>
+          <button id="occurrence-reader-next" class="occurrence-reader-icon" type="button" data-semantic-icon="chevron-right" aria-label="Next event" title="Next event">
+            <span class="sr-only">Next event</span>
+          </button>
+          <button id="occurrence-reader-edit" class="button ghost occurrence-reader-edit" type="button">Edit event</button>
+        </footer>
+      </aside>
+
       <section class="timeline-panel" aria-label="Timeline presentation">
 
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
@@ -1318,6 +1338,7 @@
                 <span class="sr-only">Project title</span>
                 <input id="timeline-title" type="text" maxlength="120" autocomplete="off" placeholder="Untitled project" readonly aria-readonly="true" tabindex="-1">
               </label>
+              <nav id="story-strip" class="story-strip" aria-label="Stories" hidden></nav>
               <div id="story-focus" class="story-focus story-focus-header" aria-live="polite" hidden>
                 <div class="story-focus-copy">
                   <span class="story-focus-context" aria-hidden="true">Story</span>
@@ -1352,6 +1373,12 @@
                   <p id="project-start-label" class="project-menu-label">Start</p>
                   <button id="load-sample" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="magic" aria-label="Load example" title="Load example" data-project-menu-close>
                     <span>Load example</span><small>Replace this project with the example case</small>
+                  </button>
+                </section>
+                <section class="project-menu-group" role="group" aria-labelledby="project-mode-label">
+                  <p id="project-mode-label" class="project-menu-label">Mode</p>
+                  <button id="editing-mode-toggle" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="edit" aria-label="Turn editing on" title="Turn editing on" data-project-menu-close>
+                    <span>Turn editing on</span><small>Show the tools to add and change events</small>
                   </button>
                 </section>
                 <section class="project-menu-group" role="group" aria-labelledby="project-import-label">

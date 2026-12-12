@@ -16,6 +16,17 @@ export default defineConfig({
     baseURL: "http://localhost:5173",
     trace: "on-first-retry",
     screenshot: "only-on-failure",
+    // Lūm opens projects in reading mode. Existing suites exercise authoring,
+    // so they start with editing on; reading-mode specs reset this.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: "http://localhost:5173",
+          localStorage: [{ name: "lum:editing", value: "on" }],
+        },
+      ],
+    },
   },
 
   projects: [

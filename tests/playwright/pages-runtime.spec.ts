@@ -49,6 +49,11 @@ test("built Pages shell boots application runtime on mobile", async ({ page }) =
   await expect(shell).toHaveAttribute("data-mode", "view");
   await page.keyboard.press("Escape");
 
+  // Projects open in reading mode; the edit tool appears once editing is on.
+  await expect(edit).toBeHidden();
+  await project.click();
+  await page.locator("#editing-mode-toggle").click();
+  await expect(edit).toBeVisible();
   await edit.click();
   expect(pageErrors).toEqual([]);
   await expect(shell).toHaveAttribute("data-mode", "edit");
