@@ -5428,7 +5428,7 @@ export class DeckWorldSurface implements WorldSurface {
     const width = Number(this.#container.clientWidth) || 1024;
     const height = Number(this.#container.clientHeight) || 768;
     const shortSide = Math.min(width, height);
-    return Math.max(120, Math.min(WORLD_LOCAL_GRAPH_RADIUS_PX * 2, shortSide * 0.42));
+    return Math.max(120, Math.min(WORLD_LOCAL_GRAPH_RADIUS_PX * 2, shortSide * 0.5));
   }
 
   #clusterEntityFootprintCache: {

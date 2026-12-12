@@ -3131,7 +3131,11 @@ export class TimelineViewController {
 
     const tiles = document.createElement("span");
     tiles.className = "timeline-cluster-tiles";
-    for (const item of items.slice(0, 3)) {
+    // Photographs are unreadable when fanned over one another, so a cluster
+    // that holds any shows one full thumbnail and a count of the rest.
+    const photoItem = items.find((item) => item.media?.[0]?.src);
+    const tileItems = photoItem ? [photoItem] : items.slice(0, 3);
+    for (const item of tileItems) {
       const tile = document.createElement("span");
       tile.className = "timeline-cluster-tile";
       tile.dataset.clusterItemId = item.id;
@@ -3163,6 +3167,13 @@ export class TimelineViewController {
         if (icon) tile.append(icon);
       }
       tiles.append(tile);
+    }
+    if (photoItem && items.length > 1) {
+      const count = document.createElement("span");
+      count.className = "timeline-cluster-count";
+      count.textContent = `+${items.length - 1}`;
+      count.setAttribute("aria-hidden", "true");
+      tiles.append(count);
     }
 
     const copy = document.createElement("span");
