@@ -34,6 +34,7 @@ interface OrbEdge {
 interface OrbData {
   nodes: OrbNode[];
   edges: OrbEdge[];
+  positions?: Record<string, { x: number; y: number }>;
 }
 
 interface OrbSimulationState {
@@ -88,6 +89,13 @@ function projectionToOrb(projection: GraphProjection): OrbData {
       },
     })),
     edges: projection.edges.map(edgeToOrb),
+    ...(projection.positions
+      ? {
+          positions: Object.fromEntries(
+            [...projection.positions].map(([id, point]) => [String(id), { x: point.x, y: point.y }]),
+          ),
+        }
+      : {}),
   };
 }
 
