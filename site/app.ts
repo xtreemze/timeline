@@ -76,6 +76,7 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import { combineSelectedProjectFiles } from "./module-selection.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
@@ -7825,11 +7826,19 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
   }
 }
 
-els.importJson.addEventListener("change", async () => {
-  const file = els.importJson.files?.[0];
-  if (!file) return;
+async function importSelectedProjectFiles(files: readonly File[], statusPrefix: string) {
   try {
-    await importProjectFile(file);
+    await importProjectFile(await combineSelectedProjectFiles(files), statusPrefix);
+  } catch (error) {
+    showStatus(error instanceof Error ? error.message : "Could not import those files.");
+  }
+}
+
+els.importJson.addEventListener("change", async () => {
+  const files = [...(els.importJson.files ?? [])];
+  if (!files.length) return;
+  try {
+    await importSelectedProjectFiles(files, "Imported");
   } finally {
     els.importJson.value = "";
   }
@@ -7952,8 +7961,7 @@ els.clear.addEventListener("click", () => {
 });
 
 registerProjectLaunchConsumer(async (files) => {
-  const [file] = files;
-  if (file) await importProjectFile(file, "Opened");
+  if (files.length) await importSelectedProjectFiles(files, "Opened");
 });
 
 async function openSharedProjectFiles(): Promise<void> {

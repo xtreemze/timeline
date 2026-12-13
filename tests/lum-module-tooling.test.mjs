@@ -11,6 +11,7 @@ import {
   LUM_PROJECT_MODULE_FILE_EXTENSION,
   LUM_PROJECT_MODULE_SCHEMA_ID,
   lintProjectModule,
+  validateProjectModule,
 } from "../src/application/project-module.ts";
 
 const repoRoot = path.resolve(new URL("..", import.meta.url).pathname);
@@ -296,4 +297,34 @@ test("check-modules maps cross-module semantic failures back to the owning modul
   assert.ok(finding);
   assert.equal(finding.file, relationshipsPath);
   assert.equal(finding.path, "/records/0/objectId");
+});
+
+test("lum split writes one module per collection and lum join restores the project", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lum-split-cli-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { createEmptyProjectInterchange, formatProjectInterchange } = await import(
+    "../src/application/project-interchange.ts"
+  );
+  const doc = JSON.parse(
+    createEmptyProjectInterchange({ projectKey: "split-cli", savedAt: "2026-09-28T08:55:00.000Z" }),
+  );
+  doc.project.entities = [
+    { id: "alice", type: "person", name: "Alice", alternateNames: [], sourceIds: [], attributes: {} },
+  ];
+  const projectPath = path.join(directory, "case.lum.json");
+  await writeFile(projectPath, formatProjectInterchange(JSON.stringify(doc)), "utf8");
+
+  const out = path.join(directory, "parts");
+  const split = runLum(["split", projectPath, "--out", out]);
+  assert.equal(split.status, 0, split.stderr);
+  assert.match(split.stdout, /entities\.module\.lum\.json/);
+  const modulePath = path.join(out, "entities.module.lum.json");
+  assert.equal(validateProjectModule(await readFile(modulePath, "utf8")).valid, true);
+
+  const joined = path.join(directory, "joined.lum.json");
+  const join = runLum(["join", out, "--output", joined]);
+  assert.equal(join.status, 0, join.stderr);
+  const original = JSON.parse(await readFile(projectPath, "utf8"));
+  const rebuilt = JSON.parse(await readFile(joined, "utf8"));
+  assert.deepEqual(rebuilt.project, original.project);
 });

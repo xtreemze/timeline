@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -23,6 +23,7 @@ import {
 import {
   assembleProjectModules,
   createProjectModule,
+  splitProjectIntoModules,
   formatProjectModule,
   LUM_PROJECT_MODULE_COLLECTIONS,
   LUM_PROJECT_MODULE_FILE_EXTENSION,
@@ -52,6 +53,8 @@ function usage() {
 Usage:
   lum init [directory|project.lum.json] [--project-key <key>] [--force]
   lum init-module <name.module.lum.json> --project-key <key> --story-id <id> --collection <collection> [--force]
+  lum split <project.lum.json> --out <directory> [--force]
+  lum join <directory|module.module.lum.json...> --output <project.lum.json> [--force]
   lum check <project.lum.json|module.module.lum.json|-> [--json]
   lum check-modules <module.module.lum.json...> [--json]
   lum lint <project.lum.json|-> [--json]
@@ -98,6 +101,7 @@ function positional(args) {
     "--adapter-arg",
     "--story-id",
     "--collection",
+    "--out",
   ]);
   const result = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -239,6 +243,53 @@ async function commandInitModule(args) {
   });
   await writeFile(absolute, serialized, "utf8");
   process.stdout.write(`${absolute}\n`);
+}
+
+async function commandSplit(args) {
+  const target = positional(args)[0];
+  const out = optionValue(args, "--out");
+  if (!target || !out) throw new Error("split requires a project path and --out <directory>.");
+  const modules = splitProjectIntoModules(await readTarget(target));
+  const directory = path.resolve(out);
+  await mkdir(directory, { recursive: true });
+  for (const module of modules) {
+    const file = path.join(directory, module.fileName);
+    if (existsSync(file) && !args.includes("--force")) {
+      throw new Error(`${file} already exists. Pass --force to replace it.`);
+    }
+  }
+  for (const module of modules) {
+    const file = path.join(directory, module.fileName);
+    await writeFile(file, module.serialized, "utf8");
+    process.stdout.write(`${file} (${module.recordCount} ${module.collection})\n`);
+  }
+}
+
+async function commandJoin(args) {
+  const output = optionValue(args, "--output");
+  const targets = positional(args);
+  if (targets.length === 0 || !output) {
+    throw new Error("join requires a directory or module paths and --output <project.lum.json>.");
+  }
+  const files = [];
+  for (const target of targets) {
+    const absolute = path.resolve(target);
+    if ((await stat(absolute)).isDirectory()) {
+      for (const name of (await readdir(absolute)).sort()) {
+        if (name.endsWith(LUM_PROJECT_MODULE_FILE_EXTENSION)) files.push(path.join(absolute, name));
+      }
+    } else {
+      files.push(absolute);
+    }
+  }
+  const sources = await Promise.all(files.map((file) => readFile(file, "utf8")));
+  const assembled = assembleProjectModules(sources, { savedAt: new Date().toISOString() });
+  const destination = path.resolve(output);
+  if (existsSync(destination) && !args.includes("--force")) {
+    throw new Error(`${destination} already exists. Pass --force to replace it.`);
+  }
+  await writeFile(destination, assembled.serialized, "utf8");
+  process.stdout.write(`${destination} (${files.length} modules)\n`);
 }
 
 function moduleWorkspaceReferenceDiagnostics(modules) {
@@ -745,6 +796,12 @@ async function main() {
       return;
     case "check":
       await commandCheck(args);
+      return;
+    case "split":
+      await commandSplit(args);
+      return;
+    case "join":
+      await commandJoin(args);
       return;
     case "check-modules":
       await commandCheckModules(args);
