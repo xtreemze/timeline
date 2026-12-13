@@ -203,7 +203,11 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   assert.match(highlightRenderer, /browser animation clock is/);
   assert.match(highlightRenderer, /video\.codec !== "h264"/);
   assert.match(highlightRenderer, /minimumMeasuredCaptureFps/);
-  assert.match(highlightRenderer, /libwebp_anim/);
+  assert.match(highlightRenderer, /animatedWebpArgs/);
+  assert.match(
+    readFileSync(new URL("../scripts/lib/animated-webp.mjs", import.meta.url), "utf8"),
+    /libwebp_anim/,
+  );
   assert.match(highlightRenderer, /copyFile/);
   assert.match(highlightRenderer, /mediaMode === "static"/);
   assert.match(highlightRenderer, /combinedShowcaseBytes/);
