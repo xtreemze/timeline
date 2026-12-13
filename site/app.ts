@@ -2835,6 +2835,7 @@ function renderTimeline() {
   renderTimelineList(visible, activeStory);
 
   const storyCurrentId = activeStory?.itemIds[ui.storyCursor] || null;
+  const neighborhoodCache = new Map<string, unknown>();
   const graphInput = {
     entities: state.entities,
     relationships: state.relationships,
@@ -2973,6 +2974,7 @@ function renderTimeline() {
                 return graph.neighborhoodGraph(graphInput, item.id, eventViewport, {
                   depth: 1,
                   limit: 28,
+                  cache: neighborhoodCache,
                 });
               } catch (error) {
                 console.error("Failed to generate neighborhood graph:", error);
