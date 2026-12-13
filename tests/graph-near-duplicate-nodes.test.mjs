@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+await import("../site/timeline-graph-shim.ts");
+const graph = globalThis.TimelineGraph;
+
+const person = (id, name, extra = {}) => ({
+  id,
+  type: "person",
+  name,
+  alternateNames: [],
+  sourceIds: [],
+  attributes: {},
+  ...extra,
+});
+const link = (id, a, b) => ({ id, subjectId: a, objectId: b, predicate: "knows" });
+
+function audit(entities) {
+  const relationships = entities.slice(1).map((entity, index) => link(`r${index}`, entities[0].id, entity.id));
+  return graph.auditGraphStructure({ entities, relationships });
+}
+
+test("a name contained in another name of the same type is one entity drawn twice", () => {
+  const result = audit([
+    person("a", "José Roberto Velasco Laínez"),
+    person("b", "Roberto Velasco Laínez"),
+    person("c", "Carlos Eduardo"),
+  ]);
+  assert.deepEqual(
+    result.nearDuplicateEntityGroups.map((group) => [...group.entityIds].sort()),
+    [["a", "b"]],
+  );
+  assert.equal(result.nearDuplicateEntityGroups[0].reason, "contained-name");
+});
+
+test("accents, case and punctuation do not make a second node", () => {
+  const result = audit([person("a", "María Laínez"), person("b", "maria  lainez.")]);
+  assert.equal(result.nearDuplicateEntityGroups.length, 1);
+  assert.equal(result.nearDuplicateEntityGroups[0].reason, "same-name");
+});
+
+test("one-letter spelling differences are flagged, different people are not", () => {
+  const typo = audit([person("a", "Tiloarque Colonia"), person("b", "Tilarque Colonia")]);
+  assert.equal(typo.nearDuplicateEntityGroups[0].reason, "similar-spelling");
+  const different = audit([
+    person("a", "Guillermo Velasco Laínez"),
+    person("b", "Guillermo Edgardo Velasco Castillo"),
+    person("c", "Carlos Velasco Laínez"),
+  ]);
+  assert.deepEqual(different.nearDuplicateEntityGroups, []);
+});
+
+test("a full name or alias stored on the same entity is never a duplicate of itself", () => {
+  const result = audit([
+    person("a", "Roberto Padilla", { attributes: { fullName: "Roberto Augusto Padilla Velasco" } }),
+    person("b", "Carlos Eduardo"),
+  ]);
+  assert.deepEqual(result.nearDuplicateEntityGroups, []);
+});
+
+test("different types and declared distinct nodes are exempt", () => {
+  const types = audit([
+    person("a", "Honduras"),
+    { ...person("b", "Honduras"), type: "organization" },
+  ]);
+  assert.deepEqual(types.nearDuplicateEntityGroups, []);
+  const declared = audit([
+    person("a", "Carlos Velasco", { attributes: { distinctFrom: ["b"] } }),
+    person("b", "Carlos Velasco"),
+  ]);
+  assert.deepEqual(declared.nearDuplicateEntityGroups, []);
+});
+
+test("validation reports each near-duplicate group so it runs automatically", () => {
+  const errors = graph.validateGraphInput({
+    entities: [person("a", "José Roberto Velasco Laínez"), person("b", "Roberto Velasco Laínez")],
+    relationships: [link("r", "a", "b")],
+  });
+  assert.ok(
+    errors.some((message) => /look like one entity/.test(message) && /\ba\b/.test(message) && /\bb\b/.test(message)),
+    errors.join("; "),
+  );
+});

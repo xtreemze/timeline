@@ -84,6 +84,12 @@ interface GraphAudit {
   duplicateFactGroups: string[][];
   mirroredFactPairs: string[][];
   reciprocalActionPairs: Array<{ entityIds: [string, string]; relationshipIds: string[] }>;
+  nearDuplicateEntityGroups: NearDuplicateEntityGroup[];
+}
+
+interface NearDuplicateEntityGroup {
+  entityIds: string[];
+  reason: "same-name" | "contained-name" | "similar-spelling";
 }
 
 interface RelationChangeRecord {
@@ -563,6 +569,120 @@ function findMirroredRelationship(candidate: any, relationships: any[], excludeI
   );
 }
 
+function nameTokens(value: unknown): string[] {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+}
+
+function withinOneEdit(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (left.length < right.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (left.length - i) + (right.length - j) <= 1;
+}
+
+/**
+ * One entity is one node. Names (display name and alternate names; never the
+ * entity's own full name) that normalise to the same words, nest inside each
+ * other, or differ by one letter mark two nodes of the same type that are
+ * probably one entity drawn twice. `attributes.distinctFrom` lists node ids a
+ * reviewer has confirmed are different.
+ */
+function findNearDuplicateEntities(entities: any[]): NearDuplicateEntityGroup[] {
+  const nodes = (Array.isArray(entities) ? entities : [])
+    .map((entity) => ({
+      id: text(entity?.id, 120),
+      type: text(entity?.type, 40),
+      names: [entity?.name, ...(Array.isArray(entity?.alternateNames) ? entity.alternateNames : [])]
+        .map((name) => nameTokens(name))
+        .filter((tokens) => tokens.length > 0),
+      distinct: new Set<string>(
+        Array.isArray(entity?.attributes?.distinctFrom)
+          ? entity.attributes.distinctFrom.map((id: unknown) => text(id, 120))
+          : [],
+      ),
+    }))
+    .filter((node) => node.id && node.names.length > 0);
+  const parent = new Map<string, string>(nodes.map((node) => [node.id, node.id]));
+  const find = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) root = parent.get(root) as string;
+    return root;
+  };
+  const reasons = new Map<string, NearDuplicateEntityGroup["reason"]>();
+  const rank = { "same-name": 3, "contained-name": 2, "similar-spelling": 1 } as const;
+
+  for (let a = 0; a < nodes.length; a += 1) {
+    for (let b = a + 1; b < nodes.length; b += 1) {
+      const left = nodes[a]!;
+      const right = nodes[b]!;
+      if (left.type !== right.type) continue;
+      if (left.distinct.has(right.id) || right.distinct.has(left.id)) continue;
+      let reason: NearDuplicateEntityGroup["reason"] | null = null;
+      for (const x of left.names) {
+        for (const y of right.names) {
+          const xs = x.join(" ");
+          const ys = y.join(" ");
+          let found: NearDuplicateEntityGroup["reason"] | null = null;
+          if (xs === ys) found = "same-name";
+          else if (
+            Math.min(x.length, y.length) >= 2 &&
+            (x.every((token) => y.includes(token)) || y.every((token) => x.includes(token)))
+          )
+            found = "contained-name";
+          else if (xs.length >= 5 && withinOneEdit(xs, ys)) found = "similar-spelling";
+          if (found && (!reason || rank[found] > rank[reason])) reason = found;
+        }
+      }
+      if (!reason) continue;
+      parent.set(find(left.id), find(right.id));
+      const key = [left.id, right.id].sort().join(" ");
+      reasons.set(key, reason);
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const node of nodes) {
+    const root = find(node.id);
+    const members = groups.get(root);
+    if (members) members.push(node.id);
+    else groups.set(root, [node.id]);
+  }
+  return [...groups.values()]
+    .filter((members) => members.length > 1)
+    .map((members) => {
+      let best: NearDuplicateEntityGroup["reason"] = "similar-spelling";
+      for (const [key, reason] of reasons) {
+        const [first = "", second = ""] = key.split(" ");
+        if (members.includes(first) && members.includes(second) && rank[reason] > rank[best])
+          best = reason;
+      }
+      return { entityIds: members, reason: best };
+    });
+}
+
 function auditGraphStructure(input: any): GraphAudit {
   const entities = Array.isArray(input?.entities) ? input.entities : [];
   const relationships = Array.isArray(input?.relationships) ? input.relationships : [];
@@ -647,6 +767,7 @@ function auditGraphStructure(input: any): GraphAudit {
     duplicateFactGroups: [...factGroups.values()].filter((ids) => ids.length > 1),
     mirroredFactPairs,
     reciprocalActionPairs,
+    nearDuplicateEntityGroups: findNearDuplicateEntities(entities),
   };
 }
 
@@ -1141,6 +1262,11 @@ export function validateGraphInput(
       `Edges ${first} and ${second} mirror the same action in opposite directions. Add reverse edges only for genuinely distinct reverse actions.`,
     );
   }
+  for (const group of audit.nearDuplicateEntityGroups) {
+    errors.push(
+      `Nodes ${group.entityIds.join(", ")} look like one entity (${group.reason}). Keep one node, or list the others in attributes.distinctFrom once reviewed.`,
+    );
+  }
   for (const id of audit.orphanEntityIds) {
     errors.push(
       `Node ${id}: canonical entity is orphaned and must participate in at least one meaningful action edge.`,
@@ -1510,6 +1636,7 @@ export const TimelineGraph = Object.freeze({
   GRAPH_MODEL_RULES,
   getGraphContract,
   auditGraphStructure,
+  findNearDuplicateEntities,
   findDuplicateRelationship,
   findMirroredRelationship,
   relationshipFactKey,
