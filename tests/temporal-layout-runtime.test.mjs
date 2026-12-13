@@ -714,3 +714,41 @@ test("cluster aggregates avoid cards by the cards' one-sided extent", () => {
     1,
   );
 });
+
+test("phone-width cards never share a lane while overlapping", () => {
+  const pixelLength = 314;
+  const inset = 32;
+  const width = 190;
+  const anchors = [26, 26, 60, 140, 216, 230, 288, 300];
+  const occurrences = anchors.map((position, index) => ({
+    id: `e${index}`,
+    start: Math.round((position / pixelLength) * 1_000),
+  }));
+  const measurements = Object.fromEntries(
+    occurrences.map((occurrence) => [occurrence.id, { inlineSize: width, blockSize: 52 }]),
+  );
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1_000 },
+    pixelLength,
+    occurrences,
+    measurements,
+    maxLanes: 2,
+    cardAnchorInsetPx: inset,
+  });
+  const extentOf = (placement) =>
+    placement.position < pixelLength / 2
+      ? { start: placement.position - inset, end: placement.position - inset + width }
+      : { start: placement.position + inset - width, end: placement.position + inset };
+  const placed = plan.placements.filter((placement) => !placement.clustered);
+  for (const [i, left] of placed.entries()) {
+    for (const right of placed.slice(i + 1)) {
+      if (left.lane !== right.lane) continue;
+      const a = extentOf(left);
+      const b = extentOf(right);
+      assert.ok(
+        a.end <= b.start || b.end <= a.start,
+        `${left.id} and ${right.id} overlap in lane ${left.lane}`,
+      );
+    }
+  }
+});
