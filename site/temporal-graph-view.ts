@@ -148,7 +148,7 @@ class TemporalGraphViewController {
 
   constructor(root: HTMLElement, surfaceFactory: GraphSurfaceFactory) {
     this.root = root;
-    this.canvas = root.querySelector(".temporal-graph-canvas");
+    this.canvas = root.querySelector(".temporal-graph-canvas, .story-chart-canvas");
     this.status =
       root.querySelector("[data-graph-status]") ||
       root.closest(".graph-lens")?.querySelector("[data-graph-status]") ||
