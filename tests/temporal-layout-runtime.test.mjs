@@ -752,3 +752,36 @@ test("phone-width cards never share a lane while overlapping", () => {
     }
   }
 });
+
+test("a cluster that contains long ranges is anchored inside the visible window", () => {
+  const day = 86_400_000;
+  const viewport = { start: Date.UTC(2000, 8, 20), end: Date.UTC(2000, 9, 3) };
+  const longRanges = Array.from({ length: 6 }, (_, index) => ({
+    id: `range-${index}`,
+    start: Date.UTC(1990, 0, 8) + index * day,
+    end: Date.UTC(2013, 9, 1),
+  }));
+  const instants = [
+    { id: "instant-a", start: Date.UTC(2000, 8, 22) },
+    { id: "instant-b", start: Date.UTC(2000, 8, 24) },
+  ];
+  const measurements = Object.fromEntries(
+    [...longRanges, ...instants].map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = planCommittedTemporalLayout({
+    viewport,
+    occurrences: [...longRanges, ...instants],
+    pixelLength: 360,
+    maxLanes: 2,
+    measurements,
+  });
+  assert.ok(plan.clusters.length > 0, "fixture must overflow into a cluster");
+  for (const cluster of plan.clusters) {
+    assert.ok(
+      Number.isFinite(cluster.anchorTime) &&
+        cluster.anchorTime >= viewport.start &&
+        cluster.anchorTime <= viewport.end,
+      `cluster anchor ${cluster.anchorTime} must lie inside the window, not at the centre of its whole span`,
+    );
+  }
+});

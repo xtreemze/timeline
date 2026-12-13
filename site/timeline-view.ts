@@ -2979,7 +2979,7 @@ export class TimelineViewController {
             ? CLUSTER_DEFAULT_CROSS_SIZE_PX
             : CLUSTER_DEFAULT_PRIMARY_SIZE_PX;
       clusterMeasurements.set(cluster.id, { inlineSize, blockSize });
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       return {
         id: cluster.id,
         position: scale.coordinateFor(anchor, this.viewport, usable),
@@ -3201,7 +3201,7 @@ export class TimelineViewController {
       if (terminal.tabIndex !== terminalTabIndex) terminal.tabIndex = terminalTabIndex;
       if (!visible) continue;
 
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       const primary = padding + scale.coordinateFor(anchor, this.viewport, usable);
       const lane = record.lane;
       const laneIndex = Math.max(0, Math.abs(lane) - 1);

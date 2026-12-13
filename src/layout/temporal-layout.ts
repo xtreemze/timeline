@@ -67,6 +67,12 @@ export interface TemporalLayoutCluster {
   readonly start: number;
   readonly end: number;
   readonly position: number;
+  /**
+   * Time the aggregate tile is drawn at. It is the mean of the members' visible
+   * anchors, so it always lies inside the window the layout was planned for even
+   * when the members are long ranges that start and end far outside it.
+   */
+  readonly anchorTime: number;
 }
 
 export interface TemporalLayoutPlacement {
@@ -653,6 +659,8 @@ function clusterGroups(
   measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
   laneGapPx: number,
   extentOf: CardExtent,
+  viewport: TemporalLayoutWindow,
+  pixelLength: number,
 ): TemporalLayoutCluster[] {
   const previousPairs = previousClusterPairs(previous);
   const groups: TemporalLayoutOccurrence[][] = [];
@@ -722,12 +730,15 @@ function clusterGroups(
       const position =
         group.reduce((sum, occurrence) => sum + (positions.get(occurrence.id) ?? 0), 0) /
         group.length;
+      const anchorTime =
+        viewport.start + (position / pixelLength) * (viewport.end - viewport.start);
       return Object.freeze({
         id: `cluster:${itemIds.join("|")}`,
         itemIds: Object.freeze(itemIds),
         start,
         end,
         position,
+        anchorTime: Math.min(viewport.end, Math.max(viewport.start, anchorTime)),
       });
     });
 }
@@ -797,6 +808,8 @@ export function planCommittedTemporalLayout(
     input.measurements,
     laneGapPx,
     extentOf,
+    viewport,
+    pixelLength,
   );
   const clusteredIds = new Set(clusters.flatMap((cluster) => cluster.itemIds));
 
