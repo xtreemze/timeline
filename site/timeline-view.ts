@@ -6,6 +6,7 @@
  * alive across pan/zoom so rendering does not become a destructive per-frame rebuild.
  */
 
+import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import type { ApplicationSelection } from "../src/application/selection.ts";
 import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
@@ -149,6 +150,7 @@ interface TimelineItem {
   relationChanges?: unknown[];
   graphContext?: unknown;
   editable?: boolean;
+  precisionReasons?: PrecisionReason[];
 }
 
 interface SemanticTickSpec {
@@ -4249,6 +4251,18 @@ export class TimelineViewController {
         : item.startLabel || "";
 
     veil.append(kicker, heading, time);
+    const precisionText = describePrecisionReasons(item.precisionReasons ?? []);
+    if (precisionText) {
+      const flag = document.createElement("p");
+      flag.className = "timeline-focus-precision-flag";
+      flag.title = `Needs sharpening: ${precisionText}`;
+      const icon = presentation.createIcon("search", { size: 14 });
+      if (icon) flag.append(icon);
+      const label = document.createElement("span");
+      label.textContent = precisionText;
+      flag.append(label);
+      veil.append(flag);
+    }
     hero.append(veil);
     return hero;
   }

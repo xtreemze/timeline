@@ -71,3 +71,17 @@ test("reading mode is on until editing is explicitly turned on", () => {
   assert.equal(readingModeEnabled(storage), true);
   assert.equal(readingModeEnabled(null), true, "no storage still starts in reading mode");
 });
+
+test("reader model names precision weaknesses so a reader can see them", async () => {
+  const clean = occurrenceReaderModel(item, state);
+  assert.equal(clean.precisionNote, "");
+  const weak = occurrenceReaderModel(
+    { ...item, time: { type: "instant", start: { value: "2011-08", precision: "month", certainty: "approximate" }, end: null }, evidenceIds: [] },
+    state,
+  );
+  assert.equal(weak.precisionNote, "Date coarser than a day; Approximate date; No source attached");
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../site/occurrence-reader.ts", import.meta.url), "utf8");
+  assert.match(source, /occurrence-reader-precision/);
+  assert.match(source, /createIcon\("search"/);
+});

@@ -191,7 +191,11 @@ test("shared semantic icons follow one Lucide-compatible monochrome stroke contr
   );
   assert.match(presentation, /svg\.setAttribute\("fill", "none"\)/);
   assert.match(presentation, /svg\.setAttribute\("stroke", "currentColor"\)/);
-  assert.match(presentation, /svg\.setAttribute\("stroke-width", "2"\)/);
+  assert.match(
+    presentation,
+    /svg\.setAttribute\("stroke-width", String\(clampIconStrokeWidth\(options\?\.strokeWidth\)\)\)/,
+    "stroke width defaults to 2 and varies only through the clamped strokeWidth option",
+  );
   assert.match(presentation, /svg\.setAttribute\("stroke-linecap", "round"\)/);
   assert.match(presentation, /svg\.setAttribute\("stroke-linejoin", "round"\)/);
   assert.doesNotMatch(presentation, /stroke-width", "1\.8"/);
