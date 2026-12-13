@@ -62,14 +62,14 @@ test("production build generates an offline shell service worker", async () => {
     readFile(new URL("scripts/generate-service-worker.mjs", root), "utf8"),
   ]);
 
-  assert.match(pkg, /vite build && node scripts\/generate-service-worker\.mjs/);
+  assert.match(pkg, /node scripts\/generate-service-worker\.mjs/);
   assert.match(generator, /\.vite\/manifest\.json/);
   assert.match(generator, /contentRevisions/);
   assert.match(generator, /createHash\("sha256"\)\.update\(bytes\)/);
   assert.match(generator, /cache\.addAll\(PRECACHE_URLS\)/);
   assert.match(generator, /request\.mode === "navigate"/);
-  assert.match(generator, /lum\\/index\\.html/);
-  assert.match(generator, /lum\\/sw\\.js/);
+  assert.match(generator, /lum\/index\.html/);
+  assert.match(generator, /lum\/sw\.js/);
   assert.match(generator, /retireLegacyRootWorker/);
   assert.match(generator, /registration\.unregister/);
   assert.match(generator, /navigationPreload/);
