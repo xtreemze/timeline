@@ -604,6 +604,15 @@ function withinOneEdit(left: string, right: string): boolean {
   return edits + (left.length - i) + (right.length - j) <= 1;
 }
 
+/** Same words except one word spelled one letter differently; short labels such as "A" and "B" are distinct. */
+function similarSpelling(x: string[], y: string[]): boolean {
+  if (x.length !== y.length) return false;
+  const differing = x.map((token, index) => [token, y[index] as string]).filter(([a, b]) => a !== b);
+  if (differing.length !== 1) return false;
+  const [a = "", b = ""] = differing[0] ?? [];
+  return a.length >= 4 && b.length >= 4 && withinOneEdit(a, b);
+}
+
 /**
  * One entity is one node. Names (display name and alternate names; never the
  * entity's own full name) that normalise to the same words, nest inside each
@@ -653,7 +662,7 @@ function findNearDuplicateEntities(entities: any[]): NearDuplicateEntityGroup[] 
             (x.every((token) => y.includes(token)) || y.every((token) => x.includes(token)))
           )
             found = "contained-name";
-          else if (xs.length >= 5 && withinOneEdit(xs, ys)) found = "similar-spelling";
+          else if (similarSpelling(x, y)) found = "similar-spelling";
           if (found && (!reason || rank[found] > rank[reason])) reason = found;
         }
       }

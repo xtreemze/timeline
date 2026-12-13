@@ -42,6 +42,8 @@ test("accents, case and punctuation do not make a second node", () => {
 test("one-letter spelling differences are flagged, different people are not", () => {
   const typo = audit([person("a", "Tiloarque Colonia"), person("b", "Tilarque Colonia")]);
   assert.equal(typo.nearDuplicateEntityGroups[0].reason, "similar-spelling");
+  const labelled = audit([person("a", "Armed group A"), person("b", "Armed group B")]);
+  assert.deepEqual(labelled.nearDuplicateEntityGroups, [], "single-letter labels are distinct nodes");
   const different = audit([
     person("a", "Guillermo Velasco Laínez"),
     person("b", "Guillermo Edgardo Velasco Castillo"),
