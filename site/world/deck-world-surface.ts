@@ -3026,6 +3026,8 @@ export class DeckWorldSurface implements WorldSurface {
   readonly #globeView: unknown;
   readonly #localView: unknown | null;
   readonly #container: HTMLElement;
+  #viewport: { readonly width: number; readonly height: number } | null = null;
+  #viewportObserver: { disconnect(): void } | null = null;
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
@@ -4139,8 +4141,7 @@ export class DeckWorldSurface implements WorldSurface {
       .filter((position): position is WorldRenderPosition => position !== null);
     if (positions.length === 0) return;
 
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const fitted = this.#readableContentCamera(
       fitWorldCamera(positions, { width, height }, this.#camera),
     );
@@ -4510,8 +4511,7 @@ export class DeckWorldSurface implements WorldSurface {
       .map((instance) => anchorPosition(instance))
       .filter((position): position is WorldRenderPosition => position !== null);
     if (positions.length === 0) return;
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const fitted =
       mode === "content"
         ? this.#readableContentCamera(fitWorldCamera(positions, { width, height }, this.#camera))
@@ -4967,6 +4967,8 @@ export class DeckWorldSurface implements WorldSurface {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#viewportObserver?.disconnect();
+    this.#viewportObserver = null;
     this.#controls?.remove();
     this.#controls = null;
     this.#zoomSlider = null;
@@ -5424,9 +5426,31 @@ export class DeckWorldSurface implements WorldSurface {
     );
   }
 
+  /**
+   * Container size without forcing a synchronous reflow on every frame: the
+   * first read measures, a ResizeObserver invalidates it on layout changes.
+   */
+  #viewportSize(): { readonly width: number; readonly height: number } {
+    if (this.#viewport) return this.#viewport;
+    const measured = {
+      width: Number(this.#container.clientWidth) || 1024,
+      height: Number(this.#container.clientHeight) || 768,
+    };
+    if (typeof ResizeObserver === "function" && !this.#destroyed) {
+      if (!this.#viewportObserver) {
+        const observer = new ResizeObserver(() => {
+          this.#viewport = null;
+        });
+        observer.observe(this.#container);
+        this.#viewportObserver = observer;
+      }
+      this.#viewport = measured;
+    }
+    return measured;
+  }
+
   #viewportGraphRadiusLimitPx(): number {
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const shortSide = Math.min(width, height);
     return Math.max(120, Math.min(WORLD_LOCAL_GRAPH_RADIUS_PX * 2, shortSide * 0.5));
   }
@@ -6702,8 +6726,7 @@ export class DeckWorldSurface implements WorldSurface {
   ): readonly (readonly WorldRenderPosition[])[] {
     const zoom = this.#camera.zoom;
     if (zoom < 3) return lines;
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const degreesPerPixel = 360 / (512 * 2 ** zoom);
     const halfSpan = Math.max(width, height) * degreesPerPixel * 0.75;
     const quantum = Math.max(halfSpan / 4, 1e-3);
