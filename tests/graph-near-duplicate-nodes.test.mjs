@@ -89,3 +89,17 @@ test("the bundled sample project has no unreviewed near-duplicate nodes", async 
   await import("../site/sample-case-additions.ts");
   assert.deepEqual(TimelineGraph.findNearDuplicateEntities(TimelineSampleCase.entities), []);
 });
+
+test("numbers and years are never one-letter spelling variants", () => {
+  assert.deepEqual(
+    graph.findNearDuplicateEntities([person("a", "Report 2011"), person("b", "Report 2012")]),
+    [],
+  );
+});
+
+test("a large project is checked in well under a second", () => {
+  const entities = Array.from({ length: 4000 }, (_, index) => person(`n${index}`, `Person ${index} Smith Jones`));
+  const started = performance.now();
+  assert.deepEqual(graph.findNearDuplicateEntities(entities), []);
+  assert.ok(performance.now() - started < 1000, "near-duplicate check stays near-linear");
+});

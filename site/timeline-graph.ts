@@ -610,6 +610,7 @@ function similarSpelling(x: string[], y: string[]): boolean {
   const differing = x.map((token, index) => [token, y[index] as string]).filter(([a, b]) => a !== b);
   if (differing.length !== 1) return false;
   const [a = "", b = ""] = differing[0] ?? [];
+  if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
   return a.length >= 4 && b.length >= 4 && withinOneEdit(a, b);
 }
 
@@ -644,8 +645,59 @@ function findNearDuplicateEntities(entities: any[]): NearDuplicateEntityGroup[] 
   const reasons = new Map<string, NearDuplicateEntityGroup["reason"]>();
   const rank = { "same-name": 3, "contained-name": 2, "similar-spelling": 1 } as const;
 
-  for (let a = 0; a < nodes.length; a += 1) {
-    for (let b = a + 1; b < nodes.length; b += 1) {
+  // Block candidate pairs instead of comparing every pair: same words, a
+  // shared rarest word (containment) or the same words minus one position
+  // (one differing word) are the only ways two names can match.
+  const candidates = new Set<number>();
+  const total = nodes.length;
+  const addCandidates = (members: readonly number[] | undefined, self: number) => {
+    if (!members) return;
+    for (const other of members) {
+      if (other === self) continue;
+      candidates.add(Math.min(self, other) * total + Math.max(self, other));
+    }
+  };
+  const byFullName = new Map<string, number[]>();
+  const byToken = new Map<string, number[]>();
+  const byBlank = new Map<string, number[]>();
+  const push = (map: Map<string, number[]>, key: string, index: number) => {
+    const bucket = map.get(key);
+    if (bucket) bucket.push(index);
+    else map.set(key, [index]);
+  };
+  nodes.forEach((node, index) => {
+    for (const tokens of node.names) {
+      push(byFullName, `${node.type}|${tokens.join(" ")}`, index);
+      for (const token of new Set(tokens)) push(byToken, `${node.type}|${token}`, index);
+      for (let hole = 0; hole < tokens.length; hole += 1) {
+        if ((tokens[hole] as string).length < 4 || /^\d+$/.test(tokens[hole] as string)) continue;
+        const rest = tokens.filter((_, position) => position !== hole).join(" ");
+        push(byBlank, `${node.type}|${tokens.length}|${hole}|${rest}`, index);
+      }
+    }
+  });
+  nodes.forEach((node, index) => {
+    for (const tokens of node.names) {
+      addCandidates(byFullName.get(`${node.type}|${tokens.join(" ")}`), index);
+      for (let hole = 0; hole < tokens.length; hole += 1) {
+        if ((tokens[hole] as string).length < 4 || /^\d+$/.test(tokens[hole] as string)) continue;
+        const rest = tokens.filter((_, position) => position !== hole).join(" ");
+        addCandidates(byBlank.get(`${node.type}|${tokens.length}|${hole}|${rest}`), index);
+      }
+      if (tokens.length >= 2) {
+        let rarest: number[] | undefined;
+        for (const token of new Set(tokens)) {
+          const members = byToken.get(`${node.type}|${token}`);
+          if (!rarest || (members && members.length < rarest.length)) rarest = members;
+        }
+        addCandidates(rarest, index);
+      }
+    }
+  });
+  for (const pair of [...candidates].sort((x, y) => x - y)) {
+    {
+      const a = Math.floor(pair / total);
+      const b = pair % total;
       const left = nodes[a]!;
       const right = nodes[b]!;
       if (left.type !== right.type) continue;
