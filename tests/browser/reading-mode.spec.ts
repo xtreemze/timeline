@@ -79,3 +79,47 @@ test("stories are listed in the header without opening search", async ({ page })
   await strip.getByRole("button", { name: "May 2012 rescue" }).click();
   await expect(page.locator("#story-focus-title")).toHaveText("May 2012 rescue");
 });
+
+test("arrow keys move through events while the details panel is open", async ({ page }) => {
+  await openFixture(page);
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.getByRole("heading")).toHaveText("RSU releases Marta at Riverbend");
+  await page.keyboard.press("ArrowRight");
+  await expect(reader.getByRole("heading")).toHaveText("Warning call recorded");
+  await page.keyboard.press("ArrowLeft");
+  await expect(reader.getByRole("heading")).toHaveText("RSU releases Marta at Riverbend");
+});
+
+test("a horizontal swipe on the details panel moves to the next event", async ({ page }) => {
+  await openFixture(page);
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await reader.locator("#occurrence-reader-body").evaluate((body) => {
+    const box = body.getBoundingClientRect();
+    const y = box.top + box.height / 2;
+    const init = { pointerId: 7, pointerType: "touch", isPrimary: true, bubbles: true, clientY: y };
+    body.dispatchEvent(new PointerEvent("pointerdown", { ...init, clientX: box.right - 20 }));
+    body.dispatchEvent(new PointerEvent("pointerup", { ...init, clientX: box.left + 20 }));
+  });
+  await expect(reader.getByRole("heading")).toHaveText("Warning call recorded");
+});
+
+test("reading mode keeps the toolbar to what a reader needs", async ({ page }) => {
+  await openFixture(page);
+  await expect(page.getByRole("button", { name: "Arrange relationships" })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Settle relationships" })).toBeHidden();
+  await expect(page.locator("#timeline-auto-seconds")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Zoom timeline out" })).toBeVisible();
+});
+
+test("a first-visit hint explains how to read, and stays dismissed", async ({ page }) => {
+  await openFixture(page);
+  const hint = page.getByRole("note", { name: "How to read this timeline" });
+  await expect(hint).toBeVisible();
+  await hint.getByRole("button", { name: "Got it" }).click();
+  await expect(hint).toBeHidden();
+  await page.reload();
+  await expect(page.locator("#timeline-view")).toBeVisible();
+  await expect(hint).toBeHidden();
+});

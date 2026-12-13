@@ -13,6 +13,7 @@ import {
   WORLD_ENTITY_FLOAT_MIN_PX,
   WORLD_ENTITY_FLOAT_PX,
   WORLD_LOCAL_GRAPH_RADIUS_PX,
+  WORLD_NODE_SPACING_SCALE,
   WORLD_PLACE_CLUSTER_RADIUS_PX,
   worldEntityFloatPx,
   worldFloatingGraphRadiusPx,
@@ -40,7 +41,7 @@ test("magnified render positions invert back to the stored offset (drag stays ho
   }
 });
 
-test("offset scale keeps force collision radius matched to the rendered node radius while zooming", () => {
+test("offset scale draws the force layout at a fixed, looser spacing than the marker radius at every zoom", () => {
   const typical = 500;
   const collisionRadiusMeters =
     WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_FORCE_COLLISION_METERS_PER_PX;
@@ -51,8 +52,8 @@ test("offset scale keeps force collision radius matched to the rendered node rad
     const collisionRadiusPx = (collisionRadiusMeters * scale) / metersPerPixel;
     radii.push(collisionRadiusPx);
     assert.ok(
-      Math.abs(collisionRadiusPx - WORLD_ENTITY_MIN_HIT_RADIUS_PX) <= 1e-9,
-      "physical collision radius must project to the exact rendered node radius",
+      Math.abs(collisionRadiusPx - WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_NODE_SPACING_SCALE) <= 1e-9,
+      "physical collision radius must project to the marker radius times the drawn spacing",
     );
   }
 
