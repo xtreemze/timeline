@@ -8,6 +8,9 @@ interface ReaderTimePoint {
   readonly precision?: string | null;
 }
 
+import { createIcon } from "./event-presentation.ts";
+import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
+
 export interface ReaderItem {
   readonly id?: string;
   readonly kind?: string;
@@ -47,6 +50,8 @@ export interface OccurrenceReaderModel {
   readonly paragraphs: readonly string[];
   readonly facts: readonly string[];
   readonly sources: readonly string[];
+  /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
+  readonly precisionNote: string;
   readonly media: readonly { readonly src: string; readonly alt: string; readonly caption: string }[];
 }
 
@@ -106,6 +111,7 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
         `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
     ),
     sources: [...(item.evidenceIds ?? [])],
+    precisionNote: describePrecisionReasons(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? []),
     media: (item.media ?? [])
       .filter((entry) => typeof entry?.src === "string" && entry.src)
       .map((entry) => ({ src: entry.src, alt: entry.alt ?? "", caption: entry.caption ?? "" })),
@@ -141,6 +147,12 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     }
     for (const tag of model.tags) chips.append(element(doc, "li", "occurrence-reader-chip", tag));
     body.append(chips);
+  }
+  if (model.precisionNote) {
+    const flag = element(doc, "p", "occurrence-reader-precision");
+    flag.title = `Needs sharpening: ${model.precisionNote}`;
+    flag.append(createIcon("search", { size: 14 }), element(doc, "span", undefined, model.precisionNote));
+    body.append(flag);
   }
   for (const paragraph of model.paragraphs) body.append(element(doc, "p", "occurrence-reader-text", paragraph));
   if (model.facts.length) {

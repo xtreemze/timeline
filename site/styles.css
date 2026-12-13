@@ -4548,6 +4548,25 @@ body {
   color: var(--muted, #475569);
 }
 
+.occurrence-reader-precision {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line, #cbd5e1);
+  border-radius: 999px;
+  background: var(--panel, var(--paper));
+  color: var(--ink);
+  font-size: 0.74rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.occurrence-reader-precision .semantic-icon {
+  flex: none;
+}
+
 .occurrence-reader-sources {
   margin: 0;
   font-size: 0.78rem;

@@ -2081,12 +2081,12 @@ export const WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM = 6;
 export function worldGraphLabelSize(
   datum: Pick<DeckWorldLabelDatum, "kind" | "emphasized">,
 ): number {
-  // Match the surrounding interface's compact 10–15px type scale. Semantic
+  // Match the surrounding interface's compact 10–12px type scale. Semantic
   // kind may establish hierarchy, but interaction state never changes metrics,
   // so hover/selection cannot trigger declutter relocation.
-  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 14;
-  if (datum.kind === "entity-label") return 13;
-  return 12;
+  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 12;
+  if (datum.kind === "entity-label") return 11;
+  return 10;
 }
 
 export function worldLabelCollisionPriority(
@@ -2213,7 +2213,7 @@ function withLabelPixelOffset(
  * overrides are appended separately and may use the least-conflicted nearby
  * slot, but never detach from their origin just to avoid a collision.
  */
-function placeWorldLabelDatums(
+export function placeWorldLabelDatums(
   datums: readonly DeckWorldLabelDatum[],
   zoom: number,
   markerRadiusPx: (datum: DeckWorldLabelDatum) => number,
@@ -2228,8 +2228,12 @@ function placeWorldLabelDatums(
     readonly right: number;
     readonly top: number;
     readonly bottom: number;
+    /** Set on node-marker obstacles so a label never collides with another node's icon. */
+    readonly markerOwner?: string;
   }
   const grid = new Map<string, Box[]>();
+  const blocksLabel = (box: Box, other: Box, ownerKey: string) =>
+    other.markerOwner !== ownerKey && overlaps(box, other);
   interface EdgeSegment {
     readonly ax: number;
     readonly ay: number;
@@ -2367,6 +2371,26 @@ function placeWorldLabelDatums(
     }
   }
 
+  const radiusByKey = new Map<string, number>();
+  for (const datum of datums) {
+    const radius = Math.max(0, markerRadiusPx(datum));
+    radiusByKey.set(datum.key, radius);
+    if (radius <= 0) continue;
+    const [mx, my] = placementPoint(datum.position);
+    const markerBox: Box = {
+      left: mx - radius,
+      right: mx + radius,
+      top: my - radius,
+      bottom: my + radius,
+      markerOwner: datum.key,
+    };
+    for (const key of cells(markerBox)) {
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(markerBox);
+      else grid.set(key, [markerBox]);
+    }
+  }
+
   const placed: DeckWorldLabelDatum[] = [];
   for (const datum of datums) {
     const footprint = labelFootprint(datum);
@@ -2375,7 +2399,7 @@ function placeWorldLabelDatums(
       datum,
       footprint.width,
       footprint.height,
-      markerRadiusPx(datum),
+      radiusByKey.get(datum.key) ?? 0,
     );
     const required = requiredLabelKeys.has(datum.key);
     const candidates = baseCandidates;
@@ -2397,7 +2421,9 @@ function placeWorldLabelDatums(
         bottom: centerY + footprint.height / 2 + LABEL_PLACEMENT_PADDING_PX,
       };
       const keys = cells(box);
-      const labelBlocked = keys.some((key) => grid.get(key)?.some((other) => overlaps(box, other)));
+      const labelBlocked = keys.some((key) =>
+        grid.get(key)?.some((other) => blocksLabel(box, other, datum.key)),
+      );
       const edgeBlocked = keys.some((key) =>
         edgeGrid.get(key)?.some((segment) => edgeIntersectsBox(segment, box)),
       );
@@ -2411,7 +2437,8 @@ function placeWorldLabelDatums(
         // required selected semantic labels and selected-node incident edge labels pay for a scored fallback.
         const labelConflictCount = keys.reduce(
           (count, key) =>
-            count + (grid.get(key)?.filter((other) => overlaps(box, other)).length ?? 0),
+            count +
+            (grid.get(key)?.filter((other) => blocksLabel(box, other, datum.key)).length ?? 0),
           0,
         );
         const edgeConflictCount = keys.reduce(
@@ -4514,7 +4541,8 @@ export class DeckWorldSurface implements WorldSurface {
     const { width, height } = this.#viewportSize();
     const fitted =
       mode === "content"
-        ? this.#readableContentCamera(fitWorldCamera(positions, { width, height }, this.#camera))
+        ? // The opening frame is country scale; readers zoom in themselves.
+          fitWorldCamera(positions, { width, height }, this.#camera)
         : globeOverviewCamera(positions, { width, height }, this.#camera);
     if (!fitted) return;
     const startupInterpolator =

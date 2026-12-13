@@ -96,6 +96,7 @@ import { TimelineTemporal } from "./temporal-standards.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
+import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -2923,6 +2924,7 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
+            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
             kind: item.kind,
             title: item.title,
             description: item.description,
@@ -7561,6 +7563,7 @@ const agentApi = Object.freeze({
   getProject: () => clone(state),
   getGraphContract: graphContract,
   auditGraph: auditAgentGraph,
+  auditPrecision: () => auditTimelinePrecision(state),
   validateProject: validateAgentProject,
   applyOperations: applyAgentTransaction,
   replaceProject: (project) => ({

@@ -373,13 +373,13 @@
 }
 .is-landscape .timeline-month-accent {
   top: calc(var(--timeline-axis-cross) + 28px);
-  transform: translateX(-50%);
+  transform: translateX(0.6rem);
 }
 .is-portrait .timeline-month-accent {
   left: calc(var(--timeline-axis-cross) + 28px);
   writing-mode: vertical-rl;
   text-orientation: mixed;
-  transform: translateY(-50%);
+  transform: translateY(0.6rem);
 }
 
 .is-landscape .timeline-month-accent.avoids-project-heading {
@@ -866,7 +866,7 @@
   left: 2.4rem;
   transform: translateY(-50%);
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: 0.7rem;
   font-weight: 800;
 }
 .timeline-cluster-tile > .semantic-icon {
@@ -963,7 +963,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--event-color);
-  font-size: 0.9rem;
+  font-size: 0.8rem;
   font-weight: 820;
   line-height: 1.14;
   letter-spacing: -0.018em;
@@ -986,7 +986,7 @@
   overflow: hidden;
   margin-top: 0.18rem;
   color: color-mix(in srgb, var(--event-color) 68%, var(--muted));
-  font-size: 0.7rem;
+  font-size: 0.62rem;
   font-weight: 680;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -1318,6 +1318,23 @@ luum-occurrence-deck {
     ui-monospace,
     monospace;
   font-variant-numeric: tabular-nums;
+}
+.timeline-focus-precision-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel, var(--paper)) 82%, transparent);
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.timeline-focus-precision-flag .semantic-icon {
+  flex: none;
 }
 .timeline-focus-tags {
   display: flex;
