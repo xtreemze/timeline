@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "lum-query": "node scripts/lum-query.mjs",
     "preview": "vite preview",
     "build": "node scripts/build-pages.mjs && node scripts/copy-schemas.mjs && node scripts/generate-service-worker.mjs && node scripts/check-bundle-budget.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
