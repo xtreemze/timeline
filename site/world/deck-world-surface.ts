@@ -2371,8 +2371,10 @@ export function placeWorldLabelDatums(
     }
   }
 
+  const radiusByKey = new Map<string, number>();
   for (const datum of datums) {
     const radius = Math.max(0, markerRadiusPx(datum));
+    radiusByKey.set(datum.key, radius);
     if (radius <= 0) continue;
     const [mx, my] = placementPoint(datum.position);
     const markerBox: Box = {
@@ -2397,7 +2399,7 @@ export function placeWorldLabelDatums(
       datum,
       footprint.width,
       footprint.height,
-      markerRadiusPx(datum),
+      radiusByKey.get(datum.key) ?? 0,
     );
     const required = requiredLabelKeys.has(datum.key);
     const candidates = baseCandidates;
