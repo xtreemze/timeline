@@ -18,7 +18,7 @@ const MAX_FIT_ZOOM = 6;
  * so a project set in one city still opens showing the whole country around
  * it; the reader zooms in to the city or district themselves.
  */
-const MIN_SPAN_DEGREES = 2;
+const MIN_SPAN_DEGREES = 5;
 
 export interface WorldViewportSize {
   readonly width: number;
