@@ -76,6 +76,7 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -7952,6 +7953,17 @@ registerProjectLaunchConsumer(async (files) => {
   const [file] = files;
   if (file) await importProjectFile(file, "Opened");
 });
+
+async function openSharedProjectFiles(): Promise<void> {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.get("shared")) return;
+  url.searchParams.delete("shared");
+  window.history.replaceState(null, "", url);
+  const [file] = await drainSharedProjectFiles();
+  if (file) await importProjectFile(file, "Opened");
+}
+
+void openSharedProjectFiles().catch(() => undefined);
 
 function applyInstalledAppShortcut(): void {
   const url = new URL(window.location.href);
