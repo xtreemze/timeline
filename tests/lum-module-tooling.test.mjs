@@ -11,6 +11,7 @@ import {
   LUM_PROJECT_MODULE_FILE_EXTENSION,
   LUM_PROJECT_MODULE_SCHEMA_ID,
   lintProjectModule,
+  validateProjectModule,
 } from "../src/application/project-module.ts";
 
 const repoRoot = path.resolve(new URL("..", import.meta.url).pathname);
@@ -296,4 +297,60 @@ test("check-modules maps cross-module semantic failures back to the owning modul
   assert.ok(finding);
   assert.equal(finding.file, relationshipsPath);
   assert.equal(finding.path, "/records/0/objectId");
+});
+
+test("lum split writes one module per collection and lum join restores the project", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lum-split-cli-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { createEmptyProjectInterchange, formatProjectInterchange } = await import(
+    "../src/application/project-interchange.ts"
+  );
+  const doc = JSON.parse(
+    createEmptyProjectInterchange({ projectKey: "split-cli", savedAt: "2026-09-28T08:55:00.000Z" }),
+  );
+  doc.project.entities = [
+    { id: "alice", type: "person", name: "Alice", alternateNames: [], sourceIds: [], attributes: {} },
+  ];
+  const projectPath = path.join(directory, "case.lum.json");
+  await writeFile(projectPath, formatProjectInterchange(JSON.stringify(doc)), "utf8");
+
+  const out = path.join(directory, "parts");
+  const split = runLum(["split", projectPath, "--out", out]);
+  assert.equal(split.status, 0, split.stderr);
+  assert.match(split.stdout, /entities\.module\.lum\.json/);
+  const modulePath = path.join(out, "entities.module.lum.json");
+  assert.equal(validateProjectModule(await readFile(modulePath, "utf8")).valid, true);
+
+  const joined = path.join(directory, "joined.lum.json");
+  const join = runLum(["join", out, "--output", joined]);
+  assert.equal(join.status, 0, join.stderr);
+  const original = JSON.parse(await readFile(projectPath, "utf8"));
+  const rebuilt = JSON.parse(await readFile(joined, "utf8"));
+  assert.deepEqual(rebuilt.project, original.project);
+});
+
+test("lum bundle externalizes media and lum unbundle restores the document", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lum-bundle-cli-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHb1TxAAAAABJRU5ErkJggg==";
+  const source = { title: "Legacy", items: [{ id: "a", media: [{ src: png, alt: "x" }] }] };
+  const input = path.join(directory, "family.lum.json");
+  await writeFile(input, JSON.stringify(source), "utf8");
+
+  const out = path.join(directory, "bundle");
+  const bundle = runLum(["bundle", input, "--out", out]);
+  assert.equal(bundle.status, 0, bundle.stderr);
+  const project = JSON.parse(await readFile(path.join(out, "project.lum.json"), "utf8"));
+  assert.match(project.items[0].media[0].src, /^lum-media:media\/[0-9a-f]{64}\.png$/);
+
+  const restored = path.join(directory, "restored.lum.json");
+  const unbundle = runLum(["unbundle", out, "--output", restored]);
+  assert.equal(unbundle.status, 0, unbundle.stderr);
+  assert.deepEqual(JSON.parse(await readFile(restored, "utf8")), source);
+
+  await writeFile(path.join(out, "project.lum.json"), "{}", "utf8");
+  const tampered = runLum(["unbundle", out, "--output", path.join(directory, "x.lum.json")]);
+  assert.equal(tampered.status, 1);
+  assert.match(tampered.stderr, /checksum/i);
 });

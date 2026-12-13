@@ -107,3 +107,44 @@ test("module assembly rejects mixed project/story ownership and duplicate collec
     /same projectKey and storyId/i,
   );
 });
+
+test("a project splits into one module per non-empty collection and reassembles losslessly", async () => {
+  const { splitProjectIntoModules } = await import("../src/application/project-module.ts");
+  const { deserializeProjectInterchange } = await import(
+    "../src/application/project-interchange.ts"
+  );
+  const { createEmptyProjectInterchange } = await import(
+    "../src/application/project-interchange.ts"
+  );
+  const doc = JSON.parse(
+    createEmptyProjectInterchange({
+      projectKey: "split-case",
+      savedAt: "2026-09-28T08:55:00.000Z",
+    }),
+  );
+  doc.project.entities = [
+    { id: "alice", type: "person", name: "Alice", alternateNames: [], sourceIds: [], attributes: {} },
+    { id: "bob", type: "person", name: "Bob", alternateNames: [], sourceIds: [], attributes: {} },
+  ];
+  doc.project.categories = [{ id: "movement", name: "Movement", color: "#0e7090", attributes: {} }];
+  doc.project.stories = [
+    { id: "story-one", title: "One", occurrenceIds: [], placeIds: [], attributes: {} },
+  ];
+  const source = JSON.stringify(doc);
+  assert.equal(validateProjectInterchange(source).valid, true);
+
+  const modules = splitProjectIntoModules(source);
+  const collections = modules.map((module) => module.collection);
+  assert.equal(new Set(collections).size, collections.length);
+  for (const module of modules) {
+    assert.equal(validateProjectModule(module.serialized).valid, true);
+    assert.match(module.fileName, /\.module\.lum\.json$/);
+  }
+
+  const original = deserializeProjectInterchange(source);
+  const rebuilt = assembleProjectModules(
+    modules.map((module) => module.serialized),
+    { savedAt: original.savedAt, revision: original.revision },
+  );
+  assert.deepEqual(rebuilt.snapshot.project, original.project);
+});
