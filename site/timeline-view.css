@@ -860,6 +860,15 @@
   left: 1.8rem;
   z-index: 1;
 }
+.timeline-cluster-count {
+  position: absolute;
+  top: 50%;
+  left: 2.4rem;
+  transform: translateY(-50%);
+  color: var(--ink);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
 .timeline-cluster-tile > .semantic-icon {
   width: 1.3rem;
   height: 1.3rem;
@@ -4760,6 +4769,23 @@ luum-occurrence-deck {
   pointer-events: none;
 }
 
+/* Cards for events outside the visible window are kept for smooth panning but
+   not shown: they hang into view from beyond the edge and are not packed with
+   the visible cards, so they would cover them. They fade in as they enter. */
+.timeline-retained-scene .timeline-event .timeline-event-terminal {
+  transition: opacity 140ms ease-out;
+}
+
+.timeline-retained-scene .timeline-event.is-buffered .timeline-event-terminal {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .timeline-retained-scene .timeline-event .timeline-event-terminal {
+    transition: none;
+  }
+}
+
 #app-shell .timeline-event-terminal,
 #app-shell .timeline-cluster-terminal,
 #app-shell .timeline-range-segment {
@@ -5707,5 +5733,23 @@ luum-occurrence-deck {
     transition-property: none;
     transition-duration: 0ms;
     transition-timing-function: linear;
+  }
+}
+
+/* Phones: the story bar gets its own row under the project title, so the story
+   title is never drawn over its position counter and controls. */
+@media (max-width: 600px) {
+  .timeline-project-heading:has(.story-focus:not([hidden])) {
+    flex-wrap: wrap;
+  }
+
+  #app-shell
+    #presentation-stage
+    > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+    .story-focus-header:not([hidden]) {
+    flex: 1 0 100%;
+    min-inline-size: 0;
+    max-inline-size: none;
+    padding-inline-start: 0.5rem;
   }
 }
