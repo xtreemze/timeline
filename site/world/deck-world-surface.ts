@@ -2213,7 +2213,7 @@ function withLabelPixelOffset(
  * overrides are appended separately and may use the least-conflicted nearby
  * slot, but never detach from their origin just to avoid a collision.
  */
-function placeWorldLabelDatums(
+export function placeWorldLabelDatums(
   datums: readonly DeckWorldLabelDatum[],
   zoom: number,
   markerRadiusPx: (datum: DeckWorldLabelDatum) => number,
