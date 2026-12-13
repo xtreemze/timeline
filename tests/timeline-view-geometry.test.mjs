@@ -379,3 +379,16 @@ test("Browse overlays without workspace reflow and Edit becomes a bounded deskto
   assert.match(architecture, /Edit is fullscreen on compact\/mobile viewports/);
   assert.match(architecture, /Horizontal overflow is a layout defect/);
 });
+
+test("ranges stay light while the timeline rail itself is the stronger shape", async () => {
+  const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
+  const px = (re) => Number(css.match(re)?.[1]);
+  const rangeHeight = px(/\.is-landscape \.timeline-range-segment \{[^}]*height:\s*(\d+)px/);
+  const railHeight = px(/\.is-landscape \.timeline-axis \{[^}]*height:\s*(\d+)px/);
+  assert.ok(rangeHeight <= 6, `range bar is ${rangeHeight}px; ranges must not dominate the rail`);
+  assert.ok(railHeight >= 2, `rail is ${railHeight}px; the rail must be visibly prominent`);
+  const fill = Number(
+    css.match(/\.timeline-range-segment \{[^}]*background: color-mix\(in srgb, var\(--event-color\) (\d+)%/)?.[1],
+  );
+  assert.ok(fill <= 30, `range fill is ${fill}%; it should be a quiet tint`);
+});

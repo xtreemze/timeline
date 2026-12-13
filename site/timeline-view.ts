@@ -8,6 +8,8 @@
 
 import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import type { ApplicationSelection } from "../src/application/selection.ts";
+import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
+import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
 import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
@@ -632,6 +634,7 @@ export class TimelineViewController {
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
+  lastRequestedFocusId: string | null = null;
   itemEpoch = 0;
   relationships: TimelineRelationshipBand[] = [];
   occurrences: TimelineOccurrenceIdentity[] = [];
@@ -1495,9 +1498,15 @@ export class TimelineViewController {
     const itemSetChanged =
       previousItemIds.size !== this.items.length ||
       this.items.some((item) => !previousItemIds.has(item.id));
-    const revealRequestedFocus =
-      requestedFocusItem !== null &&
-      (itemSetChanged || !itemOverlapsViewport(requestedFocusItem, this.viewport));
+    const revealRequestedFocus = shouldRevealRequestedFocus({
+      requestedId: requestedFocusItem?.id ?? null,
+      previousRequestedId: this.lastRequestedFocusId,
+      itemSetChanged,
+      overlapsViewport: requestedFocusItem
+        ? itemOverlapsViewport(requestedFocusItem, this.viewport)
+        : false,
+    });
+    this.lastRequestedFocusId = requestedFocusItem?.id ?? null;
 
     this.focusedId = requestedFocusItem
       ? requestedFocusItem.id
@@ -1760,14 +1769,11 @@ export class TimelineViewController {
     const targets = this.semanticZoomTargets();
     if (!targets) return;
     const normalized = clamp(value, 0, 100);
-    const next =
-      normalized <= 50
-        ? this.interpolateSemanticViewport(targets.all, targets.context, normalized / 50)
-        : this.interpolateSemanticViewport(
-            targets.context,
-            targets.isolated,
-            (normalized - 50) / 50,
-          );
+    const next = semanticZoomWindow(
+      normalized,
+      targets,
+      this.viewport.start + (this.viewport.end - this.viewport.start) / 2,
+    );
 
     this.cancelInertia();
     this.beginInteraction();

@@ -288,14 +288,14 @@
 .is-landscape .timeline-axis {
   left: 0;
   right: 0;
-  top: var(--timeline-axis-cross);
-  height: 1px;
+  top: calc(var(--timeline-axis-cross) - 0.5px);
+  height: 2px;
 }
 .is-portrait .timeline-axis {
   top: 0;
   bottom: 0;
-  left: var(--timeline-axis-cross);
-  width: 1px;
+  left: calc(var(--timeline-axis-cross) - 0.5px);
+  width: 2px;
 }
 .timeline-tick {
   position: absolute;
@@ -501,8 +501,8 @@
   border: 0;
   border-radius: 999px;
   padding: 0;
-  background: color-mix(in srgb, var(--event-color) 48%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--event-color) 76%, transparent);
+  background: color-mix(in srgb, var(--event-color) 26%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--event-color) 46%, transparent);
   cursor: pointer;
   pointer-events: auto;
 }
@@ -549,12 +549,12 @@
   transform: translateY(-50%);
 }
 .is-landscape .timeline-range-segment {
-  top: calc(var(--timeline-axis-cross) - 5px);
-  height: 10px;
+  top: calc(var(--timeline-axis-cross) - 3px);
+  height: 6px;
 }
 .is-portrait .timeline-range-segment {
-  left: calc(var(--timeline-axis-cross) - 5px);
-  width: 10px;
+  left: calc(var(--timeline-axis-cross) - 3px);
+  width: 6px;
 }
 .timeline-event {
   --event-color: var(--accent);
