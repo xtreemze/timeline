@@ -14,6 +14,7 @@ import type {
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
 import { createOrbGraphSurfaceFactory, type OrbFactory } from "../src/layout/orb-graph-surface.ts";
+import { scopeToStoryGraph, type StoryGraphConfig, storyGraphPositions } from "../src/layout/story-graph-layout.ts";
 import { TimelineOrbGraph } from "../src/orb-graph-entry.js";
 
 interface Viewport {
@@ -143,6 +144,7 @@ class TemporalGraphViewController {
   private pointerHeldUntil: number;
   private cachedEdgesWhileHeld: GraphEdgeProjection[] | null;
   private edgeUpdateDelayTimer: ReturnType<typeof globalThis.setTimeout> | 0;
+  private storyGraph: StoryGraphConfig | null = null;
 
   constructor(root: HTMLElement, surfaceFactory: GraphSurfaceFactory) {
     this.root = root;
@@ -271,6 +273,17 @@ class TemporalGraphViewController {
     this.render();
   }
 
+  /** Scopes the graph to one story's entities and lays them out in generation rows; null restores the free graph. */
+  setStoryGraph(config: StoryGraphConfig | null): void {
+    if (JSON.stringify(config) === JSON.stringify(this.storyGraph)) return;
+    this.storyGraph = config;
+    this.signature = "";
+    this.hasRenderedData = false;
+    // A chart opened before its model arrives would draw an empty graph first and then switch layouts.
+    if (config && !this.model.entities.length) return;
+    this.render();
+  }
+
   setWindow(viewport: Viewport | null): void {
     this.viewport =
       viewport && Number.isFinite(viewport.start) && Number.isFinite(viewport.end)
@@ -375,6 +388,9 @@ class TemporalGraphViewController {
 
   private currentGraphData(): GraphData {
     const graph = getGraph();
+    if (this.storyGraph && !this.focusedId) {
+      return scopeToStoryGraph(this.storyGraph, graph.graphForWindow(this.model, this.viewport));
+    }
     return this.focusedId
       ? graph.neighborhoodGraph(this.model, this.focusedId, this.viewport, {
           depth: 1,
@@ -386,6 +402,20 @@ class TemporalGraphViewController {
   private render(): void {
     const data = this.currentGraphData();
     const projection = graphProjection(data);
+    if (this.storyGraph && !this.focusedId) {
+      const placed = storyGraphPositions(this.storyGraph, {
+        nodes: data.nodes.map((node) => ({ id: String(node.id) })),
+        edges: data.edges.map((edge) => ({
+          id: String(edge.id),
+          start: String(edge.start),
+          end: String(edge.end),
+          label: edge.label,
+        })),
+      });
+      (projection as { positions?: GraphProjection["positions"] }).positions = new Map(
+        [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
+      );
+    }
     const selection = this.selection;
     if (selection) {
       const records = selection.kind === "entity" ? data.nodes : data.edges;
@@ -421,7 +451,7 @@ class TemporalGraphViewController {
     if (this.windowLabel) this.windowLabel.textContent = formatWindow(this.viewport);
 
     const graphIsEmpty = data.nodes.length === 0 && data.edges.length === 0;
-    const nextSignature = topologySignature(data);
+    const nextSignature = `${topologySignature(data)}|${projection.positions ? [...projection.positions].map(([id, point]) => `${id}:${point.x},${point.y}`).sort().join(";") : ""}`;
     if (nextSignature !== this.signature) {
       this.signature = nextSignature;
       if (this.hasRenderedData) {

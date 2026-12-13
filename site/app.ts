@@ -93,6 +93,7 @@ import {
 // Import ESM modules
 import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
+import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
@@ -703,6 +704,7 @@ const els = {
   graphEdgeCount: requiredElement<HTMLElement>("#graph-edge-count"),
   graphViewRoot: requiredElement<HTMLElement>("#temporal-graph-view"),
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
+  storyChart: requiredElement<HTMLElement>("#story-chart"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
   presentationFullscreenToggle: requiredElement<HTMLButtonElement>(
     "#presentation-fullscreen-toggle",
@@ -802,6 +804,45 @@ try {
 } catch (error) {
   console.error("Failed to initialize TemporalGraphView:", error);
 }
+// Story chart: an Orb surface drawn over the map while the open story declares a chart.
+type StoryChartView = {
+  setStoryGraph(config: ReturnType<typeof storyGraphConfig>): void;
+  setModel(model: unknown): void;
+  setWindow(viewport: unknown): void;
+  refreshLayout(): void;
+};
+let storyChartView: StoryChartView | null = null;
+let storyChartLoading = false;
+let storyChartModel: unknown = null;
+let storyChartViewport: unknown = null;
+
+function syncStoryChart(): void {
+  const config = storyGraphConfig(getStory(ui.activeStoryId));
+  els.storyChart.hidden = !config;
+  if (!config) {
+    storyChartView?.setStoryGraph(null);
+    return;
+  }
+  if (!storyChartView) {
+    if (storyChartLoading) return;
+    storyChartLoading = true;
+    void import("./temporal-graph-view.ts")
+      .then(({ TemporalGraphView }) => {
+        storyChartView = TemporalGraphView.create(els.storyChart) as StoryChartView | null;
+        syncStoryChart();
+      })
+      .catch((error) => console.error("Failed to initialize the story chart:", error))
+      .finally(() => {
+        storyChartLoading = false;
+      });
+    return;
+  }
+  storyChartView.setStoryGraph(config);
+  if (storyChartModel) storyChartView.setModel(storyChartModel);
+  storyChartView.setWindow(storyChartViewport);
+  storyChartView.refreshLayout();
+}
+
 let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
 let readingMode = readingModeEnabled(safeLocalStorage());
@@ -2809,6 +2850,7 @@ function renderTimeline() {
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
+  syncStoryChart();
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
   els.empty.hidden = state.items.length > 0;
@@ -5373,7 +5415,7 @@ function renderGraphEditor() {
     const selected = parts.relationship.value;
     fillRelationChangeOptions(parts.relationship, selected);
   }
-  temporalGraphView?.setModel({
+  const spatialModel = {
     entities: state.entities,
     // Places carry the canonical geography the WorldSurface anchors
     // occurrences to; without them nothing can be placed on the globe.
@@ -5382,7 +5424,10 @@ function renderGraphEditor() {
     occurrences: canonicalProjectionOccurrences(),
     items: state.items,
     categories: state.categories,
-  });
+  };
+  temporalGraphView?.setModel(spatialModel);
+  storyChartModel = spatialModel;
+  syncStoryChart();
 }
 
 if (els.presentationStage && "ResizeObserver" in globalThis) {
@@ -6764,6 +6809,8 @@ els.storyExit.addEventListener("click", () => exitStoryFocus());
 const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
   (viewport) => {
     temporalGraphView?.setWindow(viewport);
+    storyChartViewport = viewport;
+    storyChartView?.setWindow(viewport);
   },
   (viewport) => {
     temporalGraphView?.previewWindow?.(viewport);
