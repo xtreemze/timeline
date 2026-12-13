@@ -1,3 +1,7 @@
+import {
+  LUM_BUNDLE_MANIFEST_FILE_EXTENSION,
+  unbundleProject,
+} from "../src/application/project-bundle.ts";
 import { assembleProjectModules } from "../src/application/project-module.ts";
 
 const MODULE_FORMAT = '"lum-project-module"';
@@ -10,6 +14,8 @@ const MODULE_FORMAT = '"lum-project-module"';
 export async function combineSelectedProjectFiles(files: readonly File[]): Promise<File> {
   const [first] = files;
   if (!first) throw new Error("No file selected.");
+  const manifestFile = files.find((file) => file.name.endsWith(LUM_BUNDLE_MANIFEST_FILE_EXTENSION));
+  if (manifestFile) return openBundle(manifestFile, files);
   const texts = await Promise.all(files.map((file) => file.text()));
   const modules = texts.filter((text) => text.slice(0, 600).includes(MODULE_FORMAT));
   if (modules.length === 0) {
@@ -23,4 +29,23 @@ export async function combineSelectedProjectFiles(files: readonly File[]): Promi
   return new File([assembled.serialized], `${assembled.snapshot.projectKey}.lum.json`, {
     type: "application/json",
   });
+}
+
+/** A bundle arrives as a flat selection, so parts are matched to the manifest by file name. */
+async function openBundle(manifestFile: File, files: readonly File[]): Promise<File> {
+  const manifest = JSON.parse(await manifestFile.text()) as {
+    title?: string;
+    parts?: { path: string }[];
+  };
+  const byName = new Map(files.map((file) => [file.name, file] as const));
+  const bytes = new Map<string, Uint8Array>([
+    [manifestFile.name, new Uint8Array(await manifestFile.arrayBuffer())],
+  ]);
+  for (const part of manifest.parts ?? []) {
+    const file = byName.get(part.path.split("/").pop() ?? "");
+    if (file) bytes.set(part.path, new Uint8Array(await file.arrayBuffer()));
+  }
+  const serialized = await unbundleProject(bytes, manifestFile.name);
+  const name = manifestFile.name.slice(0, -LUM_BUNDLE_MANIFEST_FILE_EXTENSION.length);
+  return new File([serialized], `${name}.lum.json`, { type: "application/json" });
 }

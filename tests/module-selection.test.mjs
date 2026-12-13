@@ -48,3 +48,27 @@ test("the app lets people pick module files together", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
   assert.match(app, /combineSelectedProjectFiles/);
 });
+
+test("a manifest selected with its parts and media opens as one project", async () => {
+  const { bundleProject } = await import("../src/application/project-bundle.ts");
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHb1TxAAAAABJRU5ErkJggg==";
+  const source = { title: "Legacy", items: [{ id: "a", media: [{ src: png }] }] };
+  const bundle = await bundleProject(JSON.stringify(source), "family");
+  const selection = [...bundle.files].map(
+    ([name, bytes]) => new File([bytes], name.split("/").pop(), { type: "application/octet-stream" }),
+  );
+  const combined = await combineSelectedProjectFiles(selection);
+  assert.deepEqual(JSON.parse(await combined.text()), source);
+});
+
+test("a manifest without its media files says which are missing", async () => {
+  const { bundleProject } = await import("../src/application/project-bundle.ts");
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHb1TxAAAAABJRU5ErkJggg==";
+  const bundle = await bundleProject(JSON.stringify({ items: [{ media: [{ src: png }] }] }), "f");
+  const onlyText = [...bundle.files]
+    .filter(([name]) => !name.startsWith("media/"))
+    .map(([name, bytes]) => new File([bytes], name));
+  await assert.rejects(combineSelectedProjectFiles(onlyText), /missing/i);
+});

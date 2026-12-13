@@ -31,6 +31,11 @@ import {
   lintProjectModule,
   validateProjectModule,
 } from "../src/application/project-module.ts";
+import {
+  bundleProject,
+  LUM_BUNDLE_MANIFEST_FILE_EXTENSION,
+  unbundleProject,
+} from "../src/application/project-bundle.ts";
 import { CURRENT_PROJECT_SCHEMA_VERSION } from "../src/application/project-repository.ts";
 import { buildLumAgentContext, parseLumAgentSelectors } from "./lib/lum-agent-context.mjs";
 import {
@@ -55,6 +60,8 @@ Usage:
   lum init-module <name.module.lum.json> --project-key <key> --story-id <id> --collection <collection> [--force]
   lum split <project.lum.json> --out <directory> [--force]
   lum join <directory|module.module.lum.json...> --output <project.lum.json> [--force]
+  lum bundle <project.lum.json> --out <directory> [--force]
+  lum unbundle <directory|name.lum-manifest.json> --output <project.lum.json> [--force]
   lum check <project.lum.json|module.module.lum.json|-> [--json]
   lum check-modules <module.module.lum.json...> [--json]
   lum lint <project.lum.json|-> [--json]
@@ -290,6 +297,60 @@ async function commandJoin(args) {
   }
   await writeFile(destination, assembled.serialized, "utf8");
   process.stdout.write(`${destination} (${files.length} modules)\n`);
+}
+
+async function commandBundle(args) {
+  const target = positional(args)[0];
+  const out = optionValue(args, "--out");
+  if (!target || !out) throw new Error("bundle requires a project path and --out <directory>.");
+  const name = path.basename(target).replace(/\.lum\.json$/, "").replace(/\.json$/, "") || "project";
+  const bundle = await bundleProject(await readTarget(target), name);
+  const directory = path.resolve(out);
+  for (const file of bundle.files.keys()) {
+    if (existsSync(path.join(directory, file)) && !args.includes("--force")) {
+      throw new Error(`${path.join(directory, file)} already exists. Pass --force to replace it.`);
+    }
+  }
+  for (const [file, bytes] of bundle.files) {
+    const destination = path.join(directory, file);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await writeFile(destination, bytes);
+  }
+  process.stdout.write(`${path.join(directory, bundle.manifestName)} (${bundle.files.size} files)\n`);
+}
+
+async function commandUnbundle(args) {
+  const target = positional(args)[0];
+  const output = optionValue(args, "--output");
+  if (!target || !output) {
+    throw new Error("unbundle requires a bundle directory or manifest and --output <project.lum.json>.");
+  }
+  let manifestPath = path.resolve(target);
+  if ((await stat(manifestPath)).isDirectory()) {
+    const found = (await readdir(manifestPath)).filter((name) =>
+      name.endsWith(LUM_BUNDLE_MANIFEST_FILE_EXTENSION),
+    );
+    if (found.length !== 1) throw new Error(`Expected exactly one manifest in ${manifestPath}.`);
+    manifestPath = path.join(manifestPath, found[0]);
+  }
+  const root = path.dirname(manifestPath);
+  const manifestName = path.basename(manifestPath);
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const files = new Map([[manifestName, await readFile(manifestPath)]]);
+  for (const part of manifest.parts ?? []) {
+    const absolute = path.resolve(root, String(part.path));
+    if (!absolute.startsWith(`${root}${path.sep}`)) {
+      throw new Error(`Manifest part ${part.path} escapes the bundle directory.`);
+    }
+    if (existsSync(absolute)) files.set(part.path, await readFile(absolute));
+  }
+  const serialized = await unbundleProject(files, manifestName);
+  const destination = path.resolve(output);
+  if (existsSync(destination) && !args.includes("--force")) {
+    throw new Error(`${destination} already exists. Pass --force to replace it.`);
+  }
+  await writeFile(destination, serialized, "utf8");
+  process.stdout.write(`${destination}\n`);
 }
 
 function moduleWorkspaceReferenceDiagnostics(modules) {
@@ -796,6 +857,12 @@ async function main() {
       return;
     case "check":
       await commandCheck(args);
+      return;
+    case "bundle":
+      await commandBundle(args);
+      return;
+    case "unbundle":
+      await commandUnbundle(args);
       return;
     case "split":
       await commandSplit(args);

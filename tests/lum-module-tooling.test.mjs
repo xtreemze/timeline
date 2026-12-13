@@ -328,3 +328,29 @@ test("lum split writes one module per collection and lum join restores the proje
   const rebuilt = JSON.parse(await readFile(joined, "utf8"));
   assert.deepEqual(rebuilt.project, original.project);
 });
+
+test("lum bundle externalizes media and lum unbundle restores the document", async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lum-bundle-cli-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const png =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHb1TxAAAAABJRU5ErkJggg==";
+  const source = { title: "Legacy", items: [{ id: "a", media: [{ src: png, alt: "x" }] }] };
+  const input = path.join(directory, "family.lum.json");
+  await writeFile(input, JSON.stringify(source), "utf8");
+
+  const out = path.join(directory, "bundle");
+  const bundle = runLum(["bundle", input, "--out", out]);
+  assert.equal(bundle.status, 0, bundle.stderr);
+  const project = JSON.parse(await readFile(path.join(out, "project.lum.json"), "utf8"));
+  assert.match(project.items[0].media[0].src, /^lum-media:media\/[0-9a-f]{64}\.png$/);
+
+  const restored = path.join(directory, "restored.lum.json");
+  const unbundle = runLum(["unbundle", out, "--output", restored]);
+  assert.equal(unbundle.status, 0, unbundle.stderr);
+  assert.deepEqual(JSON.parse(await readFile(restored, "utf8")), source);
+
+  await writeFile(path.join(out, "project.lum.json"), "{}", "utf8");
+  const tampered = runLum(["unbundle", out, "--output", path.join(directory, "x.lum.json")]);
+  assert.equal(tampered.status, 1);
+  assert.match(tampered.stderr, /checksum/i);
+});
