@@ -145,7 +145,17 @@ test("WebMCP registers current document.modelContext tools with mutation annotat
     "timeline.replace_project",
     "timeline.memgraph_export",
     "timeline.memgraph_import",
+    "timeline.query_describe",
+    "timeline.query_cypher",
+    "timeline.query_get",
+    "timeline.query_search",
+    "timeline.query_timeline",
+    "timeline.query_facts_for_source",
+    "timeline.query_audit",
+    "timeline.query_export_provenance",
   ]);
+  const cypher = registered.find((entry) => entry.tool.name === "timeline.query_cypher").tool;
+  assert.equal(cypher.annotations.readOnlyHint, true);
   assert.equal(registered[0].tool.annotations.readOnlyHint, true);
   assert.equal(registered[0].tool.annotations.openWorldHint, false);
   assert.equal(registered[4].tool.annotations.consequentialHint, true);
@@ -246,4 +256,39 @@ test("browser runtime loads WebMCP before app and wires tools to canonical persi
   assert.match(app, /webMcp\s*\.register\s*\(agentApi\)/);
   assert.match(app, /applyImportedTimeline\(normalized, "AI updated"\)/);
   assert.match(app, /persist\(\)[\s\S]*renderAll\(\)/);
+});
+
+test("WebMCP query tools read the open project, read-only", async () => {
+  const registered = [];
+  const modelContext = {
+    async registerTool(tool) {
+      registered.push(tool);
+    },
+  };
+  const project = projectFixture();
+  project.items[0].time = {
+    type: "instant",
+    start: { value: "2026-09", precision: "month", certainty: "exact" },
+    end: null,
+  };
+  project.items[0].evidenceIds = ["src-a"];
+  project.evidence = [{ id: "src-a", type: "article", title: "Report" }];
+  const adapter = {
+    getGraphContract: () => ({ version: "v1" }),
+    getProject: () => project,
+    auditGraph: () => ({}),
+    validateProject: () => ({}),
+    applyOperations: () => ({}),
+    replaceProject: () => ({}),
+    exportMemgraph: () => ({}),
+    importMemgraph: () => ({}),
+  };
+  await webmcp.register(adapter, { modelContext });
+  const run = (name, input) => registered.find((tool) => tool.name === name).execute(input);
+  const rows = await run("timeline.query_cypher", {
+    query: "MATCH (o:Occurrence) RETURN o.id AS id, o.edtf AS when, o.weakPrecision AS weak",
+  });
+  assert.deepEqual(rows.rows, [{ id: "event-a", when: "2026-09", weak: true }]);
+  assert.deepEqual((await run("timeline.query_facts_for_source", { sourceId: "src-a" })).map((row) => row.id), ["event-a"]);
+  await assert.rejects(() => run("timeline.query_cypher", { query: "MATCH (n) DETACH DELETE n" }), /read-only/);
 });
