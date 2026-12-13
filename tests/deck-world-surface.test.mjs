@@ -743,10 +743,10 @@ function narrowMobileMultiPlaceProjection() {
 }
 
 test("world graph label scale matches the compact interface hierarchy", () => {
-  assert.equal(worldGraphLabelSize({ kind: "place-label", emphasized: false }), 14);
-  assert.equal(worldGraphLabelSize({ kind: "cluster-label", emphasized: false }), 14);
-  assert.equal(worldGraphLabelSize({ kind: "entity-label", emphasized: false }), 13);
-  assert.equal(worldGraphLabelSize({ kind: "relationship-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "place-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "cluster-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "entity-label", emphasized: false }), 11);
+  assert.equal(worldGraphLabelSize({ kind: "relationship-label", emphasized: false }), 10);
   assert.equal(
     worldGraphLabelSize({ kind: "entity-label", emphasized: true }),
     13,

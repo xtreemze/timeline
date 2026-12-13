@@ -2081,12 +2081,12 @@ export const WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM = 6;
 export function worldGraphLabelSize(
   datum: Pick<DeckWorldLabelDatum, "kind" | "emphasized">,
 ): number {
-  // Match the surrounding interface's compact 10–15px type scale. Semantic
+  // Match the surrounding interface's compact 10–12px type scale. Semantic
   // kind may establish hierarchy, but interaction state never changes metrics,
   // so hover/selection cannot trigger declutter relocation.
-  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 14;
-  if (datum.kind === "entity-label") return 13;
-  return 12;
+  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 12;
+  if (datum.kind === "entity-label") return 11;
+  return 10;
 }
 
 export function worldLabelCollisionPriority(
