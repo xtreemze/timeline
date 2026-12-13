@@ -97,9 +97,18 @@ export function nameMatchReason(left: string, right: string): DuplicateReason | 
   const smaller = tokensA.size <= tokensB.size ? tokensA : tokensB;
   const larger = smaller === tokensA ? tokensB : tokensA;
   if (smaller.size >= 2 && [...smaller].every((token) => larger.has(token))) return "contained-name";
-  const longestLength = Math.max(a.length, b.length);
-  if (longestLength >= 6 && editDistance(a, b) <= Math.max(1, Math.floor(longestLength / 8))) {
-    return "similar-spelling";
+  // Same words except one, spelled one edit differently. Short labels such as "Group A" and
+  // "Group B", and numbered labels, are distinct (the same rule as the in-app audit).
+  const wordsA = a.split(" ");
+  const wordsB = b.split(" ");
+  if (wordsA.length === wordsB.length) {
+    const differing = wordsA.map((word, index) => [word, wordsB[index] as string] as const).filter(([x, y]) => x !== y);
+    if (differing.length === 1) {
+      const [x = "", y = ""] = differing[0] ?? [];
+      if (!(/^\d+$/.test(x) || /^\d+$/.test(y)) && x.length >= 4 && y.length >= 4 && editDistance(x, y) <= 1) {
+        return "similar-spelling";
+      }
+    }
   }
   return null;
 }

@@ -169,6 +169,8 @@ test("audit reports weakness without deciding truth", () => {
   assert.ok(auditProjectFacts(dangling).some((finding) => finding.kind === "missing-reference"));
   assert.equal(namesProbablySame("Fèryd Bascha", "Feryd Basha"), true);
   assert.equal(namesProbablySame("Ana Reyes", "Luis Mora"), false);
+  assert.equal(namesProbablySame("Armed group A", "Armed group B"), false);
+  assert.equal(namesProbablySame("Yuri Melara", "Yuri Melera"), true);
 });
 
 test("query service answers time, entity and source questions", () => {
