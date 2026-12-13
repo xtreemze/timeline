@@ -1319,6 +1319,23 @@ luum-occurrence-deck {
     monospace;
   font-variant-numeric: tabular-nums;
 }
+.timeline-focus-precision-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.4rem 0 0;
+  padding: 0.18rem 0.55rem;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--panel, var(--paper)) 82%, transparent);
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.timeline-focus-precision-flag .semantic-icon {
+  flex: none;
+}
 .timeline-focus-tags {
   display: flex;
   flex-wrap: wrap;

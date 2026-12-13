@@ -58,3 +58,22 @@ test("minutes and seconds count as precise", () => {
   });
   assert.deepEqual(audit.flags, []);
 });
+
+test("every reason has a plain-language label for the reader", async () => {
+  const { PRECISION_REASON_LABELS, describePrecisionReasons } = await import("../src/domain/precision-audit.ts");
+  assert.deepEqual(Object.keys(PRECISION_REASON_LABELS).sort(), ["approximate", "coarse-date", "range", "unsourced"]);
+  assert.equal(describePrecisionReasons([]), "");
+  assert.equal(
+    describePrecisionReasons(["coarse-date", "unsourced"]),
+    "Date coarser than a day; No source attached",
+  );
+});
+
+test("the focused occurrence shows a precision flag with a single outline icon", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  assert.match(app, /precisionReasons:\s*auditTimelinePrecision/);
+  assert.match(view, /timeline-focus-precision-flag/);
+  assert.match(view, /createIcon\("search"/);
+});

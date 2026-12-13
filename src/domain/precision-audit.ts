@@ -63,3 +63,15 @@ export function auditTimelinePrecision(project: {
   }
   return { checked: items.length, flags, summary };
 }
+
+export const PRECISION_REASON_LABELS: Readonly<Record<PrecisionReason, string>> = Object.freeze({
+  "coarse-date": "Date coarser than a day",
+  range: "Spans a period",
+  approximate: "Approximate date",
+  unsourced: "No source attached",
+});
+
+/** One plain sentence naming every weakness, or "" when the item is rigorous. */
+export function describePrecisionReasons(reasons: readonly PrecisionReason[]): string {
+  return reasons.map((reason) => PRECISION_REASON_LABELS[reason]).join("; ");
+}

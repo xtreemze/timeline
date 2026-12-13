@@ -2921,6 +2921,7 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
+            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
             kind: item.kind,
             title: item.title,
             description: item.description,
