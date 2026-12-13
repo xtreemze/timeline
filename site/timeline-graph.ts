@@ -181,6 +181,11 @@ interface TemporalAdapter {
 interface NeighborhoodOptions {
   depth?: number;
   limit?: number;
+  /**
+   * Optional memo shared by calls over the same, unchanged input (for example one render pass).
+   * Create a fresh Map per input snapshot; never reuse it after the model changes.
+   */
+  cache?: Map<string, unknown>;
 }
 
 interface TemporalRelationOccurrence {
@@ -1362,11 +1367,40 @@ export function graphForWindow(
   viewport: any,
   temporal: any = globalThis.TimelineTemporal,
 ): OrbGraph {
+  const shared = windowGraph(input, viewport, temporal);
+  return { ...shared, edges: shared.edges.map(detachEdgeProperties) };
+}
+
+function detachEdgeProperties<T extends { properties?: any }>(edge: T): T {
+  const properties = edge.properties;
+  if (!properties) return edge;
+  return {
+    ...edge,
+    properties: {
+      ...properties,
+      attributes: cloneJson(properties.attributes),
+      lastChange: properties.lastChange ? cloneJson(properties.lastChange) : null,
+      changes: cloneJson(properties.changes),
+    },
+  };
+}
+
+/** Window graph whose edge attribute/change objects still alias the model; callers must detach before returning them. */
+function windowGraph(
+  input: any,
+  viewport: any,
+  temporal: any = globalThis.TimelineTemporal,
+  cache?: Map<string, unknown>,
+): OrbGraph {
   const entities: EntityNode[] = Array.isArray(input?.entities) ? input.entities : [];
   const relationships: Relationship[] = Array.isArray(input?.relationships)
     ? input.relationships
     : [];
-  const graphData = toOrbGraph({ entities, relationships });
+  let graphData = cache?.get("orb") as OrbGraph | undefined;
+  if (!graphData) {
+    graphData = toOrbGraph({ entities, relationships });
+    cache?.set("orb", graphData);
+  }
   const states = new Map<string, RelationshipState>();
   const relationshipById = new Map<string, Relationship>(
     relationships.map((relationship): [string, Relationship] => [
@@ -1420,9 +1454,9 @@ export function graphForWindow(
         properties: {
           ...edge.properties,
           role: state.role,
-          attributes: cloneJson(state.attributes),
-          lastChange: state.lastChange ? cloneJson(state.lastChange) : null,
-          changes: cloneJson(state.changes),
+          attributes: state.attributes,
+          lastChange: state.lastChange,
+          changes: state.changes,
         },
       };
     })
@@ -1451,7 +1485,7 @@ export function neighborhoodGraph(
 ): OrbGraph {
   const depth = Math.max(0, Math.trunc(options.depth ?? 1));
   const limit = Math.max(1, Math.trunc(options.limit ?? 36));
-  const data = graphForWindow(input, viewport);
+  const data = windowGraph(input, viewport, undefined, options.cache);
   const nodeById = new Map(data.nodes.map((node) => [String(node.id), node]));
   const root = String(rootId || "");
   if (!root) return { nodes: [], edges: [] };
@@ -1514,10 +1548,11 @@ export function neighborhoodGraph(
   return {
     nodes: [...selected]
       .map((id) => nodeById.get(id))
-      .filter((node): node is OrbGraphNode => Boolean(node)),
-    edges: relevantEdges.filter(
-      (edge) => selected.has(String(edge.start)) && selected.has(String(edge.end)),
-    ),
+      .filter((node): node is OrbGraphNode => Boolean(node))
+      .map((node) => (options.cache ? cloneJson(node) : node)),
+    edges: relevantEdges
+      .filter((edge) => selected.has(String(edge.start)) && selected.has(String(edge.end)))
+      .map(detachEdgeProperties),
   };
 }
 

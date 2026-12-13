@@ -76,6 +76,8 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import { combineSelectedProjectFiles } from "./module-selection.ts";
+import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -2835,6 +2837,7 @@ function renderTimeline() {
   renderTimelineList(visible, activeStory);
 
   const storyCurrentId = activeStory?.itemIds[ui.storyCursor] || null;
+  const neighborhoodCache = new Map<string, unknown>();
   const graphInput = {
     entities: state.entities,
     relationships: state.relationships,
@@ -2974,6 +2977,7 @@ function renderTimeline() {
                 return graph.neighborhoodGraph(graphInput, item.id, eventViewport, {
                   depth: 1,
                   limit: 28,
+                  cache: neighborhoodCache,
                 });
               } catch (error) {
                 console.error("Failed to generate neighborhood graph:", error);
@@ -7825,11 +7829,19 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
   }
 }
 
-els.importJson.addEventListener("change", async () => {
-  const file = els.importJson.files?.[0];
-  if (!file) return;
+async function importSelectedProjectFiles(files: readonly File[], statusPrefix: string) {
   try {
-    await importProjectFile(file);
+    await importProjectFile(await combineSelectedProjectFiles(files), statusPrefix);
+  } catch (error) {
+    showStatus(error instanceof Error ? error.message : "Could not import those files.");
+  }
+}
+
+els.importJson.addEventListener("change", async () => {
+  const files = [...(els.importJson.files ?? [])];
+  if (!files.length) return;
+  try {
+    await importSelectedProjectFiles(files, "Imported");
   } finally {
     els.importJson.value = "";
   }
@@ -7952,9 +7964,19 @@ els.clear.addEventListener("click", () => {
 });
 
 registerProjectLaunchConsumer(async (files) => {
-  const [file] = files;
-  if (file) await importProjectFile(file, "Opened");
+  if (files.length) await importSelectedProjectFiles(files, "Opened");
 });
+
+async function openSharedProjectFiles(): Promise<void> {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.get("shared")) return;
+  url.searchParams.delete("shared");
+  window.history.replaceState(null, "", url);
+  const [file] = await drainSharedProjectFiles();
+  if (file) await importProjectFile(file, "Opened");
+}
+
+void openSharedProjectFiles().catch(() => undefined);
 
 function applyInstalledAppShortcut(): void {
   const url = new URL(window.location.href);
