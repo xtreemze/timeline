@@ -41,6 +41,21 @@ test("fit takes the short way around the antimeridian", () => {
   assert.ok(camera.zoom > 2);
 });
 
+test("content inside one city is framed at country scale, never at city or state level", () => {
+  const phone = { width: 412, height: 800 };
+  const city = fitWorldCamera(
+    [
+      [-87.19, 14.07, 0],
+      [-87.21, 14.09, 0],
+    ],
+    phone,
+    CURRENT,
+  );
+  const pixelsPerDegree = (512 / 360) * 2 ** city.zoom;
+  const visibleDegrees = Math.min(phone.width, phone.height * Math.cos((14 * Math.PI) / 180)) / pixelsPerDegree;
+  assert.ok(visibleDegrees >= 7, `only ${visibleDegrees.toFixed(1)} degrees visible`);
+});
+
 test("a single point fits at a bounded regional zoom; nothing to fit returns null", () => {
   assert.equal(fitWorldCamera([[5, 5, 0]], VIEWPORT, CURRENT).zoom <= 6, true);
   assert.equal(fitWorldCamera([], VIEWPORT, CURRENT), null);
@@ -110,7 +125,10 @@ test("default startup begins zoomed out and flies once to readable content", () 
   surface.setProjection(placed(30, 40));
   assert.equal(surface.getCamera().longitude, 30);
   assert.equal(surface.getCamera().latitude, 40);
-  assert.equal(surface.getCamera().zoom, 6);
+  assert.ok(
+    surface.getCamera().zoom < 6,
+    "startup frames a country-sized area instead of zooming in on the one place",
+  );
 
   const startupFlight = r.views.at(-1);
   assert.equal(startupFlight.transitionInterpolator, flyToInterpolator);
@@ -153,7 +171,7 @@ test("reduced motion skips the startup flight while keeping the readable fit", (
   const surface = new DeckWorldSurface({ clientWidth: 1000, clientHeight: 600 }, r);
   surface.setProjection(placed(30, 40));
 
-  assert.equal(surface.getCamera().zoom, 6);
+  assert.ok(surface.getCamera().zoom < 6, "country-scale opening frame");
   assert.equal(r.views.at(-1).transitionInterpolator, undefined);
   assert.equal(r.views.at(-1).transitionDuration, undefined);
 });
@@ -167,10 +185,9 @@ test("without a caller camera startup zooms to readable content exactly once", (
   surface.setProjection(placed(30, 40));
   assert.equal(surface.getCamera().longitude, 30);
   assert.equal(surface.getCamera().latitude, 40);
-  assert.equal(
-    surface.getCamera().zoom,
-    6,
-    "startup should use the bounded readable content fit instead of the whole-globe overview",
+  assert.ok(
+    surface.getCamera().zoom < 6 && surface.getCamera().zoom > 2,
+    "startup uses the country-scale content fit instead of the whole-globe overview",
   );
 
   surface.setProjection(placed(-60, -10));
@@ -211,8 +228,8 @@ test("fit keeps each axis inside its own viewport side at high latitude", () => 
   // GlobeView matches Web Mercator at the camera latitude: one degree of
   // longitude spans 512/360·2^zoom px, one of latitude that over cos(lat).
   const positions = [
-    [8, 49, 0],
-    [11, 52, 0],
+    [4, 47, 0],
+    [14, 56, 0],
   ];
   for (const viewport of [
     { width: 390, height: 340 },
@@ -222,8 +239,8 @@ test("fit keeps each axis inside its own viewport side at high latitude", () => 
     if (!camera) throw new Error("expected a fitted camera");
     const perDegree = (512 / 360) * 2 ** camera.zoom;
     const cos = Math.cos((camera.latitude * Math.PI) / 180);
-    const width = 3 * perDegree;
-    const height = (3 * perDegree) / cos;
+    const width = 10 * perDegree;
+    const height = (9 * perDegree) / cos;
     assert.ok(width <= viewport.width * 0.7 + 1e-6, `width ${width} in ${viewport.width}`);
     assert.ok(height <= viewport.height * 0.7 + 1e-6, `height ${height} in ${viewport.height}`);
     assert.ok(

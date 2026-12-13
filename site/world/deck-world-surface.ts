@@ -4514,7 +4514,8 @@ export class DeckWorldSurface implements WorldSurface {
     const height = Number(this.#container.clientHeight) || 768;
     const fitted =
       mode === "content"
-        ? this.#readableContentCamera(fitWorldCamera(positions, { width, height }, this.#camera))
+        ? // The opening frame is country scale; readers zoom in themselves.
+          fitWorldCamera(positions, { width, height }, this.#camera)
         : globeOverviewCamera(positions, { width, height }, this.#camera);
     if (!fitted) return;
     const startupInterpolator =

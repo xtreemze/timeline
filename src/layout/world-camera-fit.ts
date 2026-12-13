@@ -13,8 +13,12 @@ const TILE_SIZE_PX = 512;
 const FILL_RATIO = 0.7;
 const MIN_FIT_ZOOM = 0.6;
 const MAX_FIT_ZOOM = 6;
-/** Extent assumed for a single point so it is not fitted to street level. */
-const MIN_SPAN_DEGREES = 2;
+/**
+ * Narrowest area an automatic fit frames, in degrees. About a country across,
+ * so a project set in one city still opens showing the whole country around
+ * it; the reader zooms in to the city or district themselves.
+ */
+const MIN_SPAN_DEGREES = 8;
 
 export interface WorldViewportSize {
   readonly width: number;
