@@ -12,6 +12,8 @@ pnpm lum-query prov case.lum.json > case.prov.jsonld  # W3C PROV-O JSON-LD
 pnpm lum-query mcp case.lum.json                      # stdio MCP server
 ```
 
+`<project>` can be a `.lum.json` file, a `.lum-manifest.json` bundle (checksums are verified; media stays external), a directory holding a bundle or `.module.lum.json` modules, or several module files (see `lum bundle` and `lum split` in `docs/LUM-DEVELOPER-TOOLING.md`).
+
 Private projects stay on the machine that holds them. This repository is public: never commit case data here, and point the tools at a file in a private repository.
 
 ## MCP configuration
@@ -31,7 +33,7 @@ Local stdio, for Claude Code or any MCP client:
 
 Tools (all `readOnlyHint`): `lum_describe`, `lum_cypher`, `lum_get`, `lum_search`, `lum_timeline`, `lum_facts_for_source`, `lum_audit`, `lum_export_provenance`.
 
-The in-browser WebMCP surface (`timeline.*`) remains the editing and validation interface. `lum-query` is the portable reading interface; both read the same canonical project model.
+The in-browser WebMCP surface (`timeline.*`) remains the editing and validation interface. The same eight read-only tools are also registered there as `timeline.query_describe`, `timeline.query_cypher`, `timeline.query_get`, `timeline.query_search`, `timeline.query_timeline`, `timeline.query_facts_for_source`, `timeline.query_audit` and `timeline.query_export_provenance`; they read the project open in the page (workspace `items` and `evidence` are mapped onto occurrences and sources without adding anything). Both surfaces share `src/application/project-query-tools.ts`.
 
 ## Graph view
 
@@ -64,6 +66,8 @@ Times are ISO 8601-1 strings truncated to their recorded precision, with EDTF (I
 ## Audit
 
 `lum_audit` reports weak precision, date notes, unsourced facts, orphan entities, near-duplicate names (accent, case and honorific folding, edit distance, subset of name tokens) and dangling references. It reports weakness only.
+
+It uses the same vocabulary as the in-app precision audit (`src/domain/precision-audit.ts`): precision findings carry `reasons` of `coarse-date`, `range`, `approximate` (any `certainty` other than `exact`) or `unsourced`, and duplicate findings carry `same-name`, `contained-name` or `similar-spelling`. `attributes.distinctFrom` on an entity lists ids a reviewer confirmed are different, and silences that pair. The in-app audit works on workspace items; this one works on the canonical project. Keep the two vocabularies identical.
 
 ## Rules for readers
 

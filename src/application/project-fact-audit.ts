@@ -23,7 +23,16 @@ export type AuditKind =
   | "near-duplicate"
   | "missing-reference";
 
+/**
+ * Shared vocabulary with the in-app precision audit (`src/domain/precision-audit.ts`,
+ * PR #1247): the same reason names, so one finding reads the same in the editor and here.
+ */
+export type PrecisionReason = "coarse-date" | "range" | "approximate" | "unsourced";
+export type DuplicateReason = "same-name" | "contained-name" | "similar-spelling";
+
 export interface AuditFinding {
+  readonly reasons?: readonly PrecisionReason[];
+  readonly duplicateReason?: DuplicateReason;
   readonly kind: AuditKind;
   readonly severity: "info" | "warning" | "error";
   readonly recordKind: "entity" | "relationship" | "occurrence" | "place" | "source";
@@ -74,22 +83,30 @@ function editDistance(a: string, b: string): number {
   return previous[b.length] as number;
 }
 
-/** True when two normalized names are probably the same thing. */
-export function namesProbablySame(left: string, right: string): boolean {
+/** Why two names are probably the same thing, or null when they are not. */
+export function nameMatchReason(left: string, right: string): DuplicateReason | null {
   const a = normalizeName(left);
   const b = normalizeName(right);
-  if (!a || !b) return false;
-  if (a === b) return true;
+  if (!a || !b) return null;
+  if (a === b) return "same-name";
   const shorter = a.length <= b.length ? a : b;
   const longer = shorter === a ? b : a;
-  if (shorter.length >= 8 && longer.includes(shorter)) return true;
-  const longestLength = Math.max(a.length, b.length);
-  if (longestLength >= 6 && editDistance(a, b) <= Math.max(1, Math.floor(longestLength / 8))) return true;
+  if (shorter.length >= 8 && longer.includes(shorter)) return "contained-name";
   const tokensA = new Set(a.split(" "));
   const tokensB = new Set(b.split(" "));
   const smaller = tokensA.size <= tokensB.size ? tokensA : tokensB;
   const larger = smaller === tokensA ? tokensB : tokensA;
-  return smaller.size >= 2 && [...smaller].every((token) => larger.has(token));
+  if (smaller.size >= 2 && [...smaller].every((token) => larger.has(token))) return "contained-name";
+  const longestLength = Math.max(a.length, b.length);
+  if (longestLength >= 6 && editDistance(a, b) <= Math.max(1, Math.floor(longestLength / 8))) {
+    return "similar-spelling";
+  }
+  return null;
+}
+
+/** True when two normalized names are probably the same thing. */
+export function namesProbablySame(left: string, right: string): boolean {
+  return nameMatchReason(left, right) !== null;
 }
 
 function pairwiseDuplicates(
@@ -102,19 +119,36 @@ function pairwiseDuplicates(
     for (let j = i + 1; j < records.length; j += 1) {
       const left = records[i] as Rec;
       const right = records[j] as Rec;
-      const matches = nameOf(left).some((a) => nameOf(right).some((b) => namesProbablySame(a, b)));
-      if (!matches) continue;
+      // `attributes.distinctFrom` lists ids a reviewer confirmed are different things.
+      const distinct = (record: Rec): readonly string[] => strings(((record["attributes"] ?? {}) as Rec)["distinctFrom"]);
+      if (distinct(left).includes(str(right["id"])) || distinct(right).includes(str(left["id"]))) continue;
+      let reason: DuplicateReason | null = null;
+      for (const a of nameOf(left)) for (const b of nameOf(right)) reason = reason ?? nameMatchReason(a, b);
+      if (!reason) continue;
       findings.push({
         kind: "near-duplicate",
         severity: "warning",
         recordKind: kind,
         id: str(left["id"]),
+        duplicateReason: reason,
         message: `"${nameOf(left)[0]}" and "${nameOf(right)[0]}" look like one ${kind}; merge them or record why they differ.`,
         related: [str(right["id"])],
       });
     }
   }
   return findings;
+}
+
+function precisionReasons(time: unknown): PrecisionReason[] {
+  const extent = (time ?? {}) as { start?: { certainty?: unknown } | null; end?: { certainty?: unknown } | null };
+  const described = describeTemporalExtent(time as never);
+  const reasons: PrecisionReason[] = [];
+  if (described.weakPrecision) reasons.push("coarse-date");
+  if (described.isRange) reasons.push("range");
+  const uncertain = (point: { certainty?: unknown } | null | undefined): boolean =>
+    point?.certainty !== undefined && point.certainty !== null && point.certainty !== "exact";
+  if (uncertain(extent.start) || uncertain(extent.end)) reasons.push("approximate");
+  return reasons;
 }
 
 export interface AuditOptions {
@@ -171,16 +205,18 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
       }
     }
     if (cited.length === 0) {
-      findings.push({ kind: "unsourced", severity: "warning", recordKind: "relationship", id, message: "Relationship cites no source." });
+      findings.push({ kind: "unsourced", severity: "warning", recordKind: "relationship", id, reasons: ["unsourced"], message: "Relationship cites no source." });
     }
     const time = describeTemporalExtent(relationship["time"] as never);
-    if (time.weakPrecision || time.isRange) {
+    const reasons = precisionReasons(relationship["time"]);
+    if (reasons.length > 0) {
       findings.push({
         kind: "weak-precision",
         severity: "info",
         recordKind: "relationship",
         id,
-        message: `Time ${time.edtf ?? "unknown"} is ${time.isRange ? "a range" : `only to the ${time.precision}`}.`,
+        reasons,
+        message: `Time ${time.edtf ?? "unknown"}: ${reasons.join(", ")}.`,
       });
     }
   }
@@ -191,14 +227,18 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     const time = describeTemporalExtent(occurrence["time"] as never);
     if (!time.edtf) {
       findings.push({ kind: "weak-precision", severity: "warning", recordKind: "occurrence", id, message: "Occurrence has no time." });
-    } else if (time.weakPrecision || time.isRange) {
-      findings.push({
-        kind: "weak-precision",
-        severity: "info",
-        recordKind: "occurrence",
-        id,
-        message: `Time ${time.edtf} is ${time.isRange ? "a range" : `only to the ${time.precision}`}.`,
-      });
+    } else {
+      const reasons = precisionReasons(occurrence["time"]);
+      if (reasons.length > 0) {
+        findings.push({
+          kind: "weak-precision",
+          severity: "info",
+          recordKind: "occurrence",
+          id,
+          reasons,
+          message: `Time ${time.edtf}: ${reasons.join(", ")}.`,
+        });
+      }
     }
     const note = str(attributes["dateNote"]);
     if (note) {
@@ -206,7 +246,7 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     }
     const cited = strings(occurrence["sourceIds"]);
     if (cited.length === 0) {
-      findings.push({ kind: "unsourced", severity: "warning", recordKind: "occurrence", id, message: "Occurrence cites no source." });
+      findings.push({ kind: "unsourced", severity: "warning", recordKind: "occurrence", id, reasons: ["unsourced"], message: "Occurrence cites no source." });
     }
     for (const sourceId of cited) {
       if (!sourceIds.has(sourceId)) {

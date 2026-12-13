@@ -6,15 +6,18 @@ function usage() {
   return `Lūm case-file query
 
 Usage:
-  lum-query describe <project.lum.json>
-  lum-query cypher <project.lum.json> "<query>" [--param name=value ...] [--max-rows N]
-  lum-query get <project.lum.json> <id>
-  lum-query search <project.lum.json> "<text>"
-  lum-query timeline <project.lum.json> [--span 2010-05/2011-02] [--entity id] [--story id] [--basis b]
-  lum-query source <project.lum.json> <source-id>
-  lum-query audit <project.lum.json>
-  lum-query prov <project.lum.json>
-  lum-query mcp <project.lum.json>        stdio MCP server (read-only)
+  lum-query describe <project>
+  lum-query cypher <project> "<query>" [--param name=value ...] [--max-rows N]
+  lum-query get <project> <id>
+  lum-query search <project> "<text>"
+  lum-query timeline <project> [--span 2010-05/2011-02] [--entity id] [--story id] [--basis b]
+  lum-query source <project> <source-id>
+  lum-query audit <project>
+  lum-query prov <project>
+  lum-query mcp <project...>      stdio MCP server (read-only)
+
+<project> is a .lum.json file, a .lum-manifest.json bundle, a directory of modules or a bundle,
+or (for mcp) several .module.lum.json files.
   lum-query tools                         list MCP tool names
 
 Everything is read-only. Output is JSON.
@@ -36,6 +39,7 @@ function options(args, name) {
 
 async function main(argv) {
   const [command, file, ...rest] = argv;
+  // `lum-query mcp a.module.lum.json b.module.lum.json ...` takes every remaining path.
   if (!command || command === "--help" || command === "-h") {
     process.stdout.write(usage());
     return 0;
@@ -49,7 +53,7 @@ async function main(argv) {
     return 2;
   }
   if (command === "mcp") {
-    await serveStdio(file);
+    await serveStdio([file, ...rest.filter((entry) => !entry.startsWith("--"))]);
     return 0;
   }
   const { project, meta } = await loadProjectFile(file);

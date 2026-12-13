@@ -14,6 +14,7 @@ import {
   formatTemporalPoint,
   parseTemporalSpan,
 } from "../src/application/temporal-notation.ts";
+import { createEmptyProjectInterchange } from "../src/application/project-interchange.ts";
 import { createToolRunner, handleMessage, QUERY_TOOLS } from "../scripts/lib/lum-query-mcp.mjs";
 
 const day = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
@@ -33,12 +34,12 @@ function fixture() {
         attributes: { identityResolution: "unresolved" },
       },
     ],
-    places: [{ id: "pl-a", name: "Tegucigalpa", geometry: { type: "Point", coordinates: [-87.2, 14.1] }, attributes: {} }],
+    places: [{ id: "pl-a", name: "Tegucigalpa", sourceIds: [], geometry: { type: "Point", coordinates: [-87.2, 14.1] }, attributes: {} }],
     sources: [
-      { id: "S-1", title: "Court record", kind: "official" },
-      { id: "S-2", title: "Newspaper report", kind: "press" },
+      { id: "S-1", title: "Court record", kind: "official", attributes: {} },
+      { id: "S-2", title: "Newspaper report", kind: "press", attributes: {} },
     ],
-    categories: [{ id: "cat", name: "Violence" }],
+    categories: [{ id: "cat", name: "Violence", color: "#B91C1C", attributes: {} }],
     relationships: [
       {
         id: "R-1",
@@ -47,6 +48,7 @@ function fixture() {
         objectId: "bank",
         placeId: "pl-a",
         time: day("2010-05-06"),
+        confidence: null,
         itemIds: ["O-1"],
         sourceIds: ["S-1"],
         attributes: { basis: ["official"], classification: "Court record" },
@@ -57,6 +59,7 @@ function fixture() {
         predicate: "threatens",
         objectId: "luis",
         time: { type: "instant", start: { value: "2010-07", precision: "month" }, end: null },
+        confidence: null,
         itemIds: ["O-2"],
         sourceIds: [],
         attributes: { basis: ["press"] },
@@ -67,17 +70,18 @@ function fixture() {
         predicate: "pays",
         objectId: "luis",
         time: day("2011-02-22"),
+        confidence: null,
         itemIds: ["O-3"],
         sourceIds: ["S-2"],
         attributes: { basis: ["press"] },
       },
     ],
     occurrences: [
-      { id: "O-1", title: "Report filed", time: day("2010-05-06"), placeId: "pl-a", sourceIds: ["S-1"], participantContexts: [{ entityId: "ana" }], relationshipIds: [], attributes: { basis: ["official"], categoryId: "cat" } },
-      { id: "O-2", title: "Threat received", time: { type: "instant", start: { value: "2010-07", precision: "month" }, end: null }, sourceIds: [], participantContexts: [], relationshipIds: [], attributes: { basis: ["press"], dateNote: "Source gives the month only." } },
-      { id: "O-3", title: "Payment made", time: day("2011-02-22"), sourceIds: ["S-2"], participantContexts: [], relationshipIds: [], attributes: { basis: ["press"] } },
+      { id: "O-1", title: "Report filed", time: day("2010-05-06"), placeId: "pl-a", sourceIds: ["S-1"], confidence: null, participantContexts: [{ entityId: "ana" }], relationshipIds: ["R-1"], attributes: { basis: ["official"], categoryId: "cat" } },
+      { id: "O-2", title: "Threat received", time: { type: "instant", start: { value: "2010-07", precision: "month" }, end: null }, sourceIds: [], confidence: null, participantContexts: [], relationshipIds: ["R-2"], attributes: { basis: ["press"], dateNote: "Source gives the month only." } },
+      { id: "O-3", title: "Payment made", time: day("2011-02-22"), sourceIds: ["S-2"], confidence: null, participantContexts: [], relationshipIds: ["R-3"], attributes: { basis: ["press"] } },
     ],
-    stories: [{ id: "st", title: "Main", description: "", occurrenceIds: ["O-1", "O-2"] }],
+    stories: [{ id: "st", title: "Main", description: "", placeIds: [], attributes: {}, occurrenceIds: ["O-1", "O-2"] }],
   };
 }
 
@@ -214,6 +218,48 @@ test("lum-query CLI answers from a project file", async () => {
     const result = spawnSync(process.execPath, [script, "cypher", file, "MATCH (e:Person) RETURN e.name AS n ORDER BY n"], { encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(JSON.parse(result.stdout).rows, [{ n: "Ana Reyes" }, { n: "Luis Mora" }]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("audit shares the in-app precision vocabulary and honours distinctFrom", () => {
+  const project = fixture();
+  project.occurrences[0].time = {
+    type: "interval",
+    start: { value: "2010", precision: "year", certainty: "inferred" },
+    end: { value: "2011", precision: "year" },
+  };
+  const finding = auditProjectFacts(project).find(
+    (entry) => entry.kind === "weak-precision" && entry.id === "O-1",
+  );
+  assert.deepEqual(finding?.reasons, ["coarse-date", "range", "approximate"]);
+  const twins = fixture();
+  twins.entities.push({ id: "ana2", type: "person", name: "Ana Reyes", alternateNames: [], sourceIds: [], attributes: {} });
+  const flagged = auditProjectFacts(twins).find((entry) => entry.kind === "near-duplicate");
+  assert.equal(flagged?.duplicateReason, "same-name");
+  twins.entities[4].attributes = { distinctFrom: ["ana"] };
+  assert.equal(auditProjectFacts(twins).some((entry) => entry.kind === "near-duplicate"), false);
+});
+
+test("lum-query opens split modules and verified bundles", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "lum-query-bundle-"));
+  try {
+    const file = path.join(directory, "case.lum.json");
+    const envelope = JSON.parse(createEmptyProjectInterchange({ projectKey: "demo", savedAt: "2026-12-13T10:00:00.000Z" }));
+    Object.assign(envelope.project, fixture());
+    await writeFile(file, JSON.stringify(envelope));
+    const lum = path.resolve(new URL("../scripts/lum.mjs", import.meta.url).pathname);
+    const query = path.resolve(new URL("../scripts/lum-query.mjs", import.meta.url).pathname);
+    const sql = "MATCH (e:Entity) RETURN count(*) AS n";
+    for (const [command, flag] of [["bundle", "bundle-out"], ["split", "split-out"]]) {
+      const out = path.join(directory, flag);
+      const made = spawnSync(process.execPath, [lum, command, file, "--out", out], { encoding: "utf8" });
+      assert.equal(made.status, 0, made.stderr);
+      const result = spawnSync(process.execPath, [query, "cypher", out, sql], { encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(result.stdout).rows, [{ n: 4 }]);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
