@@ -373,13 +373,13 @@
 }
 .is-landscape .timeline-month-accent {
   top: calc(var(--timeline-axis-cross) + 28px);
-  transform: translateX(-50%);
+  transform: translateX(0.6rem);
 }
 .is-portrait .timeline-month-accent {
   left: calc(var(--timeline-axis-cross) + 28px);
   writing-mode: vertical-rl;
   text-orientation: mixed;
-  transform: translateY(-50%);
+  transform: translateY(0.6rem);
 }
 
 .is-landscape .timeline-month-accent.avoids-project-heading {
