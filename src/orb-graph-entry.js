@@ -1294,7 +1294,7 @@ function create(container, handlers = {}) {
                   ? "#6b526f"
                   : palette.ink;
     const color = exiting ? palette.muted : baseColor;
-    const size = type === "event" ? 12 : type === "story" ? 13 : 10;
+    const size = staticPositions ? 14 : type === "event" ? 12 : type === "story" ? 13 : 10;
     const transitionSize = exiting ? Math.max(6, size * 0.72) : entering ? size * 0.88 : size;
     const baseZIndex = type === "event" ? 4 : type === "story" ? 3 : 2;
     return {
@@ -1315,7 +1315,7 @@ function create(container, handlers = {}) {
       borderWidth: exiting ? 1 : 2,
       borderWidthSelected: isDragFlash ? 6 : 4,
       label: data?.label || String(data?.id || ""),
-      fontSize: exiting ? 10 : 12,
+      fontSize: staticPositions ? 15 : exiting ? 10 : 12,
       fontColor: exiting ? palette.muted : palette.ink,
       fontBackgroundColor: palette.paper,
       zIndex: baseZIndex + (isDragged ? DRAG_Z_INDEX_OFFSET : 0),
@@ -1346,6 +1346,23 @@ function create(container, handlers = {}) {
     const changed = state === "changed";
     const timeless = state === "timeless";
     const semantic = edgeSemantic(data);
+    if (staticPositions) {
+      // A chart is read as a hierarchy: solid, clearly visible lines with arrows from the higher level down.
+      return {
+        color: palette.ink,
+        colorHover: palette.focus,
+        colorSelected: palette.focus,
+        width: 1.8,
+        widthHover: 2.6,
+        widthSelected: 2.6,
+        arrowSize: 2,
+        label: "",
+        fontSize: 11,
+        fontColor: palette.ink,
+        fontBackgroundColor: palette.paper,
+        lineStyle: { type: EdgeLineStyleType.SOLID },
+      };
+    }
     const color = releasing
       ? palette.muted
       : inactive || timeless
@@ -1690,6 +1707,46 @@ function create(container, handlers = {}) {
     return entries.length ? new Map(entries) : null;
   }
 
+  // Fit a chart so labels stay inside the canvas, and open wide charts at a readable size on
+  // their top row (the earliest ancestor or the top authority) instead of shrinking them to specks.
+  const READABLE_CHART_ZOOM = 0.6;
+  function fitStaticChart() {
+    if (!staticPositions || staticPositions.size === 0) return;
+    const settings = orb?._renderer?._settings;
+    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    if (!points.length) return;
+    const xs = points.map((point) => point.x);
+    const width = Math.max(1, Math.max(...xs) - Math.min(...xs));
+    // A label reaches about 95 layout units past its node on each side.
+    if (settings) settings.fitZoomMargin = Math.max(0.14, 190 / width);
+    orb.recenter();
+  }
+  function openWideChartReadably() {
+    const renderer = orb?._renderer;
+    const canvas = orb?.canvas;
+    const transform = canvas?.__zoom;
+    if (!renderer || !canvas || !transform || !(transform.k < READABLE_CHART_ZOOM) || !staticPositions?.size) return;
+    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    const topY = Math.min(...points.map((point) => point.y));
+    const top = points.filter((point) => point.y === topY);
+    const rootX = top.reduce((sum, point) => sum + point.x, 0) / top.length;
+    const k = READABLE_CHART_ZOOM;
+    // The root sits at the top centre; the drawing continues below and to the sides by panning.
+    // Orb draws a simulation point at transform.apply([x + width / 2, y + height / 2]); put the
+    // root at the top centre of the canvas at the readable zoom.
+    const width = renderer._width ?? canvas.clientWidth;
+    const height = renderer._height ?? canvas.clientHeight;
+    const next = new transform.constructor(
+      k,
+      width / 2 - k * (rootX + width / 2),
+      96 - k * (topY + height / 2),
+    );
+    canvas.__zoom = next;
+    renderer.transform = next;
+    markCameraOwnedByUser();
+    orb.render();
+  }
+
   function applyStaticLayout() {
     if (!staticPositions) return;
     clearInteractionSettleTimer();
@@ -1706,7 +1763,13 @@ function create(container, handlers = {}) {
       applyPendingAutoFit();
       // The renderer has the new positions by the next frame; fit once more so the whole chart shows.
       globalThis.requestAnimationFrame?.(() => {
-        if (staticPositions && !userOwnsCamera) orb.recenter();
+        if (staticPositions && !userOwnsCamera) {
+          fitStaticChart();
+          // The fit animates for zoomFitTransitionMs; adjust once it has settled.
+          globalThis.setTimeout?.(() => {
+            if (staticPositions && !userOwnsCamera) openWideChartReadably();
+          }, 700);
+        }
       });
     });
     handlers.onSimulationState?.({ running: false, mode: currentMode, durationMs: 0 });

@@ -112,3 +112,40 @@ test("the same relation recorded twice is drawn once, keeping the one that holds
   });
   assert.deepEqual(scoped.edges.map((edge) => edge.id), ["standing-edge"]);
 });
+
+test("an inverse descent edge is turned so every arrow points from the higher level to the lower one", () => {
+  const scoped = scopeToStoryGraph(config, {
+    nodes: [{ id: "gran" }, { id: "mum" }],
+    edges: [{ id: "e1", start: "mum", end: "gran", label: "childOf" }],
+  });
+  assert.deepEqual(
+    scoped.edges.map((edge) => [edge.start, edge.end]),
+    [["gran", "mum"]],
+  );
+});
+
+test("two nodes joined by two relations show one line, keeping the descent one", () => {
+  const both = { ...config, entityIds: ["owner", "firm"], descent: ["owns"], descentInverse: ["manages"] };
+  const scoped = scopeToStoryGraph(both, {
+    nodes: [{ id: "owner" }, { id: "firm" }],
+    edges: [
+      { id: "m", start: "owner", end: "firm", label: "manages" },
+      { id: "o", start: "owner", end: "firm", label: "owns" },
+    ],
+  });
+  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["o"]);
+});
+
+test("positions from scoped data keep the higher level on the upper row", () => {
+  const both = { ...config, entityIds: ["owner", "firm", "manager"], descent: ["owns"], descentInverse: ["manages"] };
+  const scoped = scopeToStoryGraph(both, {
+    nodes: [{ id: "owner" }, { id: "firm" }, { id: "manager" }],
+    edges: [
+      { id: "o", start: "owner", end: "firm", label: "owns" },
+      { id: "m", start: "manager", end: "firm", label: "manages" },
+    ],
+  });
+  const positions = storyGraphPositions(both, scoped);
+  assert.ok(positions.get("owner").y < positions.get("firm").y);
+  assert.ok(positions.get("firm").y < positions.get("manager").y);
+});
