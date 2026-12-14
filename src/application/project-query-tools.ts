@@ -4,6 +4,7 @@
  * Browser-safe: no file system or process access.
  */
 
+import { AUDIT_KINDS } from "./project-fact-audit.ts";
 import type { ProjectLike } from "./project-property-graph.ts";
 import { exportProjectAsProvenanceJsonLd } from "./project-provenance-export.ts";
 import { createQueryService } from "./project-query-service.ts";
@@ -121,7 +122,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
         kinds: {
           type: "array",
           items: {
-            enum: ["weak-precision", "date-note", "unsourced", "orphan-entity", "near-duplicate", "missing-reference"],
+            enum: [...AUDIT_KINDS],
           },
         },
       },
