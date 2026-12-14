@@ -855,12 +855,17 @@ function syncStoryChart(): void {
   if (!storyChartView) {
     if (storyChartLoading) return;
     storyChartLoading = true;
-    void import("./temporal-graph-view.ts")
-      .then(({ TemporalGraphView }) => {
+    void Promise.all([
+      import("./temporal-graph-view.ts"),
+      import("./world/deck-structure-surface.ts"),
+      import("./world/deck-world-runtime.ts"),
+      import("./world/deck-world-bindings.ts"),
+    ])
+      .then(([{ TemporalGraphView }, { createDeckStructureSurfaceFactory }, { createDeckWorldRuntime }, { realDeckWorldBindings }]) => {
         // The user may have closed or switched the chart while the chunk loaded.
         const currentStory = getStory(ui.activeStoryId);
         if (!storyGraphConfig(currentStory) || !currentStory) return;
-        storyChartView = TemporalGraphView.create(els.storyChart) as StoryChartView | null;
+        storyChartView = TemporalGraphView.create(els.storyChart, createDeckStructureSurfaceFactory(createDeckWorldRuntime(realDeckWorldBindings))) as StoryChartView | null;
         storyChartId = String(currentStory.id);
         syncStoryChart();
       })

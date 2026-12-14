@@ -39,6 +39,7 @@ interface Edge {
   end: string | number;
   label?: string;
   temporalState?: GraphTemporalState;
+  properties?: Record<string, unknown>;
 }
 
 interface GraphData {
@@ -105,6 +106,7 @@ function graphProjection(data: GraphData): GraphProjection {
       label: node.label || String(node.id),
       kind:
         typeof node.properties?.timelineType === "string" ? node.properties.timelineType : "entity",
+      attributes: node.properties?.attributes,
     })),
     edges: data.edges.map((edge) => ({
       id: relationshipId(String(edge.id)),
@@ -112,18 +114,28 @@ function graphProjection(data: GraphData): GraphProjection {
       targetId: entityId(String(edge.end)),
       label: edge.label || String(edge.id),
       temporalState: edge.temporalState,
+      attributes: edge.properties?.attributes,
     })),
   };
 }
 
 function topologySignature(data: GraphData): string {
   return JSON.stringify({
-    nodes: data.nodes.map((node) => String(node.id)).sort(),
+    nodes: data.nodes
+      .map((node) => [
+        String(node.id),
+        node.label,
+        node.properties?.timelineType,
+        node.properties?.attributes,
+      ])
+      .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     edges: data.edges
-      .map((edge): [string, string, string] => [
+      .map((edge): [string, string, string, string | undefined, unknown] => [
         String(edge.id),
         String(edge.start),
         String(edge.end),
+        edge.label,
+        edge.properties?.attributes,
       ])
       .sort((a, b) => a[0].localeCompare(b[0])),
   });
@@ -207,6 +219,11 @@ class TemporalGraphViewController {
     if (this.destroyed) return;
     if (event.kind === "selection-changed") {
       this.activateSelection(event.selection);
+      return;
+    }
+    if (event.kind === "selection-cleared") {
+      this.selection = null;
+      this.publishSelection(null);
       return;
     }
     if (event.kind === "interaction-start") {
@@ -330,7 +347,7 @@ class TemporalGraphViewController {
     this.surface.setSelection(next);
   }
 
-  private publishSelection(selection: CanonicalSelection): void {
+  private publishSelection(selection: CanonicalSelection | null): void {
     this.root.dispatchEvent(
       new CustomEvent("worldselectionchange", {
         bubbles: true,
@@ -446,7 +463,16 @@ class TemporalGraphViewController {
   private currentGraphData(): GraphData {
     const graph = getGraph();
     if (this.storyGraph && !this.focusedId) {
-      return scopeToStoryGraph(this.storyGraph, graph.graphForWindow(this.model, this.viewport));
+      const data = graph.graphForWindow(this.model, this.viewport);
+      return scopeToStoryGraph(this.storyGraph, {
+        nodes: data.nodes.map((node) => ({ ...node, id: String(node.id) })),
+        edges: data.edges.map((edge) => ({
+          ...edge,
+          id: String(edge.id),
+          start: String(edge.start),
+          end: String(edge.end),
+        })),
+      });
     }
     return this.focusedId
       ? graph.neighborhoodGraph(this.model, this.focusedId, this.viewport, {
@@ -541,9 +567,15 @@ class TemporalGraphViewController {
   }
 }
 
-export function create(root: HTMLElement | null): TemporalGraphViewController | null {
+export function create(
+  root: HTMLElement | null,
+  surfaceFactory?: GraphSurfaceFactory,
+): TemporalGraphViewController | null {
   if (!root) return null;
-  return new TemporalGraphViewController(root, createOrbGraphSurfaceFactory(getOrbFactory()));
+  return new TemporalGraphViewController(
+    root,
+    surfaceFactory ?? createOrbGraphSurfaceFactory(getOrbFactory()),
+  );
 }
 
 const TemporalGraphViewObj = { create } as const;

@@ -1,3 +1,4 @@
+import { deckGraphDirection, deckGraphEdgeAlpha, deckGraphLabel, deckGraphMarker, deckGraphMarkerAlpha, deckGraphPath } from "./deck-graph-layers.ts";
 import type {
   CanonicalOccurrenceId,
   EntityId,
@@ -237,6 +238,7 @@ export interface DeckWorldRuntime {
   createGlobeControllerType?(): unknown;
   createFlyToInterpolator?(): unknown;
   createMapControllerType?(): unknown;
+  createOrthographicView?(props: Readonly<Record<string, unknown>>): unknown;
   createMapView?(props: Readonly<Record<string, unknown>>): unknown;
   createScatterplotLayer(props: Readonly<Record<string, unknown>>): unknown;
   createPathLayer(props: Readonly<Record<string, unknown>>): unknown;
@@ -1203,8 +1205,6 @@ const WORLD_TETHER_WIDTH_PX = WORLD_MIN_VISIBLE_STROKE_PX;
 const WORLD_TETHER_ALPHA = 48;
 /** Extra deck picking tolerance keeps compact edges and markers easy to acquire. */
 export const WORLD_PICKING_RADIUS_PX = 8;
-const WORLD_INACTIVE_EDGE_ALPHA = 72;
-const WORLD_EMPHASIZED_EDGE_ALPHA = 242;
 const WORLD_CAMERA_FACING_FADE_END = 0.08;
 
 interface WorldThemeColors {
@@ -1249,7 +1249,7 @@ function worldThemeColors(palette: WorldGraphPalette): WorldThemeColors {
  * properties) from the container, falling back to the built-in light or
  * dark palette by the user's colour-scheme preference.
  */
-function resolveWorldPalette(container: HTMLElement): WorldGraphPalette {
+export function resolveWorldPalette(container: HTMLElement): WorldGraphPalette {
   const view = container.ownerDocument?.defaultView;
   const dark = Boolean(view?.matchMedia?.("(prefers-color-scheme: dark)").matches);
   const fallback = dark ? WORLD_DARK_PALETTE : WORLD_LIGHT_PALETTE;
@@ -6058,11 +6058,7 @@ export class DeckWorldSurface implements WorldSurface {
     const edgeAlpha = (
       edge: Pick<DeckWorldRelationshipDatum, "selected" | "emphasized">,
     ): number =>
-      edge.selected
-        ? 255
-        : edge.emphasized
-          ? WORLD_EMPHASIZED_EDGE_ALPHA
-          : WORLD_INACTIVE_EDGE_ALPHA;
+      deckGraphEdgeAlpha(edge.selected, edge.emphasized);
     const visibleDirectionRelationships = relationships.filter(
       (relationship) =>
         edgeHasVisibleEndpoints(relationship) &&
@@ -6329,7 +6325,7 @@ export class DeckWorldSurface implements WorldSurface {
             }),
           ]
         : []),
-      this.#runtime.createPathLayer({
+      deckGraphPath(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationships,
         data: activeTemporalRelationships,
         dataComparator: sameDatumSequence,
@@ -6473,7 +6469,7 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
       ...(iconDatums && this.#runtime.createIconLayer
         ? [
-            this.#runtime.createIconLayer({
+            deckGraphMarker(this.#runtime, {
               id: DECK_WORLD_LAYER_IDS.entityIcons,
               data: iconDatums,
               dataComparator: sameDatumSequence,
@@ -6499,7 +6495,7 @@ export class DeckWorldSurface implements WorldSurface {
               getColor: (datum: DeckWorldEntityDatum) => {
                 // Keep the authored fill visibly distinct from the app background.
                 // Horizon visibility is camera-derived and never uses renderer transitions.
-                const emphasisAlpha = datum.selected ? 255 : datum.emphasized ? 245 : 230;
+                const emphasisAlpha = deckGraphMarkerAlpha(datum.selected, datum.emphasized);
                 return [
                   255,
                   255,
@@ -6536,7 +6532,7 @@ export class DeckWorldSurface implements WorldSurface {
             }),
           ]
         : []),
-      this.#runtime.createPathLayer({
+      deckGraphDirection(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationshipDirections,
         data: directionResult.datums.filter(
           (datum) => this.#edgeStyle(datum.edge, edgeFallbackColor(datum.edge)).arrow,
@@ -6563,7 +6559,7 @@ export class DeckWorldSurface implements WorldSurface {
       }),
       ...(visibleLabels.length > 0 && this.#runtime.createTextLayer
         ? [
-            this.#runtime.createTextLayer({
+            deckGraphLabel(this.#runtime, {
               id: DECK_WORLD_LAYER_IDS.labels,
               data: visibleLabels,
               dataComparator: sameDatumSequence,
