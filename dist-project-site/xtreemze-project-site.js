@@ -1,4 +1,4 @@
-// site/components/reusable/capability-host.ts
+//#region site/components/reusable/capability-host.ts
 var e = class extends HTMLElement {
 	currentAdapter = null;
 	generation = 0;
@@ -48,7 +48,11 @@ var e = class extends HTMLElement {
 			host: this,
 			signal: n.signal
 		}), i = typeof r == "function" ? r : null;
-		e !== this.generation || n.signal.aborted || !this.isConnected || t !== this.currentAdapter ? i && await i() : this.cleanup = i;
+		if (e !== this.generation || n.signal.aborted || !this.isConnected || t !== this.currentAdapter) {
+			i && await i();
+			return;
+		}
+		this.cleanup = i;
 	}
 }, t = globalThis, n = t.ShadowRoot && (t.ShadyCSS === void 0 || t.ShadyCSS.nativeShadow) && "adoptedStyleSheets" in Document.prototype && "replace" in CSSStyleSheet.prototype, r = Symbol(), i = /* @__PURE__ */ new WeakMap(), a = class {
 	constructor(e, t, n) {
@@ -303,7 +307,8 @@ var g = class extends HTMLElement {
 	firstUpdated(e) {}
 };
 g.elementStyles = [], g.shadowRootOptions = { mode: "open" }, g[m("elementProperties")] = /* @__PURE__ */ new Map(), g[m("finalized")] = /* @__PURE__ */ new Map(), ae?.({ ReactiveElement: g }), (f.reactiveElementVersions ??= []).push("2.1.2");
-// node_modules/.pnpm/lit-html@3.3.3/node_modules/lit-html/lit-html.js
+//#endregion
+//#region node_modules/.pnpm/lit-html@3.3.3/node_modules/lit-html/lit-html.js
 var _ = globalThis, v = (e) => e, y = _.trustedTypes, b = y ? y.createPolicy("lit-html", { createHTML: (e) => e }) : void 0, x = "$lit$", S = `lit$${Math.random().toFixed(9).slice(2)}$`, C = "?" + S, ce = `<${C}>`, w = document, T = () => w.createComment(""), E = (e) => e === null || typeof e != "object" && typeof e != "function", D = Array.isArray, le = (e) => D(e) || typeof e?.[Symbol.iterator] == "function", O = "[ 	\n\f\r]", k = /<(?:(!--|\/[^a-zA-Z])|(\/?[a-zA-Z][^>\s]*)|(\/?$))/g, ue = /-->/g, A = />/g, j = RegExp(`>|${O}(?:([^\\s"'>=/]+)(${O}*=${O}*(?:[^ \t\n\f\r"'\`<>=]|("|')|))|$)`, "g"), M = /'/g, N = /"/g, P = /^(?:script|style|textarea|title)$/i, F = (e) => (t, ...n) => ({
 	_$litType$: e,
 	strings: t,
@@ -524,9 +529,9 @@ var fe = class {
 	_$AI(e) {
 		W(this, e);
 	}
-};
-(0, _.litHtmlPolyfillSupport)?.(U, G), (_.litHtmlVersions ??= []).push("3.3.3");
-var _e = (e, t, n) => {
+}, _e = _.litHtmlPolyfillSupport;
+_e?.(U, G), (_.litHtmlVersions ??= []).push("3.3.3");
+var ve = (e, t, n) => {
 	let r = n?.renderBefore ?? t, i = r._$litPart$;
 	if (i === void 0) {
 		let e = n?.renderBefore ?? null;
@@ -543,7 +548,7 @@ var _e = (e, t, n) => {
 	}
 	update(e) {
 		let t = this.render();
-		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = _e(t, this.renderRoot, this.renderOptions);
+		this.hasUpdated || (this.renderOptions.isConnected = this.isConnected), super.update(e), this._$Do = ve(t, this.renderRoot, this.renderOptions);
 	}
 	connectedCallback() {
 		super.connectedCallback(), this._$Do?.setConnected(!0);
@@ -555,8 +560,11 @@ var _e = (e, t, n) => {
 		return R;
 	}
 };
-J._$litElement$ = !0, J.finalized = !0, q.litElementHydrateSupport?.({ LitElement: J }), (0, q.litElementPolyfillSupport)?.({ LitElement: J }), (q.litElementVersions ??= []).push("4.2.2");
-// site/components/reusable/embed-theme.ts
+J._$litElement$ = !0, J.finalized = !0, q.litElementHydrateSupport?.({ LitElement: J });
+var ye = q.litElementPolyfillSupport;
+ye?.({ LitElement: J }), (q.litElementVersions ??= []).push("4.2.2");
+//#endregion
+//#region site/components/reusable/embed-theme.ts
 var Y = s`
   :host {
     color: var(--luum-embed-ink, #211d14);
@@ -586,16 +594,22 @@ var Y = s`
     outline-offset: 4px;
   }
 `;
-// site/components/reusable/project-site-motion.ts
-function ve() {
+//#endregion
+//#region site/components/reusable/project-site-motion.ts
+function be() {
 	return typeof globalThis.matchMedia == "function" && globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
-async function ye(e, t) {
+async function xe(e, t) {
 	let n = e;
-	!n?.startViewTransition || ve() ? await t() : await n.startViewTransition(t).finished.catch(() => void 0);
+	if (!n?.startViewTransition || be()) {
+		await t();
+		return;
+	}
+	await n.startViewTransition(t).finished.catch(() => void 0);
 }
-// site/components/reusable/embed-graph.ts
-var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
+//#endregion
+//#region site/components/reusable/embed-graph.ts
+var Se = (e) => Math.min(92, Math.max(8, e)), Ce = class extends J {
 	static properties = {
 		nodes: { attribute: !1 },
 		edges: { attribute: !1 },
@@ -688,8 +702,8 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
 	}
 	resolvedPosition(e, t) {
 		if (e.position) return Object.freeze({
-			x: X(e.position.x),
-			y: X(e.position.y)
+			x: Se(e.position.x),
+			y: Se(e.position.y)
 		});
 		let n = t / Math.max(1, this.nodes.length) * Math.PI * 2 - Math.PI / 2;
 		return Object.freeze({
@@ -698,7 +712,7 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
 		});
 	}
 	selectNode(e) {
-		ye(this.renderRoot.querySelector("[part=\"surface\"]"), async () => {
+		xe(this.renderRoot.querySelector("[part=\"surface\"]"), async () => {
 			this.selectedId = e, this.dispatchEvent(new CustomEvent("luum-embed-select", {
 				bubbles: !0,
 				composed: !0,
@@ -749,7 +763,7 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
       </div>
     `;
 	}
-}, xe = class extends J {
+}, we = class extends J {
 	static properties = {
 		items: { attribute: !1 },
 		selectedId: {
@@ -858,7 +872,7 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
 		super(), this.items = [], this.selectedId = "", this.ariaLabel = "Timeline";
 	}
 	selectItem(e) {
-		ye(this.renderRoot.querySelector("[part=\"surface\"]"), async () => {
+		xe(this.renderRoot.querySelector("[part=\"surface\"]"), async () => {
 			this.selectedId = e, this.dispatchEvent(new CustomEvent("luum-embed-select", {
 				bubbles: !0,
 				composed: !0,
@@ -896,7 +910,7 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
       </div>
     `;
 	}
-}, Se = Object.freeze([
+}, Te = Object.freeze([
 	.5,
 	.75,
 	1,
@@ -904,11 +918,11 @@ var X = (e) => Math.min(92, Math.max(8, e)), be = class extends J {
 	1.5,
 	2,
 	3
-]), Z = 1, Q = 36, Ce = 320, we = 28;
-function $(e, t, n) {
+]), X = 1, Z = 36, Ee = 320, De = 28;
+function Q(e, t, n) {
 	return Math.max(t, Math.min(n, e));
 }
-var Te = class extends J {
+var Oe = class extends J {
 	static properties = {
 		src: { type: String },
 		alt: { type: String },
@@ -955,7 +969,7 @@ var Te = class extends J {
 	pinchCenter = null;
 	lastTap = null;
 	constructor() {
-		super(), this.src = "", this.alt = "", this.caption = "", this.minZoom = .5, this.maxZoom = 3, this.zoom = Z;
+		super(), this.src = "", this.alt = "", this.caption = "", this.minZoom = .5, this.maxZoom = 3, this.zoom = X;
 	}
 	get viewport() {
 		return this.renderRoot.querySelector(".viewport");
@@ -970,13 +984,13 @@ var Te = class extends J {
 			return;
 		}
 		let t = e.clientWidth * (this.zoom - 1) / 2, n = e.clientHeight * (this.zoom - 1) / 2;
-		this.panX = $(this.panX, -t, t), this.panY = $(this.panY, -n, n);
+		this.panX = Q(this.panX, -t, t), this.panY = Q(this.panY, -n, n);
 	}
 	setPan(e, t, n = this.viewport) {
 		this.panX = e, this.panY = t, this.clampPan(n), this.syncTransform();
 	}
 	setZoom(e, t = this.viewport, n = null) {
-		let r = Math.min(this.minZoom, this.maxZoom), i = Math.max(this.minZoom, this.maxZoom), a = this.zoom, o = $(e, r, i);
+		let r = Math.min(this.minZoom, this.maxZoom), i = Math.max(this.minZoom, this.maxZoom), a = this.zoom, o = Q(e, r, i);
 		if (!(Math.abs(a - o) < 1e-4)) {
 			if (t && n && a > 0) {
 				let e = t.getBoundingClientRect(), r = n.x - e.left - e.width / 2, i = n.y - e.top - e.height / 2, s = o / a;
@@ -990,10 +1004,10 @@ var Te = class extends J {
 		}
 	}
 	resetView() {
-		this.zoom = Z, this.panX = 0, this.panY = 0, this.pointers.clear(), this.pinchDistance = 0, this.pinchCenter = null, this.syncTransform();
+		this.zoom = X, this.panX = 0, this.panY = 0, this.pointers.clear(), this.pinchDistance = 0, this.pinchCenter = null, this.syncTransform();
 	}
 	stepZoom(e) {
-		let t = Se.filter((e) => e >= this.minZoom && e <= this.maxZoom);
+		let t = Te.filter((e) => e >= this.minZoom && e <= this.maxZoom);
 		if (!t.length) {
 			this.setZoom(this.zoom + e * .25);
 			return;
@@ -1046,7 +1060,9 @@ var Te = class extends J {
 			this.panX += r.center.x - t.x, this.panY += r.center.y - t.y;
 			let i = this.pinchDistance > 0 ? r.distance / this.pinchDistance : 1;
 			this.setZoom(this.zoom * i, n, r.center), this.pinchDistance = Math.max(1, r.distance), this.pinchCenter = r.center;
-		} else this.zoom > 1.001 && (e.preventDefault(), this.setPan(this.panX + e.clientX - t.x, this.panY + e.clientY - t.y, n));
+			return;
+		}
+		this.zoom > 1.001 && (e.preventDefault(), this.setPan(this.panX + e.clientX - t.x, this.panY + e.clientY - t.y, n));
 	}
 	releasePointer(e) {
 		let t = e.currentTarget;
@@ -1057,7 +1073,7 @@ var Te = class extends J {
 			} catch {}
 			if (this.pointers.size < 2 && (this.pinchDistance = 0, this.pinchCenter = null), (e.type === "pointercancel" || e.type === "lostpointercapture") && (this.lastTap = null), e.type === "pointerup" && e.pointerType === "touch" && this.pointers.size === 0) {
 				let n = Date.now(), r = this.lastTap;
-				r && n - r.at <= Ce && Math.hypot(e.clientX - r.x, e.clientY - r.y) <= we ? (this.lastTap = null, this.setZoom(this.zoom > 1.001 ? Z : 2, t, {
+				r && n - r.at <= Ee && Math.hypot(e.clientX - r.x, e.clientY - r.y) <= De ? (this.lastTap = null, this.setZoom(this.zoom > 1.001 ? X : 2, t, {
 					x: e.clientX,
 					y: e.clientY
 				})) : this.lastTap = Object.freeze({
@@ -1080,13 +1096,25 @@ var Te = class extends J {
 		});
 	}
 	onDoubleClick(e) {
-		e.preventDefault(), this.setZoom(this.zoom > 1.001 ? Z : 2, this.viewport, {
+		e.preventDefault(), this.setZoom(this.zoom > 1.001 ? X : 2, this.viewport, {
 			x: e.clientX,
 			y: e.clientY
 		});
 	}
 	onKeyDown(e) {
-		e.key === "+" || e.key === "=" ? (e.preventDefault(), this.stepZoom(1)) : e.key === "-" || e.key === "_" ? (e.preventDefault(), this.stepZoom(-1)) : e.key === "0" || e.key === "Escape" ? (e.preventDefault(), this.resetView()) : this.zoom <= 1.001 || (e.key === "ArrowLeft" ? (e.preventDefault(), this.setPan(this.panX + Q, this.panY)) : e.key === "ArrowRight" ? (e.preventDefault(), this.setPan(this.panX - Q, this.panY)) : e.key === "ArrowUp" ? (e.preventDefault(), this.setPan(this.panX, this.panY + Q)) : e.key === "ArrowDown" && (e.preventDefault(), this.setPan(this.panX, this.panY - Q)));
+		if (e.key === "+" || e.key === "=") {
+			e.preventDefault(), this.stepZoom(1);
+			return;
+		}
+		if (e.key === "-" || e.key === "_") {
+			e.preventDefault(), this.stepZoom(-1);
+			return;
+		}
+		if (e.key === "0" || e.key === "Escape") {
+			e.preventDefault(), this.resetView();
+			return;
+		}
+		this.zoom <= 1.001 || (e.key === "ArrowLeft" ? (e.preventDefault(), this.setPan(this.panX + Z, this.panY)) : e.key === "ArrowRight" ? (e.preventDefault(), this.setPan(this.panX - Z, this.panY)) : e.key === "ArrowUp" ? (e.preventDefault(), this.setPan(this.panX, this.panY + Z)) : e.key === "ArrowDown" && (e.preventDefault(), this.setPan(this.panX, this.panY - Z)));
 	}
 	updated(e) {
 		e.has("src") && this.resetView(), this.syncTransform();
@@ -1125,18 +1153,23 @@ var Te = class extends J {
       </figure>
     `;
 	}
-}, Ee = "0.6.0";
-function De(e) {
+}, ke = "0.6.0";
+function Ae(e) {
 	return e;
 }
-var Oe = class extends xe {}, ke = class extends be {}, Ae = class extends Te {};
-typeof customElements < "u" && !customElements.get("xt-project-timeline") && customElements.define("xt-project-timeline", Oe), typeof customElements < "u" && !customElements.get("xt-project-graph") && customElements.define("xt-project-graph", ke), typeof customElements < "u" && !customElements.get("xt-project-media-viewer") && customElements.define("xt-project-media-viewer", Ae), typeof customElements < "u" && !customElements.get("xt-project-capability") && customElements.define("xt-project-capability", e);
-async function je(e) {
+var $ = class extends we {}, je = class extends Ce {}, Me = class extends Oe {};
+typeof customElements < "u" && !customElements.get("xt-project-timeline") && customElements.define("xt-project-timeline", $), typeof customElements < "u" && !customElements.get("xt-project-graph") && customElements.define("xt-project-graph", je), typeof customElements < "u" && !customElements.get("xt-project-media-viewer") && customElements.define("xt-project-media-viewer", Me), typeof customElements < "u" && !customElements.get("xt-project-capability") && customElements.define("xt-project-capability", e);
+async function Ne(e) {
 	if (typeof document > "u") {
 		await e();
 		return;
 	}
 	let t = typeof matchMedia == "function" && matchMedia("(prefers-reduced-motion: reduce)").matches, n = document;
-	t || typeof n.startViewTransition != "function" || n.activeViewTransition ? await e() : await n.startViewTransition(e).updateCallbackDone;
+	if (t || typeof n.startViewTransition != "function" || n.activeViewTransition) {
+		await e();
+		return;
+	}
+	await n.startViewTransition(e).updateCallbackDone;
 }
-export { Ee as PROJECT_SITE_KIT_VERSION, e as ProjectCapabilityHostElement, ke as ProjectGraphElement, Ae as ProjectMediaViewerElement, Oe as ProjectTimelineElement, De as defineProjectSite, je as runProjectViewTransition };
+//#endregion
+export { ke as PROJECT_SITE_KIT_VERSION, e as ProjectCapabilityHostElement, je as ProjectGraphElement, Me as ProjectMediaViewerElement, $ as ProjectTimelineElement, Ae as defineProjectSite, Ne as runProjectViewTransition };
