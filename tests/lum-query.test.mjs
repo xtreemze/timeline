@@ -511,3 +511,20 @@ test("story draft review is a read-only query tool with guidance", async () => {
   assert.equal(review.ok, false);
   assert.equal(review.proposal, null);
 });
+
+test("story draft query is bound to the authoritative envelope revision", () => {
+  const draft = { format: "lum-story-draft", version: 1, title: "Test", fragments: [], claims: [] };
+  const reviewed = createToolRunner({}, { projectKey: "case-a", revision: 17 })(
+    "lum_review_story_draft", { draft, revision: 99 },
+  );
+  assert.equal(reviewed.proposal?.projectKey, "case-a");
+  assert.equal(reviewed.proposal?.expectedRevision, 17);
+  for (const meta of [{ projectKey: "case-a" }, { projectKey: "case-a", revision: -1 }, { revision: 17 }]) {
+    const rejected = createToolRunner({}, meta)("lum_review_story_draft", { draft, revision: 17 });
+    assert.equal(rejected.proposal, null);
+  }
+  const spoofed = createToolRunner({ projectKey: "spoof", revision: 2 }, {})(
+    "lum_review_story_draft", { draft },
+  );
+  assert.equal(spoofed.proposal, null);
+});
