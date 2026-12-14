@@ -1,3 +1,5 @@
+import { parse } from "./temporal-standards.ts";
+
 /**
  * Read-only presentation of one occurrence: what a reader needs to understand
  * an event, without any editing affordance.
@@ -104,14 +106,21 @@ const MONTHS = [
 
 function pointLabel(value: string | null | undefined, precision: string | null | undefined): string {
   if (!value) return "";
-  const match = /^(-?\d{1,4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(value);
-  if (!match) return value;
-  const [, year, month, day] = match;
-  const resolved = precision || (day ? "day" : month ? "month" : "year");
-  if (resolved === "year" || !month) return String(Number(year));
-  const monthName = MONTHS[Number(month) - 1] ?? month;
-  if (resolved === "month" || !day) return `${monthName} ${Number(year)}`;
-  return `${Number(day)} ${monthName} ${Number(year)}`;
+  const parsed = parse(value);
+  if (!parsed) return value;
+  const { year, month, day, hour, minute, second, fraction, offset } = parsed;
+  const resolved = precision || parsed.precision;
+  if (["millennium", "century", "decade", "year"].includes(resolved) || month === null) return String(year);
+  const monthName = MONTHS[month - 1] ?? String(month);
+  if (resolved === "month" || day === null) return `${monthName} ${year}`;
+  const date = `${day} ${monthName} ${year}`;
+  if (resolved === "day" || hour === null) return date;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  let time = pad(hour);
+  if (resolved !== "hour" && minute !== null) time += `:${pad(minute)}`;
+  if (["second", "millisecond"].includes(resolved) && second !== null) time += `:${pad(second)}`;
+  if (resolved === "millisecond" && fraction) time += `.${fraction}`;
+  return `${date}, ${time}${offset ?? ""}`;
 }
 
 export function occurrenceDateLabel(item: ReaderItem): string {
