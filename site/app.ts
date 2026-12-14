@@ -14,6 +14,7 @@ import {
   verifyStagedProjectImport,
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
+import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
   createApplicationSelectionController,
   selectionForTimelineFocus,
@@ -5373,9 +5374,38 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
     }
   }
 
+  const knownEntityIds = new Set(state.entities.map((entity) => String(entity.id)));
+  const knownPlaceIds = new Set(state.places.map((place) => String(place.id)));
   return state.items.flatMap((item) => {
     const linked = relationshipsByItem.get(String(item.id)) ?? [];
-    if (linked.length === 0) return [];
+    if (linked.length === 0) {
+      // An event with no relationship is still shown on the map by its own place and participants.
+      const placement = standaloneOccurrencePlacement(item, {
+        entityIds: knownEntityIds,
+        placeIds: knownPlaceIds,
+      });
+      const standaloneStart = temporal.sortKey(item.time?.start || item.start);
+      if (!placement || !Number.isFinite(standaloneStart)) return [];
+      const standaloneEndCandidate =
+        item.kind === "range" ? temporal.sortKey(item.time?.end || item.end) : standaloneStart;
+      const standaloneEnd = Number.isFinite(standaloneEndCandidate)
+        ? standaloneEndCandidate
+        : standaloneStart;
+      return [
+        {
+          id: item.id,
+          title: item.title,
+          time: item.time,
+          ...(placement.placeId ? { placeId: placement.placeId } : {}),
+          participantContexts: placement.participantEntityIds.map((entityId) => ({ entityId })),
+          relationshipIds: [],
+          confidence: null,
+          attributes: {},
+          start: Math.min(standaloneStart, standaloneEnd),
+          end: Math.max(standaloneStart, standaloneEnd),
+        },
+      ];
+    }
 
     const participantIds = [
       ...new Set(linked.flatMap((relationship) => [relationship.subjectId, relationship.objectId])),

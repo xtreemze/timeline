@@ -1,0 +1,43 @@
+# Lūm design system
+
+Status: foundation, 2026-12-14. Lūm stays a Lit and vanilla-TypeScript app. There is no React and no component SDK dependency; shadcn/ui and Radix are design references only (accessible patterns, token naming), not packages.
+
+## Tokens
+
+`site/design/tokens.json` is the single source of truth for colour roles (light and dark), shadow and radius. `node scripts/build-design-tokens.mjs` (`pnpm design:tokens`) generates `site/design/tokens.css`; `pnpm check:design` fails if it is stale. Never edit `tokens.css` by hand, and never redeclare `--ink`, `--paper`, `--accent` and the other roles in a component stylesheet.
+
+- Roles: `ink`, `muted`, `paper`, `paper-2`, `panel`, `line`, `line-strong`, `accent`, `danger`, `focus`, `story`.
+- Scheme: follows `prefers-color-scheme`; `:root[data-theme="light" | "dark"]` forces a scheme (used by Storybook and QA).
+- Contrast: `tests/design-tokens.test.mjs` fails if any text role drops below WCAG AA (4.5:1) on `paper`, `paper-2` or `panel` in either scheme.
+- Change a value in `tokens.json`, regenerate, and the app, Storybook and Tailwind utilities all follow.
+
+## Tailwind
+
+Tailwind v4 is wired through `@tailwindcss/vite`. `styles.css` imports only the theme and utilities layers, with no Preflight, so the existing 11k lines of CSS are not reset. Utilities are available and map to the tokens: `bg-paper`, `bg-panel`, `text-ink`, `text-muted`, `border-line`, `bg-accent`, `rounded-lum`, plus the default spacing, breakpoint and type scales.
+
+- Use utilities for new layout and spacing; keep component-specific behaviour in the component.
+- Never use a fixed colour in a utility (`bg-white`, `text-gray-500`). Use token names so dark mode works.
+- Inside Lit shadow DOM, utilities do not apply. Read tokens through `var(--ink)` and the existing `--composer-*`, `--media-viewer-*` and `--luum-embed-*` hooks.
+
+## Components
+
+Components are Lit custom elements with properties, events, slots, CSS custom properties and CSS parts. Reusable ones live in `site/components/reusable/` and stay domain-neutral (see [REUSABLE-LIT-COMPONENTS.md](REUSABLE-LIT-COMPONENTS.md)). Rules:
+
+- Mobile first. Touch targets are at least 44px. Touch, drag and zoom are first-class, never hover-only.
+- Icons follow [ICON-RULES.md](ICON-RULES.md): outline only, one uniform style.
+- No component hard-codes a colour without a contrasting text colour.
+- Register a project-specific subclass rather than claiming a global element name.
+
+## Storybook
+
+`pnpm storybook` serves the catalogue on port 6006; `pnpm build:storybook` writes `dist-storybook/`. Stories live in `site/stories/*.stories.ts`, use only neutral sample data (this repo is public, so never case or family data), and include a toolbar light/dark switch and phone and tablet viewports. The a11y addon runs axe on each story. `tests/storybook-policy.test.mjs` fails when a reusable component has no story.
+
+## Quality gates
+
+Before handing UI work over:
+
+1. `pnpm check` (includes the token and Storybook policy tests) and `pnpm check:design`.
+2. `pnpm build:storybook` succeeds with no a11y errors.
+3. Look at the changed stories or screens in dark and light at 390px width.
+4. For timeline and graph changes, test dense-event dragging on a phone viewport, and check contrast and overlap.
+5. New panels are added to `READING_CHROME` in `tests/browser/colour-scheme-contrast.spec.ts`.

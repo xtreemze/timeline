@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/time-scale-shim.ts");
 await import("../site/timeline-clustering-shim.ts");
@@ -397,6 +397,6 @@ test("buffered events hide their stem together with their card", async () => {
   const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
   assert.match(
     css,
-    /\.timeline-event\.is-buffered \.timeline-event-connector\s*\{[^}]*opacity:\s*0/,
+    /\.timeline-event\.is-buffered \.timeline-event-connector[^{]*\{[^}]*opacity:\s*0/,
   );
 });

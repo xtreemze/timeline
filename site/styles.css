@@ -1,3 +1,8 @@
+@import "./design/tokens.css";
+@import "./design/components.css";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 :root {
   color-scheme: light dark;
   font-family:
@@ -5,19 +10,6 @@
   color: #171717;
   background: var(--paper-2, #f4f1eb);
   font-synthesis: none;
-  --ink: #171717;
-  --muted: #6b6965;
-  --paper: #fffdf9;
-  --paper-2: #f7f3ec;
-  --panel: #f1ece3;
-  --line: #d9d2c7;
-  --line-strong: #aaa195;
-  --accent: #b7472a;
-  --danger: #a92f2f;
-  --focus: #1d64d8;
-  --story: #5b4ab8;
-  --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
-  --radius: 1rem;
 }
 
 * {
@@ -270,38 +262,6 @@ main > * {
 .app-shell.is-event-focused .presentation-stage {
   gap: clamp(0.65rem, 1.2vw, 1rem);
 }
-.tabs {
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--panel) 94%, transparent);
-  backdrop-filter: blur(12px);
-}
-.tab {
-  border: 0;
-  border-inline-end: 1px solid var(--line);
-  padding: 0.9rem 0.65rem;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-.tab:last-child {
-  border-inline-end: 0;
-}
-.tab:is(:hover, :focus-visible) {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.28);
-}
-.tab.is-active {
-  color: var(--ink);
-  box-shadow: inset 0 -3px 0 var(--ink);
-}
 .editor-section {
   padding: clamp(1.2rem, 2.4vw, 2rem);
 }
@@ -325,94 +285,6 @@ main > * {
 }
 .field-wide {
   grid-column: 1 / -1;
-}
-.field {
-  display: grid;
-  gap: 0.42rem;
-  margin-bottom: 0.95rem;
-  color: #403d38;
-  font-size: 0.82rem;
-  font-weight: 750;
-}
-.field small {
-  color: var(--muted);
-  font-weight: 500;
-}
-.field input:not([type="color"]),
-.field select,
-.field textarea,
-.search-field input,
-.compact-field select {
-  width: 100%;
-  border: 1px solid var(--line-strong);
-  border-radius: 0.62rem;
-  background: var(--paper);
-  color: var(--ink);
-  padding: 0.7rem 0.76rem;
-  line-height: 1.35;
-  outline: none;
-}
-.field textarea {
-  min-height: 88px;
-  resize: vertical;
-}
-.field input:focus,
-.field select:focus,
-.field textarea:focus,
-.search-field input:focus,
-.compact-field select:focus {
-  border-color: var(--focus);
-  box-shadow: 0 0 0 3px rgba(29, 100, 216, 0.12);
-}
-
-.button {
-  appearance: none;
-  border: 1px solid transparent;
-  border-radius: 0.58rem;
-  padding: 0.65rem 0.8rem;
-  font-size: 0.78rem;
-  font-weight: 780;
-  line-height: 1;
-  cursor: pointer;
-}
-.button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-.button:focus-visible,
-.tab:focus-visible,
-.icon-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid rgba(29, 100, 216, 0.35);
-  outline-offset: 2px;
-}
-.button.primary {
-  background: var(--ink);
-  color: var(--paper);
-}
-.button.primary:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--ink) 82%, var(--paper));
-}
-.button.secondary {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-.button.secondary:is(:hover, :focus-visible) {
-  background: rgba(255, 255, 255, 0.46);
-}
-.button.ghost {
-  background: transparent;
-  color: var(--muted);
-}
-.button.ghost:is(:hover, :focus-visible) {
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.32);
-}
-.button.danger {
-  background: transparent;
-  color: var(--danger);
-  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
 }
 .compact-button {
   padding-inline: 0.55rem;
@@ -1915,33 +1787,8 @@ footer > :last-child {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #f1ede7;
-    --muted: #aaa39a;
-    --paper: #171716;
-    --paper-2: #10100f;
-    --panel: #1d1b19;
-    --line: #393633;
-    --line-strong: #57514b;
-    --accent: #df7658;
-    --danger: #ee7c7c;
-    --focus: #78a9ff;
-    --story: #a79bf4;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
-  }
-  .field {
-    color: #d6d0c7;
-  }
-  .hero-meta span,
-  .button.secondary:is(:hover, :focus-visible),
-  .button.ghost:is(:hover, :focus-visible) {
+  .hero-meta span {
     background: rgba(255, 255, 255, 0.035);
-  }
-  .tabs {
-    background: color-mix(in srgb, var(--panel) 95%, transparent);
-  }
-  .tab:is(:hover, :focus-visible) {
-    background: rgba(255, 255, 255, 0.025);
   }
 }
 
@@ -4394,6 +4241,7 @@ body {
 /* Reading mode: projects open for reading; editing tools appear on request. */
 .app-shell[data-reading="true"] #editor-toggle,
 .app-shell[data-reading="true"] #occurrence-composer {
+  /* biome-ignore lint/complexity/noImportantStyles: reading mode must beat component display rules */
   display: none !important;
 }
 
@@ -4685,6 +4533,7 @@ body {
 /* Reading mode keeps the toolbar to what a reader needs. */
 .app-shell[data-reading="true"] .world-layout-controls,
 .app-shell[data-reading="true"] .toolbar-number-control {
+  /* biome-ignore lint/complexity/noImportantStyles: reading mode must beat component display rules */
   display: none !important;
 }
 
