@@ -1235,6 +1235,10 @@
               <span class="sr-only">Filter by category</span>
               <select id="category-filter"><option value="all">All categories</option></select>
             </label>
+            <label class="compact-field">
+              <span class="sr-only">Filter by tag</span>
+              <select id="tag-filter"><option value="all">All tags</option></select>
+            </label>
             <button id="clear-filters" class="button ghost compact-button" type="button">Reset filters</button>
           </div>
 
@@ -1305,6 +1309,33 @@
         </section>
       </aside>
 
+      <div id="reading-hint" class="reading-hint" role="note" aria-label="How to read this timeline" hidden>
+        <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Stories are listed under the title.</p>
+        <button id="reading-hint-dismiss" type="button">Got it</button>
+      </div>
+
+      <aside id="occurrence-reader" class="occurrence-reader" aria-label="Event details" hidden>
+        <header class="occurrence-reader-header">
+          <h2 id="occurrence-reader-title" class="occurrence-reader-title"></h2>
+          <button id="occurrence-reader-close" class="occurrence-reader-icon" type="button" data-semantic-icon="close" aria-label="Close details" title="Close details">
+            <span class="sr-only">Close details</span>
+          </button>
+        </header>
+        <div id="occurrence-reader-body" class="occurrence-reader-body"></div>
+        <footer class="occurrence-reader-footer">
+          <button id="occurrence-reader-prev" class="occurrence-reader-icon" type="button" data-semantic-icon="chevron-left" aria-label="Previous event" title="Previous event">
+            <span class="sr-only">Previous event</span>
+          </button>
+          <span id="occurrence-reader-position" class="occurrence-reader-position" aria-live="polite"></span>
+          <button id="occurrence-reader-next" class="occurrence-reader-icon" type="button" data-semantic-icon="chevron-right" aria-label="Next event" title="Next event">
+            <span class="sr-only">Next event</span>
+          </button>
+          <button id="occurrence-reader-suggest" class="button ghost occurrence-reader-edit" type="button">Suggest change</button>
+          <button id="occurrence-reader-edit" class="button ghost occurrence-reader-edit" type="button">Edit event</button>
+        </footer>
+      </aside>
+      <luum-edit-request-sheet id="edit-request-sheet"></luum-edit-request-sheet>
+
       <section class="timeline-panel" aria-label="Timeline presentation">
 
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
@@ -1314,6 +1345,7 @@
                 <span class="sr-only">Project title</span>
                 <input id="timeline-title" type="text" maxlength="120" autocomplete="off" placeholder="Untitled project" readonly aria-readonly="true" tabindex="-1">
               </label>
+              <nav id="story-strip" class="story-strip" aria-label="Stories" hidden></nav>
               <div id="story-focus" class="story-focus story-focus-header" aria-live="polite" hidden>
                 <div class="story-focus-copy">
                   <span class="story-focus-context" aria-hidden="true">Story</span>
@@ -1350,6 +1382,12 @@
                     <span>Load example</span><small>Replace this project with the example case</small>
                   </button>
                 </section>
+                <section class="project-menu-group" role="group" aria-labelledby="project-mode-label">
+                  <p id="project-mode-label" class="project-menu-label">Mode</p>
+                  <button id="editing-mode-toggle" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="edit" aria-label="Turn editing on" title="Turn editing on" data-project-menu-close>
+                    <span>Turn editing on</span><small>Show the tools to add and change events</small>
+                  </button>
+                </section>
                 <section class="project-menu-group" role="group" aria-labelledby="project-import-label">
                   <p id="project-import-label" class="project-menu-label">Import</p>
                   <button id="import-json-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="object" aria-label="Open project" title="Open project" data-project-menu-close>
@@ -1358,7 +1396,7 @@
                   <button id="import-interchange-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Import interchange" title="Import interchange" data-project-menu-close>
                     <span>Interchange</span><small>JSON or XML interchange document</small>
                   </button>
-                  <input id="import-json" type="file" accept="application/vnd.lum.project+json,application/json,application/x-luum+json,.lum.json,.luum,.json" hidden>
+                  <input id="import-json" type="file" multiple accept="application/vnd.lum.project+json,application/json,application/x-luum+json,.lum.json,.lum,.lum-manifest.json,.luum,.json,image/*" hidden>
                   <input id="import-interchange" type="file" accept="application/json,application/xml,text/xml,.json,.xml" hidden>
                 </section>
                 <section class="project-menu-group" role="group" aria-labelledby="project-export-label">
@@ -1405,6 +1443,10 @@
             <p id="graph-surface-help" class="sr-only">Touch: drag empty graph space to pan, pinch to zoom, double tap to zoom in, and long press then drag a node to reposition it. Keyboard: arrow keys pan, plus and minus zoom, and Home recenters the graph.</p>
             <div class="temporal-graph-canvas" role="application" tabindex="0" aria-describedby="graph-surface-help" aria-label="Node and edge graph synchronized to the visible timeline window"></div>
           </luum-world-surface>
+          <div id="story-chart" class="story-chart" hidden data-story-chart>
+            <p id="story-chart-help" class="sr-only">Chart of the open story. Entities sit in rows by generation or level; drag to pan, pinch to zoom. Move the timeline to see who belonged to the chart at that time.</p>
+            <div class="story-chart-canvas" role="application" tabindex="0" aria-describedby="story-chart-help" aria-label="Story chart synchronized to the visible timeline window"></div>
+          </div>
         </section>
 
         <section id="presentation-map-panel" class="presentation-map-panel" aria-labelledby="presentation-map-heading" hidden>

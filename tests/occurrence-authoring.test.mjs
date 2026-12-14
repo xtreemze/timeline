@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { authorOccurrence, updateOccurrence } from "../src/application/occurrence-authoring.ts";
 

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import {
   createSpatiotemporalViewport,
@@ -92,4 +92,38 @@ test("viewport weight is derived without changing logical activation", () => {
   assert.equal(occurrenceViewportWeight({ id: "half", start: 50, end: 100 }, viewport), 0.5);
   assert.equal(occurrenceViewportWeight({ id: "outside", start: 101, end: 120 }, viewport), 0);
   assert.equal(occurrenceViewportWeight({ id: "instant", start: 50 }, viewport), 0.01);
+});
+
+test("graph isolation drops background ranges that merely span the window when events fall inside it", async () => {
+  const { isolatedViewportOccurrenceIds } = await import(
+    "../src/projection/spatiotemporal-projection.ts"
+  );
+  const window = { start: 100, end: 200 };
+  const occurrences = [
+    { id: "ownership", start: 0, end: 1000 },
+    { id: "event-a", start: 120 },
+    { id: "event-b", start: 150 },
+    { id: "starts-inside", start: 180, end: 900 },
+    { id: "ends-inside", start: 0, end: 110 },
+    { id: "elsewhere", start: 500 },
+  ];
+  assert.deepEqual(isolatedViewportOccurrenceIds(occurrences, window), [
+    "ends-inside",
+    "event-a",
+    "event-b",
+    "starts-inside",
+  ]);
+});
+
+test("graph isolation keeps spanning ranges when nothing else is in the window", async () => {
+  const { isolatedViewportOccurrenceIds } = await import(
+    "../src/projection/spatiotemporal-projection.ts"
+  );
+  assert.deepEqual(
+    isolatedViewportOccurrenceIds([{ id: "ownership", start: 0, end: 1000 }], {
+      start: 100,
+      end: 200,
+    }),
+    ["ownership"],
+  );
 });

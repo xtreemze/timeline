@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import { attachLumDiagnosticRanges } from "../scripts/lib/lum-diagnostics.mjs";
 import { createLumLanguageServer } from "../scripts/lum-lsp.mjs";
 import { parseOccurrenceSentence } from "../site/occurrence-composer-model.ts";
@@ -210,9 +210,9 @@ test("machine diagnostics pinpoint the JSON Pointer source range", () => {
   assert.match(source.split("\n")[finding.range.start.line], /"surprise"/);
 });
 
-test("lum CLI init/check/fmt/lint/schema form one strict workflow", async (t) => {
+test("lum CLI init/check/fmt/lint/schema form one strict workflow", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-cli-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const init = runLum(["init", directory, "--project-key", "cli-case"]);
   assert.equal(init.status, 0, init.stderr);
@@ -328,9 +328,9 @@ test("trajectory external semantic mappings survive strict interchange validatio
   ]);
 });
 
-test("lum agent context emits bounded canonical context for limited-context agents", async (t) => {
+test("lum agent context emits bounded canonical context for limited-context agents", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-agent-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const projectPath = path.join(directory, `project${LUM_PROJECT_FILE_EXTENSION}`);
   await writeFile(
     projectPath,

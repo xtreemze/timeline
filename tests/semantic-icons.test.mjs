@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { iconPathData, TimelinePresentation } from "../site/event-presentation.ts";
 import { TimelineGraph } from "../site/timeline-graph.ts";
 import {
@@ -191,7 +191,11 @@ test("shared semantic icons follow one Lucide-compatible monochrome stroke contr
   );
   assert.match(presentation, /svg\.setAttribute\("fill", "none"\)/);
   assert.match(presentation, /svg\.setAttribute\("stroke", "currentColor"\)/);
-  assert.match(presentation, /svg\.setAttribute\("stroke-width", "2"\)/);
+  assert.match(
+    presentation,
+    /svg\.setAttribute\("stroke-width", String\(clampIconStrokeWidth\(options\?\.strokeWidth\)\)\)/,
+    "stroke width defaults to 2 and varies only through the clamped strokeWidth option",
+  );
   assert.match(presentation, /svg\.setAttribute\("stroke-linecap", "round"\)/);
   assert.match(presentation, /svg\.setAttribute\("stroke-linejoin", "round"\)/);
   assert.doesNotMatch(presentation, /stroke-width", "1\.8"/);

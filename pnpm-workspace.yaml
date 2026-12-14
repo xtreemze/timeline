@@ -1,5 +1,13 @@
 packages:
   - .
 
+# Vite+ (vite-plus-core) bundles Vite and Rolldown, so the core version picks the Rolldown version.
+# Core 1.0.0 (Rolldown 1.2.11) is the newest that keeps the deck.gl world view working in production
+# builds: newer cores fail with "Export 'deck_world_bindings_exports' is not defined"
+# (tests/playwright/pages-runtime.spec.ts). Raise only after that spec passes.
+overrides:
+  vite: npm:@voidzero-dev/vite-plus-core@1.0.0
+
 allowBuilds:
   core-js: false
+  esbuild: false

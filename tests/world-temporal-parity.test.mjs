@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { TimelineTemporal } from "../site/temporal-standards.ts";
 import { TimelineGraph } from "../site/timeline-graph.ts";
 import { WorldProjectionView } from "../site/world/world-projection-view.ts";

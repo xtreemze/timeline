@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const workflow = readFileSync(
@@ -20,10 +20,7 @@ const pagesWorkflow = readFileSync(
 const buildPages = readFileSync(new URL("../scripts/build-pages.mjs", import.meta.url), "utf8");
 const pnpmWorkspace = readFileSync(new URL("../pnpm-workspace.yaml", import.meta.url), "utf8");
 const pnpmLock = readFileSync(new URL("../pnpm-lock.yaml", import.meta.url), "utf8");
-const workspaceHtml = readFileSync(
-  new URL("../site/workspace.html", import.meta.url),
-  "utf8",
-);
+const workspaceHtml = readFileSync(new URL("../site/workspace.html", import.meta.url), "utf8");
 const highlightConfig = readFileSync(
   new URL("../playwright.highlight.config.ts", import.meta.url),
   "utf8",
@@ -203,7 +200,11 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   assert.match(highlightRenderer, /browser animation clock is/);
   assert.match(highlightRenderer, /video\.codec !== "h264"/);
   assert.match(highlightRenderer, /minimumMeasuredCaptureFps/);
-  assert.match(highlightRenderer, /libwebp_anim/);
+  assert.match(highlightRenderer, /animatedWebpArgs/);
+  assert.match(
+    readFileSync(new URL("../scripts/lib/animated-webp.mjs", import.meta.url), "utf8"),
+    /libwebp_anim/,
+  );
   assert.match(highlightRenderer, /copyFile/);
   assert.match(highlightRenderer, /mediaMode === "static"/);
   assert.match(highlightRenderer, /combinedShowcaseBytes/);
@@ -270,23 +271,24 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   );
   assert.doesNotMatch(workspaceHtml, /<link rel="canonical" href="\.\/lum\/">/);
   assert.equal(packageJson.devDependencies?.astro, undefined);
+  // Contract change (design system): Storybook 11 hard-depends on esbuild, so it may appear in the
+  // lockfile, but only as a blocked build script and only through Storybook. The production site
+  // build stays on Rolldown/Oxc.
   assert.doesNotMatch(
     pnpmWorkspace,
-    /\besbuild\b/,
-    "Vite 8 uses Rolldown/Oxc; project policy must not enable esbuild lifecycle scripts",
+    /esbuild:\s*true/,
+    "project policy must not enable esbuild lifecycle scripts",
   );
-  assert.match(buildPages, /run\("pnpm", \["exec", "vite", "build"\]\)/);
+  assert.match(buildPages, /run\("pnpm", \["exec", "vp", "build"\]\)/);
   assert.doesNotMatch(buildPages, /astro|esbuild/i);
-  assert.doesNotMatch(
-    pnpmLock,
-    /^  (?:'@esbuild\/|esbuild@)/m,
-    "the frozen dependency graph must not resolve or install esbuild",
-  );
-  assert.doesNotMatch(
-    pnpmLock,
-    /vite@8\.3\.0\([^)]*\)\(esbuild@/,
-    "Vite must not resolve its optional esbuild compatibility peer",
-  );
+  if (/^  (?:'@esbuild\/|esbuild@)/m.test(pnpmLock)) {
+    assert.match(
+      pnpmLock,
+      /^  storybook@/m,
+      "esbuild may only be in the dependency graph as a Storybook dependency",
+    );
+    assert.match(pnpmWorkspace, /esbuild:\s*false/, "esbuild build scripts must stay blocked");
+  }
 
   for (const formFactor of ["desktop", "mobile"]) {
     for (const asset of [

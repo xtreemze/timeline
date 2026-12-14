@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("project site kit is framework-neutral, Vite 8+, and native-first", async () => {
-  const [entry, capabilityHost, declarations, docs, motion, packageJson, config, release, ci] = await Promise.all([
-    readFile(new URL("../site/project-site-entry.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/components/reusable/capability-host.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/project-site-public.d.ts", import.meta.url), "utf8"),
-    readFile(new URL("../docs/PROJECT-SITE-KIT.md", import.meta.url), "utf8"),
-    readFile(new URL("../site/project-site.css", import.meta.url), "utf8"),
-    readFile(new URL("../package.json", import.meta.url), "utf8"),
-    readFile(new URL("../vite.project-site.config.ts", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/release-embed.yml", import.meta.url), "utf8"),
-    readFile(new URL("../.github/workflows/timeline-view.yml", import.meta.url), "utf8"),
-  ]);
+  const [entry, capabilityHost, declarations, docs, motion, packageJson, config, release, ci] =
+    await Promise.all([
+      readFile(new URL("../site/project-site-entry.ts", import.meta.url), "utf8"),
+      readFile(new URL("../site/components/reusable/capability-host.ts", import.meta.url), "utf8"),
+      readFile(new URL("../site/project-site-public.d.ts", import.meta.url), "utf8"),
+      readFile(new URL("../docs/PROJECT-SITE-KIT.md", import.meta.url), "utf8"),
+      readFile(new URL("../site/project-site.css", import.meta.url), "utf8"),
+      readFile(new URL("../package.json", import.meta.url), "utf8"),
+      readFile(new URL("../vite.project-site.config.ts", import.meta.url), "utf8"),
+      readFile(new URL("../.github/workflows/release-embed.yml", import.meta.url), "utf8"),
+      readFile(new URL("../.github/workflows/timeline-view.yml", import.meta.url), "utf8"),
+    ]);
 
   const pkg = JSON.parse(packageJson);
 
-  assert.match(pkg.devDependencies?.vite ?? "", /^\^?8\./);
+  // Vite 8+ comes directly or through the Vite+ core alias, whose version tracks Vite+ (core 1.0.0 bundles Vite 8.3.1).
+  assert.match(pkg.devDependencies?.vite ?? "", /^(?:\^?8\.|npm:@voidzero-dev\/vite-plus-core@\d)/);
   assert.equal(pkg.devDependencies?.esbuild, undefined);
   assert.equal(pkg.dependencies?.esbuild, undefined);
 
@@ -111,7 +113,6 @@ test("Lūm presentation consumes the shared timeline and graph elements", async 
   assert.match(styles, /xt-project-graph/);
 });
 
-
 test("Pages publishes the project-site kit at a neutral browser URL", async () => {
   const [buildPages, pagesWorkflow, docs] = await Promise.all([
     readFile(new URL("../scripts/build-pages.mjs", import.meta.url), "utf8"),
@@ -125,5 +126,8 @@ test("Pages publishes the project-site kit at a neutral browser URL", async () =
   assert.match(buildPages, /dist\/project-site\/project-site\.css/);
   assert.match(buildPages, /dist\/project-site\/xtreemze-project-site\.d\.ts/);
   assert.match(pagesWorkflow, /dist\/project-site\/xtreemze-project-site\.js/);
-  assert.match(docs, /https:\/\/xtreemze\.github\.io\/timeline\/project-site\/xtreemze-project-site\.js/);
+  assert.match(
+    docs,
+    /https:\/\/xtreemze\.github\.io\/timeline\/project-site\/xtreemze-project-site\.js/,
+  );
 });
