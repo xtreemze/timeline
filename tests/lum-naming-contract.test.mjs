@@ -4,7 +4,7 @@ import { test } from "vite-plus/test";
 
 test("human-facing project copy uses Lūm/project/occurrence terminology", async () => {
   const [html, app, inference, manifest] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/graph-inference.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/public/manifest.webmanifest", import.meta.url), "utf8"),
@@ -26,7 +26,7 @@ test("human-facing project copy uses Lūm/project/occurrence terminology", async
   assert.doesNotMatch(inference, /Add event context/);
 
   const pwa = JSON.parse(manifest);
-  const addOccurrence = pwa.shortcuts.find((shortcut) => shortcut.url === "./?shortcut=new-event");
+  const addOccurrence = pwa.shortcuts.find((shortcut) => shortcut.url === "./lum/?shortcut=new-event");
   assert.equal(addOccurrence?.name, "Add occurrence");
   assert.equal(addOccurrence?.short_name, "Add occurrence");
   assert.match(addOccurrence?.description ?? "", /occurrence/i);
@@ -34,7 +34,7 @@ test("human-facing project copy uses Lūm/project/occurrence terminology", async
 
 test("new portable project integration uses .lum.json while legacy .luum remains import-compatible", async () => {
   const [html, app, platformSource, manifestSource] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/platform-capabilities.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/public/manifest.webmanifest", import.meta.url), "utf8"),
