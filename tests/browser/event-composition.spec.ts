@@ -1,0 +1,98 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const day = (value: string) => ({ type: "instant", start: { value, precision: "day" }, end: null });
+
+function occurrence(id: string, title: string, time: unknown, attributes: Record<string, unknown> = {}) {
+  return {
+    id,
+    title,
+    time,
+    participantContexts: [{ entityId: "ent-a" }],
+    relationshipIds: [],
+    sourceIds: ["s1"],
+    confidence: null,
+    attributes: { description: title, ...attributes },
+  };
+}
+
+function envelope(occurrences: ReturnType<typeof occurrence>[]) {
+  return {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+    format: "lum-project",
+    interchangeVersion: 1,
+    schemaVersion: 3,
+    projectKey: "composition-fixture",
+    revision: 1,
+    savedAt: "2026-12-14T10:00:00.000Z",
+    project: {
+      schemaVersion: 3,
+      entities: [{ id: "ent-a", type: "person", name: "Ana", alternateNames: [], sourceIds: [], attributes: {} }],
+      relationships: [],
+      occurrences,
+      places: [],
+      sources: [{ id: "s1", title: "Report", kind: "press", attributes: {} }],
+      categories: [],
+      stories: [
+        { id: "story-a", title: "Composition fixture", occurrenceIds: occurrences.map((o) => o.id), placeIds: [], attributes: {} },
+      ],
+    },
+  };
+}
+
+async function open(page: Page, value: unknown) {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  await page.locator("#import-json").setInputFiles({
+    name: "fixture.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(value)),
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (globalThis as unknown as { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title,
+      ),
+    )
+    .toBe("Composition fixture");
+  await expect(page.locator(".timeline-surface")).toBeVisible();
+}
+
+const compound = occurrence(
+  "compound",
+  "Compound event",
+  { type: "interval", start: { value: "2026-03-01", precision: "day" }, end: { value: "2026-03-04", precision: "day" } },
+  {
+    significance: 5,
+    moments: [
+      { id: "m1", name: "First moment", time: day("2026-03-01") },
+      { id: "m2", name: "Second moment", time: day("2026-03-02") },
+      { id: "m3", name: "Last moment", time: day("2026-03-04") },
+    ],
+  },
+);
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`${scheme} scheme`, () => {
+    test.use({ colorScheme: scheme });
+
+    test(`a compound event shows a tick per moment when it has room (${scheme})`, async ({ page }, info) => {
+      await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]));
+      await expect(page.locator(".timeline-range-segment .timeline-moment-tick")).toHaveCount(3);
+      await page.screenshot({ path: info.outputPath(`moments-${scheme}.png`) });
+    });
+
+    test(`zoomed out, rated events thin to the most significant and a count shows (${scheme})`, async ({ page }, info) => {
+      const many = Array.from({ length: 40 }, (_, i) =>
+        occurrence(`e${i}`, `Event ${i}`, day(new Date(Date.UTC(2020, 0, 1 + i * 20)).toISOString().slice(0, 10)), {
+          significance: i % 8 === 0 ? 5 : 1,
+        }),
+      );
+      await open(page, envelope(many));
+      await expect(page.locator(".timeline-surface[data-hidden-events]")).toBeVisible();
+      const hidden = Number(await page.locator(".timeline-surface").getAttribute("data-hidden-events"));
+      expect(hidden).toBeGreaterThan(0);
+      await page.screenshot({ path: info.outputPath(`thinned-${scheme}.png`) });
+    });
+  });
+}
