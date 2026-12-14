@@ -50,7 +50,7 @@ declare global {
 }
 
 
-export declare const PROJECT_SITE_KIT_VERSION: "0.5.1";
+export declare const PROJECT_SITE_KIT_VERSION: "0.6.0";
 
 export declare class ProjectTimelineElement extends LuumEmbedTimelineElement {}
 export declare class ProjectGraphElement extends LuumEmbedGraphElement {}
