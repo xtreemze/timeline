@@ -65,7 +65,7 @@ Times are ISO 8601-1 strings truncated to their recorded precision, with EDTF (I
 
 ## Audit
 
-`lum_audit` reports weak precision, date notes, unsourced facts, orphan entities, near-duplicate names (accent, case and honorific folding, edit distance, subset of name tokens) and dangling references. It reports weakness only.
+`lum_audit` reports weak precision, date notes, unsourced facts, orphan entities, near-duplicate names (accent, case and honorific folding, edit distance, subset of name tokens) and dangling references, plus the composition rules (EVENT-COMPOSITION.md) and the case-file standards (CASE-FILE-STANDARDS.md: verbs in names, predicate form, date order, long spans, corroboration, significance coverage, source identification, place specification). It reports weakness only.
 
 It uses the same vocabulary as the in-app precision audit (`src/domain/precision-audit.ts`): precision findings carry `reasons` of `coarse-date`, `range`, `approximate` (any `certainty` other than `exact`) or `unsourced`, and duplicate findings carry `same-name`, `contained-name` or `similar-spelling`. `attributes.distinctFrom` on an entity lists ids a reviewer confirmed are different, and silences that pair. The in-app audit works on workspace items; this one works on the canonical project. Keep the two vocabularies identical.
 

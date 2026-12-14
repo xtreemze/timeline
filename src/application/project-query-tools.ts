@@ -114,7 +114,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
     name: "lum_audit",
     title: "Audit reliability of the record",
     description:
-      "Report weak precision (year/month-only dates and ranges), date notes, unsourced facts, orphan entities, near-duplicate names and dangling references. Reports weakness only; it never decides what is true.",
+      "Report weak precision (year/month-only dates and ranges), date notes, unsourced facts, orphan entities, near-duplicate names, dangling references, event composition and case-file standards (docs/CASE-FILE-STANDARDS.md). Reports weakness only; it never decides what is true.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
