@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { animatedWebpArgs } from "./lib/animated-webp.mjs";
 
 const workspace = process.cwd();
 const outputRoot = path.resolve(process.env.E2E_MEDIA_DIR ?? "artifacts/e2e-media");
@@ -510,29 +511,16 @@ async function renderFormFactor(formFactor, manifest) {
       );
     }
     const webpOutput = path.join(factorShowcaseDir, `${segment.name}.webp`);
-    await run(ffmpeg, [
-      "-y",
-      "-ss",
-      String(startSeconds),
-      "-t",
-      String(durationSeconds),
-      "-i",
-      videoPath,
-      "-an",
-      "-c:v",
-      "libwebp_anim",
-      "-lossless",
-      "0",
-      "-q:v",
-      "82",
-      "-compression_level",
-      "4",
-      "-loop",
-      "0",
-      "-fps_mode",
-      "passthrough",
-      webpOutput,
-    ]);
+    await run(
+      ffmpeg,
+      animatedWebpArgs({
+        videoPath,
+        outputPath: webpOutput,
+        startSeconds,
+        durationSeconds,
+        fps: entry.captureVerification.decodedFps,
+      }),
+    );
 
     const webpStat = await stat(webpOutput);
     mediaRecords.push({

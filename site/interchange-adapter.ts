@@ -1072,6 +1072,18 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     relationshipItemIds.set(relationshipIdValue, linked);
   };
 
+  const composition = (attributes: Record<string, unknown>): Record<string, unknown> => {
+    const significance = Number(attributes.significance);
+    const moments = Array.isArray(attributes.moments) ? structuredClone(attributes.moments) : [];
+    if (!Number.isFinite(significance) && moments.length === 0) return {};
+    return {
+      eventComposition: {
+        ...(Number.isFinite(significance) ? { significance } : {}),
+        ...(moments.length > 0 ? { moments } : {}),
+      },
+    };
+  };
+
   const pushItem = (
     id: string,
     title: string,
@@ -1080,6 +1092,7 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     evidenceIds: string[],
     confidence: unknown,
     origin: "occurrence" | "relationship",
+    placement: { placeId?: string; participantEntityIds?: string[] } = {},
   ) => {
     const start = temporalValue(time, "start");
     if (!start) {
@@ -1102,9 +1115,23 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
         : {}),
       ...(Array.isArray(attributes.tags) ? { tags: structuredClone(attributes.tags) } : {}),
       ...(Array.isArray(attributes.media) ? { media: structuredClone(attributes.media) } : {}),
+      ...(Array.isArray(attributes.assessments) && attributes.assessments.length
+        ? { assessments: structuredClone(attributes.assessments) }
+        : {}),
       evidenceIds,
       confidence: typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null,
-      extensions: { lumProject: { origin } },
+      extensions: {
+        lumProject: {
+          origin,
+          // An occurrence with no relationship keeps its own place and participants, so the
+          // map can still place it.
+          ...(placement.placeId ? { placeId: placement.placeId } : {}),
+          ...(placement.participantEntityIds?.length
+            ? { participantEntityIds: placement.participantEntityIds }
+            : {}),
+        },
+        ...composition(attributes),
+      },
     });
     itemIds.add(id);
   };
@@ -1120,6 +1147,19 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
       stringList(occurrence.sourceIds),
       occurrence.confidence,
       "occurrence",
+      stringList(occurrence.relationshipIds).length
+        ? {}
+        : {
+            ...(typeof occurrence.placeId === "string" && occurrence.placeId
+              ? { placeId: occurrence.placeId }
+              : {}),
+            participantEntityIds: (Array.isArray(occurrence.participantContexts)
+              ? occurrence.participantContexts
+              : []
+            )
+              .map((context) => String(record(context).entityId ?? ""))
+              .filter(Boolean),
+          },
     );
     for (const relationshipIdValue of stringList(occurrence.relationshipIds)) {
       linkRelationship(relationshipIdValue, id);

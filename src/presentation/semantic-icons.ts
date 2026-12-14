@@ -145,3 +145,21 @@ export function normalizeEntityPresentationAttributes(value: unknown): Record<st
   else delete attributes["style"];
   return attributes;
 }
+
+/** Outline weight of every glyph, in 24-unit grid units. Renderers may vary it within the range. */
+export const ICON_STROKE_WIDTH = Object.freeze({ default: 2, min: 1, max: 3 });
+
+export function clampIconStrokeWidth(value: unknown): number {
+  const number = typeof value === "number" && Number.isFinite(value) ? value : ICON_STROKE_WIDTH.default;
+  return Math.min(ICON_STROKE_WIDTH.max, Math.max(ICON_STROKE_WIDTH.min, number));
+}
+
+/**
+ * Icons that draw two things because one glyph cannot carry the meaning
+ * (docs/ICON-RULES.md). Everything else is a single outline glyph.
+ */
+export const PAIRED_SEMANTIC_ICONS: readonly SemanticIconName[] = Object.freeze([
+  "group",
+  "parent",
+  "relation",
+]);

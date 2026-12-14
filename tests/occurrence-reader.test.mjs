@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { occurrenceReaderModel, occurrenceDateLabel } from "../site/occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "../site/reading-mode.ts";
 
@@ -70,4 +70,61 @@ test("reading mode is on until editing is explicitly turned on", () => {
   setEditingEnabled(storage, false);
   assert.equal(readingModeEnabled(storage), true);
   assert.equal(readingModeEnabled(null), true, "no storage still starts in reading mode");
+});
+
+test("reader model names precision weaknesses so a reader can see them", async () => {
+  const clean = occurrenceReaderModel(item, state);
+  assert.equal(clean.precisionNote, "");
+  const weak = occurrenceReaderModel(
+    { ...item, time: { type: "instant", start: { value: "2011-08", precision: "month", certainty: "approximate" }, end: null }, evidenceIds: [] },
+    state,
+  );
+  assert.equal(weak.precisionNote, "Date coarser than a day; Approximate date; No source attached");
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../site/occurrence-reader.ts", import.meta.url), "utf8");
+  assert.match(source, /occurrence-reader-precision/);
+  assert.match(source, /createIcon\("search"/);
+});
+
+test("facts stay in the main body; assessments become labelled sections below", () => {
+  const model = occurrenceReaderModel(
+    {
+      ...item,
+      assessments: [
+        { id: "h1", kind: "hypothesis", name: "Debt motive", text: "A debt dispute.", by: "Analyst", sourceIds: ["E-0017"] },
+        { id: "f1", kind: "finding", name: "Court ruling", text: "Held responsible.", by: "Court", sourceIds: ["E-0017"] },
+        { id: "o1", kind: "outcome", name: "Sentence", text: "10 years.", by: "Court", enforced: false, enforcement: "not carried out", sourceIds: [] },
+      ],
+    },
+    state,
+  );
+  assert.deepEqual(model.assessmentSections.map((s) => s.title), ["Hypotheses and inferences", "Findings", "Outcomes"]);
+  assert.deepEqual(model.paragraphs, ["Released in a house search.", "Date note: verify."]);
+  const outcome = model.assessmentSections[2].items[0];
+  assert.equal(outcome.statusLabel, "Authority finding");
+  assert.equal(outcome.enforcementLabel, "Not carried out");
+  assert.equal(model.assessmentSections[0].items[0].statusLabel, "Hypothesis");
+});
+
+test("an event without assessments has no assessment sections", () => {
+  assert.deepEqual(occurrenceReaderModel(item, state).assessmentSections, []);
+});
+
+test("assessments render as labelled, text-only sections", async () => {
+  const { renderOccurrenceReader } = await import("../site/occurrence-reader.ts");
+  const children = [];
+  const make = (tag) => {
+    const node = { tag, className: "", textContent: "", children: [], attrs: {}, append(...n) { this.children.push(...n); }, replaceChildren(...n) { this.children = n; }, setAttribute(k, v) { this.attrs[k] = v; }, style: { setProperty() {} } };
+    return node;
+  };
+  const body = { ownerDocument: { createElement: make }, replaceChildren() { children.length = 0; }, append(...n) { children.push(...n); } };
+  const model = occurrenceReaderModel(
+    { ...item, assessments: [{ id: "h1", kind: "hypothesis", name: "Debt motive", text: "<b>x</b>", sourceIds: ["E-0017"] }] },
+    state,
+  );
+  renderOccurrenceReader(body, model);
+  const section = children.find((c) => c.className === "occurrence-reader-assessments");
+  assert.ok(section, "assessment section rendered");
+  assert.equal(section.attrs["data-epistemic"], "reasoning");
+  assert.ok(JSON.stringify(section).includes("<b>x</b>"), "markup is shown as text, not parsed");
 });

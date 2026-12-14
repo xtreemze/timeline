@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/interchange-adapter-shim.ts");
 
@@ -572,4 +572,51 @@ test("opening a canonical envelope keeps participant-only entities out of the re
   assert.deepEqual(timeline.extensions.lumProject.participantOnlyEntities, [
     { id: "ent-carrier", name: "Carrier", occurrenceIds: ["occ-meeting"] },
   ]);
+});
+
+test("assessments on an occurrence survive import onto the timeline item", () => {
+  const assessments = [
+    { id: "h1", kind: "hypothesis", name: "Debt motive", text: "Possible debt dispute.", sourceIds: ["src-letter"] },
+  ];
+  const envelope = canonicalEnvelopeFixture();
+  envelope.project.occurrences[0].attributes.assessments = assessments;
+  const { timeline } = adapter.lumInterchangeToTimeline(envelope);
+  assert.deepEqual(timeline.items[0].assessments, assessments);
+});
+
+test("opening a canonical envelope carries an event's significance and moments onto its timeline item", () => {
+  const fixture = canonicalEnvelopeFixture();
+  const moment = {
+    id: "occ-meeting-m1",
+    name: "Opening",
+    time: { type: "instant", start: { value: "2026-03-01", precision: "day" }, end: null },
+  };
+  fixture.project.occurrences[0].attributes = {
+    ...fixture.project.occurrences[0].attributes,
+    significance: 4,
+    moments: [moment],
+  };
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.deepEqual(meeting.extensions.eventComposition, { significance: 4, moments: [moment] });
+  const plain = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(plain.extensions.eventComposition, undefined);
+});
+
+test("an occurrence with no relationship keeps its own place and participants so the map can still show it", () => {
+  const fixture = canonicalEnvelopeFixture();
+  fixture.project.places.push({
+    id: "pl-hall",
+    name: "Hall",
+    geometry: { type: "Point", coordinates: [10, 20] },
+    sourceIds: [],
+    attributes: {},
+  });
+  fixture.project.occurrences[0].placeId = "pl-hall";
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.equal(meeting.extensions.lumProject.placeId, "pl-hall");
+  assert.deepEqual(meeting.extensions.lumProject.participantEntityIds, ["ent-a", "ent-b"]);
+  const notice = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(notice.extensions.lumProject.placeId, undefined);
 });

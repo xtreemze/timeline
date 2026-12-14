@@ -130,6 +130,8 @@ function create(container, handlers = {}) {
   };
 
   let currentMode = "worker-cpu";
+  // Fixed node positions for structured layouts (generation rows); null runs the free force layout.
+  let staticPositions = null;
   let lastSizeClass = "";
   let lastRendererType = "";
   let firstRender = true;
@@ -298,10 +300,10 @@ function create(container, handlers = {}) {
         iterations: 3,
       },
       alpha: forceAlphaProfile(nodeCount, alphaTarget, reheat),
-      isSimulatingOnDataUpdate: true,
+      isSimulatingOnDataUpdate: !staticPositions,
       isSimulatingOnSettingsUpdate: false,
-      isSimulatingOnUnstick: true,
-      isPhysicsEnabled: true,
+      isSimulatingOnUnstick: !staticPositions,
+      isPhysicsEnabled: !staticPositions,
       centering: { x: 0, y: 0, strength: dense ? 0.0028 : 0.004 },
       positioning: {
         forceX: { x: 0, strength: dense ? 0.0028 : 0.0035 },
@@ -337,6 +339,8 @@ function create(container, handlers = {}) {
   }
 
   function applySimulationRequest(request) {
+    // Generation rows are fixed; waking the force simulation would run it on unresolved links.
+    if (staticPositions) return true;
     const layout = {
       type: "force",
       options: forceLayoutOptions(forceNodeCount, request.alphaTarget, request.reheat),
@@ -1290,7 +1294,7 @@ function create(container, handlers = {}) {
                   ? "#6b526f"
                   : palette.ink;
     const color = exiting ? palette.muted : baseColor;
-    const size = type === "event" ? 12 : type === "story" ? 13 : 10;
+    const size = staticPositions ? 14 : type === "event" ? 12 : type === "story" ? 13 : 10;
     const transitionSize = exiting ? Math.max(6, size * 0.72) : entering ? size * 0.88 : size;
     const baseZIndex = type === "event" ? 4 : type === "story" ? 3 : 2;
     return {
@@ -1311,7 +1315,7 @@ function create(container, handlers = {}) {
       borderWidth: exiting ? 1 : 2,
       borderWidthSelected: isDragFlash ? 6 : 4,
       label: data?.label || String(data?.id || ""),
-      fontSize: exiting ? 10 : 12,
+      fontSize: staticPositions ? 15 : exiting ? 10 : 12,
       fontColor: exiting ? palette.muted : palette.ink,
       fontBackgroundColor: palette.paper,
       zIndex: baseZIndex + (isDragged ? DRAG_Z_INDEX_OFFSET : 0),
@@ -1342,6 +1346,23 @@ function create(container, handlers = {}) {
     const changed = state === "changed";
     const timeless = state === "timeless";
     const semantic = edgeSemantic(data);
+    if (staticPositions) {
+      // A chart is read as a hierarchy: solid, clearly visible lines with arrows from the higher level down.
+      return {
+        color: palette.ink,
+        colorHover: palette.focus,
+        colorSelected: palette.focus,
+        width: 1.8,
+        widthHover: 2.6,
+        widthSelected: 2.6,
+        arrowSize: 2,
+        label: "",
+        fontSize: 11,
+        fontColor: palette.ink,
+        fontBackgroundColor: palette.paper,
+        lineStyle: { type: EdgeLineStyleType.SOLID },
+      };
+    }
     const color = releasing
       ? palette.muted
       : inactive || timeless
@@ -1369,7 +1390,8 @@ function create(container, handlers = {}) {
       widthHover: 1.8,
       widthSelected: 2.2,
       arrowSize: releasing ? 0.65 : entering ? 1.45 : inactive ? 0.8 : 1.25,
-      label: inactive ? "" : `${semantic.glyph} ${data?.label || ""}`.trim(),
+      // Generation rows carry their meaning in the layout; edge text would only crowd the rows.
+      label: inactive || staticPositions ? "" : `${semantic.glyph} ${data?.label || ""}`.trim(),
       fontSize: 11,
       fontColor: color,
       fontBackgroundColor: palette.paper,
@@ -1673,6 +1695,86 @@ function create(container, handlers = {}) {
     });
   }
 
+  function sameIds(current, next) {
+    const wanted = Array.isArray(next) ? next : [];
+    if (current.length !== wanted.length) return false;
+    const ids = new Set(current.map((record) => String(record.id)));
+    return wanted.every((record) => ids.has(String(record.id)));
+  }
+
+  function readStaticPositions(data) {
+    const entries = data?.positions ? Object.entries(data.positions) : [];
+    return entries.length ? new Map(entries) : null;
+  }
+
+  // Fit a chart so labels stay inside the canvas, and open wide charts at a readable size on
+  // their top row (the earliest ancestor or the top authority) instead of shrinking them to specks.
+  const READABLE_CHART_ZOOM = 0.6;
+  function fitStaticChart() {
+    if (!staticPositions || staticPositions.size === 0) return;
+    const settings = orb?._renderer?._settings;
+    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    if (!points.length) return;
+    const xs = points.map((point) => point.x);
+    const width = Math.max(1, Math.max(...xs) - Math.min(...xs));
+    // A label reaches about 95 layout units past its node on each side.
+    if (settings) settings.fitZoomMargin = Math.max(0.14, 190 / width);
+    orb.recenter();
+  }
+  function openWideChartReadably() {
+    const renderer = orb?._renderer;
+    const canvas = orb?.canvas;
+    const transform = canvas?.__zoom;
+    if (!renderer || !canvas || !transform || !(transform.k < READABLE_CHART_ZOOM) || !staticPositions?.size) return;
+    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    const topY = Math.min(...points.map((point) => point.y));
+    const top = points.filter((point) => point.y === topY);
+    const rootX = top.reduce((sum, point) => sum + point.x, 0) / top.length;
+    const k = READABLE_CHART_ZOOM;
+    // The root sits at the top centre; the drawing continues below and to the sides by panning.
+    // Orb draws a simulation point at transform.apply([x + width / 2, y + height / 2]); put the
+    // root at the top centre of the canvas at the readable zoom.
+    const width = renderer._width ?? canvas.clientWidth;
+    const height = renderer._height ?? canvas.clientHeight;
+    const next = new transform.constructor(
+      k,
+      width / 2 - k * (rootX + width / 2),
+      96 - k * (topY + height / 2),
+    );
+    canvas.__zoom = next;
+    renderer.transform = next;
+    markCameraOwnedByUser();
+    orb.render();
+  }
+
+  function applyStaticLayout() {
+    if (!staticPositions) return;
+    clearInteractionSettleTimer();
+    const simulator = forceSimulator();
+    if (simulator && typeof simulator.stopSimulation === "function") simulator.stopSimulation();
+    for (const node of orb.data.getNodes()) {
+      const point = staticPositions.get(String(node.getData?.()?.id ?? node.id));
+      if (point && Number.isFinite(point.x) && Number.isFinite(point.y)) {
+        node.setPosition({ x: point.x, y: point.y });
+      }
+    }
+    requestAutoFit();
+    orb.render(() => {
+      applyPendingAutoFit();
+      // The renderer has the new positions by the next frame; fit once more so the whole chart shows.
+      globalThis.requestAnimationFrame?.(() => {
+        if (staticPositions && !userOwnsCamera) {
+          fitStaticChart();
+          // The fit animates for zoomFitTransitionMs; adjust once it has settled.
+          globalThis.setTimeout?.(() => {
+            if (staticPositions && !userOwnsCamera) openWideChartReadably();
+          }, 700);
+        }
+      });
+    });
+    handlers.onSimulationState?.({ running: false, mode: currentMode, durationMs: 0 });
+  }
+
   function setData(data) {
     clearTopologyTimers();
     cancelCameraInertia();
@@ -1683,6 +1785,10 @@ function create(container, handlers = {}) {
     selectedGraphObject = null;
     const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
     const edges = Array.isArray(data?.edges) ? data.edges : [];
+    const wasStatic = staticPositions !== null;
+    staticPositions = readStaticPositions(data);
+    // Entering or leaving generation rows changes the force settings, which are otherwise cached by size.
+    if (wasStatic !== (staticPositions !== null)) lastSizeClass = "";
     setPerformanceMode(nodes.length);
     firstRender = true;
     orb.data.setup({
@@ -1691,6 +1797,10 @@ function create(container, handlers = {}) {
     });
     seedInitialNodePositions();
     hasGraphData = true;
+    if (staticPositions) {
+      applyStaticLayout();
+      return;
+    }
     // Render the new data first. Orb may replace its renderer/simulator while
     // materializing a new topology, so never mark a request applied against
     // the pre-render simulator. If the post-render simulator is still
@@ -1709,6 +1819,24 @@ function create(container, handlers = {}) {
     }
 
     clearTopologyTimers();
+    const nextStatic = readStaticPositions(data);
+    if (nextStatic) {
+      // Generation rows move nodes to fixed places, so there is no force transition to animate.
+      const sameNodes = sameIds(currentNodeRecords(), data.nodes);
+      const sameEdges = sameIds(currentEdgeRecords(), data.edges);
+      if (staticPositions && sameNodes && sameEdges) {
+        staticPositions = nextStatic;
+        applyStaticLayout();
+      } else {
+        setData(data);
+      }
+      return;
+    }
+    if (staticPositions) {
+      staticPositions = null;
+      setData(data);
+      return;
+    }
     const nodes = Array.isArray(data?.nodes) ? data.nodes : [];
     const edges = Array.isArray(data?.edges) ? data.edges : [];
     const currentNodes = currentNodeRecords();

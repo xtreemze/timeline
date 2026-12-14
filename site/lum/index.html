@@ -1309,6 +1309,11 @@
         </section>
       </aside>
 
+      <div id="reading-hint" class="reading-hint" role="note" aria-label="How to read this timeline" hidden>
+        <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Stories are listed under the title.</p>
+        <button id="reading-hint-dismiss" type="button">Got it</button>
+      </div>
+
       <aside id="occurrence-reader" class="occurrence-reader" aria-label="Event details" hidden>
         <header class="occurrence-reader-header">
           <h2 id="occurrence-reader-title" class="occurrence-reader-title"></h2>
@@ -1325,9 +1330,11 @@
           <button id="occurrence-reader-next" class="occurrence-reader-icon" type="button" data-semantic-icon="chevron-right" aria-label="Next event" title="Next event">
             <span class="sr-only">Next event</span>
           </button>
+          <button id="occurrence-reader-suggest" class="button ghost occurrence-reader-edit" type="button">Suggest change</button>
           <button id="occurrence-reader-edit" class="button ghost occurrence-reader-edit" type="button">Edit event</button>
         </footer>
       </aside>
+      <luum-edit-request-sheet id="edit-request-sheet"></luum-edit-request-sheet>
 
       <section class="timeline-panel" aria-label="Timeline presentation">
 
@@ -1389,7 +1396,7 @@
                   <button id="import-interchange-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Import interchange" title="Import interchange" data-project-menu-close>
                     <span>Interchange</span><small>JSON or XML interchange document</small>
                   </button>
-                  <input id="import-json" type="file" accept="application/vnd.lum.project+json,application/json,application/x-luum+json,.lum.json,.luum,.json" hidden>
+                  <input id="import-json" type="file" multiple accept="application/vnd.lum.project+json,application/json,application/x-luum+json,.lum.json,.lum,.lum-manifest.json,.luum,.json,image/*" hidden>
                   <input id="import-interchange" type="file" accept="application/json,application/xml,text/xml,.json,.xml" hidden>
                 </section>
                 <section class="project-menu-group" role="group" aria-labelledby="project-export-label">
@@ -1436,6 +1443,10 @@
             <p id="graph-surface-help" class="sr-only">Touch: drag empty graph space to pan, pinch to zoom, double tap to zoom in, and long press then drag a node to reposition it. Keyboard: arrow keys pan, plus and minus zoom, and Home recenters the graph.</p>
             <div class="temporal-graph-canvas" role="application" tabindex="0" aria-describedby="graph-surface-help" aria-label="Node and edge graph synchronized to the visible timeline window"></div>
           </luum-world-surface>
+          <div id="story-chart" class="story-chart" hidden data-story-chart>
+            <p id="story-chart-help" class="sr-only">Chart of the open story. Entities sit in rows by generation or level; drag to pan, pinch to zoom. Move the timeline to see who belonged to the chart at that time.</p>
+            <div class="story-chart-canvas" role="application" tabindex="0" aria-describedby="story-chart-help" aria-label="Story chart synchronized to the visible timeline window"></div>
+          </div>
         </section>
 
         <section id="presentation-map-panel" class="presentation-map-panel" aria-labelledby="presentation-map-heading" hidden>
