@@ -11,6 +11,7 @@
  *  - same-day-cluster: cards on one day sharing a place or person, probably one event;
  *  - nested-event: a dated card lies inside a longer card at its place or with its people, and should be a moment of it;
  *  - invalid-moment: a moment of a compound event is unnamed, undated, duplicated or outside its parent;
+ *  - invalid-assessment, unattributed-finding, unsupported-assessment: see event-assessments.ts;
  *  - name-action, name-ambiguous, predicate-form, date-order, long-span, uncorroborated,
  *    significance-coverage, source-incomplete, place-spec: the case-file standards
  *    (docs/CASE-FILE-STANDARDS.md, src/application/case-file-standards.ts).
@@ -18,6 +19,7 @@
 
 import { type ProjectLike } from "./project-property-graph.ts";
 import { auditCaseFileStandards } from "./case-file-standards.ts";
+import { auditEventAssessments } from "./event-assessments.ts";
 import { auditEventComposition } from "./event-composition.ts";
 import { describeTemporalExtent } from "./temporal-notation.ts";
 
@@ -33,6 +35,9 @@ export const AUDIT_KINDS = [
   "same-day-cluster",
   "nested-event",
   "invalid-moment",
+  "invalid-assessment",
+  "unattributed-finding",
+  "unsupported-assessment",
   "name-action",
   "name-ambiguous",
   "predicate-form",
@@ -318,6 +323,7 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
   }
   findings.push(...auditEventComposition(occurrences));
   findings.push(...auditCaseFileStandards(project as never));
+  findings.push(...auditEventAssessments(occurrences, { sourceIds: [...sourceIds] }));
   return findings;
 }
 
