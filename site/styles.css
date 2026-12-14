@@ -4757,3 +4757,69 @@ body {
   height: 100%;
   min-height: 0;
 }
+
+/* Assessments: reasoning and authority findings sit below the facts and are labelled by status. */
+.occurrence-reader-assessments {
+  margin: 14px 0 10px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line, #cbd5e1);
+  border-radius: 10px;
+}
+
+.occurrence-reader-assessments[data-epistemic="findings"],
+.occurrence-reader-assessments[data-epistemic="outcomes"],
+.occurrence-reader-assessments[data-epistemic="investigations"] {
+  border-style: solid;
+}
+
+.occurrence-reader-assessments-title {
+  margin: 0;
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted, #475569);
+}
+
+.occurrence-reader-assessment + .occurrence-reader-assessment {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line, #cbd5e1);
+}
+
+.occurrence-reader-assessment-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  margin: 0 0 4px;
+}
+
+.occurrence-reader-status {
+  padding: 1px 8px;
+  border: 1px solid var(--line, #cbd5e1);
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.occurrence-reader-assessment[data-kind="hypothesis"] .occurrence-reader-status,
+.occurrence-reader-assessment[data-kind="inference"] .occurrence-reader-status {
+  border-style: dashed;
+}
+
+.occurrence-reader-enforcement {
+  margin: 0 0 4px;
+  font-weight: 650;
+}
+
+.occurrence-reader-assessment-trail {
+  margin: 4px 0 0;
+  font-size: 0.75rem;
+  color: var(--muted, #475569);
+}

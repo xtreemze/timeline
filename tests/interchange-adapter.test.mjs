@@ -573,3 +573,13 @@ test("opening a canonical envelope keeps participant-only entities out of the re
     { id: "ent-carrier", name: "Carrier", occurrenceIds: ["occ-meeting"] },
   ]);
 });
+
+test("assessments on an occurrence survive import onto the timeline item", () => {
+  const assessments = [
+    { id: "h1", kind: "hypothesis", name: "Debt motive", text: "Possible debt dispute.", sourceIds: ["src-letter"] },
+  ];
+  const envelope = canonicalEnvelopeFixture();
+  envelope.project.occurrences[0].attributes.assessments = assessments;
+  const { timeline } = adapter.lumInterchangeToTimeline(envelope);
+  assert.deepEqual(timeline.items[0].assessments, assessments);
+});
