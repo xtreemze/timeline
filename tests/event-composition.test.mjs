@@ -170,3 +170,39 @@ test("a long period is context, not a compound event: nothing is nested into it"
   const period = occ("era", span("2010-01-01", "2012-12-31"), { placeId: "p1" });
   assert.deepEqual(auditEventComposition([period, occ("b", at("2011-03-02"), { placeId: "p1" })]), []);
 });
+
+import { planItemDisplay } from "../src/application/event-composition.ts";
+
+const flat = (id, day, extra = {}) => ({ id, start: t0 + day * DAY, end: null, ...extra });
+
+test("flat items without any rating are all kept: nothing says which matter", () => {
+  const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i));
+  const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(plan.hiddenCount, 0);
+  assert.equal(plan.visibleIds.size, 50);
+});
+
+test("flat items thin to the most significant once any item is rated", () => {
+  const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i, i % 10 === 0 ? { significance: 5 } : { significance: 1 }));
+  const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(plan.visibleIds.size, 4);
+  assert.ok([...plan.visibleIds].every((id) => Number(id.slice(1)) % 10 === 0));
+  assert.equal(plan.hiddenCount, 46);
+});
+
+test("flat plan expands a compound item that has room and lists its moment positions", () => {
+  const items = [
+    flat("k", 0, {
+      end: t0 + 4 * DAY,
+      significance: 5,
+      moments: [
+        { id: "m1", name: "Capture", start: t0 },
+        { id: "m2", name: "Release", start: t0 + 4 * DAY },
+      ],
+    }),
+  ];
+  const wide = planItemDisplay(items, { start: t0, end: t0 + 5 * DAY, widthPx: 1000, minCardPx: 100 });
+  assert.equal(wide.expanded.get("k").length, 2);
+  const narrow = planItemDisplay(items, { start: t0, end: t0 + 400 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(narrow.expanded.has("k"), false);
+});

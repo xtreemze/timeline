@@ -61,6 +61,7 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
+import { planItemDisplay, type ItemDisplayPlan } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
@@ -154,6 +155,10 @@ interface TimelineItem {
   graphContext?: unknown;
   editable?: boolean;
   precisionReasons?: PrecisionReason[];
+  /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
+  significance?: number;
+  /** Dated sub-moments of a compound event, ticked on its range when there is room. */
+  moments?: Array<{ id: string; name: string; start: number }>;
 }
 
 interface SemanticTickSpec {
@@ -636,6 +641,7 @@ export class TimelineViewController {
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
+  displayPlan: ItemDisplayPlan | null = null;
   lastRequestedFocusId: string | null = null;
   itemEpoch = 0;
   relationships: TimelineRelationshipBand[] = [];
@@ -2884,6 +2890,20 @@ export class TimelineViewController {
       if (cached) measurements[item.id] = cached.measurement;
     }
 
+    this.displayPlan = planItemDisplay(this.items, {
+      start: this.viewport.start,
+      end: this.viewport.end,
+      widthPx: usable,
+      ...(this.focusedId ? { selectedId: this.focusedId } : {}),
+    });
+    const shown = this.displayPlan.visibleIds;
+    occurrences.splice(0, occurrences.length, ...occurrences.filter((item) => shown.has(item.id)));
+    if (this.displayPlan.hiddenCount > 0) {
+      this.surface.dataset.hiddenEvents = String(this.displayPlan.hiddenCount);
+    } else {
+      delete this.surface.dataset.hiddenEvents;
+    }
+
     const maxLanes = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const plannerStarted = performance.now();
     const planned = planCommittedTemporalLayout({
@@ -3939,7 +3959,38 @@ export class TimelineViewController {
         range.style.height = `${length}px`;
         range.style.width = "";
       }
+      this.syncMomentTicks(range, this.displayPlan?.expanded.get(item.id), (time) =>
+        Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+      );
     }
+  }
+
+  /** One tick per moment along an expanded compound event's range; none when collapsed. */
+  syncMomentTicks(
+    range: HTMLButtonElement,
+    moments: readonly { id: string; name: string; start: number }[] | undefined,
+    offsetFor: (time: number) => number,
+  ): void {
+    const wanted = moments ?? [];
+    const existing = new Map<string, HTMLElement>();
+    for (const tick of range.querySelectorAll<HTMLElement>(".timeline-moment-tick")) {
+      existing.set(tick.dataset.momentId ?? "", tick);
+    }
+    const keep = new Set(wanted.map((moment) => moment.id));
+    for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
+    for (const moment of wanted) {
+      let tick = existing.get(moment.id);
+      if (!tick) {
+        tick = document.createElement("span");
+        tick.className = "timeline-moment-tick";
+        tick.dataset.momentId = moment.id;
+        tick.title = moment.name;
+        tick.setAttribute("aria-label", moment.name);
+        range.append(tick);
+      }
+      tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
+    }
+    range.classList.toggle("has-moments", wanted.length > 0);
   }
 
   animateEntry(record: SceneRecord): void {
