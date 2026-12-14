@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { worldGraphLabelSize } from "../site/world/deck-world-surface.ts";
 
 const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");

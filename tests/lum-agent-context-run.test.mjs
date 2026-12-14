@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import { buildLumAgentContext, parseLumAgentSelectors } from "../scripts/lib/lum-agent-context.mjs";
 import {
   createEmptyProjectInterchange,
@@ -230,9 +230,9 @@ test("invalid canonical references fail before agent context and selectors never
   );
 });
 
-test("agent run invokes only an explicit stdio adapter and validates its proposal output", async (t) => {
+test("agent run invokes only an explicit stdio adapter and validates its proposal output", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-agent-run-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const projectPath = path.join(directory, "project.lum.json");
   const adapterPath = path.join(directory, "adapter.mjs");
   const outputPath = path.join(directory, "result.lum-proposal.json");
@@ -293,9 +293,9 @@ process.stdout.write(JSON.stringify({
   assert.equal(proposal.operations[0].record.name, "Alice Updated");
 });
 
-test("agent run rejects invalid provider output and never applies it to the project", async (t) => {
+test("agent run rejects invalid provider output and never applies it to the project", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-agent-invalid-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const projectPath = path.join(directory, "project.lum.json");
   const before = fixtureProject();
   await writeFile(projectPath, before, "utf8");

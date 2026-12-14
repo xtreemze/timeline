@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { occurrenceComposerSuggestions } from "../site/occurrence-composer-model.ts";
 import * as previewModule from "../site/occurrence-composer-preview.ts";
 import {

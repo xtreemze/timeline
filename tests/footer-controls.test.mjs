@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 const indexUrl = new URL("../site/index.html", import.meta.url);
 const shellUrl = new URL("../site/spatial-shell.css", import.meta.url);

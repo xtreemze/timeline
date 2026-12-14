@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
 
 const item = (id, start, extra = {}) => ({

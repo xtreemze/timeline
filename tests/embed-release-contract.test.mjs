@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("embed entry is a versioned, framework-neutral public custom-element surface", async () => {
   const [entry, declarations, docs, config] = await Promise.all([

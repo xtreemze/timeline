@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createOrbGraphSurfaceFactory, OrbGraphSurface } from "../src/layout/orb-graph-surface.ts";
 

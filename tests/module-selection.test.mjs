@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createProjectModule } from "../src/application/project-module.ts";
 import { combineSelectedProjectFiles } from "../site/module-selection.ts";

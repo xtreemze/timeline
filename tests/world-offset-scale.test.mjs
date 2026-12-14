@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { WORLD_FORCE_COLLISION_METERS_PER_PX } from "../src/layout/world-force-simulation.ts";
 import {
   resolveWorldLocalLayoutPosition,

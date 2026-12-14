@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createSemanticGraphIndex } from "../src/application/semantic-graph-index.ts";
 import { entityId, relationshipId } from "../src/domain/ids.ts";

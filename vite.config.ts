@@ -1,12 +1,14 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { defineConfig } from "vite-plus";
 
 const deckLayersSourceEntry = fileURLToPath(
   new URL("./node_modules/@deck.gl/layers/src/index.ts", import.meta.url),
 );
 
 export default defineConfig({
+  plugins: [tailwindcss()],
   root: "site",
   // Keep production assets relative so the same build works under GitHub Pages' /timeline/ subpath.
   base: "./",
@@ -44,7 +46,7 @@ export default defineConfig({
           groups: [
             {
               name: "luma-webgpu",
-              test: /node_modules[\\/]@luma\\.gl[\\/]webgpu[\\/]/,
+              test: /node_modules[\\/]@luma\.gl[\\/]webgpu[\\/]/,
               maxSize: 300_000,
               priority: 40,
             },
@@ -56,7 +58,7 @@ export default defineConfig({
             },
             {
               name: "world-rendering",
-              test: /node_modules[\\/](?:@deck\\.gl|@luma\\.gl|@math\\.gl|@loaders\\.gl|@probe\\.gl)[\\/]/,
+              test: /node_modules[\\/](?:@deck\.gl|@luma\.gl|@math\.gl|@loaders\.gl|@probe\.gl)[\\/]/,
               maxSize: 400_000,
               priority: 25,
             },
