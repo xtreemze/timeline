@@ -263,7 +263,9 @@ export function createToolRunner(project: ProjectLike, meta: QueryMeta = {}) {
           : reviewStoryDraft(
               {
                 ...(project as object),
-                ...(typeof meta.projectKey === "string" ? { projectKey: meta.projectKey } : {}),
+                // Revision and identity come from the host's canonical envelope, never the draft.
+                projectKey: typeof meta.projectKey === "string" ? meta.projectKey : "",
+                revision: typeof meta["revision"] === "number" ? meta["revision"] : Number.NaN,
               },
               args["draft"],
             );
