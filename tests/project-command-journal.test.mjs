@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createProjectCommandJournal } from "../src/application/project-command-journal.ts";
 

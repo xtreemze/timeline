@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import { TimelineMotion } from "../site/timeline-motion.ts";
 import {
   CLUSTER_ZOOM_THRESHOLD,
@@ -743,10 +743,10 @@ function narrowMobileMultiPlaceProjection() {
 }
 
 test("world graph label scale matches the compact interface hierarchy", () => {
-  assert.equal(worldGraphLabelSize({ kind: "place-label", emphasized: false }), 14);
-  assert.equal(worldGraphLabelSize({ kind: "cluster-label", emphasized: false }), 14);
-  assert.equal(worldGraphLabelSize({ kind: "entity-label", emphasized: false }), 13);
-  assert.equal(worldGraphLabelSize({ kind: "relationship-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "place-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "cluster-label", emphasized: false }), 12);
+  assert.equal(worldGraphLabelSize({ kind: "entity-label", emphasized: false }), 11);
+  assert.equal(worldGraphLabelSize({ kind: "relationship-label", emphasized: false }), 10);
   assert.equal(
     worldGraphLabelSize({ kind: "entity-label", emphasized: true }),
     13,
@@ -1198,7 +1198,7 @@ test("inertial globe release settles before globe-to-local controller handoff", 
   assert.equal(swap.viewState.zoom, 11.6);
 });
 
-test("world camera release does not start a second surface-owned momentum animation", (t) => {
+test("world camera release does not start a second surface-owned momentum animation", () => {
   const originalRequestAnimationFrame = globalThis.requestAnimationFrame;
   const originalCancelAnimationFrame = globalThis.cancelAnimationFrame;
   const scheduledFrames = [];
@@ -1207,7 +1207,7 @@ test("world camera release does not start a second surface-owned momentum animat
     return scheduledFrames.length;
   };
   globalThis.cancelAnimationFrame = () => {};
-  t.after(() => {
+  onTestFinished(() => {
     globalThis.requestAnimationFrame = originalRequestAnimationFrame;
     globalThis.cancelAnimationFrame = originalCancelAnimationFrame;
   });
@@ -1516,10 +1516,10 @@ test("compact world marks keep a forgiving deck picking radius", () => {
   assert.equal(calls.deckProps.pickingRadius, WORLD_PICKING_RADIUS_PX);
 });
 
-test("deck controller disables inertia when prefers-reduced-motion is set", (t) => {
+test("deck controller disables inertia when prefers-reduced-motion is set", () => {
   const originalMatchMedia = globalThis.matchMedia;
   globalThis.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" });
-  t.after(() => {
+  onTestFinished(() => {
     globalThis.matchMedia = originalMatchMedia;
   });
 
@@ -1746,10 +1746,10 @@ test("basemap support lines do not use subpixel visible widths", async () => {
   );
 });
 
-test("reduced motion uses the same immediate relationship geometry", (t) => {
+test("reduced motion uses the same immediate relationship geometry", () => {
   const originalMatchMedia = globalThis.matchMedia;
   globalThis.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" });
-  t.after(() => {
+  onTestFinished(() => {
     globalThis.matchMedia = originalMatchMedia;
   });
 

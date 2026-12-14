@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { DEFAULT_D3_WORLD_FORCE_TUNING, D3WorldForceSimulation } from "../src/layout/d3-world-force-simulation.ts";
 

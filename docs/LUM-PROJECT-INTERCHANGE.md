@@ -96,6 +96,10 @@ Legacy `.luum` handling is tracked by #930. New format work must use `lum`, neve
 
 `timeline.interchange` is an external/legacy adapter format. It can emit canonical Lūm through the fail-closed `TimelineInterchangeAdapter.toLumInterchange(...)` bridge; generic chronology that lacks canonical participant/relationship/story semantics remains legacy rather than being silently promoted. `lum-story-proposal-v1` remains a proposal/review envelope whose embedded project targets this same canonical Lūm representation.
 
+### Opening canonical envelopes in the workspace
+
+**Open project** accepts a `lum-project` envelope directly. `TimelineInterchangeAdapter.lumInterchangeToTimeline(...)` validates the envelope first and refuses an invalid file without touching the current project. Each canonical occurrence becomes a workspace item. A timed relationship that a story lists as a member becomes a derived item `<relationshipId>-occurrence`, because workspace IDs must be unique across items and relationships. Entities that only appear as occurrence participants are listed in `extensions.lumProject.participantOnlyEntities` and reported as conversion warnings, since the workspace graph only draws entities that take part in a relationship. A file with no occurrences or stories is refused instead of replacing the project with an empty one.
+
 ## Current model scope
 
 The current canonical project owns entities, relationships, occurrences, and trajectory manifests. #720 expands canonical ownership for stories, reusable places, evidence/provenance, custody, analysis, and other authoritative records.
@@ -110,3 +114,20 @@ Large example and agent-maintained projects may be split into bounded collection
 The module schema is `schemas/lum-project-module-v1.schema.json`. Its record definitions reference the canonical `lum-project-v1.schema.json` definitions; modules do not define parallel entity/relationship/occurrence/place/source/story semantics.
 
 Module validation checks packaging only. Semantic and cross-reference validity is authoritative only after modules are assembled and passed through the full Lūm Project Interchange validator. Duplicate collection modules or mixed project/story ownership fail closed.
+
+## Bundles: manifest, parts, and media
+
+Large projects can be stored as a **bundle** so reviewers see small diffs instead of one huge file:
+
+```text
+family.lum-manifest.json      manifest: format "lum-project-manifest", one entry per part
+project.lum.json              single-document projects, or ...
+entities.module.lum.json      ... one module per canonical collection (see above)
+media/<sha256>.png            each embedded image stored once, named by its content hash
+```
+
+- Each manifest part has a `role` (`project`, `module`, `media`), a relative `path`, `bytes`, and a `sha256`. Paths must stay inside the bundle; a changed or missing part makes unbundling fail and names the part.
+- In the parts, an embedded `data:image/...;base64,...` string is replaced by `lum-media:media/<sha256>.<ext>`. Identical images share one file. Unbundling restores the original document exactly.
+- `lum bundle <project> --out <dir>` and `lum unbundle <dir|manifest> --output <project>` do the conversion. `lum split` / `lum join` do only the module step.
+- The app opens a bundle when the manifest and its parts are selected together, and also opens a selection of module files.
+- Splitting a large collection into several files (for example events by year) is intentionally not defined yet.

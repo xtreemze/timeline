@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 const root = new URL("../", import.meta.url);
 
@@ -11,13 +11,13 @@ test("installed Lūm registers its project file type and launch behavior", async
 
   assert.equal(manifest.launch_handler?.client_mode, "navigate-existing");
   assert.ok(Array.isArray(manifest.file_handlers));
-  const handler = manifest.file_handlers.find((candidate) => candidate.action === "./");
+  const handler = manifest.file_handlers.find((candidate) => candidate.action === "./lum/");
   assert.ok(handler);
   assert.ok(handler.accept?.["application/json"]?.includes(".lum.json"));
   assert.ok(handler.accept?.["application/json"]?.includes(".luum"));
 
-  assert.ok(manifest.shortcuts?.some((shortcut) => shortcut.url === "./?shortcut=new-event"));
-  assert.ok(manifest.shortcuts?.some((shortcut) => shortcut.url === "./?shortcut=browse"));
+  assert.ok(manifest.shortcuts?.some((shortcut) => shortcut.url === "./lum/?shortcut=new-event"));
+  assert.ok(manifest.shortcuts?.some((shortcut) => shortcut.url === "./lum/?shortcut=browse"));
 });
 
 test("platform capability layer progressively enhances installed app behavior", async () => {
@@ -44,7 +44,7 @@ test("platform capability layer progressively enhances installed app behavior", 
 
 test("project menu exposes native-capability entry points with fallbacks", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("site/index.html", root), "utf8"),
+    readFile(new URL("site/lum/index.html", root), "utf8"),
     readFile(new URL("site/app.ts", root), "utf8"),
   ]);
 

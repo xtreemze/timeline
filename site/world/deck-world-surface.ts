@@ -2081,12 +2081,12 @@ export const WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM = 6;
 export function worldGraphLabelSize(
   datum: Pick<DeckWorldLabelDatum, "kind" | "emphasized">,
 ): number {
-  // Match the surrounding interface's compact 10–15px type scale. Semantic
+  // Match the surrounding interface's compact 10–12px type scale. Semantic
   // kind may establish hierarchy, but interaction state never changes metrics,
   // so hover/selection cannot trigger declutter relocation.
-  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 14;
-  if (datum.kind === "entity-label") return 13;
-  return 12;
+  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 12;
+  if (datum.kind === "entity-label") return 11;
+  return 10;
 }
 
 export function worldLabelCollisionPriority(
@@ -2213,7 +2213,7 @@ function withLabelPixelOffset(
  * overrides are appended separately and may use the least-conflicted nearby
  * slot, but never detach from their origin just to avoid a collision.
  */
-function placeWorldLabelDatums(
+export function placeWorldLabelDatums(
   datums: readonly DeckWorldLabelDatum[],
   zoom: number,
   markerRadiusPx: (datum: DeckWorldLabelDatum) => number,
@@ -2228,8 +2228,12 @@ function placeWorldLabelDatums(
     readonly right: number;
     readonly top: number;
     readonly bottom: number;
+    /** Set on node-marker obstacles so a label never collides with another node's icon. */
+    readonly markerOwner?: string;
   }
   const grid = new Map<string, Box[]>();
+  const blocksLabel = (box: Box, other: Box, ownerKey: string) =>
+    other.markerOwner !== ownerKey && overlaps(box, other);
   interface EdgeSegment {
     readonly ax: number;
     readonly ay: number;
@@ -2367,6 +2371,26 @@ function placeWorldLabelDatums(
     }
   }
 
+  const radiusByKey = new Map<string, number>();
+  for (const datum of datums) {
+    const radius = Math.max(0, markerRadiusPx(datum));
+    radiusByKey.set(datum.key, radius);
+    if (radius <= 0) continue;
+    const [mx, my] = placementPoint(datum.position);
+    const markerBox: Box = {
+      left: mx - radius,
+      right: mx + radius,
+      top: my - radius,
+      bottom: my + radius,
+      markerOwner: datum.key,
+    };
+    for (const key of cells(markerBox)) {
+      const bucket = grid.get(key);
+      if (bucket) bucket.push(markerBox);
+      else grid.set(key, [markerBox]);
+    }
+  }
+
   const placed: DeckWorldLabelDatum[] = [];
   for (const datum of datums) {
     const footprint = labelFootprint(datum);
@@ -2375,7 +2399,7 @@ function placeWorldLabelDatums(
       datum,
       footprint.width,
       footprint.height,
-      markerRadiusPx(datum),
+      radiusByKey.get(datum.key) ?? 0,
     );
     const required = requiredLabelKeys.has(datum.key);
     const candidates = baseCandidates;
@@ -2397,7 +2421,9 @@ function placeWorldLabelDatums(
         bottom: centerY + footprint.height / 2 + LABEL_PLACEMENT_PADDING_PX,
       };
       const keys = cells(box);
-      const labelBlocked = keys.some((key) => grid.get(key)?.some((other) => overlaps(box, other)));
+      const labelBlocked = keys.some((key) =>
+        grid.get(key)?.some((other) => blocksLabel(box, other, datum.key)),
+      );
       const edgeBlocked = keys.some((key) =>
         edgeGrid.get(key)?.some((segment) => edgeIntersectsBox(segment, box)),
       );
@@ -2411,7 +2437,8 @@ function placeWorldLabelDatums(
         // required selected semantic labels and selected-node incident edge labels pay for a scored fallback.
         const labelConflictCount = keys.reduce(
           (count, key) =>
-            count + (grid.get(key)?.filter((other) => overlaps(box, other)).length ?? 0),
+            count +
+            (grid.get(key)?.filter((other) => blocksLabel(box, other, datum.key)).length ?? 0),
           0,
         );
         const edgeConflictCount = keys.reduce(
@@ -3026,6 +3053,8 @@ export class DeckWorldSurface implements WorldSurface {
   readonly #globeView: unknown;
   readonly #localView: unknown | null;
   readonly #container: HTMLElement;
+  #viewport: { readonly width: number; readonly height: number } | null = null;
+  #viewportObserver: { disconnect(): void } | null = null;
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
@@ -4077,6 +4106,12 @@ export class DeckWorldSurface implements WorldSurface {
    */
   #readableContentCamera(fitted: WorldCameraState | null): WorldCameraState | null {
     if (!fitted) return null;
+    // Several places in view: the frame must keep all of them. Zooming into
+    // the busiest one would drop the rest off the map.
+    const anchoredPlaces = new Set(
+      this.#projection.instances.map((instance) => instance.geographicAnchors[0]?.placeId).filter(Boolean),
+    );
+    if (anchoredPlaces.size > 1) return fitted;
     const typical = this.#typicalOffsetMeters();
     if (typical <= 0) return fitted;
     const readableAt = (zoom: number) =>
@@ -4107,6 +4142,20 @@ export class DeckWorldSurface implements WorldSurface {
     });
   }
 
+  /**
+   * A committed projection (new time window or project) arrived as a delta.
+   * Re-frame on it only while the camera is still the automatic frame; a
+   * camera the user moved stays where they put it.
+   */
+  refitCommittedProjection(): void {
+    this.#assertAlive();
+    if (!this.#autoFitted) return;
+    this.#cameraOwned = false;
+    this.#autoFitCamera(this.#autoFitMode);
+    this.#reclusterIfZoomCrossedThreshold();
+    this.#render();
+  }
+
   /** Re-frames the camera on everything in the current projection. */
   fitToContent(): void {
     this.#reframe("content");
@@ -4119,8 +4168,7 @@ export class DeckWorldSurface implements WorldSurface {
       .filter((position): position is WorldRenderPosition => position !== null);
     if (positions.length === 0) return;
 
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const fitted = this.#readableContentCamera(
       fitWorldCamera(positions, { width, height }, this.#camera),
     );
@@ -4490,11 +4538,11 @@ export class DeckWorldSurface implements WorldSurface {
       .map((instance) => anchorPosition(instance))
       .filter((position): position is WorldRenderPosition => position !== null);
     if (positions.length === 0) return;
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const fitted =
       mode === "content"
-        ? this.#readableContentCamera(fitWorldCamera(positions, { width, height }, this.#camera))
+        ? // The opening frame is country scale; readers zoom in themselves.
+          fitWorldCamera(positions, { width, height }, this.#camera)
         : globeOverviewCamera(positions, { width, height }, this.#camera);
     if (!fitted) return;
     const startupInterpolator =
@@ -4947,6 +4995,8 @@ export class DeckWorldSurface implements WorldSurface {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#viewportObserver?.disconnect();
+    this.#viewportObserver = null;
     this.#controls?.remove();
     this.#controls = null;
     this.#zoomSlider = null;
@@ -5404,11 +5454,33 @@ export class DeckWorldSurface implements WorldSurface {
     );
   }
 
+  /**
+   * Container size without forcing a synchronous reflow on every frame: the
+   * first read measures, a ResizeObserver invalidates it on layout changes.
+   */
+  #viewportSize(): { readonly width: number; readonly height: number } {
+    if (this.#viewport) return this.#viewport;
+    const measured = {
+      width: Number(this.#container.clientWidth) || 1024,
+      height: Number(this.#container.clientHeight) || 768,
+    };
+    if (typeof ResizeObserver === "function" && !this.#destroyed) {
+      if (!this.#viewportObserver) {
+        const observer = new ResizeObserver(() => {
+          this.#viewport = null;
+        });
+        observer.observe(this.#container);
+        this.#viewportObserver = observer;
+      }
+      this.#viewport = measured;
+    }
+    return measured;
+  }
+
   #viewportGraphRadiusLimitPx(): number {
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const shortSide = Math.min(width, height);
-    return Math.max(120, Math.min(WORLD_LOCAL_GRAPH_RADIUS_PX * 2, shortSide * 0.42));
+    return Math.max(120, Math.min(WORLD_LOCAL_GRAPH_RADIUS_PX * 2, shortSide * 0.5));
   }
 
   #clusterEntityFootprintCache: {
@@ -6682,8 +6754,7 @@ export class DeckWorldSurface implements WorldSurface {
   ): readonly (readonly WorldRenderPosition[])[] {
     const zoom = this.#camera.zoom;
     if (zoom < 3) return lines;
-    const width = Number(this.#container.clientWidth) || 1024;
-    const height = Number(this.#container.clientHeight) || 768;
+    const { width, height } = this.#viewportSize();
     const degreesPerPixel = 360 / (512 * 2 ** zoom);
     const halfSpan = Math.max(width, height) * degreesPerPixel * 0.75;
     const quantum = Math.max(halfSpan / 4, 1e-3);
