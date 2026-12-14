@@ -7,7 +7,11 @@
 import { AUDIT_KINDS } from "./project-fact-audit.ts";
 import type { ProjectLike } from "./project-property-graph.ts";
 import { exportProjectAsProvenanceJsonLd } from "./project-provenance-export.ts";
-import { reviewStoryDraft, STORY_DRAFT_GUIDANCE } from "./story-draft-review.ts";
+import {
+  reviewStoryDraft,
+  STORY_DRAFT_GUIDANCE,
+  type StoryDraftSourceContext,
+} from "./story-draft-review.ts";
 import { createQueryService } from "./project-query-service.ts";
 
 export interface QueryTool {
@@ -220,7 +224,11 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
   },
 ]);
 
-export function createToolRunner(project: ProjectLike, meta: QueryMeta = {}) {
+export function createToolRunner(
+  project: ProjectLike,
+  meta: QueryMeta = {},
+  storySourceContext: StoryDraftSourceContext = {},
+) {
   const service = createQueryService(project, meta);
   const text = (value: unknown): string => (typeof value === "string" ? value : "");
   const count = (value: unknown): number | undefined =>
@@ -268,6 +276,7 @@ export function createToolRunner(project: ProjectLike, meta: QueryMeta = {}) {
                 revision: typeof meta["revision"] === "number" ? meta["revision"] : Number.NaN,
               },
               args["draft"],
+              storySourceContext,
             );
       case "lum_overview":
         return service.overview({
