@@ -631,6 +631,7 @@ export class TimelineViewController {
   zoomSlider: HTMLInputElement | null;
   zoomInButton: HTMLButtonElement | null;
   stage: HTMLDivElement;
+  contextLabel: HTMLDivElement;
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
@@ -758,6 +759,10 @@ export class TimelineViewController {
     this.axis = document.createElement("div");
     this.axis.className = "timeline-axis";
     this.stage.append(this.axis);
+    this.contextLabel = document.createElement("div");
+    this.contextLabel.className = "timeline-context-label";
+    this.contextLabel.setAttribute("aria-hidden", "true");
+    this.stage.append(this.contextLabel);
     this.surface.replaceChildren(this.stage);
 
     this.semanticList = document.createElement("ol");
@@ -2193,8 +2198,9 @@ export class TimelineViewController {
       usable,
       false,
     );
+    // Month names are tick labels now, so the separate axis month labels would repeat them.
     const keepAccents = this.materializeTemporalAccents(
-      authoritativeAccentPlan,
+      { ...authoritativeAccentPlan, axisMonths: [] },
       padding,
       usable,
       false,
@@ -2213,6 +2219,8 @@ export class TimelineViewController {
     }
 
     this.resolveTickLabelCollisions(keepTicks, padding, usable);
+    const contextText = clustering.temporalContextLabel(this.viewport, authoritativeSpec);
+    if (this.contextLabel.textContent !== contextText) this.contextLabel.textContent = contextText;
 
     // Edge dates are viewport references rather than retained chronology objects.
     // During interaction, keep obsolete slots materialized but hidden so the retained
