@@ -502,3 +502,12 @@ test("batch runs many calls in one request and isolates failures", () => {
   });
   assert.ok(capped.some((entry) => entry.truncated === true));
 });
+
+test("story draft review is a read-only query tool with guidance", async () => {
+  const { createToolRunner } = await import("../src/application/project-query-tools.ts");
+  const run = createToolRunner(fixture(), { projectKey: "case-a" });
+  assert.ok(String(run("lum_review_story_draft", { guidance: true }).guidance).includes("lum-story-draft"));
+  const review = run("lum_review_story_draft", { draft: { format: "nope" } });
+  assert.equal(review.ok, false);
+  assert.equal(review.proposal, null);
+});

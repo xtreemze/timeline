@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import {
   createToolRunner,
@@ -18,6 +19,7 @@ Usage:
   lum-query timeline <project> [--span 2010-05/2011-02] [--entity id] [--story id] [--basis b]
   lum-query source <project> <source-id>
   lum-query audit <project>
+  lum-query draft-review <project> [draft.json|-]   (no draft: print guidance)
   lum-query overview <project> [--level 0|1|2] [--top N]
   lum-query batch <project> '[{"tool":"lum_overview"},{"tool":"lum_cypher","args":{"query":"..."}}]'   (or - for stdin)
   lum-query prov <project>
@@ -111,6 +113,14 @@ async function main(argv) {
     case "audit":
       result = run("lum_audit");
       break;
+    case "draft-review": {
+      const arg = rest[0];
+      const raw = arg === "-" ? await readStdin() : arg ? readFileSync(arg, "utf8") : undefined;
+      result = raw
+        ? run("lum_review_story_draft", { draft: JSON.parse(raw) })
+        : run("lum_review_story_draft", { guidance: true });
+      break;
+    }
     case "overview":
       result = run("lum_overview", {
         level: option(rest, "--level") ? Number(option(rest, "--level")) : undefined,
