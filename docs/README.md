@@ -10,6 +10,7 @@ For product copy, use **Lūm**. The repository and some compatibility APIs still
 - [LUM-TERMINOLOGY.md](LUM-TERMINOLOGY.md) — canonical product/domain vocabulary and compatibility naming policy.
 - [ARCHITECTURE-BOUNDARIES.md](ARCHITECTURE-BOUNDARIES.md) — ownership boundaries and dependency direction.
 - [CONTRIBUTOR-ARCHITECTURE.md](CONTRIBUTOR-ARCHITECTURE.md) — implementation and review contract for human and automated contributors.
+- [EVENT-COMPOSITION.md](EVENT-COMPOSITION.md) — what makes one event, moments inside compound events, significance and collapse.
 - [GRAPH-MODELING-RULES.md](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
 - [SPATIOTEMPORAL-PROJECTION.md](SPATIOTEMPORAL-PROJECTION.md) — shared chronology/world activation and projection model.
 

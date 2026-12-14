@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { auditProjectFacts, summarizeAudit } from "../src/application/project-fact-audit.ts";
+import {
+  auditEventComposition,
+  eventSignificance,
+  planEventDisplay,
+} from "../src/application/event-composition.ts";
+
+const at = (value, precision = "day") => ({ type: "instant", start: { value, precision }, end: null });
+const span = (from, to) => ({
+  type: "range",
+  start: { value: from, precision: "day" },
+  end: { value: to, precision: "day" },
+});
+const occ = (id, time, extra = {}) => ({
+  id,
+  title: id,
+  time,
+  placeId: extra.placeId,
+  participantContexts: (extra.people ?? []).map((entityId) => ({ entityId })),
+  relationshipIds: [],
+  sourceIds: extra.sourceIds ?? ["s1"],
+  confidence: null,
+  attributes: extra.attributes ?? {},
+});
+const kinds = (findings) => findings.map((finding) => finding.kind);
+
+test("two cards on one day at one place are flagged as probably one event", () => {
+  const findings = auditEventComposition([
+    occ("a", at("2020-03-01"), { placeId: "p1" }),
+    occ("b", at("2020-03-01"), { placeId: "p1" }),
+    occ("c", at("2020-03-02"), { placeId: "p1" }),
+  ]);
+  assert.deepEqual(kinds(findings), ["same-day-cluster"]);
+  assert.deepEqual([...findings[0].related].sort(), ["a", "b"]);
+});
+
+test("same-day cards that share a person are flagged even at different places", () => {
+  const findings = auditEventComposition([
+    occ("a", at("2020-03-01"), { placeId: "p1", people: ["x"] }),
+    occ("b", at("2020-03-01"), { placeId: "p2", people: ["x"] }),
+  ]);
+  assert.deepEqual(kinds(findings), ["same-day-cluster"]);
+});
+
+test("same-day cards with nothing in common are not flagged", () => {
+  const findings = auditEventComposition([
+    occ("a", at("2020-03-01"), { placeId: "p1", people: ["x"] }),
+    occ("b", at("2020-03-01"), { placeId: "p2", people: ["y"] }),
+  ]);
+  assert.deepEqual(findings, []);
+});
+
+test("a card inside a longer event at the same place is flagged as a nested event; its own moments are not", () => {
+  const parent = occ("k", span("2020-03-01", "2020-03-03"), {
+    placeId: "p1",
+    attributes: { moments: [{ id: "m1", name: "Capture", time: at("2020-03-01") }] },
+  });
+  assert.deepEqual(auditEventComposition([parent]), []);
+  const inside = auditEventComposition([parent, occ("b", at("2020-03-02"), { placeId: "p1" })]);
+  assert.deepEqual(kinds(inside), ["nested-event"]);
+  assert.deepEqual([...inside[0].related].sort(), ["b", "k"]);
+  assert.deepEqual(auditEventComposition([parent, occ("b", at("2020-03-02"), { placeId: "p9" })]), []);
+  assert.deepEqual(auditEventComposition([parent, occ("b", at("2020-04-02"), { placeId: "p1" })]), []);
+});
+
+test("moments must be named, dated, unique and inside the parent", () => {
+  const parent = occ("k", span("2020-03-01", "2020-03-03"), {
+    attributes: {
+      moments: [
+        { id: "m1", name: "Capture", time: at("2020-03-01") },
+        { id: "m1", name: "Duplicate id", time: at("2020-03-02") },
+        { id: "m3", name: "Too late", time: at("2020-03-09") },
+        { id: "m4", name: "", time: at("2020-03-02") },
+        { id: "m5", name: "Undated" },
+      ],
+    },
+  });
+  const findings = auditEventComposition([parent]).filter((f) => f.kind === "invalid-moment");
+  assert.equal(findings.length, 4);
+  assert.ok(findings.some((f) => /outside/.test(f.message)));
+  assert.ok(findings.some((f) => /duplicate/i.test(f.message)));
+});
+
+test("a moment at the parent's day precision is inside a day parent", () => {
+  const parent = occ("k", at("2020-03-01"), {
+    attributes: { moments: [{ id: "m1", name: "Capture", time: at("2020-03-01T09:30", "minute") }] },
+  });
+  assert.deepEqual(auditEventComposition([parent]), []);
+});
+
+test("the project audit reports composition findings and summarizes them", () => {
+  const project = {
+    entities: [],
+    relationships: [],
+    places: [{ id: "p1", name: "Town", attributes: {} }],
+    sources: [{ id: "s1", title: "Report", kind: "press", attributes: {} }],
+    occurrences: [occ("a", at("2020-03-01"), { placeId: "p1" }), occ("b", at("2020-03-01"), { placeId: "p1" })],
+  };
+  const findings = auditProjectFacts(project);
+  assert.ok(findings.some((f) => f.kind === "same-day-cluster"));
+  assert.equal(summarizeAudit(findings)["same-day-cluster"], 1);
+  assert.equal(summarizeAudit(findings)["invalid-moment"], 0);
+});
+
+test("significance: an explicit rating wins, otherwise moments and sources raise it", () => {
+  assert.equal(eventSignificance(occ("a", at("2020-01-01"), { attributes: { significance: 5 } })), 5);
+  const plain = eventSignificance(occ("a", at("2020-01-01")));
+  const rich = eventSignificance(
+    occ("b", at("2020-01-01"), {
+      sourceIds: ["s1", "s2", "s3"],
+      attributes: { moments: [{ id: "m", name: "x", time: at("2020-01-01") }] },
+    }),
+  );
+  assert.ok(rich > plain);
+  assert.equal(eventSignificance(occ("a", at("2020-01-01"), { attributes: { significance: 99 } })) <= 5, true);
+});
+
+const DAY = 86_400_000;
+const t0 = Date.UTC(2020, 0, 1);
+const events = (n) =>
+  Array.from({ length: n }, (_, index) =>
+    occ(`e${index}`, at(new Date(t0 + index * DAY).toISOString().slice(0, 10)), {
+      attributes: { significance: (index % 5) + 1 },
+    }),
+  );
+
+test("zoomed out, only the most significant events that fit are shown", () => {
+  const plan = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(plan.entries.length, 4);
+  assert.ok(plan.entries.every((entry) => entry.significance === 5));
+  assert.equal(plan.hiddenCount, 96);
+});
+
+test("zoomed in, everything in the window shows and out-of-window events do not count", () => {
+  const plan = planEventDisplay(events(100), { start: t0, end: t0 + 5 * DAY - 1, widthPx: 1000, minCardPx: 100 });
+  assert.equal(plan.entries.length, 5);
+  assert.equal(plan.hiddenCount, 0);
+});
+
+test("a compound event is one collapsed card until there is room or it is selected", () => {
+  const kidnapping = occ("k", span("2020-03-01", "2020-03-04"), {
+    attributes: {
+      moments: [
+        { id: "m1", name: "Capture", time: at("2020-03-01") },
+        { id: "m2", name: "Ransom call", time: at("2020-03-02") },
+        { id: "m3", name: "Release", time: at("2020-03-04") },
+      ],
+    },
+  });
+  const tMar = Date.UTC(2020, 2, 1);
+  const wide = { start: tMar - 10 * DAY, end: tMar + 14 * DAY, minCardPx: 100 };
+  const out = planEventDisplay([kidnapping], { ...wide, widthPx: 400 });
+  assert.equal(out.entries[0].mode, "collapsed");
+  assert.deepEqual(out.entries[0].moments, []);
+  const near = planEventDisplay([kidnapping], { start: tMar - DAY, end: tMar + 5 * DAY, widthPx: 1200, minCardPx: 100 });
+  assert.equal(near.entries[0].mode, "expanded");
+  assert.equal(near.entries[0].moments.length, 3);
+  const picked = planEventDisplay([kidnapping], { ...wide, widthPx: 400, selectedId: "k" });
+  assert.equal(picked.entries[0].mode, "expanded");
+});
+
+test("the selected event is shown even when it would be hidden by significance", () => {
+  const plan = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100, selectedId: "e0" });
+  assert.ok(plan.entries.some((entry) => entry.id === "e0"));
+});
+
+test("a long period is context, not a compound event: nothing is nested into it", () => {
+  const period = occ("era", span("2010-01-01", "2012-12-31"), { placeId: "p1" });
+  assert.deepEqual(auditEventComposition([period, occ("b", at("2011-03-02"), { placeId: "p1" })]), []);
+});
