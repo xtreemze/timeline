@@ -52,7 +52,8 @@ test("content inside one city is framed at country scale, never at city or state
     CURRENT,
   );
   const pixelsPerDegree = (512 / 360) * 2 ** city.zoom;
-  const visibleDegrees = Math.min(phone.width, phone.height * Math.cos((14 * Math.PI) / 180)) / pixelsPerDegree;
+  const visibleDegrees =
+    Math.min(phone.width, phone.height * Math.cos((14 * Math.PI) / 180)) / pixelsPerDegree;
   assert.ok(visibleDegrees >= 7, `only ${visibleDegrees.toFixed(1)} degrees visible`);
 });
 
@@ -283,10 +284,21 @@ function placedAt(points) {
 test("content fit keeps every place in frame instead of zooming into the busiest", () => {
   const r = runtime();
   const surface = new DeckWorldSurface({ clientWidth: 1000, clientHeight: 600 }, r);
-  surface.setProjection(placedAt([[-87.2, 14.1], [18.1, 59.3]]));
+  surface.setProjection(
+    placedAt([
+      [-87.2, 14.1],
+      [18.1, 59.3],
+    ]),
+  );
   const camera = surface.getCamera();
-  assert.ok(camera.zoom <= 3, `two places ~9,000 km apart need a continental frame, got zoom ${camera.zoom}`);
-  assert.ok(camera.longitude > -87.2 && camera.longitude < 18.1, "the frame is centred between the places");
+  assert.ok(
+    camera.zoom <= 3,
+    `two places ~9,000 km apart need a continental frame, got zoom ${camera.zoom}`,
+  );
+  assert.ok(
+    camera.longitude > -87.2 && camera.longitude < 18.1,
+    "the frame is centred between the places",
+  );
 });
 
 test("a committed projection re-frames an automatic camera but never one the user moved", () => {
@@ -295,7 +307,11 @@ test("a committed projection re-frames an automatic camera but never one the use
   surface.setProjection(placed(30, 40));
   surface.setProjection(placed(-60, -10));
   surface.refitCommittedProjection();
-  assert.equal(surface.getCamera().longitude, -60, "an untouched automatic frame follows the new window");
+  assert.equal(
+    surface.getCamera().longitude,
+    -60,
+    "an untouched automatic frame follows the new window",
+  );
 
   surface.setCamera({ longitude: 5, latitude: 5, zoom: 4, bearing: 0, pitch: 20 });
   surface.setProjection(placed(100, 20));

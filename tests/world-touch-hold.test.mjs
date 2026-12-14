@@ -462,7 +462,7 @@ test("a second finger during the hold cancels it and never starts a node drag", 
 for (const ending of ["pointerup", "pointercancel"]) {
   test(`a non-owning second finger ${ending} cannot clear an active node drag`, () => {
     vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
-  onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => vi.useRealTimers());
     const h = surfaceHarness();
     h.setPickResult({ object: h.alice() });
 

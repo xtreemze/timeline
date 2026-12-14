@@ -309,7 +309,14 @@ test("lum split writes one module per collection and lum join restores the proje
     createEmptyProjectInterchange({ projectKey: "split-cli", savedAt: "2026-09-28T08:55:00.000Z" }),
   );
   doc.project.entities = [
-    { id: "alice", type: "person", name: "Alice", alternateNames: [], sourceIds: [], attributes: {} },
+    {
+      id: "alice",
+      type: "person",
+      name: "Alice",
+      alternateNames: [],
+      sourceIds: [],
+      attributes: {},
+    },
   ];
   const projectPath = path.join(directory, "case.lum.json");
   await writeFile(projectPath, formatProjectInterchange(JSON.stringify(doc)), "utf8");
