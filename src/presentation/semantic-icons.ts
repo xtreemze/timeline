@@ -59,9 +59,65 @@ export const SEMANTIC_ICON_NAMES = Object.freeze([
   "market",
   "castle",
   "view",
+  "organization",
+  "authority",
+  "court",
+  "statement",
+  "detention",
+  "flight",
+  "money",
+  "message",
+  "call",
+  "protection",
+  "vehicle",
+  "clock",
+  "question",
+  "flag",
 ] as const);
 
+/**
+ * Glyphs drawn for the sample stories (fairy-tale props and characters). They stay registered so
+ * existing files keep rendering, but new files use the core vocabulary (docs/ICON-RULES.md).
+ */
 export type SemanticIconName = (typeof SEMANTIC_ICON_NAMES)[number];
+
+export const LEGACY_STORY_ICONS: readonly SemanticIconName[] = Object.freeze([
+  "magic",
+  "crown",
+  "pig",
+  "wolf",
+  "straw",
+  "sticks",
+  "bricks",
+  "mirror",
+  "apple",
+  "axe",
+  "pickaxe",
+  "laces",
+  "comb",
+  "slipper",
+  "carriage",
+  "pumpkin",
+  "gown",
+  "trumpet",
+  "hood",
+  "elder",
+  "witch",
+  "merchant",
+  "giant",
+  "beanstalk",
+  "goose",
+  "hair",
+  "frog",
+  "ball",
+  "spindle",
+  "baby",
+] as SemanticIconName[]);
+
+/** The one general vocabulary: every glyph that is not a story prop. */
+export const CORE_SEMANTIC_ICONS: readonly SemanticIconName[] = Object.freeze(
+  SEMANTIC_ICON_NAMES.filter((name) => !LEGACY_STORY_ICONS.includes(name)),
+);
 
 const SEMANTIC_ICON_SET = new Set<string>(SEMANTIC_ICON_NAMES);
 
@@ -69,11 +125,35 @@ const SEMANTIC_ICON_ALIASES = new Map<string, SemanticIconName>([
   ["user", "person"],
   ["human", "person"],
   ["people", "person"],
-  ["organization", "group"],
-  ["organisation", "group"],
-  ["company", "group"],
   ["team", "group"],
-  ["building", "group"],
+  ["organisation", "organization"],
+  ["company", "organization"],
+  ["institution", "organization"],
+  ["building", "organization"],
+  ["government", "authority"],
+  ["police", "authority"],
+  ["ministry", "authority"],
+  ["agency", "authority"],
+  ["tribunal", "court"],
+  ["judge", "court"],
+  ["killing", "coffin"],
+  ["death", "coffin"],
+  ["kidnapping", "detention"],
+  ["arrest", "detention"],
+  ["threat", "danger"],
+  ["fraud", "disguise"],
+  ["complaint", "statement"],
+  ["testimony", "statement"],
+  ["email", "message"],
+  ["letter", "message"],
+  ["phone", "call"],
+  ["car", "vehicle"],
+  ["airplane", "flight"],
+  ["payment", "money"],
+  ["asylum", "protection"],
+  ["deadline", "clock"],
+  ["hypothesis", "question"],
+  ["finding", "flag"],
   ["artifact", "object"],
   ["artefact", "object"],
   ["thing", "object"],
@@ -89,9 +169,14 @@ const ENTITY_TYPE_DEFAULTS = new Map<string, SemanticIconName>([
   ["human", "person"],
   ["people", "person"],
   ["group", "group"],
-  ["organization", "group"],
-  ["organisation", "group"],
-  ["company", "group"],
+  ["organization", "organization"],
+  ["organisation", "organization"],
+  ["company", "organization"],
+  ["institution", "organization"],
+  ["authority", "authority"],
+  ["government", "authority"],
+  ["agency", "authority"],
+  ["court", "court"],
   ["team", "group"],
   ["object", "object"],
   ["artifact", "object"],
@@ -150,7 +235,8 @@ export function normalizeEntityPresentationAttributes(value: unknown): Record<st
 export const ICON_STROKE_WIDTH = Object.freeze({ default: 2, min: 1, max: 3 });
 
 export function clampIconStrokeWidth(value: unknown): number {
-  const number = typeof value === "number" && Number.isFinite(value) ? value : ICON_STROKE_WIDTH.default;
+  const number =
+    typeof value === "number" && Number.isFinite(value) ? value : ICON_STROKE_WIDTH.default;
   return Math.min(ICON_STROKE_WIDTH.max, Math.max(ICON_STROKE_WIDTH.min, number));
 }
 

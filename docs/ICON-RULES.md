@@ -2,6 +2,29 @@
 
 Lūm has one icon language: the shared semantic icon set in `src/presentation/semantic-icons.ts`, drawn by `site/event-presentation.ts`. These rules keep it uniform.
 
+## One vocabulary
+
+The whole application, every case file and every example use this one icon set. A file does not bring its own glyphs and the app does not keep a second set for a particular case: if a concept is missing, a general glyph is added here, named for the thing and not for the case that needed it, so the next file can reuse it. Provenance (who says it) and reliability are never icons; text and flags carry them.
+
+### Core vocabulary
+
+The general set (`CORE_SEMANTIC_ICONS`).
+
+- Things and people: `person`, `group`, `child`, `parent`, `organization`, `authority`, `court`, `object`, `vehicle`, `home`.
+- Evidence and records: `evidence`, `note`, `media`, `statement`, `message`, `call`, `search`, `view`, `question`, `flag`, `decision`, `milestone`, `relation`.
+- Events: `danger`, `coffin`, `detention`, `disguise`, `protection`, `flight`, `money`, `clock`, `road`, `gate`.
+- Places: `place`, `room`, `kitchen`, `forest`, `meadow`, `garden`, `field`, `tower`, `well`, `market`, `castle`.
+
+Everyday words resolve to these through aliases, so an author may write the plain word: `government`, `police` and `ministry` give `authority`; `tribunal` and `judge` give `court`; `killing` and `death` give `coffin`; `kidnapping` and `arrest` give `detention`; `threat` gives `danger`; `fraud` gives `disguise`; `complaint` and `testimony` give `statement`; `email` and `letter` give `message`; `phone` gives `call`; `car` gives `vehicle`; `payment` gives `money`; `asylum` gives `protection`; `deadline` gives `clock`; `hypothesis` gives `question`; `finding` gives `flag`.
+
+### Story set
+
+The fairy-tale glyphs (`pig`, `wolf`, `crown`, `beanstalk` and the rest of `LEGACY_STORY_ICONS`) belong to the sample stories. They stay registered so existing files render, but they are not suggested for new files and no new glyph joins this set.
+
+### Naming
+
+An icon is named with one lowercase noun for the kind of thing shown: `court`, not `justice` or `trial-icon`; `coffin`, not `death-event`. It names the kind of entity or event, never a case (`kidnapping` is an alias, `detention` is the glyph). Keep one glyph per meaning: do not draw a second glyph for something an alias already reaches.
+
 ## Outline only
 
 - Every glyph is a set of stroked paths on a 24 by 24 grid. Glyph paths are never filled; `fill="none"` on every glyph group.
