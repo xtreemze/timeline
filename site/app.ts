@@ -6969,8 +6969,8 @@ function openOccurrenceReader(id: string): void {
   if (!item) return;
   readerItemId = id;
   const model = occurrenceReaderModel(
-    { ...item, placeId: placeForItem(item.id)?.id ?? null } as never,
-    state as never,
+    { ...item, placeId: placeForItem(item.id)?.id ?? null },
+    state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
   renderOccurrenceReader(els.occurrenceReaderBody, model);
