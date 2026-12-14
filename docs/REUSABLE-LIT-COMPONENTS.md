@@ -52,14 +52,6 @@ Project sites should keep semantic HTML fallback for cross-project embeds. The e
 
 This component deliberately does **not** grow slideshow sequencing, playback, sharing, or download authority. Slipmat's pure slideshow model already owns deterministic slide sequencing/capability decisions; cross-project slideshow extraction should adapt that model rather than reimplement it here.
 
-## Component lab instead of Storybook
+## Storybook
 
-Storybook is not currently a project dependency. The first extraction uses the existing Vite and Playwright stack through `site/component-lab.html`, which provides isolated development without adding a second build system or changing the lockfile.
-
-Storybook remains compatible with these components because they expose normal custom elements, properties, events, slots, CSS custom properties, and CSS parts. Add Storybook when the component catalog needs cross-project documentation, visual regression matrices, or many independently owned stories; it is not required for the component boundary itself.
-
-Run the isolated browser contracts with `pnpm test:reusable-components-browser`. For interactive development, run `pnpm dev` and open `/component-lab.html`.
-
-## Reuse rule
-
-A reusable component must not import from Lūm domain/application modules. Lūm-specific adapters may import a reusable component, never the other way around.
+Storybook (web-components on Vite) is the component catalogue; see [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). `site/component-lab.html` remains for Playwright-driven interaction tests. Every reusable component needs a story in `site/stories/`, enforced by `tests/storybook-policy.test.mjs`.

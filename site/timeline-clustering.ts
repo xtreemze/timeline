@@ -1006,23 +1006,17 @@ function pad(value: number | string, width: number = 2): string {
 export function compactTickLabel(
   timeMs: number,
   spec: TemporalSpec | null,
-  hasAmbientMonth: boolean,
+  _hasAmbientMonth: boolean = false,
 ): string | null {
   if (!spec?.unit) return null;
   const date = new Date(Number(timeMs));
   if (!Number.isFinite(date.getTime())) return null;
 
+  // Every tick names itself at its own, finest unit. The coarser calendar context
+  // (year, month, day) lives in temporalContextLabel, so no tick is ever blank.
   if (spec.unit === "year") return yearLabelForTime(timeMs);
-  if (spec.unit === "month") {
-    if (hasAmbientMonth) return "";
-    return formatMonthYear(timeMs);
-  }
-  if (spec.unit === "week") {
-    return hasAmbientMonth ? pad(date.getUTCDate()) : formatDayMonthYear(timeMs);
-  }
-  if (spec.unit === "day") {
-    return hasAmbientMonth ? pad(date.getUTCDate()) : formatDayMonthYear(timeMs);
-  }
+  if (spec.unit === "month") return monthLabelForTime(timeMs);
+  if (spec.unit === "week" || spec.unit === "day") return pad(date.getUTCDate());
   if (spec.unit === "hour") {
     return `${pad(date.getUTCHours())}:00`;
   }
@@ -1038,6 +1032,41 @@ export function compactTickLabel(
   return null;
 }
 
+/**
+ * The broad "where am I" label for the viewport, one calendar level above the tick
+ * unit: year for month ticks, month for day ticks, day for sub-day ticks. A viewport
+ * crossing a boundary reads "A → B" so the label is true at both edges.
+ */
+export function temporalContextLabel(
+  viewport: { start: number; end: number },
+  spec: TemporalSpec | null,
+): string {
+  if (!spec?.unit || spec.unit === "year") return "";
+  const first = new Date(Number(viewport.start));
+  const last = new Date(Number(viewport.end) - 1);
+  if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return "";
+  const year = (d: Date) => yearLabelForTime(d.getTime());
+  const month = (d: Date) => MONTH_NAMES[d.getUTCMonth()] ?? "";
+  const dayMonth = (d: Date) => `${d.getUTCDate()} ${month(d)}`;
+  const sameYear = first.getUTCFullYear() === last.getUTCFullYear();
+  const sameMonth = sameYear && first.getUTCMonth() === last.getUTCMonth();
+  const sameDay = sameMonth && first.getUTCDate() === last.getUTCDate();
+
+  if (spec.unit === "month") {
+    return sameYear ? year(first) : `${year(first)} → ${year(last)}`;
+  }
+  if (spec.unit === "week" || spec.unit === "day") {
+    if (sameMonth) return `${month(first)} ${year(first)}`;
+    return sameYear
+      ? `${month(first)} → ${month(last)} ${year(first)}`
+      : `${month(first)} ${year(first)} → ${month(last)} ${year(last)}`;
+  }
+  if (sameDay) return `${dayMonth(first)} ${year(first)}`;
+  return sameYear
+    ? `${dayMonth(first)} → ${dayMonth(last)} ${year(first)}`
+    : `${dayMonth(first)} ${year(first)} → ${dayMonth(last)} ${year(last)}`;
+}
+
 function monthKey(timeMs: number): string | null {
   return getMonthKey(timeMs);
 }
@@ -1046,6 +1075,7 @@ const TimelineClusteringObj = {
   clusterProjectedItems,
   clusterExpansionViewport,
   compactTickLabel,
+  temporalContextLabel,
   dayAccents,
   dayKey,
   formatDayMonthYear,

@@ -27,6 +27,8 @@ The continuum owns durable meaning. Documents below define domain semantics, evi
 
 - [graph modeling rules](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
 - [canonical occurrences](CANONICAL-OCCURRENCES.md)
+- [event composition](EVENT-COMPOSITION.md) — what makes one event, moments inside compound events, significance and collapse.
+- [event assessments](EVENT-ASSESSMENTS.md) — keeping facts apart from hypotheses, investigations, findings and outcomes on one event.
 - [semantic actors and occurrences](SEMANTIC-ACTORS-AND-OCCURRENCES.md)
 - [evidence model](EVIDENCE-MODEL.md) — source, evidence, provenance, locators, and trace semantics.
 - [case analysis methodology](CASE-ANALYSIS-METHODOLOGY.md) — analytical claims, theses, contradictions, and proof graphs.

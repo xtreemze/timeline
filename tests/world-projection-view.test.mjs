@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { WorldProjectionView } from "../site/world/world-projection-view.ts";
 import { canonicalSemanticHueColor } from "../src/presentation/semantic-color.ts";

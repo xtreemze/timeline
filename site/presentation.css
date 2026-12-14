@@ -41,7 +41,7 @@ img { display: block; max-width: 100%; }
 .site-header nav { display: flex; gap: .35rem; align-items: center; overflow-x: auto; }
 .site-header nav a { padding: .55rem .7rem; border-radius: .55rem; text-decoration: none; white-space: nowrap; color: var(--muted); }
 .site-header nav a:hover, .site-header nav a:focus-visible { color: var(--ink); background: var(--paper-2); }
-.primary-link { border: 1px solid var(--line); color: var(--ink) !important; }
+.primary-link { border: 1px solid var(--line); /* biome-ignore lint/complexity/noImportantStyles: link colour must beat author link styles */ color: var(--ink) !important; }
 
 .section-shell { width: min(1180px, calc(100% - 2rem)); margin-inline: auto; }
 .section { padding-block: clamp(4rem, 8vw, 8rem); border-top: 1px solid var(--line); }
@@ -212,5 +212,6 @@ xt-project-graph {
 
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
+  /* biome-ignore lint/complexity/noImportantStyles: reduced motion must win everywhere */
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }

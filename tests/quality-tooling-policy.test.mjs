@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 const root = new URL("../", import.meta.url);
 
@@ -20,7 +20,7 @@ test("Biome is the authoritative formatter and strict multi-language quality too
 
   assert.equal(biome.linter?.rules?.a11y?.useGenericFontNames, "error");
   assert.equal(biome.linter?.rules?.complexity?.noImportantStyles, "error");
-  assert.equal(biome.linter?.rules?.nursery?.noExcessiveSelectorClasses, "error");
+  assert.equal(biome.linter?.rules?.complexity?.noExcessiveSelectorClasses, "error");
   assert.equal(biome.linter?.rules?.suspicious?.noShorthandPropertyOverrides, "error");
   assert.equal(biome.linter?.rules?.suspicious?.noUnknownAtRules, "error");
 

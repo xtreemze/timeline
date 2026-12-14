@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("timeline controller implements every focus command used by app orchestration", async () => {
   const [app, view] = await Promise.all([

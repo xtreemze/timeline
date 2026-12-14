@@ -25,3 +25,12 @@ Prefer small changes that turn one named failing contract green.
 ## Evidence and disclosure boundary
 
 For investigative/evidence changes, apply [the evidence review gates](docs/EVIDENCE-REVIEW-GATES.md) alongside the owning domain contract. Use synthetic or explicitly disclosure-approved public fixtures; never bring restricted case material into this public repository, CI, or showcase assets. Structural validation must not be described as authentication or adjudication.
+
+## Colour-scheme QA
+
+Every screen a reader sees must work in both the light and the dark colour scheme. Use the theme
+tokens (`--paper`, `--ink`, `--line`, `--panel`, `--shadow`) instead of fixed colours, and never
+set a background without also setting a text colour that contrasts with it. When you add a panel,
+add its root selector to `READING_CHROME` in `tests/browser/colour-scheme-contrast.spec.ts`; that
+spec fails any text below WCAG AA contrast in either scheme. Take a dark-scheme phone screenshot
+(`colorScheme: "dark"`) before calling UI work done.
