@@ -1,3 +1,7 @@
+@import "./design/tokens.css";
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
 :root {
   color-scheme: light dark;
   font-family:
@@ -5,19 +9,6 @@
   color: #171717;
   background: var(--paper-2, #f4f1eb);
   font-synthesis: none;
-  --ink: #171717;
-  --muted: #6b6965;
-  --paper: #fffdf9;
-  --paper-2: #f7f3ec;
-  --panel: #f1ece3;
-  --line: #d9d2c7;
-  --line-strong: #aaa195;
-  --accent: #b7472a;
-  --danger: #a92f2f;
-  --focus: #1d64d8;
-  --story: #5b4ab8;
-  --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
-  --radius: 1rem;
 }
 
 * {
@@ -1915,20 +1906,6 @@ footer > :last-child {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #f1ede7;
-    --muted: #aaa39a;
-    --paper: #171716;
-    --paper-2: #10100f;
-    --panel: #1d1b19;
-    --line: #393633;
-    --line-strong: #57514b;
-    --accent: #df7658;
-    --danger: #ee7c7c;
-    --focus: #78a9ff;
-    --story: #a79bf4;
-    --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
-  }
   .field {
     color: #d6d0c7;
   }
@@ -4394,6 +4371,7 @@ body {
 /* Reading mode: projects open for reading; editing tools appear on request. */
 .app-shell[data-reading="true"] #editor-toggle,
 .app-shell[data-reading="true"] #occurrence-composer {
+  /* biome-ignore lint/complexity/noImportantStyles: reading mode must beat component display rules */
   display: none !important;
 }
 
@@ -4685,6 +4663,7 @@ body {
 /* Reading mode keeps the toolbar to what a reader needs. */
 .app-shell[data-reading="true"] .world-layout-controls,
 .app-shell[data-reading="true"] .toolbar-number-control {
+  /* biome-ignore lint/complexity/noImportantStyles: reading mode must beat component display rules */
   display: none !important;
 }
 

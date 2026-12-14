@@ -865,7 +865,8 @@ export function extendSampleCase(sample) {
         (entity) => entity.type === type && entity.name === name,
       );
       for (const other of namesake) {
-        const attributes = (other.attributes ??= {});
+        other.attributes ??= {};
+        const attributes = other.attributes;
         attributes.distinctFrom = [...new Set([...((attributes.distinctFrom as string[]) ?? []), id])];
       }
       sample.entities.push({

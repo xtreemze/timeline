@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 
+import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
 const deckLayersSourceEntry = fileURLToPath(
@@ -7,6 +8,7 @@ const deckLayersSourceEntry = fileURLToPath(
 );
 
 export default defineConfig({
+  plugins: [tailwindcss()],
   root: "site",
   // Keep production assets relative so the same build works under GitHub Pages' /timeline/ subpath.
   base: "./",

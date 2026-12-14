@@ -87,7 +87,7 @@ test("validation reports each near-duplicate group so it runs automatically", ()
 test("the bundled sample project has no unreviewed near-duplicate nodes", async () => {
   const { TimelineSampleCase } = await import("../site/sample-case.ts");
   await import("../site/sample-case-additions.ts");
-  assert.deepEqual(TimelineGraph.findNearDuplicateEntities(TimelineSampleCase.entities), []);
+  assert.deepEqual(graph.findNearDuplicateEntities(TimelineSampleCase.entities), []);
 });
 
 test("numbers and years are never one-letter spelling variants", () => {
