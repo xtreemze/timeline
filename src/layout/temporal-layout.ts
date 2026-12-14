@@ -743,6 +743,46 @@ function clusterGroups(
     });
 }
 
+/**
+ * A tile that merely gains or loses a few members while the reader pans or zooms
+ * is the same tile. Reuse the previous identity when at least half of the smaller
+ * group is shared, so the view moves the existing tile instead of rebuilding it.
+ */
+function withStableClusterIds(
+  clusters: readonly TemporalLayoutCluster[],
+  previousClusters: TemporalLayoutPrevious["clusters"],
+): TemporalLayoutCluster[] {
+  const previous = (previousClusters ?? []).filter(
+    (cluster): cluster is { readonly id: string; readonly itemIds: readonly string[] } =>
+      typeof cluster.id === "string" && Array.isArray(cluster.itemIds),
+  );
+  if (!previous.length) return [...clusters];
+  const pairs: Array<{ next: number; prior: number; shared: number }> = [];
+  clusters.forEach((cluster, next) => {
+    const members = new Set(cluster.itemIds);
+    previous.forEach((prior, priorIndex) => {
+      let shared = 0;
+      for (const id of prior.itemIds) if (members.has(id)) shared += 1;
+      const smaller = Math.min(members.size, prior.itemIds.length);
+      if (shared > 0 && shared * 2 >= smaller) pairs.push({ next, prior: priorIndex, shared });
+    });
+  });
+  pairs.sort((left, right) => right.shared - left.shared || left.prior - right.prior);
+  const takenNext = new Set<number>();
+  const takenPrior = new Set<number>();
+  const result = [...clusters];
+  for (const pair of pairs) {
+    if (takenNext.has(pair.next) || takenPrior.has(pair.prior)) continue;
+    takenNext.add(pair.next);
+    takenPrior.add(pair.prior);
+    const prior = previous[pair.prior];
+    const cluster = clusters[pair.next];
+    if (!prior || !cluster) continue;
+    result[pair.next] = Object.freeze({ ...cluster, id: prior.id });
+  }
+  return result;
+}
+
 export function planCommittedTemporalLayout(
   input: TemporalCommittedLayoutInput,
 ): TemporalCommittedLayoutPlan {
@@ -799,7 +839,8 @@ export function planCommittedTemporalLayout(
       left.start - right.start ||
       left.id.localeCompare(right.id),
   );
-  const clusters = clusterGroups(
+  const clusters = withStableClusterIds(
+    clusterGroups(
     clusteredOrder,
     positions,
     input.previous,
@@ -810,6 +851,8 @@ export function planCommittedTemporalLayout(
     extentOf,
     viewport,
     pixelLength,
+    ),
+    input.previous?.clusters,
   );
   const clusteredIds = new Set(clusters.flatMap((cluster) => cluster.itemIds));
 

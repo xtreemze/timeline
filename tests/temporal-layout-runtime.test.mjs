@@ -785,3 +785,39 @@ test("a cluster that contains long ranges is anchored inside the visible window"
     );
   }
 });
+
+test("a cluster keeps its identity while items drift in and out of it during pan and zoom", () => {
+  const day = 86_400_000;
+  const base = Date.UTC(2000, 0, 1);
+  const dense = Array.from({ length: 12 }, (_, index) => ({
+    id: `e${String(index).padStart(2, "0")}`,
+    start: base + index * day,
+  }));
+  const measurements = Object.fromEntries(
+    dense.map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = (occurrences, viewport, previous) =>
+    planCommittedTemporalLayout({
+      viewport,
+      occurrences,
+      pixelLength: 360,
+      maxLanes: 2,
+      measurements,
+      previous,
+    });
+  const first = plan(dense.slice(0, 11), { start: base - day, end: base + 12 * day });
+  assert.ok(first.clusters.length > 0, "fixture must cluster");
+  const second = plan(
+    dense,
+    { start: base - day, end: base + 13 * day },
+    { lanes: first.lanes, anchorRatios: first.anchorRatios, clusters: first.clusters },
+  );
+  assert.ok(second.clusters.length > 0);
+  const firstIds = new Set(first.clusters.map((cluster) => cluster.id));
+  for (const cluster of second.clusters) {
+    assert.ok(
+      firstIds.has(cluster.id),
+      `cluster ${cluster.id} is a new identity; a tile that gains one item must keep its id so it does not rebuild`,
+    );
+  }
+});

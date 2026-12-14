@@ -118,6 +118,16 @@ import {
 import { worldNodeMarker } from "./world-node-marker.ts";
 import { WorldRenderTopologyIndex } from "./world-render-topology.ts";
 
+/** Short, GPU-side fade for edges entering the viewport. Colour and width only: geometry never animates. */
+const EDGE_FADE_MS = 160;
+const EDGE_FADE_TRANSITIONS = Object.freeze({
+  getColor: {
+    duration: EDGE_FADE_MS,
+    enter: (value: ArrayLike<number>) => [value[0] ?? 0, value[1] ?? 0, value[2] ?? 0, 0],
+  },
+  getWidth: { duration: EDGE_FADE_MS, enter: () => [0] },
+});
+
 export const DECK_WORLD_LAYER_IDS = Object.freeze({
   places: "lum-world-places",
   placeIcons: "lum-world-place-icons",
@@ -6322,6 +6332,7 @@ export class DeckWorldSurface implements WorldSurface {
         id: DECK_WORLD_LAYER_IDS.relationships,
         data: activeTemporalRelationships,
         dataComparator: sameDatumSequence,
+        transitions: EDGE_FADE_TRANSITIONS,
         pickable: true,
         widthUnits: "pixels",
         getPath: (datum: DeckWorldTemporalRelationshipDatum) =>

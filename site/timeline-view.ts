@@ -25,7 +25,7 @@ import {
   createRetainedTimelineMetrics,
   type RetainedTimelineSummary,
 } from "../src/performance/retained-timeline-metrics.ts";
-import { activeOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
+import { isolatedViewportOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
 import {
   beginRetention,
   commitRetention,
@@ -691,7 +691,6 @@ export class TimelineViewController {
   mousePress: { pointerId: number; startX: number; startY: number } | null = null;
   longPressTimer = 0;
   /** The window to return to when a second long press leaves the overview. */
-  overviewReturn: TemporalWindow | null = null;
   /** log2 of the pinch zoom factor at the last haptic detent. */
   pinchDetent = 0;
   lastTouchTap: LastTouchTap | null = null;
@@ -921,18 +920,6 @@ export class TimelineViewController {
       this.longPressTimer = 0;
     };
 
-    const toggleOverview = (): void => {
-      const previous = this.overviewReturn;
-      if (previous) {
-        this.overviewReturn = null;
-        this.viewport = { ...previous };
-        this.commitInteraction();
-        return;
-      }
-      this.overviewReturn = { ...this.viewport };
-      this.fitAll();
-    };
-
     const centreOnOccurrence = (target: HTMLElement): void => {
       const item = this.items.find((candidate) => candidate.id === target.dataset.id);
       if (!item) return;
@@ -960,10 +947,9 @@ export class TimelineViewController {
           centreOnOccurrence(target);
           this.suppressClickUntil = 0;
           target.click();
-        } else {
-          // Hold empty time: show the whole chronology; hold again to return.
-          toggleOverview();
         }
+        // Holding empty time does nothing: the view never moves unless the reader moves it.
+        // The fit button shows the whole chronology on request.
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
       }, TOUCH_LONG_PRESS_MS);
     };
@@ -3115,8 +3101,10 @@ export class TimelineViewController {
         event.target instanceof Element
           ? (event.target as Element).closest<HTMLElement>("[data-cluster-item-id]")
           : null;
-      const selectedId = target?.dataset.clusterItemId || cluster.itemIds[0];
-      if (selectedId) this.activateCommittedCluster(cluster, selectedId);
+      // The tile outlives membership changes, so read the live cluster.
+      const live = record.cluster;
+      const selectedId = target?.dataset.clusterItemId || live.itemIds[0];
+      if (selectedId) this.activateCommittedCluster(live, selectedId);
     });
 
     this.updateClusterRecord(record);
@@ -3975,7 +3963,7 @@ export class TimelineViewController {
         detail: {
           viewport: {
             ...this.viewport,
-            activeOccurrenceIds: activeOccurrenceIds(this.occurrences, this.viewport),
+            activeOccurrenceIds: isolatedViewportOccurrenceIds(this.occurrences, this.viewport),
           },
           committed,
           renderWindow: { ...this.renderWindow },

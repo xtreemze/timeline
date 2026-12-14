@@ -127,3 +127,21 @@ export function relationshipOccurrenceExtent(
 
   return Object.freeze({ start: Math.min(start, end), end: Math.max(start, end) });
 }
+
+/**
+ * Occurrences the graph should show for a window: the events that actually
+ * happen in it. A range that starts before the window and ends after it is
+ * background context; while any event starts or ends inside the window it is
+ * left out so the graph shows only the event in question. With nothing else in
+ * the window the spanning ranges stay, so the graph is never emptied.
+ */
+export function isolatedViewportOccurrenceIds<Id extends string>(
+  occurrences: readonly ProjectableOccurrence<Id>[],
+  extent: Pick<SpatiotemporalViewport["time"], "start" | "end">,
+): readonly Id[] {
+  const active = projectActiveOccurrences(occurrences, { time: extent });
+  const spans = (occurrence: ProjectableOccurrence): boolean =>
+    occurrence.start < extent.start && effectiveEnd(occurrence) > extent.end;
+  const events = active.filter((occurrence) => !spans(occurrence));
+  return Object.freeze((events.length > 0 ? events : active).map((occurrence) => occurrence.id));
+}
