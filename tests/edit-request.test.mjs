@@ -133,6 +133,11 @@ test("a map node, edge or place selection becomes an edit target with the same i
   assert.deepEqual(editTargetFromSelection({ kind: "relationship", id: "rel-1", itemId: "EV-1" }), {
     kind: "relationship",
     id: "rel-1",
+    itemId: "EV-1",
+  });
+  assert.deepEqual(editTargetFromSelection({ kind: "relationship", id: "rel-1" }), {
+    kind: "relationship",
+    id: "rel-1",
   });
   assert.deepEqual(editTargetFromSelection({ kind: "place", id: "pl-1" }), {
     kind: "place",
@@ -154,4 +159,46 @@ test("targets collected across selections keep order, never repeat, and can be r
   assert.deepEqual(removeEditTarget(targets, 9), [a, b]);
   // The moment of one event and the event itself are different targets.
   assert.equal(addEditTarget([a], { kind: "moment", id: "EV-1", momentId: "m1" }).length, 2);
+});
+
+test("one edge linked to two events gives two different targets, each with its exact event", async () => {
+  const { addEditTarget } = await import("../src/application/edit-request.ts");
+  const first = { kind: "relationship", id: "rel-1", itemId: "EV-1" };
+  const second = { kind: "relationship", id: "rel-1", itemId: "EV-2" };
+  assert.equal(addEditTarget(addEditTarget([], first), second).length, 2);
+  assert.equal(addEditTarget(addEditTarget([], first), { ...first }).length, 1);
+});
+
+test("the prompt keeps the exact event of an edge target and scopes the agent's context to it", () => {
+  const withEdge = {
+    ...project,
+    relationships: [{ ...project.relationships[0], itemIds: ["EV-1"] }],
+  };
+  const result = buildEditRequest({
+    ...base,
+    project: withEdge,
+    targets: [{ kind: "relationship", id: "rel-1", itemId: "EV-1" }],
+  });
+  assert.match(result.text, /relationship rel-1 item=EV-1/);
+  assert.match(result.text, /--ids rel-1 --occurrence EV-1/);
+  assert.deepEqual(result.bundle.targets, [{ kind: "relationship", id: "rel-1", itemId: "EV-1" }]);
+  assert.deepEqual(result.warnings, []);
+});
+
+test("an edge target whose event is not linked to it is flagged", () => {
+  const result = buildEditRequest({
+    ...base,
+    targets: [{ kind: "relationship", id: "rel-1", itemId: "EV-1" }],
+  });
+  assert.deepEqual(result.warnings, ["target relationship rel-1 is not linked to event EV-1"]);
+});
+
+test("targets that left the project are pruned and counted", async () => {
+  const { pruneEditTargets } = await import("../src/application/edit-request.ts");
+  const kept = { kind: "occurrence", id: "EV-1" };
+  const gone = { kind: "entity", id: "p-ghost" };
+  const result = pruneEditTargets([kept, gone], project);
+  assert.deepEqual(result.kept, [kept]);
+  assert.equal(result.dropped, 1);
+  assert.deepEqual(pruneEditTargets([kept], project).kept, [kept]);
 });

@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -129,4 +129,70 @@ test("targets collect across selections, can be removed, and feed the prompt", a
   const prompt = sheet.getByLabel("Prompt for the agent");
   await expect(prompt).toContainText("occurrence e2");
   await expect(prompt).not.toContainText("occurrence e1 ");
+});
+
+test("targets do not leak across projects and stale ones are dropped", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  const load = async (fixture: unknown, shown: string) => {
+    await page.locator("#import-json").setInputFiles({
+      name: "fixture.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(fixture)),
+    });
+    await expect(page.locator("#visible-count")).toHaveText(shown);
+  };
+  const chips = (sheet: ReturnType<Page["locator"]>) =>
+    sheet.getByRole("list", { name: "About" }).getByRole("listitem");
+  const sheet = page.locator("#edit-request-sheet");
+  await load(project, "2 shown");
+  await page
+    .locator(".timeline-event-terminal[data-id='e1']")
+    .first()
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await page.getByRole("button", { name: "Suggest change" }).click();
+  await expect(chips(sheet)).toHaveCount(1);
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  // Same project, e1 removed: the stale target is dropped and the editor is told.
+  await load(
+    {
+      ...project,
+      items: [project.items[1]],
+      stories: [{ id: "s1", title: "Chronology", itemIds: ["e2"] }],
+    },
+    "1 shown",
+  );
+  await page
+    .locator("#suggest-change-toggle")
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect(chips(sheet)).toHaveCount(0);
+  await expect(sheet).toContainText("no longer in the project");
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  // Another project starts empty.
+  await load({ ...project, title: "Another project" }, "2 shown");
+  await page
+    .locator("#suggest-change-toggle")
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect(chips(sheet)).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).click();
+
+  // A prepared request is finished: reopening starts with nothing.
+  await page
+    .locator(".timeline-event-terminal[data-id='e2']")
+    .first()
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await page.getByRole("button", { name: "Suggest change" }).click();
+  await expect(chips(sheet)).toHaveCount(1);
+  await sheet.locator("textarea[name=note]").fill("Fix.");
+  await sheet.getByRole("button", { name: "Prepare prompt" }).click();
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await page
+    .locator("#suggest-change-toggle")
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect(chips(sheet)).toHaveCount(0);
 });

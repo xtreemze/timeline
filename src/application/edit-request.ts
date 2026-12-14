@@ -28,6 +28,8 @@ export interface EditTarget {
   readonly id: string;
   /** For `moment` targets: the moment id inside the parent event `id`. */
   readonly momentId?: string;
+  /** For `relationship` targets: the exact chronology event the edge was picked from. */
+  readonly itemId?: string;
 }
 
 export interface EditEvidence {
@@ -109,7 +111,8 @@ function startOf(record: Rec): string {
 
 function snapshot(project: Rec | undefined, target: EditTarget): { line: string; found: boolean } {
   const ref = target.kind === "moment" ? `${target.id}#${target.momentId ?? ""}` : target.id;
-  if (!project) return { line: ref, found: true };
+  const scope = target.kind === "relationship" && target.itemId ? ` item=${target.itemId}` : "";
+  if (!project) return { line: `${ref}${scope}`, found: true };
   const record = find(project, target.kind, target.id);
   if (!record) return { line: `${ref} (not found)`, found: false };
   if (target.kind === "moment") {
@@ -130,6 +133,7 @@ function snapshot(project: Rec | undefined, target: EditTarget): { line: string;
     : [];
   if (sources.length) parts.push(`cites=${sources.join(",")}`);
   if (target.kind === "relationship") {
+    if (target.itemId) parts.push(`item=${target.itemId}`);
     parts.push(
       `${str(record["subjectId"])} ${str(record["predicate"])} ${str(record["objectId"])}`,
     );
@@ -167,6 +171,15 @@ export function buildEditRequest(input: EditRequestInput): EditRequestResult {
   for (const target of input.targets) {
     const { line, found } = snapshot(input.project, target);
     targetLines.push(`  ${target.kind} ${line}`);
+    if (found && target.kind === "relationship" && target.itemId && input.project) {
+      const record = find(input.project, "relationship", target.id);
+      const linked = Array.isArray(record?.["itemIds"])
+        ? (record["itemIds"] as unknown[]).map(String)
+        : [];
+      if (!linked.includes(target.itemId)) {
+        warnings.push(`target relationship ${target.id} is not linked to event ${target.itemId}`);
+      }
+    }
     if (!found) {
       const ref = target.kind === "moment" ? `${target.id}#${target.momentId ?? ""}` : target.id;
       warnings.push(`target ${target.kind} ${ref} is not in the project`);
@@ -198,6 +211,11 @@ export function buildEditRequest(input: EditRequestInput): EditRequestResult {
     const ids = flags.get(flag) ?? [];
     if (!ids.includes(target.id)) ids.push(target.id);
     flags.set(flag, ids);
+    if (target.kind === "relationship" && target.itemId) {
+      const events = flags.get("--occurrence") ?? [];
+      if (!events.includes(target.itemId)) events.push(target.itemId);
+      flags.set("--occurrence", events);
+    }
   }
   const contextArgs = [...flags]
     .map(([flag, ids]) => ids.map((id) => `${flag} ${id}`).join(" "))
@@ -241,14 +259,18 @@ export function buildEditRequest(input: EditRequestInput): EditRequestResult {
 
 /** What the app's selection (timeline, map node or edge) says an editor is pointing at. */
 export function editTargetFromSelection(
-  selection: { readonly kind: string; readonly id: string } | null | undefined,
+  selection:
+    | { readonly kind: string; readonly id: string; readonly itemId?: string }
+    | null
+    | undefined,
 ): EditTarget | null {
   if (!selection || !selection.id) return null;
-  if (
-    selection.kind === "entity" ||
-    selection.kind === "relationship" ||
-    selection.kind === "place"
-  ) {
+  if (selection.kind === "relationship") {
+    return selection.itemId
+      ? { kind: "relationship", id: selection.id, itemId: selection.itemId }
+      : { kind: "relationship", id: selection.id };
+  }
+  if (selection.kind === "entity" || selection.kind === "place") {
     return { kind: selection.kind, id: selection.id };
   }
   return null;
@@ -257,7 +279,8 @@ export function editTargetFromSelection(
 const sameTarget = (left: EditTarget, right: EditTarget): boolean =>
   left.kind === right.kind &&
   left.id === right.id &&
-  (left.momentId ?? "") === (right.momentId ?? "");
+  (left.momentId ?? "") === (right.momentId ?? "") &&
+  (left.itemId ?? "") === (right.itemId ?? "");
 
 /** Targets gathered across several selections: ordered, no repeats. */
 export function addEditTarget(
@@ -273,4 +296,13 @@ export function removeEditTarget(
   index: number,
 ): readonly EditTarget[] {
   return targets.filter((_, at) => at !== index);
+}
+
+/** Drops targets whose record is no longer in the project (it was replaced or edited). */
+export function pruneEditTargets(
+  targets: readonly EditTarget[],
+  project: Rec,
+): { readonly kept: readonly EditTarget[]; readonly dropped: number } {
+  const kept = targets.filter((target) => snapshot(project, target).found);
+  return { kept, dropped: targets.length - kept.length };
 }
