@@ -279,7 +279,7 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
     /esbuild:\s*true/,
     "project policy must not enable esbuild lifecycle scripts",
   );
-  assert.match(buildPages, /run\("pnpm", \["exec", "vite", "build"\]\)/);
+  assert.match(buildPages, /run\("pnpm", \["exec", "vp", "build"\]\)/);
   assert.doesNotMatch(buildPages, /astro|esbuild/i);
   if (/^  (?:'@esbuild\/|esbuild@)/m.test(pnpmLock)) {
     assert.match(

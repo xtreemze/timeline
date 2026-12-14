@@ -1,11 +1,9 @@
 packages:
   - .
 
-# Rolldown 1.2.16 regroups deck.gl/luma.gl into an oversized tiny-sdf chunk
-# (611,665 bytes > 500,000-byte production budget). Preserve the last known
-# good bundler until a deterministic code-splitting fix is validated.
+# Vite+ (vite-plus-core) supplies Vite and Rolldown; do not pin rolldown separately.
 overrides:
-  rolldown: 1.2.10
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
 
 allowBuilds:
   core-js: false

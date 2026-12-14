@@ -15,7 +15,7 @@ test("GitHub Pages root is authored directly by Vite 8", async () => {
   assert.match(page, /href=["']\.\/lum\//);
   assert.doesNotMatch(page, /id=["']app-shell["']/);
   assert.match(vite, /main:\s*new URL\("\.\/site\/index\.html"/);
-  assert.match(build, /run\("pnpm", \["exec", "vite", "build"\]\)/);
+  assert.match(build, /run\("pnpm", \["exec", "vp", "build"\]\)/);
   assert.doesNotMatch(build, /astro|esbuild/i);
   assert.equal(packageJson.devDependencies?.astro, undefined);
 });

@@ -8,9 +8,9 @@
     "pnpm": ">=12.0.0"
   },
   "scripts": {
-    "dev": "vite",
+    "dev": "vp dev",
     "lum-query": "node scripts/lum-query.mjs",
-    "preview": "vite preview",
+    "preview": "vp preview",
     "build": "node scripts/build-pages.mjs && node scripts/copy-schemas.mjs && node scripts/generate-service-worker.mjs && node scripts/check-bundle-budget.mjs",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "test:bundle-entrypoints": "node --test tests/bundle-entrypoints.test.mjs",
@@ -124,7 +124,7 @@
     "test:temporal-kernel": "node --test tests/temporal-kernel.test.mjs",
     "test:embed-release": "node --test tests/embed-release-contract.test.mjs",
     "test:project-site-kit": "node --test tests/project-site-kit.test.mjs",
-    "build:project-site": "vite build --config vite.project-site.config.ts",
+    "build:project-site": "vp build --config vite.project-site.config.ts",
     "storybook": "storybook dev -p 6006",
     "build:storybook": "storybook build -o dist-storybook",
     "check:design": "node scripts/build-design-tokens.mjs --check",
@@ -146,7 +146,7 @@
     "storybook": "^11.0.5",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
-    "vite": "8.3.0",
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
     "vite-plus": "^1.10.0"
   },
   "dependencies": {
