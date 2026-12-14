@@ -84,11 +84,21 @@ for (const scheme of ["light", "dark"] as const) {
 
     test(`zoomed out, rated events thin to the most significant and a count shows (${scheme})`, async ({ page }, info) => {
       const many = Array.from({ length: 40 }, (_, i) =>
-        occurrence(`e${i}`, `Event ${i}`, day(new Date(Date.UTC(2020, 0, 1 + i * 20)).toISOString().slice(0, 10)), {
+        occurrence(`e${i}`, `Event ${i}`, day(new Date(Date.UTC(2020, 0, 1 + i * 2)).toISOString().slice(0, 10)), {
           significance: i % 8 === 0 ? 5 : 1,
         }),
       );
       await open(page, envelope(many));
+      // Zoom out to the whole range: 40 events over 80 days cannot all be cards on a phone.
+      await page.evaluate(([start, end]) => {
+        const root = document.querySelector("#timeline-view") as HTMLElement & {
+          ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };
+        };
+        const controller = root.ensureTimelineController();
+        controller.viewport = { start, end };
+        controller.render();
+        controller.commitInteraction();
+      }, [Date.UTC(2019, 11, 25), Date.UTC(2020, 2, 30)] as const);
       await expect(page.locator(".timeline-surface[data-hidden-events]")).toBeVisible();
       const hidden = Number(await page.locator(".timeline-surface").getAttribute("data-hidden-events"));
       expect(hidden).toBeGreaterThan(0);
