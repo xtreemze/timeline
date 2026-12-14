@@ -123,3 +123,35 @@ test("the same request always gives the same prompt, and the bundle mirrors it",
 test("the prompt stays small: a one-event correction fits in 2,000 characters", () => {
   assert.ok(buildEditRequest(base).text.length < 2000);
 });
+
+test("a map node, edge or place selection becomes an edit target with the same id", async () => {
+  const { editTargetFromSelection } = await import("../src/application/edit-request.ts");
+  assert.deepEqual(editTargetFromSelection({ kind: "entity", id: "p-ana" }), {
+    kind: "entity",
+    id: "p-ana",
+  });
+  assert.deepEqual(editTargetFromSelection({ kind: "relationship", id: "rel-1", itemId: "EV-1" }), {
+    kind: "relationship",
+    id: "rel-1",
+  });
+  assert.deepEqual(editTargetFromSelection({ kind: "place", id: "pl-1" }), {
+    kind: "place",
+    id: "pl-1",
+  });
+  assert.equal(editTargetFromSelection(null), null);
+});
+
+test("targets collected across selections keep order, never repeat, and can be removed", async () => {
+  const { addEditTarget, removeEditTarget } = await import("../src/application/edit-request.ts");
+  const a = { kind: "occurrence", id: "EV-1" };
+  const b = { kind: "entity", id: "p-ana" };
+  let targets = addEditTarget([], a);
+  targets = addEditTarget(targets, b);
+  targets = addEditTarget(targets, { ...a });
+  assert.deepEqual(targets, [a, b]);
+  assert.deepEqual(addEditTarget(targets, null), [a, b]);
+  assert.deepEqual(removeEditTarget(targets, 0), [b]);
+  assert.deepEqual(removeEditTarget(targets, 9), [a, b]);
+  // The moment of one event and the event itself are different targets.
+  assert.equal(addEditTarget([a], { kind: "moment", id: "EV-1", momentId: "m1" }).length, 2);
+});

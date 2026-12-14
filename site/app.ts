@@ -40,7 +40,13 @@ import {
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
-import { buildEditRequest } from "../src/application/edit-request.ts";
+import {
+  addEditTarget,
+  buildEditRequest,
+  type EditTarget,
+  editTargetFromSelection,
+  removeEditTarget,
+} from "../src/application/edit-request.ts";
 import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
@@ -481,6 +487,7 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  suggestChangeToggle: requiredElement<HTMLButtonElement>("#suggest-change-toggle"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
@@ -7024,7 +7031,7 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
 });
 // Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
 // instead of a direct edit (docs/EDIT-REQUESTS.md).
-let editRequestTargets: { kind: "occurrence"; id: string }[] = [];
+let editRequestTargets: readonly EditTarget[] = [];
 const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 
 function toBase64(buffer: ArrayBuffer): string {
@@ -7039,16 +7046,44 @@ async function hashFile(buffer: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-els.occurrenceReaderSuggest.addEventListener("click", () => {
-  if (!readerItemId) return;
-  editRequestTargets = [{ kind: "occurrence", id: readerItemId }];
+function editTargetLabel(target: EditTarget): string {
+  const ref = target.kind === "moment" ? `${target.id}#${target.momentId ?? ""}` : target.id;
+  const name =
+    target.kind === "entity"
+      ? state.entities.find((entity) => String(entity.id) === target.id)?.name
+      : target.kind === "occurrence"
+        ? getItem(target.id)?.title
+        : "";
+  return name ? `${target.kind} ${ref} · ${name}` : `${target.kind} ${ref}`;
+}
+
+function openEditRequestSheet(extra: EditTarget | null = null): void {
+  // Targets collect across selections (timeline, map nodes and edges), so an editor can
+  // pick events that are not neighbours and send one request about all of them.
+  editRequestTargets = addEditTarget(
+    addEditTarget(editRequestTargets, extra),
+    editTargetFromSelection(applicationSelection.current),
+  );
   const sheet = els.editRequestSheet;
-  sheet.targets = editRequestTargets.map((target) => `${target.kind} ${target.id}`);
+  sheet.targets = editRequestTargets.map(editTargetLabel);
   sheet.result = "";
   sheet.bundleJson = "";
   sheet.errors = [];
   sheet.warnings = [];
   sheet.open = true;
+}
+
+els.occurrenceReaderSuggest.addEventListener("click", () => {
+  if (!readerItemId) return;
+  openEditRequestSheet({ kind: "occurrence", id: readerItemId });
+});
+els.suggestChangeToggle.addEventListener("click", () => openEditRequestSheet());
+els.editRequestSheet.addEventListener("target-remove", (event) => {
+  editRequestTargets = removeEditTarget(
+    editRequestTargets,
+    (event as CustomEvent<{ index: number }>).detail.index,
+  );
+  els.editRequestSheet.targets = editRequestTargets.map(editTargetLabel);
 });
 
 els.editRequestSheet.addEventListener("bundle-download", (event) => {

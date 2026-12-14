@@ -238,3 +238,39 @@ export function buildEditRequest(input: EditRequestInput): EditRequestResult {
   };
   return { ok: true, text: lines.join("\n"), bundle, warnings };
 }
+
+/** What the app's selection (timeline, map node or edge) says an editor is pointing at. */
+export function editTargetFromSelection(
+  selection: { readonly kind: string; readonly id: string } | null | undefined,
+): EditTarget | null {
+  if (!selection || !selection.id) return null;
+  if (
+    selection.kind === "entity" ||
+    selection.kind === "relationship" ||
+    selection.kind === "place"
+  ) {
+    return { kind: selection.kind, id: selection.id };
+  }
+  return null;
+}
+
+const sameTarget = (left: EditTarget, right: EditTarget): boolean =>
+  left.kind === right.kind &&
+  left.id === right.id &&
+  (left.momentId ?? "") === (right.momentId ?? "");
+
+/** Targets gathered across several selections: ordered, no repeats. */
+export function addEditTarget(
+  targets: readonly EditTarget[],
+  target: EditTarget | null,
+): readonly EditTarget[] {
+  if (!target || targets.some((existing) => sameTarget(existing, target))) return targets;
+  return [...targets, target];
+}
+
+export function removeEditTarget(
+  targets: readonly EditTarget[],
+  index: number,
+): readonly EditTarget[] {
+  return targets.filter((_, at) => at !== index);
+}

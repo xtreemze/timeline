@@ -96,3 +96,37 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("targets collect across selections, can be removed, and feed the prompt", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "fixture.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const sheet = page.locator("#edit-request-sheet");
+  for (const id of ["e1", "e2"]) {
+    await page
+      .locator(`.timeline-event-terminal[data-id='${id}']`)
+      .first()
+      .evaluate((button: HTMLButtonElement) => button.click());
+    await page.getByRole("button", { name: "Suggest change" }).click();
+    await sheet.getByRole("button", { name: "Close" }).click();
+  }
+  await page
+    .locator("#suggest-change-toggle")
+    .evaluate((button: HTMLButtonElement) => button.click());
+  await expect(sheet.getByRole("list", { name: "About" }).getByRole("listitem")).toHaveCount(2);
+  await sheet.getByRole("button", { name: /^Remove occurrence e1/ }).click();
+  await expect(sheet.getByRole("list", { name: "About" }).getByRole("listitem")).toHaveCount(1);
+  await sheet.locator("textarea[name=note]").fill("Check the title.");
+  await sheet.getByRole("button", { name: "Prepare prompt" }).click();
+  const prompt = sheet.getByLabel("Prompt for the agent");
+  await expect(prompt).toContainText("occurrence e2");
+  await expect(prompt).not.toContainText("occurrence e1 ");
+});
