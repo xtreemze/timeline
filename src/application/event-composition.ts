@@ -70,6 +70,11 @@ export function momentsOf(occurrence: Rec): readonly Rec[] {
   return list((occurrence["attributes"] as Rec | undefined)?.["moments"]);
 }
 
+const structured = (o: Rec): boolean => {
+  const a = (o["attributes"] ?? {}) as Rec;
+  return Boolean(str(a["partOf"]) || str(a["cluster"]));
+};
+
 function dayOf(time: unknown): string | null {
   const extent = time as { type?: unknown; start?: { value?: unknown; precision?: unknown }; end?: unknown } | null;
   if (!extent || extent.end || extent.type === "range" || extent.type === "interval") return null;
@@ -88,6 +93,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
   const all = occurrences as readonly Rec[];
   const byDay = new Map<string, Rec[]>();
   for (const occurrence of all) {
+    if (structured(occurrence)) continue;
     const day = dayOf(occurrence["time"]);
     if (day) byDay.set(day, [...(byDay.get(day) ?? []), occurrence]);
   }
@@ -126,7 +132,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
     const span = bounds(parent["time"]) as { from: number; to: number };
     const pp = participants(parent);
     for (const child of all) {
-      const at = child === parent ? null : bounds(child["time"]);
+      const at = child === parent || structured(child) ? null : bounds(child["time"]);
       if (!at || !dayOf(child["time"]) || at.from < span.from || at.to > span.to) continue;
       const samePlace = Boolean(str(child["placeId"])) && str(child["placeId"]) === str(parent["placeId"]);
       if (samePlace || [...participants(child)].some((id) => pp.has(id))) {
@@ -141,6 +147,8 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
       }
     }
   }
+  auditAuthoredStructure(all, findings);
+  auditCrowdedRegions(all, findings);
   for (const occurrence of all) {
     const moments = momentsOf(occurrence);
     if (moments.length === 0) continue;
@@ -165,6 +173,75 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
     }
   }
   return findings;
+}
+
+/** Events needed within one window to call a stretch crowded. */
+export const CROWDED_COUNT = 6;
+export const CROWDED_WINDOW_MS = 7 * 86_400_000;
+
+function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): void {
+  const byId = new Map(all.map((o) => [str(o["id"]), o]));
+  const attr = (o: Rec): Rec => (o["attributes"] ?? {}) as Rec;
+  const bad = (id: string, message: string): void => {
+    findings.push({ kind: "invalid-structure", severity: "error", recordKind: "occurrence", id, message });
+  };
+  const groups = new Map<string, Rec[]>();
+  for (const o of all) {
+    const id = str(o["id"]);
+    const a = attr(o);
+    const parent = str(a["partOf"]);
+    const cluster = str(a["cluster"]);
+    if (parent && cluster) bad(id, `${id} sets both partOf and cluster; use one.`);
+    if (parent) {
+      if (parent === id) bad(id, `${id} is partOf itself.`);
+      else if (!byId.has(parent)) bad(id, `partOf names ${parent}, which is not an occurrence.`);
+      else if (str(attr(byId.get(parent) as Rec)["partOf"])) {
+        bad(id, `${id} nests deeper than one level: its parent ${parent} is itself part of another event.`);
+      }
+    }
+    if (cluster) groups.set(cluster, [...(groups.get(cluster) ?? []), o]);
+  }
+  for (const [name, members] of groups) {
+    if (members.length < 2) {
+      bad(str((members[0] as Rec)["id"]), `Cluster ${name} has one member; a cluster needs at least two.`);
+    }
+    const leads = members.filter((m) => attr(m)["clusterLead"] === true);
+    if (leads.length > 1) {
+      for (const lead of leads) bad(str(lead["id"]), `Cluster ${name} has more than one lead.`);
+    }
+  }
+}
+
+function auditCrowdedRegions(all: readonly Rec[], findings: AuditFinding[]): void {
+  const loose = all
+    .filter((o) => {
+      const a = (o["attributes"] ?? {}) as Rec;
+      return !str(a["partOf"]) && !str(a["cluster"]) && a["significance"] === undefined;
+    })
+    .map((o) => ({ id: str(o["id"]), span: bounds(o["time"]) }))
+    .filter((e): e is { id: string; span: { from: number; to: number } } => e.span !== null)
+    .sort((a, b) => a.span.from - b.span.from || a.id.localeCompare(b.id));
+  let i = 0;
+  while (i < loose.length) {
+    let j = i;
+    while (j + 1 < loose.length && (loose[j + 1] as { span: { from: number } }).span.from - (loose[i] as { span: { from: number } }).span.from <= CROWDED_WINDOW_MS) j += 1;
+    if (j - i + 1 >= CROWDED_COUNT) {
+      const ids = loose.slice(i, j + 1).map((e) => e.id);
+      findings.push({
+        kind: "crowded-region",
+        severity: "info",
+        recordKind: "occurrence",
+        id: ids[0] as string,
+        related: ids,
+        message: `${ids.length} events within a week have no rating or authored structure; zoomed out they will cluster by distance alone.`,
+        suggestion:
+          "Rate the defining events with attributes.significance (1 to 5), group related ones with a shared attributes.cluster id (optionally clusterLead: true on the lead), or make a compound event the parent of its parts with attributes.partOf.",
+      });
+      i = j + 1;
+    } else {
+      i += 1;
+    }
+  }
 }
 
 export function eventSignificance(occurrence: unknown): number {

@@ -9,6 +9,14 @@ export interface TemporalLayoutOccurrence {
   readonly end?: number | null;
   /** 1 (minor) to 5 (defining). The most significant member leads a cluster. */
   readonly significance?: number;
+  /**
+   * An authored group id declared by the project file. Members of one group collapse into one
+   * tile unless there is room for a card each; authored groups take precedence over automatic
+   * clustering. The view omits it for a group with a selected member.
+   */
+  readonly group?: string;
+  /** Declared lead of its authored group (the parent of a compound event); it leads whatever the ratings. */
+  readonly lead?: boolean;
 }
 
 export interface TemporalLayoutMeasurement {
@@ -45,6 +53,8 @@ export interface TemporalCommittedLayoutInput {
    * of being centred on it.
    */
   readonly cardAnchorInsetPx?: number;
+  /** Pixels one member of an authored group needs to stand as its own card. Default 120. */
+  readonly groupMemberPx?: number;
 }
 
 /** The pixel interval a card occupies along the primary axis. */
@@ -77,6 +87,8 @@ export interface TemporalLayoutCluster {
   readonly anchorTime: number;
   /** The most significant member (earliest on a tie); the tile is drawn as this event. */
   readonly leaderId: string;
+  /** True when the project file declared this group, false when density formed it. */
+  readonly authored: boolean;
   /** Members by significance, then earlier start, then id. `itemIds` stays alphabetical for stable identity. */
   readonly rankedItemIds: readonly string[];
 }
@@ -724,39 +736,70 @@ function clusterGroups(
     extentOf,
   );
 
-  return [...thresholdGroups, ...overflow]
-    .map((group) => {
-      const itemIds = group.map((occurrence) => occurrence.id).sort();
-      const rankedItemIds = [...group]
-        .sort(
-          (left, right) =>
-            finite(right.significance, 0) - finite(left.significance, 0) ||
-            left.start - right.start ||
-            left.id.localeCompare(right.id),
-        )
-        .map((occurrence) => occurrence.id);
-      const start = Math.min(...group.map((occurrence) => occurrence.start));
-      const end = Math.max(
-        ...group.map((occurrence) =>
-          Number.isFinite(occurrence.end) ? Number(occurrence.end) : occurrence.start,
-        ),
-      );
-      const position =
-        group.reduce((sum, occurrence) => sum + (positions.get(occurrence.id) ?? 0), 0) /
-        group.length;
-      const anchorTime =
-        viewport.start + (position / pixelLength) * (viewport.end - viewport.start);
-      return Object.freeze({
-        id: `cluster:${itemIds.join("|")}`,
-        itemIds: Object.freeze(itemIds),
-        start,
-        end,
-        position,
-        anchorTime: Math.min(viewport.end, Math.max(viewport.start, anchorTime)),
-        leaderId: rankedItemIds[0] as string,
-        rankedItemIds: Object.freeze(rankedItemIds),
-      });
-    });
+  return [...thresholdGroups, ...overflow].map((group) =>
+    buildCluster(group, positions, viewport, pixelLength, false),
+  );
+}
+
+function buildCluster(
+  group: readonly TemporalLayoutOccurrence[],
+  positions: ReadonlyMap<string, number>,
+  viewport: TemporalLayoutWindow,
+  pixelLength: number,
+  authored: boolean,
+): TemporalLayoutCluster {
+  const itemIds = group.map((occurrence) => occurrence.id).sort();
+  const rankedItemIds = [...group]
+    .sort(
+      (left, right) =>
+        Number(Boolean(right.lead)) - Number(Boolean(left.lead)) ||
+        finite(right.significance, 0) - finite(left.significance, 0) ||
+        left.start - right.start ||
+        left.id.localeCompare(right.id),
+    )
+    .map((occurrence) => occurrence.id);
+  const start = Math.min(...group.map((occurrence) => occurrence.start));
+  const end = Math.max(
+    ...group.map((occurrence) =>
+      Number.isFinite(occurrence.end) ? Number(occurrence.end) : occurrence.start,
+    ),
+  );
+  const position =
+    group.reduce((sum, occurrence) => sum + (positions.get(occurrence.id) ?? 0), 0) / group.length;
+  const anchorTime = viewport.start + (position / pixelLength) * (viewport.end - viewport.start);
+  return Object.freeze({
+    id: `cluster:${itemIds.join("|")}`,
+    itemIds: Object.freeze(itemIds),
+    start,
+    end,
+    position,
+    anchorTime: Math.min(viewport.end, Math.max(viewport.start, anchorTime)),
+    leaderId: rankedItemIds[0] as string,
+    authored,
+    rankedItemIds: Object.freeze(rankedItemIds),
+  });
+}
+
+/**
+ * Authored groups: members that share a `group` id collapse into one tile while their spread on
+ * screen is under `memberPx` per member. Returns the forced groups; the rest cluster by density.
+ */
+function authoredGroups(
+  occurrences: readonly TemporalLayoutOccurrence[],
+  positions: ReadonlyMap<string, number>,
+  memberPx: number,
+): TemporalLayoutOccurrence[][] {
+  const byGroup = new Map<string, TemporalLayoutOccurrence[]>();
+  for (const occurrence of occurrences) {
+    const key = canonicalId(occurrence.group);
+    if (!key) continue;
+    byGroup.set(key, [...(byGroup.get(key) ?? []), occurrence]);
+  }
+  return [...byGroup.values()].filter((members) => {
+    if (members.length < 2) return false;
+    const spots = members.map((member) => positions.get(member.id) ?? 0);
+    return Math.max(...spots) - Math.min(...spots) < members.length * memberPx;
+  });
 }
 
 /**
@@ -855,9 +898,17 @@ export function planCommittedTemporalLayout(
       left.start - right.start ||
       left.id.localeCompare(right.id),
   );
-  const clusters = withStableClusterIds(
-    clusterGroups(
+  const forced = authoredGroups(
     clusteredOrder,
+    positions,
+    Math.max(1, finite(input.groupMemberPx, 120)),
+  );
+  const forcedIds = new Set(forced.flatMap((group) => group.map((occurrence) => occurrence.id)));
+  const clusters = withStableClusterIds(
+    [
+      ...forced.map((group) => buildCluster(group, positions, viewport, pixelLength, true)),
+      ...clusterGroups(
+    clusteredOrder.filter((occurrence) => !forcedIds.has(occurrence.id)),
     positions,
     input.previous,
     thresholds,
@@ -868,6 +919,7 @@ export function planCommittedTemporalLayout(
     viewport,
     pixelLength,
     ),
+    ],
     input.previous?.clusters,
   );
   const clusteredIds = new Set(clusters.flatMap((cluster) => cluster.itemIds));

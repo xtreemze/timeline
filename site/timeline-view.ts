@@ -157,6 +157,11 @@ interface TimelineItem {
   precisionReasons?: PrecisionReason[];
   /** Entities taking part in an occurrence that has no relationship of its own. */
   participantIds?: string[];
+  /** Authored group id from the project file; members collapse into one tile. */
+  group?: string;
+  /** Declared lead of its authored group (a compound event's parent, or clusterLead). */
+  lead?: boolean;
+  groupLabel?: string;
   /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
@@ -2895,7 +2900,20 @@ export class TimelineViewController {
       ...(this.focusedId ? { selectedId: this.focusedId } : {}),
     });
     const shown = this.displayPlan.visibleIds;
-    occurrences.splice(0, occurrences.length, ...occurrences.filter((item) => shown.has(item.id)));
+    // A group with a selected member opens into its own cards; the reader is looking inside it.
+    const openGroups = new Set<string>();
+    for (const item of this.items) {
+      if (item.group && (item.id === this.focusedId || this.selectedItemIds.has(item.id))) {
+        openGroups.add(item.group);
+      }
+    }
+    const visibleOccurrences = occurrences
+      .filter((item) => shown.has(item.id))
+      .map((item) => (item.group && openGroups.has(item.group) ? { ...item, group: undefined } : item));
+    occurrences.splice(0, occurrences.length, ...visibleOccurrences);
+    const openedItemIds = new Set(
+      this.items.filter((item) => item.group && openGroups.has(item.group)).map((item) => item.id),
+    );
     if (this.displayPlan.hiddenCount > 0) {
       this.surface.dataset.hiddenEvents = String(this.displayPlan.hiddenCount);
     } else {
@@ -2922,7 +2940,10 @@ export class TimelineViewController {
       previous: {
         lanes: this.committedLayout.lanes,
         anchorRatios: this.committedLayout.anchorRatios,
-        clusters: this.committedLayout.clusters,
+        // The cluster of an opened group must not be kept alive by hysteresis.
+        clusters: this.committedLayout.clusters.filter(
+          (cluster) => !cluster.itemIds.some((id) => openedItemIds.has(id)),
+        ),
       },
     });
     this.pendingPlannerDurationMs += performance.now() - plannerStarted;
@@ -3315,6 +3336,9 @@ export class TimelineViewController {
     if (!cluster.itemIds.includes(selectedId)) return;
     this.closeClusterMembers();
     this.focusItem(selectedId, { moveViewport: false });
+    // The group of the chosen member opens into its own cards.
+    this.reconcileCommittedLayout();
+    this.render();
     this.root.dispatchEvent(
       new CustomEvent("timelineoccurrenceeditrequest", {
         bubbles: true,

@@ -64,6 +64,25 @@ Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ti
 
 Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. The list shows the lead first, then the members that relate to it (same place or a shared participant, via `splitClusterMembers`) under "Related to the lead", then the rest under "Nearby". Esc or a tap elsewhere closes the list.
 
+## Authored structure (the file leads, the app follows)
+
+The `.lum` file may declare how its events group and rank at each zoom level. Authored structure takes precedence over automatic clustering, which remains the fallback for everything the file does not declare. All of it lives in an occurrence's `attributes`:
+
+| Attribute | Meaning |
+| --- | --- |
+| `significance` | Overview tier, 1 (minor) to 5 (defining). Higher tiers survive zooming out first and lead their cluster. |
+| `moments` | Dated sub-moments of a compound event (see above). |
+| `partOf` | Id of the parent occurrence of a compound event. The parent leads; the parts collapse into it. One level only. |
+| `cluster` | An authored group id. Members sharing it collapse into one tile. |
+| `clusterLead` | `true` on the one member that leads its cluster; otherwise the highest `significance`, then the earliest. |
+| `clusterLabel` | Optional tile label for the group. |
+
+Rules, enforced as `invalid-structure` errors: `partOf` names an existing occurrence other than itself, whose own `partOf` is empty; an event sets `partOf` or `cluster`, not both; a cluster has at least two members and at most one `clusterLead`.
+
+Display: an authored group collapses to one tile while its members' spread on screen is under 120 px per member, so it opens into cards as the reader zooms in. It also opens when one of its members is chosen. A group with one member in view is not a cluster. The map applies the same group ids: members of one group collapse into one marker at the same zoom rule.
+
+Where the file declares nothing, automatic clustering by distance applies, led by significance as above. Unstructured, unrated, crowded stretches (six or more events within a week) are flagged `crowded-region`, with a `suggestion` an agent can act on: rate the defining events, group related ones with a shared `cluster` id, or make a compound event the `partOf` parent of its parts. `lum-query audit` and `lum_audit` return the findings, so an agent restructures the file through the usual proposal workflow.
+
 ## Audit summary
 
 | Finding | Severity | Meaning |
@@ -71,3 +90,5 @@ Dense events that still do not fit become a cluster tile. The tile is led by its
 | `same-day-cluster` | warning | Cards on one day sharing a place or person: probably one event. |
 | `nested-event` | warning | A dated card inside a short event at its place or with its people: make it a moment. |
 | `invalid-moment` | error | A moment is unnamed, undated, duplicated or outside its parent. |
+| `invalid-structure` | error | `partOf` or `cluster` names a missing parent, nests too deep, or breaks the group rules. |
+| `crowded-region` | info | Many unrated, unstructured events in one week; carries a `suggestion` for an agent. |
