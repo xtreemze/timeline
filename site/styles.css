@@ -4625,6 +4625,7 @@ body {
     inset-inline: 1rem auto;
     inline-size: min(46rem, calc(100vw - 2rem));
   }
+}
 
 /* Assessments: reasoning and authority findings sit below the facts and are labelled by status. */
 .occurrence-reader-assessments {
