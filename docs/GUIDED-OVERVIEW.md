@@ -28,7 +28,7 @@ An editor or agent curates by setting `attributes.guide` on a story:
 | `leads` | How many computed leads to keep when `leadIds` is absent. |
 | `skip` | `true` keeps the story out of the tour. |
 
-A project with at least one curated story opens on the guide once; other projects show a quiet "Guided overview" button.
+Once any story carries a `guide`, the tour is exactly the curated stories; the rest stay reachable from the story list. A project with at least one curated story opens on the guide once; other projects show a quiet "Guided overview" button.
 
 ## Design rules
 

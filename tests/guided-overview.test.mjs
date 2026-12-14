@@ -133,3 +133,15 @@ test("summary text comes from the guide, then the description", () => {
   assert.equal(plan.chapters[0].summary, "Short.");
   assert.equal(plan.chapters[1].summary, "Long.");
 });
+
+test("once any story is curated, only curated stories are chapters", () => {
+  const plan = planGuidedOverview({
+    occurrences,
+    stories: [
+      story("plain", ["a1"]),
+      story("curated", ["b1"], { guide: { order: 1 } }),
+      story("also", ["b2"], { guide: { summary: "Yes." } }),
+    ],
+  });
+  assert.deepEqual(plan.chapters.map((c) => c.id).sort(), ["also", "curated"]);
+});

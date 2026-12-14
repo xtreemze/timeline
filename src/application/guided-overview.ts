@@ -82,10 +82,16 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
   const width = Math.max(1, to - from);
   const fallbackLeads = input.defaultLeads ?? DEFAULT_LEADS;
 
+  // Once an editor curates any chapter, the tour is exactly the curated chapters.
+  const curatedOnly = input.stories.some((story) => {
+    const guide = rec(rec(story.attributes)["guide"]);
+    return Object.keys(guide).length > 0 && guide["skip"] !== true;
+  });
   const drafts = input.stories.flatMap((story) => {
     const attributes = rec(story.attributes);
     const guide = rec(attributes["guide"]);
     if (attributes["graph"] || guide["skip"] === true) return [];
+    if (curatedOnly && Object.keys(guide).length === 0) return [];
     const members = (story.occurrenceIds ?? []).flatMap((id) => {
       const entry = dated.get(id);
       return entry ? [{ id, ...entry }] : [];
