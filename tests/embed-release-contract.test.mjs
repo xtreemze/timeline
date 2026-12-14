@@ -20,3 +20,14 @@ test("embed entry is a versioned, framework-neutral public custom-element surfac
   assert.match(docs, /Lūm project remains the source of truth/);
   assert.match(docs, /must never be written back as geographic or temporal evidence/);
 });
+
+test("public embed declaration agrees with independently versioned project-site kit", async () => {
+  const [entry, declarations] = await Promise.all([
+    readFile(new URL("../site/project-site-entry.ts", import.meta.url), "utf8"),
+    readFile(new URL("../site/embed-public.d.ts", import.meta.url), "utf8"),
+  ]);
+  const runtime = entry.match(/PROJECT_SITE_KIT_VERSION\s*=\s*"([^"]+)"/)?.[1];
+  const declared = declarations.match(/PROJECT_SITE_KIT_VERSION:\s*"([^"]+)"/)?.[1];
+  assert.ok(runtime, "missing runtime project-site version");
+  assert.equal(declared, runtime, "embed declaration must report the project-site kit version, not the Lūm release");
+});
