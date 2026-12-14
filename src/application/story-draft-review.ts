@@ -34,6 +34,7 @@ export type ClaimFlag =
   | "contradicted"
   | "no-source"
   | "unknown-source"
+  | "unverified-fragment"
   | "subject-not-in-quote"
   | "object-not-in-quote"
   | "ambiguous-subject"
@@ -45,11 +46,11 @@ export type ClaimFlag =
   | "self-edge"
   | "verb-in-name";
 /**
- * `supported` means only: the quote is literally in a fragment of a source that
- * exists in the project, the claim's endpoints, date and place are stated in that
+ * `supported` means only: the quote matches a host-resolved source fragment at
+ * a recorded locator, the claim's endpoints, date and place appear in that
  * quote, and no name is ambiguous. It is never factual acceptance; a person must
  * still verify the claim against the source.
- * `candidate` is grounded in the draft alone (no resolvable source) and is never
+ * `candidate` lacks independently resolved fragment provenance and is never
  * promoted into operations.
  */
 export type ClaimVerdict = "supported" | "candidate" | "unsupported" | "invalid";
@@ -178,9 +179,22 @@ function reconcile(name: string, records: readonly NamedRecord[]): ReconciledNam
 const looksLikeVerbName = (name: string): boolean =>
   /\b(warned|warns|replied|replies|killed|kills|met|meets|went|goes)\b/i.test(name);
 
+/** Host-owned source retrieval result; never take these records from a model draft. */
+export interface VerifiedStoryFragment {
+  readonly id: string;
+  readonly sourceId: string;
+  readonly locator: string;
+  readonly text: string;
+}
+
+export interface StoryDraftSourceContext {
+  readonly verifiedFragments?: readonly VerifiedStoryFragment[];
+}
+
 interface FragmentInfo {
   readonly text: string;
   readonly sourceId: string | null;
+  readonly locator: string | null;
 }
 
 function reviewClaim(
@@ -209,10 +223,12 @@ function reviewClaim(
   const flags: ClaimFlag[] = [];
   const fragment = fragments.get(fragmentId);
   if (!fragment) flags.push("unknown-fragment");
-  else if (!squash(fragment.text).includes(squash(quote))) flags.push("quote-not-in-fragment");
+  else if (!fragment.text.includes(quote)) flags.push("quote-not-in-fragment");
   if (fragment && !fragment.sourceId) flags.push("no-source");
   else if (fragment?.sourceId && !(project.sources ?? []).some((s) => s.id === fragment.sourceId)) {
     flags.push("unknown-source");
+  } else if (fragment && !fragment.locator) {
+    flags.push("unverified-fragment");
   }
   const quoted = squash(quote);
   const subject = reconcile(subjectName, project.entities ?? []);
@@ -258,13 +274,17 @@ function reviewClaim(
   ];
   const verdict: ClaimVerdict = flags.some((flag) => blocking.includes(flag))
     ? "unsupported"
-    : flags.includes("no-source") || flags.includes("unknown-source")
+    : flags.includes("no-source") || flags.includes("unknown-source") || flags.includes("unverified-fragment")
       ? "candidate"
       : "supported";
   return { id, verdict, flags, subject, object, place };
 }
 
-export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDraftReview {
+export function reviewStoryDraft(
+  project: ProjectInput,
+  draft: unknown,
+  context: StoryDraftSourceContext = {},
+): StoryDraftReview {
   const failed = (errors: string[]): StoryDraftReview => ({
     ok: false,
     errors,
@@ -293,7 +313,18 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
       errors.push(`fragments: duplicate id ${id}`);
       continue;
     }
-    fragments.set(id, { text: body, sourceId: text(fragment["sourceId"]) });
+    const sourceId = text(fragment["sourceId"]);
+    // Only the host can supply an independent retrieval result. A matching source
+    // metadata ID alone does not establish that the draft text came from that source.
+    const matches = (context.verifiedFragments ?? []).filter(
+      (verified) =>
+        verified.id === id &&
+        verified.sourceId === sourceId &&
+        verified.text === body &&
+        Boolean(text(verified.locator)),
+    );
+    const locator = matches.length === 1 ? text(matches[0]?.locator) : null;
+    fragments.set(id, { text: body, sourceId, locator });
   }
   const seen = new Set<string>();
   for (const raw of draft["claims"]) {
@@ -409,7 +440,8 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
     relationshipIds.add(relId);
     const subjectId = ensure(reviewed.subject as ReconciledName, "entities", entityIds);
     const objectId = ensure(reviewed.object as ReconciledName, "entities", entityIds);
-    const sourceId = fragments.get(text(raw["fragmentId"]) ?? "")?.sourceId ?? null;
+    const fragment = fragments.get(text(raw["fragmentId"]) ?? "");
+    const sourceId = fragment?.sourceId ?? null;
     const date = isObject(raw["date"]) ? raw["date"] : null;
     const value = date ? text(date["value"]) : null;
     operations.push({
@@ -429,6 +461,7 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
         attributes: {
           basis: "draft-quote-unverified",
           sourceQuote: text(raw["quote"]),
+          sourceLocator: fragment?.locator,
           ...(reviewed.place && !reviewed.place.existingId ? { placeName: reviewed.place.name } : {}),
         },
         ...(reviewed.place?.existingId ? { placeId: reviewed.place.existingId } : {}),
