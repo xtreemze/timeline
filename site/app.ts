@@ -99,6 +99,13 @@ import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
+import {
+  formatResourceLink,
+  parseResourceLink,
+  projectKeyOf,
+  type ResourceKind,
+  resolveResourceLink,
+} from "../src/application/resource-link.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
@@ -480,6 +487,7 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  occurrenceReaderLink: requiredElement<HTMLButtonElement>("#occurrence-reader-link"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
@@ -7010,6 +7018,48 @@ els.occurrenceReaderBody.addEventListener("click", (event) => {
   const expanded = figure?.classList.toggle("is-expanded") ?? false;
   toggle.setAttribute("aria-pressed", String(expanded));
 });
+// Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
+function resourceProjectKey(): string {
+  return projectKeyOf(state);
+}
+
+function copyResourceLink(kind: ResourceKind, id: string): void {
+  const link = formatResourceLink({ project: resourceProjectKey(), kind, id }, "https", window.location.href);
+  void navigator.clipboard?.writeText(link).then(
+    () => showStatus("Link copied"),
+    () => showStatus(link),
+  );
+}
+
+els.occurrenceReaderLink.addEventListener("click", () => {
+  if (readerItemId) copyResourceLink("occurrence", readerItemId);
+});
+
+/** Returns a message when the link cannot be opened here; null when it was opened. */
+function openResourceLink(text: string): string | null {
+  const ref = parseResourceLink(text);
+  if (!ref) return "That is not a Lūm link.";
+  const resolution = resolveResourceLink(ref, resourceProjectKey(), state);
+  if (resolution.status === "project-mismatch") {
+    return `This link is for the project "${ref.project}". Open that project first (this one is "${resolution.openProject}").`;
+  }
+  if (resolution.status === "missing-resource") return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
+  if (ref.kind === "occurrence") {
+    applicationSelection.select(selectionForTimelineFocus(ref.id, state.relationships), "app");
+    openOccurrenceReader(ref.id);
+  } else if (ref.kind === "entity" || ref.kind === "place" || ref.kind === "relationship") {
+    applicationSelection.select({ kind: ref.kind, id: ref.id } as never, "app");
+  }
+  return null;
+}
+
+function openResourceLinkFromAddress(): void {
+  if (!window.location.hash.startsWith("#/r/")) return;
+  const problem = openResourceLink(window.location.href);
+  if (problem) showStatus(problem);
+}
+window.addEventListener("hashchange", openResourceLinkFromAddress);
+
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
   closeOccurrenceReader();
@@ -8192,6 +8242,7 @@ setActivePanel("items", { open: false });
 syncApplicationSurfaces();
 renderAll();
 applyInstalledAppShortcut();
+openResourceLinkFromAddress();
 void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";
