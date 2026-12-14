@@ -573,3 +573,21 @@ test("opening a canonical envelope keeps participant-only entities out of the re
     { id: "ent-carrier", name: "Carrier", occurrenceIds: ["occ-meeting"] },
   ]);
 });
+
+test("an occurrence with no relationship keeps its own place and participants so the map can still show it", () => {
+  const fixture = canonicalEnvelopeFixture();
+  fixture.project.places.push({
+    id: "pl-hall",
+    name: "Hall",
+    geometry: { type: "Point", coordinates: [10, 20] },
+    sourceIds: [],
+    attributes: {},
+  });
+  fixture.project.occurrences[0].placeId = "pl-hall";
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.equal(meeting.extensions.lumProject.placeId, "pl-hall");
+  assert.deepEqual(meeting.extensions.lumProject.participantEntityIds, ["ent-a", "ent-b"]);
+  const notice = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(notice.extensions.lumProject.placeId, undefined);
+});
