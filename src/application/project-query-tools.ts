@@ -4,6 +4,7 @@
  * Browser-safe: no file system or process access.
  */
 
+import { AUDIT_KINDS } from "./project-fact-audit.ts";
 import type { ProjectLike } from "./project-property-graph.ts";
 import { exportProjectAsProvenanceJsonLd } from "./project-provenance-export.ts";
 import { createQueryService } from "./project-query-service.ts";
@@ -121,7 +122,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
     name: "lum_audit",
     title: "Audit reliability of the record",
     description:
-      "Report weak precision (year/month-only dates and ranges), date notes, unsourced facts, orphan entities, near-duplicate names and dangling references. Reports weakness only; it never decides what is true.",
+      "Report weak precision (year/month-only dates and ranges), date notes, unsourced facts, orphan entities, near-duplicate names, dangling references, event composition and case-file standards (docs/CASE-FILE-STANDARDS.md). Reports weakness only; it never decides what is true.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -129,14 +130,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
         kinds: {
           type: "array",
           items: {
-            enum: [
-              "weak-precision",
-              "date-note",
-              "unsourced",
-              "orphan-entity",
-              "near-duplicate",
-              "missing-reference",
-            ],
+            enum: [...AUDIT_KINDS],
           },
         },
       },
