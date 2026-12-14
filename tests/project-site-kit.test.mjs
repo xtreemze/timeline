@@ -18,8 +18,8 @@ test("project site kit is framework-neutral, Vite 8+, and native-first", async (
 
   const pkg = JSON.parse(packageJson);
 
-  // Vite 8+ may come directly or through the Vite+ core alias (npm:@voidzero-dev/vite-plus-core@8.x).
-  assert.match(pkg.devDependencies?.vite ?? "", /^(?:\^?|npm:@voidzero-dev\/vite-plus-core@)8\./);
+  // Vite 8+ comes directly or through the Vite+ core alias, whose version tracks Vite+ (core 1.0.0 bundles Vite 8.3.1).
+  assert.match(pkg.devDependencies?.vite ?? "", /^(?:\^?8\.|npm:@voidzero-dev\/vite-plus-core@\d)/);
   assert.equal(pkg.devDependencies?.esbuild, undefined);
   assert.equal(pkg.dependencies?.esbuild, undefined);
 
