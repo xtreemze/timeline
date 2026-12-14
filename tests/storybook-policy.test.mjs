@@ -9,6 +9,7 @@ const CATALOGUED = {
   composer: "composer",
   "semantic-hue": "semantic-hue",
   "media-viewer": "media-viewer",
+  "edit-request-sheet": "edit-request-sheet",
   "embed-timeline": "embed-timeline",
   "embed-graph": "embed-graph",
   "guided-overview": "guided-overview",
