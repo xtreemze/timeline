@@ -3,7 +3,7 @@ packages:
 
 # Vite+ (vite-plus-core) supplies Vite and Rolldown; do not pin rolldown separately.
 overrides:
-  vite: npm:@voidzero-dev/vite-plus-core@8.4.2000
+  vite: npm:@voidzero-dev/vite-plus-core@1.0.0
 
 allowBuilds:
   core-js: false
