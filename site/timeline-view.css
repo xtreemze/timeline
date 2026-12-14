@@ -4835,6 +4835,7 @@ luum-occurrence-deck {
 /* The card being read stays above every other card and stem. */
 .timeline-retained-scene .timeline-event:is(.is-focused, .is-selected),
 .timeline-retained-scene .timeline-cluster.is-selected {
+  /* biome-ignore lint/complexity/noImportantStyles: must beat the inline stacking order set per card */
   z-index: 300 !important;
 }
 

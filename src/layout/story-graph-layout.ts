@@ -48,15 +48,15 @@ export function storyGraphConfig(story: unknown): StoryGraphConfig | null {
     | Record<string, unknown>
     | null
     | undefined;
-  if (!graph || typeof graph !== "object" || graph.layout !== "generations") return null;
-  const entityIds = strings(graph.entityIds);
+  if (!graph || typeof graph !== "object" || graph["layout"] !== "generations") return null;
+  const entityIds = strings(graph["entityIds"]);
   if (!entityIds.length) return null;
   return {
     layout: "generations",
     entityIds,
-    descent: strings(graph.descent),
-    descentInverse: strings(graph.descentInverse),
-    peer: strings(graph.peer),
+    descent: strings(graph["descent"]),
+    descentInverse: strings(graph["descentInverse"]),
+    peer: strings(graph["peer"]),
   };
 }
 
