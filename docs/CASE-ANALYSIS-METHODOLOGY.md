@@ -441,3 +441,7 @@ Methodological references:
 Timeline should help a user show **how** a conclusion was reached and **what** supports or contradicts it.
 
 It should not make the conclusion for them.
+
+## Investigation assurance and consequential use
+
+See [Investigation assurance](INVESTIGATION-ASSURANCE.md) for source independence, temporal semantics, legal/procedural boundaries, agent review, evaluation and adoption criteria. The supplement is a design/workflow contract, not a declaration that all concepts are already serializable or implemented. Preserve existing schema identifiers and verify actual owners before extending data.

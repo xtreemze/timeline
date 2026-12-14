@@ -259,6 +259,41 @@ test("three nearby occurrences use lanes before a fourth forces clustering", () 
   assert.deepEqual(four.clusters[0].itemIds, ["a", "b", "c", "d"]);
 });
 
+test("a cluster is led by its most significant member and ranks the rest", () => {
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1000 },
+    pixelLength: 1000,
+    maxLanes: 3,
+    clusterThresholds: { enterPx: 80, exitPx: 120 },
+    occurrences: [
+      { id: "a", start: 100, significance: 2 },
+      { id: "b", start: 130, significance: 5 },
+      { id: "c", start: 160 },
+      { id: "d", start: 190, significance: 5 },
+    ],
+  });
+  const [cluster] = plan.clusters;
+  assert.equal(cluster.leaderId, "b", "ties go to the earlier event");
+  assert.deepEqual(cluster.rankedItemIds, ["b", "d", "a", "c"]);
+  assert.deepEqual(cluster.itemIds, ["a", "b", "c", "d"], "identity stays alphabetical and stable");
+});
+
+test("without ratings the earliest member leads", () => {
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1000 },
+    pixelLength: 1000,
+    maxLanes: 3,
+    clusterThresholds: { enterPx: 80, exitPx: 120 },
+    occurrences: [
+      { id: "d", start: 100 },
+      { id: "c", start: 130 },
+      { id: "b", start: 160 },
+      { id: "a", start: 190 },
+    ],
+  });
+  assert.equal(plan.clusters[0].leaderId, "d");
+});
+
 test("previous cluster membership survives inside exit hysteresis and splits beyond it", () => {
   const base = {
     viewport: { start: 0, end: 1_000 },
@@ -363,7 +398,13 @@ test("committed clusters keep occurrence DOM alive and restore mature tile affor
   assert.match(source, /timeline-cluster-tile/);
   assert.match(source, /timeline-cluster-image/);
   assert.match(source, /expandedClusterItemIds/);
-  assert.match(source, /clustering\.clusterExpansionViewport/);
+  // Contract change: choosing a cluster member never zooms or moves the view; the reader decides.
+  assert.doesNotMatch(source, /clustering\.clusterExpansionViewport/);
+  const activateStart = source.indexOf("  activateCommittedCluster(");
+  const activateBody = source.slice(activateStart, source.indexOf("  clusterTapAt", activateStart));
+  assert.match(activateBody, /this\.focusItem\(selectedId, \{ moveViewport: false \}\)/);
+  assert.doesNotMatch(activateBody, /this\.viewport\s*=/);
+  assert.match(source, /openClusterMembers\(/);
   assert.match(source, /node\.hidden = hiddenByCluster/);
   assert.doesNotMatch(source, /hiddenByCluster[\s\S]{0,300}removeRecord/);
 });

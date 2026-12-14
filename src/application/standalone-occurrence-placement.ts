@@ -20,9 +20,9 @@ export function standaloneOccurrencePlacement(
   const kept = extensions?.lumProject;
   if (!kept || typeof kept !== "object") return null;
   const placeId =
-    typeof kept.placeId === "string" && known.placeIds.has(kept.placeId) ? kept.placeId : undefined;
+    typeof kept["placeId"] === "string" && known.placeIds.has(kept["placeId"]) ? kept["placeId"] : undefined;
   const participantEntityIds = (
-    Array.isArray(kept.participantEntityIds) ? kept.participantEntityIds : []
+    Array.isArray(kept["participantEntityIds"]) ? kept["participantEntityIds"] : []
   )
     .map(String)
     .filter((id) => known.entityIds.has(id));

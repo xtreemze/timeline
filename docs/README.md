@@ -1,10 +1,10 @@
 # Lūm documentation
 
-This directory contains the durable product, domain, architecture, interaction, interchange, and presentation contracts for Lūm.
+[Product overview](../README.md) · [Contributor instructions](../AGENTS.md) · [Test configuration](../package.json)
 
-For product copy, use **Lūm**. The repository and some compatibility APIs still use `timeline`/ `Timeline` identifiers; those names are infrastructure or migration contracts, not the current product identity.
+The continuum owns durable meaning. Documents below define domain semantics, evidence handling, interchange, and projections. Product-facing copy uses **Lūm**; compatibility identifiers remain versioned.
 
-## Start here
+## Start with your task
 
 - [BRAND.md](BRAND.md) — product name, mark, palette, tagline, voice, and brand integration rules.
 - [LUM-TERMINOLOGY.md](LUM-TERMINOLOGY.md) — canonical product/domain vocabulary and compatibility naming policy.
@@ -17,34 +17,77 @@ For product copy, use **Lūm**. The repository and some compatibility APIs still
 - [GRAPH-MODELING-RULES.md](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
 - [SPATIOTEMPORAL-PROJECTION.md](SPATIOTEMPORAL-PROJECTION.md) — shared chronology/world activation and projection model.
 
-## Domain, evidence, and analysis
+| Task | Read first |
+| --- | --- |
+| Model a chronology | [Canonical occurrences](CANONICAL-OCCURRENCES.md) · [Graph modeling](GRAPH-MODELING-RULES.md) |
+| Review evidentiary claims | [Evidence model](EVIDENCE-MODEL.md) · [Case methodology](CASE-ANALYSIS-METHODOLOGY.md) · [Evidence review gates](EVIDENCE-REVIEW-GATES.md) |
+| Import or export a project | [Portable project contract](LUM-PROJECT-INTERCHANGE.md) · [Developer tooling](LUM-DEVELOPER-TOOLING.md) |
+| Implement a capability | [Architecture boundaries](ARCHITECTURE-BOUNDARIES.md) · [Contributor contract](CONTRIBUTOR-ARCHITECTURE.md) |
+| Certify a change | [Testing](TESTING.md) · [Agent execution contract](../AGENTS.md) |
 
-- [EVIDENCE-MODEL.md](EVIDENCE-MODEL.md) — source, evidence, provenance, locators, and trace semantics.
-- [CASE-ANALYSIS-METHODOLOGY.md](CASE-ANALYSIS-METHODOLOGY.md) — analytical claims, theses, contradictions, and proof graphs.
-- [FORENSIC-CASE-BENCHMARK.md](FORENSIC-CASE-BENCHMARK.md) — case-oriented benchmark and presentation constraints.
-- [NARRATIVE-FICTION-MODE.md](NARRATIVE-FICTION-MODE.md) — fiction/narrative use without weakening the canonical model.
+## Complete contract catalogue
 
-## Time, space, and projection
+### Product and vocabulary
 
-- [TEMPORAL-GRAPH-ARCHITECTURE.md](TEMPORAL-GRAPH-ARCHITECTURE.md) — temporal/topological behavior and graph-facing contracts.
-- [TEMPORAL-SPATIAL-INTERCHANGE.md](TEMPORAL-SPATIAL-INTERCHANGE.md) — temporal and geographic interchange semantics.
-- [TIMELINE-V3-ARCHITECTURE.md](TIMELINE-V3-ARCHITECTURE.md) — retained chronology architecture and interaction details.
-- [RETAINED-TIMELINE-PERFORMANCE.md](RETAINED-TIMELINE-PERFORMANCE.md) — retained scene performance model and certification.
-- [STANDARDS-AND-PRIOR-ART.md](STANDARDS-AND-PRIOR-ART.md) — standards and external design/technical references.
+- [brand](BRAND.md) — product name, mark, palette, tagline, voice, and brand integration rules.
+- [Lūm terminology](LUM-TERMINOLOGY.md) — canonical product/domain vocabulary and compatibility naming policy.
+- [formal presentation](FORMAL-PRESENTATION.md) — formal/export presentation rules.
+- [narrative fiction mode](NARRATIVE-FICTION-MODE.md) — fiction/narrative use without weakening the canonical model.
 
-## Persistence and interchange
+### Canonical domain and evidence
 
-- [PROJECT-PERSISTENCE.md](PROJECT-PERSISTENCE.md) — local-first project repository boundary.
-- [INTERCHANGE.md](INTERCHANGE.md) — general import/export contract.
-- [TEMPORAL-SPATIAL-INTERCHANGE.md](TEMPORAL-SPATIAL-INTERCHANGE.md) — precise temporal/spatial serialization and browser integration.
-- [WEBMCP-MEMGRAPH.md](WEBMCP-MEMGRAPH.md) — WebMCP authoring and Memgraph relay/round-trip.
-- [BUILTIN-AI-INFERENCE.md](BUILTIN-AI-INFERENCE.md) — browser-native AI/OCR proposal pipeline and safety boundaries.
+- [graph modeling rules](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
+- [canonical occurrences](CANONICAL-OCCURRENCES.md)
+- [event composition](EVENT-COMPOSITION.md) — what makes one event, moments inside compound events, significance and collapse.
+- [event assessments](EVENT-ASSESSMENTS.md) — keeping facts apart from hypotheses, investigations, findings and outcomes on one event.
+- [semantic actors and occurrences](SEMANTIC-ACTORS-AND-OCCURRENCES.md)
+- [evidence model](EVIDENCE-MODEL.md) — source, evidence, provenance, locators, and trace semantics.
+- [case analysis methodology](CASE-ANALYSIS-METHODOLOGY.md) — analytical claims, theses, contradictions, and proof graphs.
+- [investigative unknowns](INVESTIGATIVE-UNKNOWNS.md)
+- [forensic case benchmark](FORENSIC-CASE-BENCHMARK.md) — case-oriented benchmark and presentation constraints.
+- [evidence review gates](EVIDENCE-REVIEW-GATES.md)
 
-## UI and presentation
+### Architecture and data ownership
 
-- [FRONTEND-UI-MOTION.md](FRONTEND-UI-MOTION.md) — responsive UI, motion, framework, and interaction boundaries.
-- [FORMAL-PRESENTATION.md](FORMAL-PRESENTATION.md) — formal/export presentation rules.
-- [E2E-HIGHLIGHT-REEL.md](E2E-HIGHLIGHT-REEL.md) — deterministic product showcase generation.
+- [architecture boundaries](ARCHITECTURE-BOUNDARIES.md) — ownership boundaries and dependency direction.
+- [contributor architecture](CONTRIBUTOR-ARCHITECTURE.md) — implementation and review contract for human and automated contributors.
+- [data layer](DATA-LAYER.md)
+- [project persistence](PROJECT-PERSISTENCE.md) — local-first project repository boundary.
+- [reusable temporal kernel](REUSABLE-TEMPORAL-KERNEL.md)
+
+### Time, place and projections
+
+- [temporal graph architecture](TEMPORAL-GRAPH-ARCHITECTURE.md) — temporal/topological behavior and graph-facing contracts.
+- [timeline v3 architecture](TIMELINE-V3-ARCHITECTURE.md) — retained chronology architecture and interaction details.
+- [spatiotemporal projection](SPATIOTEMPORAL-PROJECTION.md) — shared chronology/world activation and projection model.
+- [retained timeline performance](RETAINED-TIMELINE-PERFORMANCE.md) — retained scene performance model and certification.
+- [trajectories](TRAJECTORIES.md)
+- [3d place assets](3D-PLACE-ASSETS.md)
+- [standards and prior art](STANDARDS-AND-PRIOR-ART.md) — standards and external design/technical references.
+
+### Interchange and developer tooling
+
+- [interchange](INTERCHANGE.md) — general import/export contract.
+- [Lūm project interchange](LUM-PROJECT-INTERCHANGE.md) — strict portable `.lum.json` contract.
+- [temporal spatial interchange](TEMPORAL-SPATIAL-INTERCHANGE.md) — precise temporal/spatial serialization and browser integration.
+- [Lūm developer tooling](LUM-DEVELOPER-TOOLING.md) — CLI, formatter, linter, schemas, LSP, and agent context.
+- [Lūm agent proposals](LUM-AGENT-PROPOSALS.md) — typed reviewable AI/agent change proposals and candidate application.
+- [calendar export](CALENDAR-EXPORT.md)
+
+### AI and integration
+
+- [webmcp memgraph](WEBMCP-MEMGRAPH.md) — WebMCP authoring and Memgraph relay/round-trip.
+- [public mcp story generation](PUBLIC-MCP-STORY-GENERATION.md)
+- [builtin ai inference](BUILTIN-AI-INFERENCE.md) — browser-native AI/OCR proposal pipeline and safety boundaries.
+- [embedding](EMBEDDING.md)
+- [project site kit](PROJECT-SITE-KIT.md)
+- [reusable lit components](REUSABLE-LIT-COMPONENTS.md)
+
+### Interaction, presentation and verification
+
+- [frontend ui motion](FRONTEND-UI-MOTION.md) — responsive UI, motion, framework, and interaction boundaries.
+- [e2e highlight reel](E2E-HIGHLIGHT-REEL.md) — deterministic product showcase generation.
+- [testing](TESTING.md)
 
 ## Documentation rules
 
@@ -55,6 +98,3 @@ For product copy, use **Lūm**. The repository and some compatibility APIs still
 5. Compatibility or migration behavior must be labeled as such.
 6. Browser/version claims should point to executable configuration or tests whenever possible.
 7. If a behavior becomes normative, encode it in tests or lint rules as well as prose.
-- [LUM-PROJECT-INTERCHANGE.md](LUM-PROJECT-INTERCHANGE.md) — strict portable `.lum.json` contract.
-- [LUM-DEVELOPER-TOOLING.md](LUM-DEVELOPER-TOOLING.md) — CLI, formatter, linter, schemas, LSP, and agent context.
-- [LUM-AGENT-PROPOSALS.md](LUM-AGENT-PROPOSALS.md) — typed reviewable AI/agent change proposals and candidate application.
