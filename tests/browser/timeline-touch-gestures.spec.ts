@@ -79,19 +79,15 @@ async function cardPoint(page: Page) {
 const readout = (page: Page) => page.locator("#timeline-window-readout");
 const reader = (page: Page) => page.getByRole("complementary", { name: "Event details" });
 
-test("a long press on empty time shows everything, and another returns", async ({ page }) => {
+// Contract change (Carlos, 14 Dec): holding empty time no longer jumps to the whole
+// chronology. It read as the view resetting itself; the fit button does that on request.
+test("a long press on empty time leaves the view where it is", async ({ page }) => {
   await openFixture(page);
   const before = (await readout(page).textContent()) ?? "";
-  await clearHaptics(page);
-
-  await longPress(page, await emptyTimelinePoint(page));
-  await expect(readout(page)).not.toHaveText(before);
-  await expect(readout(page)).toContainText("12/");
-  expect(await haptics(page)).toBeGreaterThan(0);
-  await expect(reader(page)).toBeHidden();
 
   await longPress(page, await emptyTimelinePoint(page));
   await expect(readout(page)).toHaveText(before);
+  await expect(reader(page)).toBeHidden();
 });
 
 test("a long press on an event card opens it with a haptic pulse", async ({ page }) => {
