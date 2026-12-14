@@ -1115,6 +1115,9 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
         : {}),
       ...(Array.isArray(attributes.tags) ? { tags: structuredClone(attributes.tags) } : {}),
       ...(Array.isArray(attributes.media) ? { media: structuredClone(attributes.media) } : {}),
+      ...(Array.isArray(attributes.assessments) && attributes.assessments.length
+        ? { assessments: structuredClone(attributes.assessments) }
+        : {}),
       evidenceIds,
       confidence: typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null,
       extensions: {

@@ -196,6 +196,8 @@ interface TimelineItemRecord {
   categoryIds?: string[];
   media?: MediaRecord[];
   tags?: TagRecord[];
+  /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
+  assessments?: Record<string, unknown>[];
   presentation: ItemPresentationRecord;
   relationChanges: RelationChangeRecord[];
   evidenceIds: string[];
@@ -1498,6 +1500,9 @@ function normalizeTimeline(
     const tags = presentation.normalizeTags(raw.tags);
     if (media.length) item.media = media;
     if (tags.length) item.tags = tags;
+    if (Array.isArray(raw.assessments) && raw.assessments.length) {
+      item.assessments = clone(raw.assessments);
+    }
     const variant = normalizedChoice(
       raw.presentation?.variant,
       ["hero-split", "evidence-dossier", "editorial-mosaic"],
