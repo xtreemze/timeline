@@ -114,3 +114,20 @@ Large example and agent-maintained projects may be split into bounded collection
 The module schema is `schemas/lum-project-module-v1.schema.json`. Its record definitions reference the canonical `lum-project-v1.schema.json` definitions; modules do not define parallel entity/relationship/occurrence/place/source/story semantics.
 
 Module validation checks packaging only. Semantic and cross-reference validity is authoritative only after modules are assembled and passed through the full Lūm Project Interchange validator. Duplicate collection modules or mixed project/story ownership fail closed.
+
+## Bundles: manifest, parts, and media
+
+Large projects can be stored as a **bundle** so reviewers see small diffs instead of one huge file:
+
+```text
+family.lum-manifest.json      manifest: format "lum-project-manifest", one entry per part
+project.lum.json              single-document projects, or ...
+entities.module.lum.json      ... one module per canonical collection (see above)
+media/<sha256>.png            each embedded image stored once, named by its content hash
+```
+
+- Each manifest part has a `role` (`project`, `module`, `media`), a relative `path`, `bytes`, and a `sha256`. Paths must stay inside the bundle; a changed or missing part makes unbundling fail and names the part.
+- In the parts, an embedded `data:image/...;base64,...` string is replaced by `lum-media:media/<sha256>.<ext>`. Identical images share one file. Unbundling restores the original document exactly.
+- `lum bundle <project> --out <dir>` and `lum unbundle <dir|manifest> --output <project>` do the conversion. `lum split` / `lum join` do only the module step.
+- The app opens a bundle when the manifest and its parts are selected together, and also opens a selection of module files.
+- Splitting a large collection into several files (for example events by year) is intentionally not defined yet.

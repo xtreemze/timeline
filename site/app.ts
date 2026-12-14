@@ -14,6 +14,7 @@ import {
   verifyStagedProjectImport,
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
+import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
   createApplicationSelectionController,
   selectionForTimelineFocus,
@@ -38,6 +39,9 @@ import {
 } from "../src/presentation/semantic-icons.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
+import "./components/edit-request-sheet-element.ts";
+import { buildEditRequest } from "../src/application/edit-request.ts";
+import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -76,6 +80,8 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import { combineSelectedProjectFiles } from "./module-selection.ts";
+import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -91,9 +97,11 @@ import {
 // Import ESM modules
 import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
+import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
+import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -188,6 +196,8 @@ interface TimelineItemRecord {
   categoryIds?: string[];
   media?: MediaRecord[];
   tags?: TagRecord[];
+  /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
+  assessments?: Record<string, unknown>[];
   presentation: ItemPresentationRecord;
   relationChanges: RelationChangeRecord[];
   evidenceIds: string[];
@@ -470,6 +480,11 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
+  editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
+  readingHint: requiredElement<HTMLElement>("#reading-hint"),
+  readingHintText: requiredElement<HTMLElement>("#reading-hint-text"),
+  readingHintDismiss: requiredElement<HTMLButtonElement>("#reading-hint-dismiss"),
   editingModeToggle: requiredElement<HTMLButtonElement>("#editing-mode-toggle"),
   storyStrip: requiredElement<HTMLElement>("#story-strip"),
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
@@ -697,6 +712,7 @@ const els = {
   graphEdgeCount: requiredElement<HTMLElement>("#graph-edge-count"),
   graphViewRoot: requiredElement<HTMLElement>("#temporal-graph-view"),
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
+  storyChart: requiredElement<HTMLElement>("#story-chart"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
   presentationFullscreenToggle: requiredElement<HTMLButtonElement>(
     "#presentation-fullscreen-toggle",
@@ -796,6 +812,45 @@ try {
 } catch (error) {
   console.error("Failed to initialize TemporalGraphView:", error);
 }
+// Story chart: an Orb surface drawn over the map while the open story declares a chart.
+type StoryChartView = {
+  setStoryGraph(config: ReturnType<typeof storyGraphConfig>): void;
+  setModel(model: unknown): void;
+  setWindow(viewport: unknown): void;
+  refreshLayout(): void;
+};
+let storyChartView: StoryChartView | null = null;
+let storyChartLoading = false;
+let storyChartModel: unknown = null;
+let storyChartViewport: unknown = null;
+
+function syncStoryChart(): void {
+  const config = storyGraphConfig(getStory(ui.activeStoryId));
+  els.storyChart.hidden = !config;
+  if (!config) {
+    storyChartView?.setStoryGraph(null);
+    return;
+  }
+  if (!storyChartView) {
+    if (storyChartLoading) return;
+    storyChartLoading = true;
+    void import("./temporal-graph-view.ts")
+      .then(({ TemporalGraphView }) => {
+        storyChartView = TemporalGraphView.create(els.storyChart) as StoryChartView | null;
+        syncStoryChart();
+      })
+      .catch((error) => console.error("Failed to initialize the story chart:", error))
+      .finally(() => {
+        storyChartLoading = false;
+      });
+    return;
+  }
+  storyChartView.setStoryGraph(config);
+  if (storyChartModel) storyChartView.setModel(storyChartModel);
+  storyChartView.setWindow(storyChartViewport);
+  storyChartView.refreshLayout();
+}
+
 let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
 let readingMode = readingModeEnabled(safeLocalStorage());
@@ -1220,6 +1275,22 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
+function eventCompositionForItem(item) {
+  const composition = item.extensions?.eventComposition;
+  if (!composition) return {};
+  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
+    .map((moment) => ({
+      id: String(moment.id),
+      name: String(moment.name ?? ""),
+      start: temporal.sortKey(moment.time?.start),
+    }))
+    .filter((moment) => moment.id && Number.isFinite(moment.start));
+  return {
+    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
+    ...(moments.length > 0 ? { moments } : {}),
+  };
+}
+
 function parseDate(value) {
   const parsed = temporal.parse(value);
   if (!parsed) return null;
@@ -1429,6 +1500,9 @@ function normalizeTimeline(
     const tags = presentation.normalizeTags(raw.tags);
     if (media.length) item.media = media;
     if (tags.length) item.tags = tags;
+    if (Array.isArray(raw.assessments) && raw.assessments.length) {
+      item.assessments = clone(raw.assessments);
+    }
     const variant = normalizedChoice(
       raw.presentation?.variant,
       ["hero-split", "evidence-dossier", "editorial-mosaic"],
@@ -2801,7 +2875,9 @@ function renderStoryStrip(): void {
 function renderTimeline() {
   renderBrowserStories();
   renderStoryStrip();
+  if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
+  syncStoryChart();
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
   els.empty.hidden = state.items.length > 0;
@@ -2830,6 +2906,7 @@ function renderTimeline() {
   renderTimelineList(visible, activeStory);
 
   const storyCurrentId = activeStory?.itemIds[ui.storyCursor] || null;
+  const neighborhoodCache = new Map<string, unknown>();
   const graphInput = {
     entities: state.entities,
     relationships: state.relationships,
@@ -2916,6 +2993,8 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
+            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
+            ...eventCompositionForItem(item),
             kind: item.kind,
             title: item.title,
             description: item.description,
@@ -2968,6 +3047,7 @@ function renderTimeline() {
                 return graph.neighborhoodGraph(graphInput, item.id, eventViewport, {
                   depth: 1,
                   limit: 28,
+                  cache: neighborhoodCache,
                 });
               } catch (error) {
                 console.error("Failed to generate neighborhood graph:", error);
@@ -5304,9 +5384,38 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
     }
   }
 
+  const knownEntityIds = new Set(state.entities.map((entity) => String(entity.id)));
+  const knownPlaceIds = new Set(state.places.map((place) => String(place.id)));
   return state.items.flatMap((item) => {
     const linked = relationshipsByItem.get(String(item.id)) ?? [];
-    if (linked.length === 0) return [];
+    if (linked.length === 0) {
+      // An event with no relationship is still shown on the map by its own place and participants.
+      const placement = standaloneOccurrencePlacement(item, {
+        entityIds: knownEntityIds,
+        placeIds: knownPlaceIds,
+      });
+      const standaloneStart = temporal.sortKey(item.time?.start || item.start);
+      if (!placement || !Number.isFinite(standaloneStart)) return [];
+      const standaloneEndCandidate =
+        item.kind === "range" ? temporal.sortKey(item.time?.end || item.end) : standaloneStart;
+      const standaloneEnd = Number.isFinite(standaloneEndCandidate)
+        ? standaloneEndCandidate
+        : standaloneStart;
+      return [
+        {
+          id: item.id,
+          title: item.title,
+          time: item.time,
+          ...(placement.placeId ? { placeId: placement.placeId } : {}),
+          participantContexts: placement.participantEntityIds.map((entityId) => ({ entityId })),
+          relationshipIds: [],
+          confidence: null,
+          attributes: {},
+          start: Math.min(standaloneStart, standaloneEnd),
+          end: Math.max(standaloneStart, standaloneEnd),
+        },
+      ];
+    }
 
     const participantIds = [
       ...new Set(linked.flatMap((relationship) => [relationship.subjectId, relationship.objectId])),
@@ -5363,7 +5472,7 @@ function renderGraphEditor() {
     const selected = parts.relationship.value;
     fillRelationChangeOptions(parts.relationship, selected);
   }
-  temporalGraphView?.setModel({
+  const spatialModel = {
     entities: state.entities,
     // Places carry the canonical geography the WorldSurface anchors
     // occurrences to; without them nothing can be placed on the globe.
@@ -5372,7 +5481,10 @@ function renderGraphEditor() {
     occurrences: canonicalProjectionOccurrences(),
     items: state.items,
     categories: state.categories,
-  });
+  };
+  temporalGraphView?.setModel(spatialModel);
+  storyChartModel = spatialModel;
+  syncStoryChart();
 }
 
 if (els.presentationStage && "ResizeObserver" in globalThis) {
@@ -6754,6 +6866,8 @@ els.storyExit.addEventListener("click", () => exitStoryFocus());
 const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
   (viewport) => {
     temporalGraphView?.setWindow(viewport);
+    storyChartViewport = viewport;
+    storyChartView?.setWindow(viewport);
   },
   (viewport) => {
     temporalGraphView?.previewWindow?.(viewport);
@@ -6833,6 +6947,7 @@ function applyReadingMode(): void {
       ? "Show the tools to add and change events"
       : "Hide the editing tools and just read";
   }
+  if (typeof syncReadingHint === "function") syncReadingHint();
   if (readingMode) {
     if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
     if (ui.editorOpen) setEditorSurfaceOpen(false);
@@ -6905,7 +7020,143 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
   if (selection?.kind === "relationship") setOccurrenceComposerOpen(true);
   else setEditorSurfaceOpen(true);
 });
+// Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
+// instead of a direct edit (docs/EDIT-REQUESTS.md).
+let editRequestTargets: { kind: "occurrence"; id: string }[] = [];
+const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
+
+function toBase64(buffer: ArrayBuffer): string {
+  let binary = "";
+  const bytes = new Uint8Array(buffer);
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
+
+async function hashFile(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+els.occurrenceReaderSuggest.addEventListener("click", () => {
+  if (!readerItemId) return;
+  editRequestTargets = [{ kind: "occurrence", id: readerItemId }];
+  const sheet = els.editRequestSheet;
+  sheet.targets = editRequestTargets.map((target) => `${target.kind} ${target.id}`);
+  sheet.result = "";
+  sheet.bundleJson = "";
+  sheet.errors = [];
+  sheet.warnings = [];
+  sheet.open = true;
+});
+
+els.editRequestSheet.addEventListener("bundle-download", (event) => {
+  const { name, json } = (event as CustomEvent<{ name: string; json: string }>).detail;
+  download(json, name, "application/json");
+});
+
+els.editRequestSheet.addEventListener("request-build", async (event) => {
+  const draft = (event as CustomEvent<EditRequestDraft>).detail;
+  const sheet = els.editRequestSheet;
+  const buffers = await Promise.all(draft.files.map((file) => file.arrayBuffer()));
+  const hashes = await Promise.all(buffers.map(hashFile));
+  const evidence = draft.files.map((file, index) => ({
+    name: file.name,
+    mime: file.type || "application/octet-stream",
+    bytes: file.size,
+    sha256: hashes[index],
+  }));
+  const built = buildEditRequest({
+    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
+    intent: draft.intent,
+    targets: editRequestTargets,
+    note: draft.note,
+    suggestions: draft.suggestions,
+    evidence,
+    project: {
+      occurrences: state.items,
+      entities: state.entities,
+      relationships: state.relationships,
+      places: state.places,
+      sources: state.sources,
+      stories: state.stories,
+    },
+  });
+  if (!built.ok) {
+    sheet.errors = built.errors;
+    sheet.warnings = [];
+    sheet.result = "";
+    return;
+  }
+  const total = evidence.reduce((sum, item) => sum + item.bytes, 0);
+  const warnings = [...built.warnings];
+  let files: unknown[] = [];
+  if (total > MAX_BUNDLE_BYTES) {
+    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
+  } else {
+    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
+  }
+  sheet.errors = [];
+  sheet.warnings = warnings;
+  sheet.result = built.text;
+  sheet.bundleName = `${built.bundle.projectKey}.lum-edit-request.json`;
+  sheet.bundleJson = JSON.stringify({ ...built.bundle, prompt: built.text, files }, null, 2);
+});
+
 els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMode));
+
+// While the details panel is open, left/right arrows move between events
+// (taking precedence over timeline panning); form fields keep their arrows.
+window.addEventListener("keydown", (event) => {
+  if (els.occurrenceReader.hidden) return;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+}, true);
+
+// A horizontal swipe on the details panel moves to the next or previous event.
+let readerSwipe: { id: number; x: number; y: number } | null = null;
+els.occurrenceReaderBody.addEventListener("pointerdown", (event) => {
+  readerSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+});
+els.occurrenceReaderBody.addEventListener("pointercancel", () => {
+  readerSwipe = null;
+});
+els.occurrenceReaderBody.addEventListener("pointerup", (event) => {
+  const start = readerSwipe;
+  readerSwipe = null;
+  if (!start || start.id !== event.pointerId) return;
+  const dx = event.clientX - start.x;
+  const dy = event.clientY - start.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  stepOccurrenceReader(dx < 0 ? 1 : -1);
+});
+
+const READING_HINT_KEY = "lum:reading-hint";
+function syncReadingHint(): void {
+  let dismissed = false;
+  try {
+    dismissed = safeLocalStorage()?.getItem(READING_HINT_KEY) === "dismissed";
+  } catch {
+    dismissed = false;
+  }
+  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
+  els.readingHintText.textContent = coarse
+    ? "Tap any event to read it. Swipe the details left or right to move between events. Stories are listed under the title."
+    : "Click any event to read it. Use the arrow keys to move between events. Stories are listed under the title.";
+  els.readingHint.hidden = !readingMode || dismissed || state.items.length === 0;
+}
+els.readingHintDismiss.addEventListener("click", () => {
+  try {
+    safeLocalStorage()?.setItem(READING_HINT_KEY, "dismissed");
+  } catch {
+    // In-memory dismissal still applies.
+  }
+  els.readingHint.hidden = true;
+});
 applyReadingMode();
 
 els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) => {
@@ -7498,6 +7749,7 @@ const agentApi = Object.freeze({
   getProject: () => clone(state),
   getGraphContract: graphContract,
   auditGraph: auditAgentGraph,
+  auditPrecision: () => auditTimelinePrecision(state),
   validateProject: validateAgentProject,
   applyOperations: applyAgentTransaction,
   replaceProject: (project) => ({
@@ -7763,11 +8015,19 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
   }
 }
 
-els.importJson.addEventListener("change", async () => {
-  const file = els.importJson.files?.[0];
-  if (!file) return;
+async function importSelectedProjectFiles(files: readonly File[], statusPrefix: string) {
   try {
-    await importProjectFile(file);
+    await importProjectFile(await combineSelectedProjectFiles(files), statusPrefix);
+  } catch (error) {
+    showStatus(error instanceof Error ? error.message : "Could not import those files.");
+  }
+}
+
+els.importJson.addEventListener("change", async () => {
+  const files = [...(els.importJson.files ?? [])];
+  if (!files.length) return;
+  try {
+    await importSelectedProjectFiles(files, "Imported");
   } finally {
     els.importJson.value = "";
   }
@@ -7890,9 +8150,19 @@ els.clear.addEventListener("click", () => {
 });
 
 registerProjectLaunchConsumer(async (files) => {
-  const [file] = files;
-  if (file) await importProjectFile(file, "Opened");
+  if (files.length) await importSelectedProjectFiles(files, "Opened");
 });
+
+async function openSharedProjectFiles(): Promise<void> {
+  const url = new URL(window.location.href);
+  if (!url.searchParams.get("shared")) return;
+  url.searchParams.delete("shared");
+  window.history.replaceState(null, "", url);
+  const [file] = await drainSharedProjectFiles();
+  if (file) await importProjectFile(file, "Opened");
+}
+
+void openSharedProjectFiles().catch(() => undefined);
 
 function applyInstalledAppShortcut(): void {
   const url = new URL(window.location.href);

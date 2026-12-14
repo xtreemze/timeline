@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createOrbGraphSurfaceFactory, OrbGraphSurface } from "../src/layout/orb-graph-surface.ts";
 
@@ -225,4 +225,24 @@ test("OrbGraphSurface exposes Timeline-owned simulation state without Orb intern
     suspendedReasons: [],
     pendingReasons: ["topology"],
   });
+});
+
+test("OrbGraphSurface forwards fixed node positions for structured layouts", () => {
+  const { calls, surface } = harness();
+  const positions = new Map([
+    ["alice", { x: 0, y: 0 }],
+    ["bob", { x: 140, y: 160 }],
+  ]);
+  surface.setProjection({ ...projection, positions });
+  surface.transitionProjection({ ...projection, positions });
+
+  const expected = { alice: { x: 0, y: 0 }, bob: { x: 140, y: 160 } };
+  assert.deepEqual(calls.setData[0].positions, expected);
+  assert.deepEqual(calls.transitionData[0].positions, expected);
+});
+
+test("OrbGraphSurface sends no positions for the free force layout", () => {
+  const { calls, surface } = harness();
+  surface.setProjection(projection);
+  assert.equal("positions" in calls.setData[0], false);
 });

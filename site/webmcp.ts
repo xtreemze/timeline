@@ -3,6 +3,8 @@
  * Canonical mutation is owned by the application transaction command.
  */
 
+import { legacyTimelineToQueryProject } from "../src/application/legacy-timeline-query-project.ts";
+import { createToolRunner, QUERY_TOOLS } from "../src/application/project-query-tools.ts";
 import {
   applyProjectTransaction,
   PROJECT_TRANSACTION_COLLECTIONS,
@@ -94,6 +96,20 @@ export function toolDefinitions(adapter: TimelineAdapter): Record<string, unknow
     openWorldHint: false,
     consequentialHint: true,
   };
+
+  const queryTools = (): Record<string, unknown>[] =>
+    QUERY_TOOLS.map((tool) => ({
+      ...tool,
+      name: tool.name.replace(/^lum_/, "timeline.query_"),
+      annotations: readOnlyAnnotations,
+      description: `${tool.description} Reads the project open in the page.`,
+      execute: async (input: Record<string, unknown> = {}) => {
+        const current = await adapter.getProject();
+        const project = legacyTimelineToQueryProject(current);
+        const title = typeof current?.title === "string" ? current.title : null;
+        return createToolRunner(project, { projectKey: title })(tool.name, input ?? {});
+      },
+    }));
 
   return [
     {
@@ -231,6 +247,7 @@ export function toolDefinitions(adapter: TimelineAdapter): Record<string, unknow
         return adapter.importMemgraph(snapshot);
       },
     },
+    ...queryTools(),
   ];
 }
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { createSettledTemporalWindowSink } from "../site/world/settled-temporal-window.ts";
 import { WorldProjectionView } from "../site/world/world-projection-view.ts";
 import { activeOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
@@ -257,8 +257,8 @@ test("TimelineSurface publishes activation from the logical viewport, never from
 
   const emit =
     /emitViewport\(committed: boolean\): void \{([\s\S]*?)\n {2}\}/.exec(view)?.[1] ?? "";
-  assert.match(emit, /activeOccurrenceIds\(this\.occurrences, this\.viewport\)/);
-  assert.doesNotMatch(emit, /activeOccurrenceIds\([^)]*(renderWindow|retention)/);
+  assert.match(emit, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
+  assert.doesNotMatch(emit, /OccurrenceIds\([^)]*(renderWindow|retention)/);
   assert.match(app, /createSettledTemporalWindowSink/);
   assert.match(
     app,
@@ -290,7 +290,7 @@ test("TimelineSurface keeps canonical occurrence activation distinct from relati
   const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
   assert.match(view, /occurrences\?: TimelineOccurrenceIdentity\[\]/);
   assert.match(view, /this\.occurrences = Array\.isArray\(options\.occurrences\)/);
-  assert.match(view, /activeOccurrenceIds\(this\.occurrences, this\.viewport\)/);
+  assert.match(view, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
 });
 
 test("transient timeline viewport bursts preview cheaply and collapse to one settled spatial update", () => {

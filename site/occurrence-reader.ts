@@ -10,6 +10,14 @@ interface ReaderTimePoint {
   readonly precision?: string | null;
 }
 
+import { createIcon } from "./event-presentation.ts";
+import {
+  assessmentSections,
+  assessmentsOf,
+  type EventAssessment,
+} from "../src/application/event-assessments.ts";
+import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
+
 export interface ReaderItem {
   readonly id?: string;
   readonly kind?: string;
@@ -23,6 +31,7 @@ export interface ReaderItem {
   readonly tags?: readonly ({ readonly label?: string } | string)[];
   readonly evidenceIds?: readonly string[];
   readonly media?: readonly { readonly src: string; readonly alt?: string; readonly caption?: string }[];
+  readonly assessments?: readonly unknown[];
 }
 
 export interface ReaderState {
@@ -39,6 +48,26 @@ export interface ReaderState {
   }[];
 }
 
+export interface ReaderAssessment {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: string;
+  readonly text: string;
+  readonly statusLabel: string;
+  readonly by: string;
+  readonly caseRef: string;
+  readonly sources: readonly string[];
+  readonly basedOn: readonly string[];
+  /** "Carried out" or "Not carried out"; empty unless an outcome records it. */
+  readonly enforcementLabel: string;
+}
+
+export interface ReaderAssessmentSection {
+  readonly key: string;
+  readonly title: string;
+  readonly items: readonly ReaderAssessment[];
+}
+
 export interface OccurrenceReaderModel {
   readonly id: string;
   readonly title: string;
@@ -49,7 +78,25 @@ export interface OccurrenceReaderModel {
   readonly paragraphs: readonly string[];
   readonly facts: readonly string[];
   readonly sources: readonly string[];
+  /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
+  readonly precisionNote: string;
   readonly media: readonly { readonly src: string; readonly alt: string; readonly caption: string }[];
+  /** Why and what authorities found: kept apart from the facts above. */
+  readonly assessmentSections: readonly ReaderAssessmentSection[];
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  hypothesis: "Hypothesis",
+  inference: "Inference",
+  "authority-finding": "Authority finding",
+};
+
+function enforcementLabel(entry: EventAssessment): string {
+  if (entry.kind !== "outcome") return "";
+  const state = entry.enforced === true ? "Carried out" : entry.enforced === false ? "Not carried out" : "Enforcement unknown";
+  return entry.enforcement && entry.enforcement.toLowerCase() !== state.toLowerCase()
+    ? `${state}: ${entry.enforcement}`
+    : state;
 }
 
 const MONTHS = [
@@ -115,9 +162,28 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
         `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
     ),
     sources: [...(item.evidenceIds ?? [])],
+    precisionNote: describePrecisionReasons(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? []),
     media: (item.media ?? [])
       .filter((entry) => typeof entry?.src === "string" && entry.src)
       .map((entry) => ({ src: entry.src, alt: entry.alt ?? "", caption: entry.caption ?? "" })),
+    assessmentSections: assessmentSections(assessmentsOf({ attributes: { assessments: item.assessments } })).map(
+      (section) => ({
+        key: section.key,
+        title: section.title,
+        items: section.items.map((entry) => ({
+          id: entry.id,
+          kind: entry.kind,
+          name: entry.name,
+          text: entry.text,
+          statusLabel: STATUS_LABELS[entry.status] ?? entry.status,
+          by: entry.by,
+          caseRef: entry.caseRef,
+          sources: entry.sourceIds,
+          basedOn: entry.basedOn,
+          enforcementLabel: enforcementLabel(entry),
+        })),
+      }),
+    ),
   };
 }
 
@@ -151,6 +217,12 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     for (const tag of model.tags) chips.append(element(doc, "li", "occurrence-reader-chip", tag));
     body.append(chips);
   }
+  if (model.precisionNote) {
+    const flag = element(doc, "p", "occurrence-reader-precision");
+    flag.title = `Needs sharpening: ${model.precisionNote}`;
+    flag.append(createIcon("search", { size: 14 }), element(doc, "span", undefined, model.precisionNote));
+    body.append(flag);
+  }
   for (const paragraph of model.paragraphs) body.append(element(doc, "p", "occurrence-reader-text", paragraph));
   if (model.facts.length) {
     const facts = element(doc, "ul", "occurrence-reader-facts");
@@ -177,6 +249,31 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
       gallery.append(figure);
     }
     body.append(gallery);
+  }
+  for (const section of model.assessmentSections) {
+    // Collapsed by default: a reader meets the facts first and opens the why on request.
+    const block = element(doc, "details", "occurrence-reader-assessments");
+    block.setAttribute("data-epistemic", section.key);
+    block.setAttribute("aria-label", section.title);
+    block.append(
+      element(doc, "summary", "occurrence-reader-assessments-title", `${section.title} (${section.items.length})`),
+    );
+    for (const entry of section.items) {
+      const card = element(doc, "article", "occurrence-reader-assessment");
+      card.setAttribute("data-kind", entry.kind);
+      const head = element(doc, "p", "occurrence-reader-assessment-head");
+      head.append(
+        element(doc, "strong", undefined, entry.name),
+        element(doc, "span", "occurrence-reader-status", entry.statusLabel),
+      );
+      card.append(head);
+      if (entry.enforcementLabel) card.append(element(doc, "p", "occurrence-reader-enforcement", entry.enforcementLabel));
+      if (entry.text) card.append(element(doc, "p", "occurrence-reader-text", entry.text));
+      const trail = [entry.by && `By ${entry.by}`, entry.caseRef && `File ${entry.caseRef}`, entry.sources.length && `Sources: ${entry.sources.join(", ")}`, entry.basedOn.length && `Based on: ${entry.basedOn.join(", ")}`].filter(Boolean);
+      if (trail.length) card.append(element(doc, "p", "occurrence-reader-assessment-trail", trail.join(" · ")));
+      block.append(card);
+    }
+    body.append(block);
   }
   if (model.sources.length) {
     body.append(element(doc, "p", "occurrence-reader-sources", `Sources: ${model.sources.join(", ")}`));

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("graph editor separates entity nodes, reusable places, and action-edge context", async () => {
   const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
