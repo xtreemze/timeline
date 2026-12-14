@@ -32,6 +32,12 @@ function declarations(palette, shadow, indent) {
 /** Renders tokens.json to the CSS the app and Tailwind v4 consume. */
 export function buildTokenCss(tokens) {
   const { light, dark } = tokens.color;
+  const fixed = [
+    ...Object.entries(tokens.size ?? {}).map(([k, v]) => `--size-${k}: ${v};`),
+    ...Object.entries(tokens.shape ?? {}).map(([k, v]) => `--${k}: ${v};`),
+  ]
+    .map((line) => `  ${line}`)
+    .join("\n");
   const theme = Object.keys(light)
     .map((role) => `  --color-${role}: var(--${role});`)
     .join("\n");
@@ -40,6 +46,7 @@ export function buildTokenCss(tokens) {
   color-scheme: light dark;
 ${declarations(light, tokens.shadow.light, 2)}
   --radius: ${tokens.radius};
+${fixed}
 }
 
 @media (prefers-color-scheme: dark) {

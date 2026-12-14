@@ -12,8 +12,14 @@
   --danger: #a92f2f;
   --focus: #1d64d8;
   --story: #5b4ab8;
+  --hover: rgba(255, 255, 255, 0.4);
+  --focus-ring: rgba(29, 100, 216, 0.35);
+  --field-label: #403d38;
   --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
   --radius: 1rem;
+  --size-control: 2.75rem;
+  --radius-control: 0.62rem;
+  --radius-button: 0.58rem;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -29,6 +35,9 @@
     --danger: #ee7c7c;
     --focus: #78a9ff;
     --story: #a79bf4;
+    --hover: rgba(255, 255, 255, 0.06);
+    --focus-ring: rgba(120, 169, 255, 0.5);
+    --field-label: #d6d0c7;
     --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
   }
 }
@@ -46,6 +55,9 @@
   --danger: #a92f2f;
   --focus: #1d64d8;
   --story: #5b4ab8;
+  --hover: rgba(255, 255, 255, 0.4);
+  --focus-ring: rgba(29, 100, 216, 0.35);
+  --field-label: #403d38;
   --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
 }
 
@@ -62,6 +74,9 @@
   --danger: #ee7c7c;
   --focus: #78a9ff;
   --story: #a79bf4;
+  --hover: rgba(255, 255, 255, 0.06);
+  --focus-ring: rgba(120, 169, 255, 0.5);
+  --field-label: #d6d0c7;
   --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
 }
 
@@ -78,5 +93,8 @@
   --color-danger: var(--danger);
   --color-focus: var(--focus);
   --color-story: var(--story);
+  --color-hover: var(--hover);
+  --color-focus-ring: var(--focus-ring);
+  --color-field-label: var(--field-label);
   --radius-lum: var(--radius);
 }
