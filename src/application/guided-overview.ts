@@ -98,7 +98,7 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
     });
     if (!members.length) return [];
     const start = Math.min(...members.map((m) => m.from));
-    const end = Math.max(...members.map((m) => m.to));
+    const end = Math.max(...members.map((m) => m.from));
     const curated = Array.isArray(guide["leadIds"])
       ? (guide["leadIds"] as unknown[]).filter(
           (id): id is string => typeof id === "string" && dated.has(id),

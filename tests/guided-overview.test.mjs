@@ -126,7 +126,10 @@ test("summary text comes from the guide, then the description", () => {
   const plan = planGuidedOverview({
     occurrences,
     stories: [
-      { ...story("early", ["a1"], { guide: { order: 1, summary: "Short." } }), description: "Long." },
+      {
+        ...story("early", ["a1"], { guide: { order: 1, summary: "Short." } }),
+        description: "Long.",
+      },
       { ...story("late", ["b1"], { guide: { order: 2 } }), description: "Long." },
     ],
   });
@@ -144,4 +147,23 @@ test("once any story is curated, only curated stories are chapters", () => {
     ],
   });
   assert.deepEqual(plan.chapters.map((c) => c.id).sort(), ["also", "curated"]);
+});
+
+test("a chapter's years follow when its events start, so one long period does not stretch it", () => {
+  const long = {
+    id: "long",
+    title: "long",
+    time: {
+      type: "range",
+      start: { value: "2001-01-01", precision: "day" },
+      end: { value: "2030-01-01", precision: "day" },
+    },
+    sourceIds: [],
+    attributes: {},
+  };
+  const plan = planGuidedOverview({
+    occurrences: [...occurrences, long],
+    stories: [story("early", ["a1", "a3", "long"])],
+  });
+  assert.ok(plan.chapters[0].to < Date.UTC(2002, 0, 1));
 });

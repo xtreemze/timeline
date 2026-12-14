@@ -15,7 +15,7 @@ A reader who opens a large project should grasp it in a minute and still be able
 
 `planGuidedOverview` (`src/application/guided-overview.ts`) is pure and needs no curation:
 
-- Stories become chapters, ordered by their first event. Chart stories (`attributes.graph`) and empty stories are not chapters.
+- Stories become chapters, ordered by their first event. A chapter's years run from its first to its last event start, so one long period does not stretch it. Chart stories (`attributes.graph`) and empty stories are not chapters.
 - Lead events are the most significant events of the chapter (`eventSignificance`), capped at five, shown in time order.
 
 An editor or agent curates by setting `attributes.guide` on a story:
