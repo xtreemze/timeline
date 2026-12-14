@@ -4606,3 +4606,23 @@ body {
   height: 100%;
   min-height: 0;
 }
+
+/* Guided overview: a bottom sheet on phones, a docked panel on wide screens. */
+.guide-panel {
+  position: fixed;
+  z-index: 40;
+  inset-inline: 0.5rem;
+  inset-block-end: calc(4.25rem + env(safe-area-inset-bottom, 0px));
+  max-block-size: 58dvh;
+  overflow: auto;
+  box-shadow: var(--shadow);
+}
+.guide-panel[hidden] {
+  display: none;
+}
+@media (min-width: 48rem) {
+  .guide-panel {
+    inset-inline: 1rem auto;
+    inline-size: min(46rem, calc(100vw - 2rem));
+  }
+}

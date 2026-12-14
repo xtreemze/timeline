@@ -1,0 +1,175 @@
+import { LitElement, css, html, nothing } from "lit";
+
+import { guideNeighbour, type GuidedOverview } from "../../../src/application/guided-overview.ts";
+
+export interface GuideEventLabel {
+  readonly title: string;
+  /** Short date text, already formatted for the reader. */
+  readonly when: string;
+}
+
+export interface GuideFocusDetail {
+  readonly chapterId: string;
+  readonly eventId: string;
+}
+
+const year = (ms: number): string => String(new Date(ms).getUTCFullYear());
+const yearsOf = (from: number, to: number): string =>
+  year(from) === year(to) ? year(from) : `${year(from)}–${year(to)}`;
+
+/**
+ * Domain-neutral guided overview: chapters on one shared time axis, plus a stepper that walks
+ * the lead events from start to end. It owns no project state. The host passes a plan from
+ * `planGuidedOverview`, labels for the lead events and the focused event id, and reacts to
+ * `guide-focus` and `guide-close`. Touch targets are 44px; nothing depends on hover.
+ */
+export class GuidedOverviewElement extends LitElement {
+  static override properties = {
+    plan: { attribute: false },
+    labels: { attribute: false },
+    currentEventId: { attribute: "current-event-id", reflect: true },
+    heading: {},
+    chaptersOpen: { state: true },
+  };
+
+  declare plan: GuidedOverview | null;
+  declare labels: Readonly<Record<string, GuideEventLabel>>;
+  declare currentEventId: string | null;
+  declare heading: string;
+  declare chaptersOpen: boolean;
+
+  constructor() {
+    super();
+    this.plan = null;
+    this.labels = {};
+    this.currentEventId = null;
+    this.heading = "Overview";
+    this.chaptersOpen = true;
+  }
+
+  static override styles = css`
+    :host {
+      display: block;
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lum, 0.75rem);
+      font: 400 0.875rem/1.35 system-ui, sans-serif;
+      container-type: inline-size;
+    }
+    header, footer { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; }
+    header { justify-content: space-between; border-bottom: 1px solid var(--line); }
+    h2 { margin: 0; font-size: 1rem; }
+    .totals { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+    ol[hidden] { display: none; }
+    ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.75rem 1rem; list-style: none; }
+    @container (min-width: 40rem) { ol { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); } }
+    button {
+      min-block-size: 44px; min-inline-size: 44px; padding: 0.4rem 0.75rem;
+      color: var(--ink); background: var(--paper-2); border: 1px solid var(--line-strong);
+      border-radius: 0.5rem; font: inherit; cursor: pointer; touch-action: manipulation;
+    }
+    button:disabled { color: var(--muted); cursor: default; }
+    button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .chapter { display: grid; gap: 0.25rem; inline-size: 100%; text-align: start; }
+    .chapter[aria-current="true"] { border-color: var(--story); box-shadow: inset 3px 0 0 var(--story); }
+    .chapter strong { font-weight: 700; }
+    .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .summary { color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .axis { position: relative; block-size: 6px; background: var(--line); border-radius: 3px; }
+    .axis i { position: absolute; inset-block: 0; background: var(--story); border-radius: 3px; min-inline-size: 3px; }
+    footer { border-top: 1px solid var(--line); flex-wrap: wrap; }
+    footer .toggle { flex: 0 0 auto; }
+    .step-text { flex: 1 1 100%; order: -1; min-inline-size: 0; }
+    footer .toggle { margin-inline-end: auto; }
+    header .compact-hide { display: none; }
+    .step-text strong, .step-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
+    .step-text span { color: var(--muted); }
+    .position { color: var(--muted); font-variant-numeric: tabular-nums; }
+  `;
+
+  private emitFocus(chapterId: string, eventId: string): void {
+    // Once the reader is on the path, fold the chapter list away so the timeline stays visible.
+    this.chaptersOpen = false;
+    this.dispatchEvent(
+      new CustomEvent<GuideFocusDetail>("guide-focus", {
+        detail: { chapterId, eventId },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  private readonly toggleChapters = (): void => {
+    this.chaptersOpen = !this.chaptersOpen;
+  };
+
+  private step(direction: 1 | -1): void {
+    if (!this.plan) return;
+    const target = this.currentEventId
+      ? guideNeighbour(this.plan, this.currentEventId, direction)
+      : (this.plan.path[0] ?? null);
+    if (target) this.emitFocus(target.chapterId, target.eventId);
+  }
+
+  override render() {
+    const plan = this.plan;
+    if (!plan || plan.chapters.length === 0) {
+      return html`<header><h2>${this.heading}</h2></header><p class="meta" style="padding:1rem">No chapters to guide through yet.</p>`;
+    }
+    const current = this.currentEventId
+      ? plan.path.find((w) => w.eventId === this.currentEventId)
+      : undefined;
+    const label = current ? this.labels[current.eventId] : undefined;
+    const chapterOfCurrent = current
+      ? plan.chapters.find((c) => c.id === current.chapterId)
+      : undefined;
+    return html`
+      <header>
+        <div>
+          <h2 class=${this.chaptersOpen ? "" : "compact-hide"}>${this.heading}</h2>
+          <p class=${this.chaptersOpen ? "totals" : "totals compact-hide"}>
+            ${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}
+          </p>
+        </div>
+        <button type="button" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}>
+          Explore freely
+        </button>
+      </header>
+      <ol aria-label="Chapters, in reading order" ?hidden=${!this.chaptersOpen}>
+        ${plan.chapters.map(
+          (chapter) => html`<li>
+            <button
+              class="chapter"
+              type="button"
+              aria-current=${chapter.id === current?.chapterId ? "true" : "false"}
+              ?disabled=${chapter.leadIds.length === 0}
+              @click=${() => chapter.leadIds[0] && this.emitFocus(chapter.id, chapter.leadIds[0])}
+            >
+              <strong>${chapter.title}</strong>
+              <span class="meta">${yearsOf(chapter.from, chapter.to)} · ${chapter.eventCount} ${chapter.eventCount === 1 ? "event" : "events"}</span>
+              ${chapter.summary ? html`<span class="summary">${chapter.summary}</span>` : nothing}
+              <span class="axis" aria-hidden="true"
+                ><i style="inset-inline-start:${(chapter.axis.start * 100).toFixed(2)}%;inline-size:${((chapter.axis.end - chapter.axis.start) * 100).toFixed(2)}%"></i
+              ></span>
+            </button>
+          </li>`,
+        )}
+      </ol>
+      <footer aria-label="Guided path">
+        <button class="toggle" type="button" aria-expanded=${String(this.chaptersOpen)} @click=${this.toggleChapters}>Chapters</button>
+        <button type="button" aria-label="Previous step" ?disabled=${current ? current.index === 0 : true} @click=${() => this.step(-1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div class="step-text" aria-live="polite">
+          ${
+            current
+              ? html`<strong>${label?.title ?? current.eventId}</strong
+                ><span>${chapterOfCurrent?.title}${label?.when ? ` · ${label.when}` : ""}</span>`
+              : html`<strong>Start the guided path</strong><span>Steps through the key events, start to end.</span>`
+          }
+        </div>
+        <span class="position">${current ? current.index + 1 : 0} / ${plan.path.length}</span>
+        <button type="button" aria-label=${current ? "Next step" : "Start"} ?disabled=${current ? current.index >= plan.path.length - 1 : false} @click=${() => this.step(1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      </footer>
+    `;
+  }
+}

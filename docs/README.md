@@ -11,6 +11,7 @@ For product copy, use **Lūm**. The repository and some compatibility APIs still
 - [ARCHITECTURE-BOUNDARIES.md](ARCHITECTURE-BOUNDARIES.md) — ownership boundaries and dependency direction.
 - [CONTRIBUTOR-ARCHITECTURE.md](CONTRIBUTOR-ARCHITECTURE.md) — implementation and review contract for human and automated contributors.
 - [EVENT-COMPOSITION.md](EVENT-COMPOSITION.md) — what makes one event, moments inside compound events, significance and collapse.
+- [GUIDED-OVERVIEW.md](GUIDED-OVERVIEW.md) — chapters, lead events and the start-to-end path through a project.
 - [GRAPH-MODELING-RULES.md](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
 - [SPATIOTEMPORAL-PROJECTION.md](SPATIOTEMPORAL-PROJECTION.md) — shared chronology/world activation and projection model.
 

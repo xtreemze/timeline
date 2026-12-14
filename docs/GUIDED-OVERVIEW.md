@@ -1,0 +1,38 @@
+# Guided overview
+
+A reader who opens a large project should grasp it in a minute and still be able to drill to any detail. The guided overview is the first layer of that: a short, ordered path through the project, with free exploration always one tap away.
+
+## Levels
+
+1. **Overview.** Totals (events, chapters, years) and the chapters on one shared time axis, so the reader sees where the weight of the project sits before reading anything.
+2. **Chapter.** A story that is a sequence of events. Each chapter shows its years, its event count and a short summary.
+3. **Lead event.** The few events that carry a chapter. The stepper walks them from the first chapter to the last, crossing chapter boundaries.
+4. **Detail.** Stepping focuses the event on the timeline, so the map, graph and detail views already built around focus follow.
+
+"Explore freely" closes the guide and leaves the timeline as it is.
+
+## How the plan is made
+
+`planGuidedOverview` (`src/application/guided-overview.ts`) is pure and needs no curation:
+
+- Stories become chapters, ordered by their first event. Chart stories (`attributes.graph`) and empty stories are not chapters.
+- Lead events are the most significant events of the chapter (`eventSignificance`), capped at five, shown in time order.
+
+An editor or agent curates by setting `attributes.guide` on a story:
+
+| Field | Meaning |
+| --- | --- |
+| `order` | Reading order; chapters with an order come first, in that order. |
+| `summary` | One or two sentences shown on the chapter; falls back to the story description. |
+| `leadIds` | Exact lead events, in path order. Unknown ids are dropped. |
+| `leads` | How many computed leads to keep when `leadIds` is absent. |
+| `skip` | `true` keeps the story out of the tour. |
+
+A project with at least one curated story opens on the guide once; other projects show a quiet "Guided overview" button.
+
+## Design rules
+
+- Facts first. Chapter text states what is recorded; hypotheses and findings stay in their own sections of the event detail.
+- Mobile first: a bottom sheet under 48rem, a docked panel above it; 44px targets; nothing depends on hover.
+- No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
+- The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.

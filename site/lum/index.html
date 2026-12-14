@@ -35,6 +35,9 @@
           <button id="editor-toggle" class="toolbar-control app-tool" type="button" data-semantic-icon="edit" aria-controls="control-panel" aria-expanded="false" aria-label="Edit timeline" title="Edit timeline">
             <span class="app-tool-label sr-only">Edit</span>
           </button>
+          <button id="guide-toggle" class="toolbar-control app-tool" type="button" data-semantic-icon="road" aria-controls="guide-panel" aria-expanded="false" aria-label="Guided overview" title="Guided overview" hidden>
+            <span class="app-tool-label sr-only">Guide</span>
+          </button>
           <button id="timeline-browser-toggle" class="toolbar-control app-tool" type="button" data-semantic-icon="search" aria-controls="timeline-browser-sheet" aria-expanded="false" aria-label="Browse timeline" title="Browse timeline">
             <span class="app-tool-label sr-only">Browse</span>
           </button>
@@ -69,6 +72,7 @@
           <div class="view-control-group app-view-utility-actions" role="group" aria-label="Workspace view utilities"></div>
         </div>
       </nav>
+      <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
       <div id="timeline-focus-context-controls" hidden>
         <button id="timeline-focus-prev" class="timeline-focus-icon-action timeline-focus-context-action" type="button" hidden data-semantic-icon="chevron-left" aria-label="Previous event" title="Previous event">
           <span class="sr-only">Previous event</span>

@@ -93,6 +93,8 @@ import {
 } from "./ui/investigation-workspace.ts";
 // Import ESM modules
 import "./components/timeline-element.ts";
+import { GuidedOverviewElement, type GuideFocusDetail } from "./components/reusable/guided-overview.ts";
+import { planGuidedOverview, type GuidedOverview } from "../src/application/guided-overview.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
@@ -2846,7 +2848,73 @@ function renderStoryStrip(): void {
   );
 }
 
+// Guided overview: a project-level tour. It reads stories as chapters (see
+// src/application/guided-overview.ts) and drives the same focus the timeline already has.
+if (!customElements.get("lum-guide")) customElements.define("lum-guide", class extends GuidedOverviewElement {});
+const guideUi = { open: false, signature: "", plan: null as GuidedOverview | null, autoOffered: false };
+
+function syncGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const toggle = document.querySelector<HTMLButtonElement>("#guide-toggle");
+  if (!panel || !toggle) return;
+  const signature = `${state.items.length}:${state.stories.map((s) => `${s.id}/${s.itemIds.length}`).join(",")}`;
+  if (signature !== guideUi.signature) {
+    guideUi.signature = signature;
+    guideUi.plan = planGuidedOverview({
+      occurrences: state.items.map((item) => ({
+        id: item.id,
+        time: item.time,
+        sourceIds: item.evidenceIds,
+        attributes: (item.extensions?.eventComposition as Record<string, unknown> | undefined) ?? {},
+      })),
+      stories: state.stories.map((story) => ({
+        id: story.id,
+        title: story.title,
+        description: story.description,
+        occurrenceIds: story.itemIds,
+        attributes: story.extensions ?? {},
+      })),
+    });
+    panel.labels = Object.fromEntries(
+      guideUi.plan.path.map((waypoint) => {
+        const item = getItem(waypoint.eventId);
+        return [waypoint.eventId, { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) }];
+      }),
+    );
+    panel.plan = guideUi.plan;
+  }
+  const available = (guideUi.plan?.chapters.length ?? 0) > 0;
+  toggle.hidden = !available;
+  if (!available) guideUi.open = false;
+  // A project that curates its own chapters opens on the guide once; others keep the quiet button.
+  if (available && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
+    guideUi.autoOffered = true;
+    guideUi.open = true;
+  }
+  panel.hidden = !guideUi.open;
+  toggle.setAttribute("aria-expanded", String(guideUi.open));
+}
+
+document.querySelector("#guide-toggle")?.addEventListener("click", () => {
+  guideUi.open = !guideUi.open;
+  syncGuide();
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
+  guideUi.open = false;
+  syncGuide();
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
+  const { eventId } = (event as CustomEvent<GuideFocusDetail>).detail;
+  const panel = event.currentTarget as GuidedOverviewElement;
+  const previous = panel.currentEventId;
+  const path = guideUi.plan?.path ?? [];
+  const direction = path.findIndex((w) => w.eventId === eventId) < path.findIndex((w) => w.eventId === previous) ? -1 : 1;
+  panel.currentEventId = eventId;
+  timelineView?.focusItem(eventId, { direction });
+});
+
 function renderTimeline() {
+  syncGuide();
   renderBrowserStories();
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;

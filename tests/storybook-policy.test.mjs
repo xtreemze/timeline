@@ -11,6 +11,7 @@ const CATALOGUED = {
   "media-viewer": "media-viewer",
   "embed-timeline": "embed-timeline",
   "embed-graph": "embed-graph",
+  "guided-overview": "guided-overview",
 };
 
 test("every catalogued reusable component has a story", async () => {
