@@ -7,6 +7,8 @@
  * assertion are kept but marked for review, never silently carried as support
  * for the new one. The previous assertion is returned for the audit history.
  */
+import type { CanonicalRelationship } from "../domain/relationship.ts";
+
 export type FieldClass =
   | "invariant"
   | "fact"
@@ -16,7 +18,7 @@ export type FieldClass =
   | "provenance-bound"
   | "presentation";
 
-export const FIELD_CLASSES: Readonly<Record<string, FieldClass>> = Object.freeze({
+export const FIELD_CLASSES = Object.freeze({
   id: "invariant",
   subjectId: "fact",
   objectId: "fact",
@@ -32,7 +34,7 @@ export const FIELD_CLASSES: Readonly<Record<string, FieldClass>> = Object.freeze
   sourceIds: "provenance-bound",
   confidence: "provenance-bound",
   attributes: "presentation",
-});
+} satisfies Record<keyof CanonicalRelationship, FieldClass>);
 
 export type EditDimension = "subject" | "object" | "predicate" | "place" | "time";
 export type FieldAction = "keep" | "clear" | "review";
@@ -61,13 +63,32 @@ const DIMENSION_FIELDS: readonly (readonly [EditDimension, string])[] = [
   ["time", "time"],
 ];
 
-const same = (left: unknown, right: unknown): boolean =>
-  JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+// Canonical records are JSON data; object member order has no semantic meaning.
+function stableJson(value: unknown): string | undefined {
+  return JSON.stringify(value ?? null, (_key, member: unknown) => {
+    if (member === null || typeof member !== "object" || Array.isArray(member)) return member;
+    const record = member as Readonly<Record<string, unknown>>;
+    return Object.fromEntries(Object.keys(record).sort().map((key) => [key, record[key]]));
+  });
+}
+
+const same = (left: unknown, right: unknown): boolean => stableJson(left) === stableJson(right);
+
+function assertRelationshipIdentity(before: Relationship, after: Relationship): void {
+  if (
+    typeof before["id"] !== "string" ||
+    before["id"].trim().length === 0 ||
+    before["id"] !== after["id"]
+  ) {
+    throw new Error("An in-place edit must preserve the existing relationship identity.");
+  }
+}
 
 const present = (value: unknown): boolean =>
   Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null;
 
 export function assessRelationshipEdit(before: Relationship, after: Relationship): EditAssessment {
+  assertRelationshipIdentity(before, after);
   const dimensions = DIMENSION_FIELDS.filter(
     ([, field]) => !same(before[field], after[field]),
   ).map(([dimension]) => dimension);
