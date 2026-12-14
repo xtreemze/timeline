@@ -128,9 +128,13 @@ const events = (n) =>
 
 test("zoomed out, only the most significant events that fit are shown", () => {
   const plan = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100 });
-  assert.equal(plan.entries.length, 4);
-  assert.ok(plan.entries.every((entry) => entry.significance === 5));
-  assert.equal(plan.hiddenCount, 96);
+  // 400px / 100px = 4 card slots, each standing for 3 events once clusters absorb density.
+  assert.equal(plan.entries.length, 12);
+  assert.ok(plan.entries.every((entry) => entry.significance >= 4));
+  assert.equal(plan.hiddenCount, 88);
+  const strict = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100, clusterReach: 1 });
+  assert.equal(strict.entries.length, 4);
+  assert.ok(strict.entries.every((entry) => entry.significance === 5));
 });
 
 test("zoomed in, everything in the window shows and out-of-window events do not count", () => {
@@ -185,9 +189,9 @@ test("flat items without any rating are all kept: nothing says which matter", ()
 test("flat items thin to the most significant once any item is rated", () => {
   const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i, i % 10 === 0 ? { significance: 5 } : { significance: 1 }));
   const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
-  assert.equal(plan.visibleIds.size, 4);
-  assert.ok([...plan.visibleIds].every((id) => Number(id.slice(1)) % 10 === 0));
-  assert.equal(plan.hiddenCount, 46);
+  assert.equal(plan.visibleIds.size, 12);
+  for (let i = 0; i < 50; i += 10) assert.ok(plan.visibleIds.has(`i${i}`), "every defining event stays");
+  assert.equal(plan.hiddenCount, 38);
 });
 
 test("flat plan expands a compound item that has room and lists its moment positions", () => {

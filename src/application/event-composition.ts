@@ -42,6 +42,11 @@ export interface DisplayViewport {
   readonly widthPx: number;
   /** Width one card needs. Default 120. */
   readonly minCardPx?: number;
+  /**
+   * How many events one card slot can stand for. Clusters, led by their most significant member,
+   * absorb ordinary density, so events are only hidden beyond this many per card slot. Default 3.
+   */
+  readonly clusterReach?: number;
   /** Width one moment tick needs inside an expanded event. Default 30. */
   readonly minMomentPx?: number;
   readonly selectedId?: string;
@@ -176,7 +181,7 @@ export function planEventDisplay(occurrences: readonly unknown[], viewport: Disp
   const minMoment = viewport.minMomentPx ?? 30;
   const window = Math.max(1, viewport.end - viewport.start);
   const pxPerMs = viewport.widthPx / window;
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard));
+  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
   const visible = (occurrences as readonly Rec[])
     .map((occurrence) => ({ occurrence, span: bounds(occurrence["time"]) }))
     .filter(
@@ -238,7 +243,7 @@ export function planItemDisplay(items: readonly FlatItem[], viewport: DisplayVie
   const minCard = viewport.minCardPx ?? 120;
   const minMoment = viewport.minMomentPx ?? 30;
   const pxPerMs = viewport.widthPx / Math.max(1, viewport.end - viewport.start);
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard));
+  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
   const rate = (item: FlatItem): number =>
     item.significance !== undefined
       ? Math.min(5, Math.max(1, Math.round(item.significance)))
