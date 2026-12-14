@@ -33,14 +33,33 @@ export type ClaimFlag =
   | "place-not-in-fragment"
   | "contradicted"
   | "no-source"
+  | "unknown-source"
+  | "subject-not-in-quote"
+  | "object-not-in-quote"
+  | "ambiguous-subject"
+  | "ambiguous-object"
+  | "ambiguous-place"
+  | "ambiguous-date"
+  | "precision-mismatch"
+  | "relationship-id-taken"
   | "self-edge"
   | "verb-in-name";
-export type ClaimVerdict = "supported" | "unsupported" | "invalid";
+/**
+ * `supported` means only: the quote is literally in a fragment of a source that
+ * exists in the project, the claim's endpoints, date and place are stated in that
+ * quote, and no name is ambiguous. It is never factual acceptance; a person must
+ * still verify the claim against the source.
+ * `candidate` is grounded in the draft alone (no resolvable source) and is never
+ * promoted into operations.
+ */
+export type ClaimVerdict = "supported" | "candidate" | "unsupported" | "invalid";
 
 export interface ReconciledName {
   readonly name: string;
   readonly existingId: string | null;
   readonly reason: string | null;
+  /** Every existing record that matched; more than one means the name is ambiguous. */
+  readonly candidates: string[];
 }
 
 export interface ReviewedClaim {
@@ -70,6 +89,7 @@ interface ProjectInput {
   readonly entities?: readonly NamedRecord[];
   readonly places?: readonly NamedRecord[];
   readonly sources?: readonly { readonly id: string }[];
+  readonly relationships?: readonly { readonly id: string }[];
 }
 
 const MONTHS = [
@@ -104,41 +124,68 @@ function slug(value: string): string {
   );
 }
 
-/** True when the fragment states the date's year, and month and day where the precision asks. */
-function fragmentStatesDate(fragment: string, value: string): boolean {
-  const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?/.exec(value);
-  if (!match) return false;
-  const haystack = squash(fragment);
-  if (value && haystack.includes(value.toLowerCase())) return true;
-  const [, year, month, day] = match;
-  if (!year || !haystack.includes(year)) return false;
+const PRECISIONS = ["year", "month", "day", "hour", "minute", "second"] as const;
+
+function valuePrecision(value: string): (typeof PRECISIONS)[number] | null {
+  if (/^\d{4}$/.test(value)) return "year";
+  if (/^\d{4}-\d{2}$/.test(value)) return "month";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return "day";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(value)) return "hour";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return "minute";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)) return "second";
+  return null;
+}
+
+/**
+ * The quote must state the date at the claimed precision. More than one distinct
+ * year in the quote is ambiguous and fails closed.
+ */
+function quoteStatesDate(quote: string, value: string): "yes" | "no" | "ambiguous" {
+  const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?(?:T(\d{2})(?::(\d{2}))?)?/.exec(value);
+  if (!match) return "no";
+  const haystack = squash(quote);
+  const years = new Set(haystack.match(/\b(1[5-9]\d{2}|20\d{2})\b/g) ?? []);
+  if (years.size > 1) return "ambiguous";
+  const [, year, month, day, hour, minute] = match;
+  if (!year || !haystack.includes(year)) return "no";
   if (month) {
     const names = MONTHS[Number(month) - 1] ?? [];
-    const monthOk =
+    const ok =
       names.some((name) => haystack.includes(name)) ||
       haystack.includes(`${year}-${month}`) ||
       new RegExp(`\\b0?${Number(month)}[/.-]`).test(haystack);
-    if (!monthOk) return false;
+    if (!ok) return "no";
   }
-  if (day && !new RegExp(`\\b0?${Number(day)}\\b`).test(haystack)) return false;
-  return true;
+  if (day && !new RegExp(`\\b0?${Number(day)}\\b`).test(haystack)) return "no";
+  if (hour && !new RegExp(`\\b0?${Number(hour)}[:h.]?${minute ?? ""}`).test(haystack)) return "no";
+  return "yes";
 }
 
 function reconcile(name: string, records: readonly NamedRecord[]): ReconciledName {
+  const candidates: { id: string; reason: string }[] = [];
   for (const record of records) {
     if (!record.name) continue;
     const reason = nameMatchReason(name, record.name);
-    if (reason) return { name, existingId: record.id, reason };
+    if (reason) candidates.push({ id: record.id, reason });
   }
-  return { name, existingId: null, reason: null };
+  const ids = candidates.map((candidate) => candidate.id);
+  const [only] = candidates;
+  return candidates.length === 1 && only
+    ? { name, existingId: only.id, reason: only.reason, candidates: ids }
+    : { name, existingId: null, reason: null, candidates: ids };
 }
 
 const looksLikeVerbName = (name: string): boolean =>
   /\b(warned|warns|replied|replies|killed|kills|met|meets|went|goes)\b/i.test(name);
 
+interface FragmentInfo {
+  readonly text: string;
+  readonly sourceId: string | null;
+}
+
 function reviewClaim(
   raw: unknown,
-  fragments: Map<string, { text: string; sourceId: string | null }>,
+  fragments: Map<string, FragmentInfo>,
   project: ProjectInput,
 ): ReviewedClaim {
   const id = isObject(raw) ? (text(raw["id"]) ?? "?") : "?";
@@ -162,23 +209,48 @@ function reviewClaim(
   const flags: ClaimFlag[] = [];
   const fragment = fragments.get(fragmentId);
   if (!fragment) flags.push("unknown-fragment");
-  else if (!squash(fragment["text"]).includes(squash(quote))) flags.push("quote-not-in-fragment");
-  if (fragment && !fragment["sourceId"]) flags.push("no-source");
+  else if (!squash(fragment.text).includes(squash(quote))) flags.push("quote-not-in-fragment");
+  if (fragment && !fragment.sourceId) flags.push("no-source");
+  else if (fragment?.sourceId && !(project.sources ?? []).some((s) => s.id === fragment.sourceId)) {
+    flags.push("unknown-source");
+  }
+  const quoted = squash(quote);
+  const subject = reconcile(subjectName, project.entities ?? []);
+  const object = reconcile(objectName, project.entities ?? []);
+  if (!quoted.includes(squash(subjectName))) flags.push("subject-not-in-quote");
+  if (!quoted.includes(squash(objectName))) flags.push("object-not-in-quote");
+  if (subject.candidates.length > 1) flags.push("ambiguous-subject");
+  if (object.candidates.length > 1) flags.push("ambiguous-object");
   const date = isObject(raw["date"]) ? raw["date"] : null;
   const dateValue = date ? text(date["value"]) : null;
   if (!dateValue) flags.push("undated");
-  else if (fragment && !fragmentStatesDate(fragment["text"], dateValue)) {
-    flags.push("date-not-in-fragment");
+  else {
+    const stated = quoteStatesDate(quote, dateValue);
+    if (stated === "no") flags.push("date-not-in-fragment");
+    if (stated === "ambiguous") flags.push("ambiguous-date");
+    const declared = text(date?.["precision"]);
+    if (declared !== null && declared !== valuePrecision(dateValue)) flags.push("precision-mismatch");
+    if (valuePrecision(dateValue) === null) flags.push("precision-mismatch");
   }
   const placeName = text(raw["place"]);
-  if (placeName && fragment && !squash(fragment["text"]).includes(squash(placeName))) {
-    flags.push("place-not-in-fragment");
-  }
-  if (squash(subjectName) === squash(objectName)) flags.push("self-edge");
+  const place = placeName ? reconcile(placeName, project.places ?? []) : null;
+  if (placeName && !quoted.includes(squash(placeName))) flags.push("place-not-in-fragment");
+  if (place && place.candidates.length > 1) flags.push("ambiguous-place");
+  const sameEndpoint =
+    squash(subjectName) === squash(objectName) ||
+    (subject.existingId !== null && subject.existingId === object.existingId);
+  if (sameEndpoint) flags.push("self-edge");
   if (looksLikeVerbName(subjectName) || looksLikeVerbName(objectName)) flags.push("verb-in-name");
   const blocking: ClaimFlag[] = [
     "unknown-fragment",
     "quote-not-in-fragment",
+    "subject-not-in-quote",
+    "object-not-in-quote",
+    "ambiguous-subject",
+    "ambiguous-object",
+    "ambiguous-place",
+    "ambiguous-date",
+    "precision-mismatch",
     "date-not-in-fragment",
     "place-not-in-fragment",
     "self-edge",
@@ -186,15 +258,10 @@ function reviewClaim(
   ];
   const verdict: ClaimVerdict = flags.some((flag) => blocking.includes(flag))
     ? "unsupported"
-    : "supported";
-  return {
-    id,
-    verdict,
-    flags,
-    subject: reconcile(subjectName, project.entities ?? []),
-    object: reconcile(objectName, project.entities ?? []),
-    place: placeName ? reconcile(placeName, project.places ?? []) : null,
-  };
+    : flags.includes("no-source") || flags.includes("unknown-source")
+      ? "candidate"
+      : "supported";
+  return { id, verdict, flags, subject, object, place };
 }
 
 export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDraftReview {
@@ -210,14 +277,32 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
   if (draft["version"] !== STORY_DRAFT_VERSION) return failed([`version: expected ${STORY_DRAFT_VERSION}`]);
   if (!Array.isArray(draft["claims"])) return failed(["claims: expected an array"]);
   if (!Array.isArray(draft["fragments"])) return failed(["fragments: expected an array"]);
+  if (!text(project.projectKey)) return failed(["project: projectKey is required"]);
+  if (!Number.isInteger(project.revision) || (project.revision as number) < 0) {
+    return failed(["project: a numeric revision is required"]);
+  }
 
-  const fragments = new Map<string, { text: string; sourceId: string | null }>();
+  const errors: string[] = [];
+  const fragments = new Map<string, FragmentInfo>();
   for (const fragment of draft["fragments"]) {
     if (!isObject(fragment)) continue;
     const id = text(fragment["id"]);
     const body = text(fragment["text"]);
-    if (id && body) fragments.set(id, { text: body, sourceId: text(fragment["sourceId"]) });
+    if (!id || !body) continue;
+    if (fragments.has(id)) {
+      errors.push(`fragments: duplicate id ${id}`);
+      continue;
+    }
+    fragments.set(id, { text: body, sourceId: text(fragment["sourceId"]) });
   }
+  const seen = new Set<string>();
+  for (const raw of draft["claims"]) {
+    const id = isObject(raw) ? text(raw["id"]) : null;
+    if (!id) continue;
+    if (seen.has(id)) errors.push(`claims: duplicate id ${id}`);
+    seen.add(id);
+  }
+  if (errors.length > 0) return failed(errors);
 
   const claims = draft["claims"].map((claim) => reviewClaim(claim, fragments, project));
   const byId = new Map(claims.map((claim) => [claim.id, claim]));
@@ -238,17 +323,58 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
     }
   }
 
-  const accepted = draft["claims"].filter(
-    (raw): raw is Json => isObject(raw) && byId.get(text(raw["id"]) ?? "")?.verdict === "supported",
-  );
   const operations: Json[] = [];
   const unresolvedFacts: Json[] = [];
+  const fragmentOf = new Map<string, string | null>();
+  for (const raw of draft["claims"]) {
+    if (isObject(raw) && text(raw["id"])) {
+      fragmentOf.set(text(raw["id"]) as string, fragments.get(text(raw["fragmentId"]) ?? "")?.sourceId ?? null);
+    }
+  }
+  const knownSource = (id: string | null | undefined): string[] =>
+    id && (project.sources ?? []).some((source) => source.id === id) ? [id] : [];
+  for (const claim of claims) {
+    const sourceIds = knownSource(fragmentOf.get(claim.id));
+    if (claim.verdict === "supported" && claim.flags.includes("undated")) {
+      unresolvedFacts.push({
+        id: `draft-${claim.id}-undated`,
+        question: `What date does the source give for claim ${claim.id}?`,
+        note: "The quote states no date; none was invented.",
+        ...(sourceIds.length ? { sourceIds } : {}),
+      });
+    }
+    if (claim.verdict !== "supported") {
+      unresolvedFacts.push({
+        id: `draft-${claim.id}-${claim.verdict}`,
+        question: `Is claim ${claim.id} supported by a source in the project?`,
+        note: `Verdict ${claim.verdict}; flags: ${claim.flags.join(", ") || "none"}. Not promoted into operations.`,
+        ...(sourceIds.length ? { sourceIds } : {}),
+      });
+    }
+  }
+  for (const claim of claims) {
+    if (claim.verdict === "supported" && claim.place && !claim.place.existingId) {
+      unresolvedFacts.push({
+        id: `draft-${claim.id}-place`,
+        question: `Which place record is "${claim.place.name}" in claim ${claim.id}? No coordinates were invented.`,
+        note: "The place is kept as attributes.placeName until a place record with geometry exists.",
+      });
+    }
+  }
+  for (const group of contradictions) {
+    unresolvedFacts.push({
+      id: `draft-contradiction-${group.claimIds.join("-")}`,
+      question: `Which of claims ${group.claimIds.join(" and ")} does the evidence support?`,
+      note: "The draft marks these claims as contradicting each other; neither was resolved.",
+    });
+  }
+
   const entityIds = new Map<string, string>();
-  const placeIds = new Map<string, string>();
   const usedIds = new Set([...(project.entities ?? []), ...(project.places ?? [])].map((r) => r.id));
+  const relationshipIds = new Set((project.relationships ?? []).map((r) => r.id));
   const ensure = (
     name: ReconciledName,
-    collection: "entities" | "places",
+    collection: "entities",
     ids: Map<string, string>,
   ): string => {
     if (name.existingId) return name.existingId;
@@ -259,61 +385,64 @@ export function reviewStoryDraft(project: ProjectInput, draft: unknown): StoryDr
     for (let n = 2; usedIds.has(id); n += 1) id = `${slug(name.name)}-${n}`;
     usedIds.add(id);
     ids.set(key, id);
-    operations.push({ op: "create", collection, record: { id, name: name.name } });
+    operations.push({
+      op: "create",
+      collection,
+      record: {
+        id,
+        type: "entity",
+        name: name.name,
+        alternateNames: [],
+        sourceIds: [],
+        attributes: { basis: "draft-unverified" },
+      },
+    });
     return id;
   };
-  const knownSources = new Set((project.sources ?? []).map((source) => source.id));
-  accepted.forEach((raw) => {
-    const reviewed = byId.get(text(raw["id"]) ?? "") as ReviewedClaim;
+
+  for (const raw of draft["claims"]) {
+    if (!isObject(raw)) continue;
+    const reviewed = byId.get(text(raw["id"]) ?? "");
+    if (!reviewed || reviewed.verdict !== "supported") continue;
+    let relId = `rel-${slug(reviewed.id)}`;
+    for (let n = 2; relationshipIds.has(relId); n += 1) relId = `rel-${slug(reviewed.id)}-${n}`;
+    relationshipIds.add(relId);
     const subjectId = ensure(reviewed.subject as ReconciledName, "entities", entityIds);
     const objectId = ensure(reviewed.object as ReconciledName, "entities", entityIds);
-    const fragment = fragments.get(text(raw["fragmentId"]) ?? "");
-    const sourceId = fragment?.sourceId ?? null;
+    const sourceId = fragments.get(text(raw["fragmentId"]) ?? "")?.sourceId ?? null;
     const date = isObject(raw["date"]) ? raw["date"] : null;
     const value = date ? text(date["value"]) : null;
-    if (reviewed.flags.includes("undated")) {
-      unresolvedFacts.push({ claimId: reviewed.id, reason: "undated", note: "No date stated in the source fragment." });
-    }
-    if (sourceId && !knownSources.has(sourceId)) {
-      unresolvedFacts.push({ claimId: reviewed.id, reason: "source-not-in-project", sourceId });
-    }
     operations.push({
       op: "create",
       collection: "relationships",
       record: {
-        id: `rel-${slug(reviewed.id)}`,
+        id: relId,
         subjectId,
         predicate: text(raw["predicate"]),
         objectId,
         itemIds: [],
-        sourceIds: sourceId && knownSources.has(sourceId) ? [sourceId] : [],
-        confidence: raw["uncertain"] === true ? 0.5 : 1,
+        sourceIds: sourceId ? [sourceId] : [],
+        confidence: null,
         time: value
-          ? {
-              type: "instant",
-              start: {
-                value,
-                ...(text(date?.["precision"]) ? { precision: text(date?.["precision"]) } : {}),
-              },
-            }
+          ? { type: "instant", start: { value, precision: valuePrecision(value) } }
           : null,
         attributes: {
-          basis: "source-statement",
+          basis: "draft-quote-unverified",
           sourceQuote: text(raw["quote"]),
-          ...(reviewed.place
-            ? { placeName: reviewed.place.name, placeId: ensure(reviewed.place, "places", placeIds) }
-            : {}),
+          ...(reviewed.place && !reviewed.place.existingId ? { placeName: reviewed.place.name } : {}),
         },
+        ...(reviewed.place?.existingId ? { placeId: reviewed.place.existingId } : {}),
       },
     });
-  });
+  }
 
   const rejected = claims.filter((claim) => claim.verdict !== "supported");
   const proposal: Json = {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-change-proposal-v1.schema.json",
     format: "lum-change-proposal",
     version: 1,
-    projectKey: project.projectKey ?? "",
-    expectedRevision: project.revision ?? 0,
+    projectKey: project.projectKey,
+    expectedRevision: project.revision,
     verificationRequired: true,
     instruction: text(draft["title"]) ?? "Reviewed story draft",
     unresolvedFacts,
