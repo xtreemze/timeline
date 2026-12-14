@@ -4066,7 +4066,12 @@ export class TimelineViewController {
     this.scheduleCommittedGeometryReflow();
   }
 
-  runStructuralTransaction(update: () => void): void {
+  /**
+   * `viewTransition: false` commits synchronously. A View Transition replaces the whole page
+   * with snapshots and paints the named timeline surface above the details popover, so it must
+   * not run while the reader steps between events.
+   */
+  runStructuralTransaction(update: () => void, options: { viewTransition?: boolean } = {}): void {
     this.cancelWheelGesture();
     this.cancelInertia();
     this.beginInteraction();
@@ -4091,6 +4096,7 @@ export class TimelineViewController {
     };
 
     const canTransition =
+      options.viewTransition !== false &&
       !this.reducedMotionQuery?.matches &&
       typeof document.startViewTransition === "function" &&
       !(document as Document & { activeViewTransition?: unknown }).activeViewTransition;
@@ -4676,7 +4682,8 @@ export class TimelineViewController {
       );
     };
 
-    this.runStructuralTransaction(update);
+    // Opening from nothing may animate; stepping between events must not (see runStructuralTransaction).
+    this.runStructuralTransaction(update, { viewTransition: this.focusedId === null });
     return true;
   }
 
