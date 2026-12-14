@@ -97,3 +97,26 @@ test("explicit confirmation keeps endpoint context and support", () => {
   assert.equal(out.relationship.confidence, 0.9);
   assert.equal(out.relationship.attributes.supportReview, "required");
 });
+
+test("an in-place relationship edit rejects missing or changed IDs", () => {
+  const original = before();
+  for (const id of ["r2", "", undefined]) {
+    const edited = { ...original, id };
+    assert.throws(() => assessRelationshipEdit(original, edited), /relationship identity/i);
+    assert.throws(
+      () => applyReviewedEdit(original, edited, { at: "2026-12-14T20:00:00Z" }),
+      /relationship identity/i,
+    );
+    assert.equal(original.id, "r1");
+  }
+  assert.throws(() => assessRelationshipEdit({ ...original, id: "" }, { ...original, id: "" }), /relationship identity/i);
+});
+
+test("reordering temporal record keys does not invalidate the assertion", () => {
+  const original = before();
+  const edited = { ...original, time: { start: { value: "2020-05-01" }, type: "instant" } };
+  const result = applyReviewedEdit(original, edited, { at: "2026-12-14T20:00:00Z" });
+  assert.deepEqual(result.assessment.dimensions, []);
+  assert.equal(result.assessment.reviewRequired, false);
+  assert.deepEqual(result.history, []);
+});
