@@ -147,4 +147,4 @@ Run on every change that adds or edits facts, and at each milestone.
 | `source-incomplete` | info | A source states no date or no origin. |
 | `place-spec` | warning | A place with coordinates states no coordinate reference system, or a point states no uncertainty. |
 
-Together with the rules in EVENT-COMPOSITION.md and AGENT-QUERY.md these make 18 kinds. Heuristics (verb detection, single-word names) are conservative and silenced by recording the reason, never by deleting the finding. Anything the audit cannot check, such as whether an inference is sound, stays with the reviewer in section 6.
+Together with the rules in EVENT-COMPOSITION.md and AGENT-QUERY.md these make 21 kinds. Heuristics (verb detection, single-word names) are conservative and silenced by recording the reason, never by deleting the finding. Anything the audit cannot check, such as whether an inference is sound, stays with the reviewer in section 6.
