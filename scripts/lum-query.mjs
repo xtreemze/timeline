@@ -1,6 +1,11 @@
 #!/usr/bin/env node
 import process from "node:process";
-import { createToolRunner, loadProjectFile, QUERY_TOOLS, serveStdio } from "./lib/lum-query-mcp.mjs";
+import {
+  createToolRunner,
+  loadProjectFile,
+  QUERY_TOOLS,
+  serveStdio,
+} from "./lib/lum-query-mcp.mjs";
 
 function usage() {
   return `Lūm case-file query
@@ -13,6 +18,8 @@ Usage:
   lum-query timeline <project> [--span 2010-05/2011-02] [--entity id] [--story id] [--basis b]
   lum-query source <project> <source-id>
   lum-query audit <project>
+  lum-query overview <project> [--level 0|1|2] [--top N]
+  lum-query batch <project> '[{"tool":"lum_overview"},{"tool":"lum_cypher","args":{"query":"..."}}]'   (or - for stdin)
   lum-query prov <project>
   lum-query mcp <project...>      stdio MCP server (read-only)
 
@@ -20,7 +27,7 @@ Usage:
 or (for mcp) several .module.lum.json files.
   lum-query tools                         list MCP tool names
 
-Everything is read-only. Output is JSON.
+Everything is read-only. Output is compact JSON (add --pretty to indent).
 `;
 }
 
@@ -35,6 +42,12 @@ function options(args, name) {
     if (arg === name && args[index + 1]) values.push(args[index + 1]);
   });
   return values;
+}
+
+async function readStdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 async function main(argv) {
@@ -98,6 +111,17 @@ async function main(argv) {
     case "audit":
       result = run("lum_audit");
       break;
+    case "overview":
+      result = run("lum_overview", {
+        level: option(rest, "--level") ? Number(option(rest, "--level")) : undefined,
+        top: option(rest, "--top") ? Number(option(rest, "--top")) : undefined,
+      });
+      break;
+    case "batch": {
+      const raw = rest[0] === "-" ? await readStdin() : rest[0];
+      result = run("lum_batch", { calls: JSON.parse(raw ?? "[]") });
+      break;
+    }
     case "prov":
       result = run("lum_export_provenance");
       break;
@@ -105,7 +129,9 @@ async function main(argv) {
       process.stderr.write(usage());
       return 2;
   }
-  process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+  // Compact by default: fewer tokens for agents. --pretty (or a terminal) indents.
+  const pretty = argv.includes("--pretty") || process.stdout.isTTY;
+  process.stdout.write(`${JSON.stringify(result, null, pretty ? 2 : 0)}\n`);
   return 0;
 }
 

@@ -9,7 +9,8 @@ Read `docs/AGENT-QUERY.md` once, then work through `lum-query` (CLI) or the `lum
 
 ## Workflow
 
-1. `lum_describe` first: counts, span, stories, graph vocabulary, conventions, example queries.
+0. Spend few tokens: send the first look as one `lum_batch` (describe, overview level 1, audit), use `compact: true` on Cypher, ask only for the columns you need, and use `lum_subgraph` for the events in question instead of reading the whole graph.
+1. `lum_describe` first: counts, span, stories, graph vocabulary, conventions, example queries. `lum_overview` gives the broad picture (level 0 headline, 1 stories, 2 years) before any detail.
 2. Locate with `lum_search`, then read with `lum_get` (an entity returns all its facts; an occurrence returns its facts and sources).
 3. Retell in order with `lum_timeline` (ISO 8601 / EDTF span, entity, story, basis filters). For anything structural use `lum_cypher` with `$parameters`.
 4. Before relying on a date or claim, run `lum_audit` or check `weakPrecision`, `dateNote`, `basis` and `classification` on the records you cite.
