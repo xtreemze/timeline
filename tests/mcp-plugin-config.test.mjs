@@ -37,7 +37,7 @@ test("portable plugin manifest identifies the Lūm MCP package", async () => {
 
   assert.equal(manifest.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
   assert.equal(manifest.name, "lum-continuum");
-  assert.equal(manifest.version, "0.4.0");
+  assert.equal(manifest.version, "0.5.0");
   assert.match(manifest.description, /MCP/i);
   assert.equal(manifest.extensions?.["com.openai"]?.interface?.displayName, "Lūm Continuum");
 });

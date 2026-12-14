@@ -39,6 +39,9 @@ import {
 } from "../src/presentation/semantic-icons.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
+import "./components/edit-request-sheet-element.ts";
+import { buildEditRequest } from "../src/application/edit-request.ts";
+import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -193,6 +196,8 @@ interface TimelineItemRecord {
   categoryIds?: string[];
   media?: MediaRecord[];
   tags?: TagRecord[];
+  /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
+  assessments?: Record<string, unknown>[];
   presentation: ItemPresentationRecord;
   relationChanges: RelationChangeRecord[];
   evidenceIds: string[];
@@ -475,6 +480,8 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
+  editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
   readingHintText: requiredElement<HTMLElement>("#reading-hint-text"),
   readingHintDismiss: requiredElement<HTMLButtonElement>("#reading-hint-dismiss"),
@@ -1268,6 +1275,22 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
+function eventCompositionForItem(item) {
+  const composition = item.extensions?.eventComposition;
+  if (!composition) return {};
+  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
+    .map((moment) => ({
+      id: String(moment.id),
+      name: String(moment.name ?? ""),
+      start: temporal.sortKey(moment.time?.start),
+    }))
+    .filter((moment) => moment.id && Number.isFinite(moment.start));
+  return {
+    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
+    ...(moments.length > 0 ? { moments } : {}),
+  };
+}
+
 function parseDate(value) {
   const parsed = temporal.parse(value);
   if (!parsed) return null;
@@ -1477,6 +1500,9 @@ function normalizeTimeline(
     const tags = presentation.normalizeTags(raw.tags);
     if (media.length) item.media = media;
     if (tags.length) item.tags = tags;
+    if (Array.isArray(raw.assessments) && raw.assessments.length) {
+      item.assessments = clone(raw.assessments);
+    }
     const variant = normalizedChoice(
       raw.presentation?.variant,
       ["hero-split", "evidence-dossier", "editorial-mosaic"],
@@ -2968,6 +2994,7 @@ function renderTimeline() {
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
             precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
+            ...eventCompositionForItem(item),
             kind: item.kind,
             title: item.title,
             description: item.description,
@@ -6993,6 +7020,88 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
   if (selection?.kind === "relationship") setOccurrenceComposerOpen(true);
   else setEditorSurfaceOpen(true);
 });
+// Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
+// instead of a direct edit (docs/EDIT-REQUESTS.md).
+let editRequestTargets: { kind: "occurrence"; id: string }[] = [];
+const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
+
+function toBase64(buffer: ArrayBuffer): string {
+  let binary = "";
+  const bytes = new Uint8Array(buffer);
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
+
+async function hashFile(buffer: ArrayBuffer): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+els.occurrenceReaderSuggest.addEventListener("click", () => {
+  if (!readerItemId) return;
+  editRequestTargets = [{ kind: "occurrence", id: readerItemId }];
+  const sheet = els.editRequestSheet;
+  sheet.targets = editRequestTargets.map((target) => `${target.kind} ${target.id}`);
+  sheet.result = "";
+  sheet.bundleJson = "";
+  sheet.errors = [];
+  sheet.warnings = [];
+  sheet.open = true;
+});
+
+els.editRequestSheet.addEventListener("bundle-download", (event) => {
+  const { name, json } = (event as CustomEvent<{ name: string; json: string }>).detail;
+  download(json, name, "application/json");
+});
+
+els.editRequestSheet.addEventListener("request-build", async (event) => {
+  const draft = (event as CustomEvent<EditRequestDraft>).detail;
+  const sheet = els.editRequestSheet;
+  const buffers = await Promise.all(draft.files.map((file) => file.arrayBuffer()));
+  const hashes = await Promise.all(buffers.map(hashFile));
+  const evidence = draft.files.map((file, index) => ({
+    name: file.name,
+    mime: file.type || "application/octet-stream",
+    bytes: file.size,
+    sha256: hashes[index],
+  }));
+  const built = buildEditRequest({
+    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
+    intent: draft.intent,
+    targets: editRequestTargets,
+    note: draft.note,
+    suggestions: draft.suggestions,
+    evidence,
+    project: {
+      occurrences: state.items,
+      entities: state.entities,
+      relationships: state.relationships,
+      places: state.places,
+      sources: state.sources,
+      stories: state.stories,
+    },
+  });
+  if (!built.ok) {
+    sheet.errors = built.errors;
+    sheet.warnings = [];
+    sheet.result = "";
+    return;
+  }
+  const total = evidence.reduce((sum, item) => sum + item.bytes, 0);
+  const warnings = [...built.warnings];
+  let files: unknown[] = [];
+  if (total > MAX_BUNDLE_BYTES) {
+    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
+  } else {
+    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
+  }
+  sheet.errors = [];
+  sheet.warnings = warnings;
+  sheet.result = built.text;
+  sheet.bundleName = `${built.bundle.projectKey}.lum-edit-request.json`;
+  sheet.bundleJson = JSON.stringify({ ...built.bundle, prompt: built.text, files }, null, 2);
+});
+
 els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMode));
 
 // While the details panel is open, left/right arrows move between events

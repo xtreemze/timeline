@@ -128,9 +128,13 @@ const events = (n) =>
 
 test("zoomed out, only the most significant events that fit are shown", () => {
   const plan = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100 });
-  assert.equal(plan.entries.length, 4);
-  assert.ok(plan.entries.every((entry) => entry.significance === 5));
-  assert.equal(plan.hiddenCount, 96);
+  // 400px / 100px = 4 card slots, each standing for 3 events once clusters absorb density.
+  assert.equal(plan.entries.length, 12);
+  assert.ok(plan.entries.every((entry) => entry.significance >= 4));
+  assert.equal(plan.hiddenCount, 88);
+  const strict = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100, clusterReach: 1 });
+  assert.equal(strict.entries.length, 4);
+  assert.ok(strict.entries.every((entry) => entry.significance === 5));
 });
 
 test("zoomed in, everything in the window shows and out-of-window events do not count", () => {
@@ -169,4 +173,40 @@ test("the selected event is shown even when it would be hidden by significance",
 test("a long period is context, not a compound event: nothing is nested into it", () => {
   const period = occ("era", span("2010-01-01", "2012-12-31"), { placeId: "p1" });
   assert.deepEqual(auditEventComposition([period, occ("b", at("2011-03-02"), { placeId: "p1" })]), []);
+});
+
+import { planItemDisplay } from "../src/application/event-composition.ts";
+
+const flat = (id, day, extra = {}) => ({ id, start: t0 + day * DAY, end: null, ...extra });
+
+test("flat items without any rating are all kept: nothing says which matter", () => {
+  const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i));
+  const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(plan.hiddenCount, 0);
+  assert.equal(plan.visibleIds.size, 50);
+});
+
+test("flat items thin to the most significant once any item is rated", () => {
+  const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i, i % 10 === 0 ? { significance: 5 } : { significance: 1 }));
+  const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(plan.visibleIds.size, 12);
+  for (let i = 0; i < 50; i += 10) assert.ok(plan.visibleIds.has(`i${i}`), "every defining event stays");
+  assert.equal(plan.hiddenCount, 38);
+});
+
+test("flat plan expands a compound item that has room and lists its moment positions", () => {
+  const items = [
+    flat("k", 0, {
+      end: t0 + 4 * DAY,
+      significance: 5,
+      moments: [
+        { id: "m1", name: "Capture", start: t0 },
+        { id: "m2", name: "Release", start: t0 + 4 * DAY },
+      ],
+    }),
+  ];
+  const wide = planItemDisplay(items, { start: t0, end: t0 + 5 * DAY, widthPx: 1000, minCardPx: 100 });
+  assert.equal(wide.expanded.get("k").length, 2);
+  const narrow = planItemDisplay(items, { start: t0, end: t0 + 400 * DAY, widthPx: 400, minCardPx: 100 });
+  assert.equal(narrow.expanded.has("k"), false);
 });

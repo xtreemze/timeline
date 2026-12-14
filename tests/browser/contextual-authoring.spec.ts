@@ -902,6 +902,72 @@ test.describe("contextual world authoring certification", () => {
       .toBe(replacementPredicate);
   });
 
+  test("Ctrl+Enter commits while a mid-sentence suggestion is highlighted", async ({ page }) => {
+    await page.goto("/lum/");
+    const [candidate] = await relationshipFocuses(page);
+    const relationship = requireFixture(
+      candidate,
+      "Example project exposes no focusable relationship occurrence.",
+    );
+
+    await focusRelationship(page, relationship);
+    const composer = await openPersistentComposer(page);
+    const input = composer.locator('input[role="combobox"]');
+    const initial = await input.inputValue();
+    const replacementPredicate = relationship.predicate === "reframes" ? "recounts" : "reframes";
+    const edited = initial.replace(
+      `@${relationship.subjectId} ${relationship.predicate} @${relationship.objectId}`,
+      `@${relationship.subjectId} ${replacementPredicate} @${relationship.objectId}`,
+    );
+    expect(edited).not.toBe(initial);
+    await input.fill(edited);
+    // Caret inside the action, where plain Enter would accept the highlighted suggestion.
+    await input.evaluate((field: HTMLInputElement, action: string) => {
+      const offset = field.value.indexOf(action) + 2;
+      field.setSelectionRange(offset, offset);
+      field.dispatchEvent(new Event("select", { bubbles: true }));
+    }, replacementPredicate);
+    await expect(composer.getByRole("option").first()).toBeVisible();
+    await input.press("Control+Enter");
+
+    await expect
+      .poll(() =>
+        page.evaluate((relationshipId) => {
+          const project = (
+            window as typeof window & {
+              TimelineAgentAPI?: {
+                getProject?: () => {
+                  relationships?: Array<{ id?: unknown; predicate?: unknown }>;
+                };
+              };
+            }
+          ).TimelineAgentAPI?.getProject?.();
+          const match = (project?.relationships ?? []).find(
+            (entry) => String(entry.id) === relationshipId,
+          );
+          return String(match?.predicate ?? "");
+        }, relationship.relationshipId),
+      )
+      .toBe(replacementPredicate);
+    await expect(input).toHaveValue(edited);
+  });
+
+  test("Details bridges an existing occurrence into the full edge editor", async ({ page }) => {
+    await page.goto("/lum/");
+    const [candidate] = await relationshipFocuses(page);
+    const relationship = requireFixture(
+      candidate,
+      "Example project exposes no focusable relationship occurrence.",
+    );
+
+    await focusRelationship(page, relationship);
+    const composer = await openPersistentComposer(page);
+    await composer.getByRole("button", { name: "Details" }).click();
+
+    await expect(page.locator("#graph-edge-id")).toHaveValue(relationship.relationshipId);
+    await expect(page.locator("#graph-edge-predicate")).toHaveValue(relationship.predicate);
+  });
+
   test("selected occurrence context stays inside the promoted composer card", async ({ page }) => {
     await page.goto("/lum/");
     const [candidate] = await relationshipFocuses(page);

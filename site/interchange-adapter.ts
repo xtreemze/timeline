@@ -1072,6 +1072,18 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     relationshipItemIds.set(relationshipIdValue, linked);
   };
 
+  const composition = (attributes: Record<string, unknown>): Record<string, unknown> => {
+    const significance = Number(attributes.significance);
+    const moments = Array.isArray(attributes.moments) ? structuredClone(attributes.moments) : [];
+    if (!Number.isFinite(significance) && moments.length === 0) return {};
+    return {
+      eventComposition: {
+        ...(Number.isFinite(significance) ? { significance } : {}),
+        ...(moments.length > 0 ? { moments } : {}),
+      },
+    };
+  };
+
   const pushItem = (
     id: string,
     title: string,
@@ -1103,6 +1115,9 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
         : {}),
       ...(Array.isArray(attributes.tags) ? { tags: structuredClone(attributes.tags) } : {}),
       ...(Array.isArray(attributes.media) ? { media: structuredClone(attributes.media) } : {}),
+      ...(Array.isArray(attributes.assessments) && attributes.assessments.length
+        ? { assessments: structuredClone(attributes.assessments) }
+        : {}),
       evidenceIds,
       confidence: typeof confidence === "number" && Number.isFinite(confidence) ? confidence : null,
       extensions: {
@@ -1115,6 +1130,7 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
             ? { participantEntityIds: placement.participantEntityIds }
             : {}),
         },
+        ...composition(attributes),
       },
     });
     itemIds.add(id);

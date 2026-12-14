@@ -2,6 +2,10 @@
 
 What makes one event, how a compound event holds its moments, and how a dense chronology stays readable when zoomed out. Executable contract: `src/application/event-composition.ts`, tested in `tests/event-composition.test.mjs`. The audit rules run inside `auditProjectFacts` (`lum-query audit`).
 
+## Purpose
+
+Lūm gives a high-level view in space and time, usually read from start to end, with room to dive into detail. The graph holds simple relations with one action per edge. An event holds several moments that can evolve over time, and the view shows them elegantly: ticks grow in when an event expands (a short transform and opacity animation, off under reduced motion), and nothing animates unless it adds meaning. Performance is part of the contract: planning is a single pass over the viewport's items, and the phone frame-rate budget decides what to cut.
+
 ## What is one event
 
 An event is one thing that happened, described once. Several cards for one thing make the timeline longer and the whole view harder to read, so:
@@ -47,13 +51,18 @@ Rules, enforced as `invalid-moment` errors:
 
 `planEventDisplay` decides what a viewport shows, from the window, the width in pixels and the minimum card width:
 
-- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
+- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width, times 3 (`clusterReach`): clusters absorb ordinary density, so events are only hidden beyond that. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
+- **Thinning applies once a timeline rates its events** (any event has an explicit `significance`). Without ratings nothing says which events matter, so all stay and the view's pixel clustering groups the dense ones. A "+N more when zoomed in" chip counts what is hidden.
 - **A compound event is one collapsed card** while it is unselected and too narrow on screen to give each of its moments a tick (30 px each by default).
 - **It expands when there is room**, showing a tick per moment inside its range, and always expands when selected.
 - **The selected event is always shown**, whatever its significance.
 - Events outside the window never count against capacity.
 
-Rendering uses theme tokens and tokenised components, and must be checked on a phone viewport in the light and dark schemes (see `AGENTS.md`, colour-scheme QA).
+Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ticks along the event's range segment; the adapter carries `significance` and `moments` onto each item as `extensions.eventComposition`. Rendering uses theme tokens and tokenised components, and must be checked on a phone viewport in the light and dark schemes (see `AGENTS.md`, colour-scheme QA).
+
+## Clusters
+
+Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. Esc or a tap elsewhere closes the list.
 
 ## Audit summary
 
