@@ -5,6 +5,7 @@
 
 import {
   clampIconStrokeWidth,
+  CORE_SEMANTIC_ICONS,
   normalizeSemanticIconName,
   SEMANTIC_ICON_NAMES,
 } from "../src/presentation/semantic-icons.ts";
@@ -13,6 +14,8 @@ const MAX_MEDIA = 3;
 const MAX_TAGS = 6;
 
 const ICON_NAMES = SEMANTIC_ICON_NAMES;
+/** What pickers offer when authoring: the core vocabulary. ICON_NAMES stays the full set for rendering. */
+const AUTHORING_ICON_NAMES = CORE_SEMANTIC_ICONS;
 
 const ICON_PATHS: Record<string, string[]> = Object.freeze({
   organization: [
@@ -434,6 +437,7 @@ export function createTag(tag: unknown): HTMLElement | null {
 // Export public API as frozen object for backward compatibility
 const TimelinePresentationObj = {
   ICON_NAMES,
+  AUTHORING_ICON_NAMES,
   MAX_MEDIA,
   MAX_TAGS,
   createIcon,

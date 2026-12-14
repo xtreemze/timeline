@@ -110,3 +110,25 @@ test("the icon standard names the core vocabulary and the retained story set", a
   for (const name of NEW_CORE)
     assert.ok(text.includes(`\`${name}\``), `ICON-RULES.md lists ${name}`);
 });
+
+test("authoring pickers offer only the core vocabulary while the full registry still renders and imports", async () => {
+  const { ENTITY_ICON_PROPERTY_SUGGESTIONS } = await import("../site/occurrence-composer-model.ts");
+  const { TimelinePresentation } = await import("../site/event-presentation.ts");
+  const { AUTHORING_ICON_NAMES, ICON_NAMES } = TimelinePresentation;
+  const offered = new Set(
+    ENTITY_ICON_PROPERTY_SUGGESTIONS.map((entry) => entry.replace(/^icon: /, "")),
+  );
+  for (const legacy of LEGACY_STORY_ICONS) {
+    assert.equal(offered.has(legacy), false, `${legacy} is not offered when composing`);
+    assert.equal(
+      AUTHORING_ICON_NAMES.includes(legacy),
+      false,
+      `${legacy} is not in the icon picker`,
+    );
+    assert.ok(ICON_NAMES.includes(legacy), `${legacy} still renders`);
+    assert.ok(iconPathData(legacy).length > 0, `${legacy} still has a glyph`);
+    assert.equal(normalizeSemanticIconName(legacy), legacy, `${legacy} still imports`);
+  }
+  assert.deepEqual([...offered].sort(), [...CORE_SEMANTIC_ICONS].sort());
+  assert.deepEqual([...AUTHORING_ICON_NAMES].sort(), [...CORE_SEMANTIC_ICONS].sort());
+});

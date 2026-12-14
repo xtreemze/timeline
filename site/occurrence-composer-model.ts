@@ -6,7 +6,7 @@ import {
   suggestSemanticIcon,
   suggestSemanticIconForPlace,
 } from "../src/presentation/semantic-icon-inference.ts";
-import { SEMANTIC_ICON_NAMES, type SemanticIconName } from "../src/presentation/semantic-icons.ts";
+import { CORE_SEMANTIC_ICONS, type SemanticIconName } from "../src/presentation/semantic-icons.ts";
 
 export type OccurrenceComposerStage =
   | "subject"
@@ -281,8 +281,9 @@ function availableActions(
 }
 
 const PRIMARY_ENTITY_ICONS = Object.freeze(["person", "group", "object", "evidence"] as const);
-const ENTITY_ICON_PROPERTY_SUGGESTIONS = Object.freeze(
-  SEMANTIC_ICON_NAMES.map((icon) => `icon: ${icon}`),
+/** Composing offers the core vocabulary only; story glyphs still render and import. */
+export const ENTITY_ICON_PROPERTY_SUGGESTIONS = Object.freeze(
+  CORE_SEMANTIC_ICONS.map((icon) => `icon: ${icon}`),
 );
 const ENTITY_PROPERTY_SUGGESTIONS = Object.freeze([
   "type: person",

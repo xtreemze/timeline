@@ -19,7 +19,7 @@ Everyday words resolve to these through aliases, so an author may write the plai
 
 ### Story set
 
-The fairy-tale glyphs (`pig`, `wolf`, `crown`, `beanstalk` and the rest of `LEGACY_STORY_ICONS`) belong to the sample stories. They stay registered so existing files render, but they are not suggested for new files and no new glyph joins this set.
+The fairy-tale glyphs (`pig`, `wolf`, `crown`, `beanstalk` and the rest of `LEGACY_STORY_ICONS`) belong to the sample stories. They stay registered so existing files render, but pickers and the composer offer only the core vocabulary, and no new glyph joins this set.
 
 ### Naming
 
