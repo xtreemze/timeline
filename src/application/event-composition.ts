@@ -199,7 +199,11 @@ function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): 
         bad(id, `${id} nests deeper than one level: its parent ${parent} is itself part of another event.`);
       }
     }
-    if (cluster) groups.set(cluster, [...(groups.get(cluster) ?? []), o]);
+    if (cluster) {
+      const bucket = groups.get(cluster);
+      if (bucket) bucket.push(o);
+      else groups.set(cluster, [o]);
+    }
   }
   for (const [name, members] of groups) {
     if (members.length < 2) {

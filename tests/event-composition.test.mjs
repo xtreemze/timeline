@@ -281,3 +281,14 @@ test("events that are already structured are not flagged as same-day clusters or
   const b = occ("b", at("2020-03-01"), { placeId: "p1", attributes: { cluster: "g" } });
   assert.deepEqual(auditEventComposition([a, b]).filter((f) => f.kind === "same-day-cluster"), []);
 });
+
+test("auditing 50,000 authored occurrences stays linear", () => {
+  const items = Array.from({ length: 50_000 }, (_, i) =>
+    occ(`e${i}`, at("2020-01-01"), { attributes: { cluster: i % 2 ? "big" : "other" } }),
+  );
+  const started = performance.now();
+  const findings = auditEventComposition(items);
+  const elapsed = performance.now() - started;
+  assert.ok(Array.isArray(findings));
+  assert.ok(elapsed < 3000, `authored structure audit took ${Math.round(elapsed)} ms for 50k occurrences`);
+});

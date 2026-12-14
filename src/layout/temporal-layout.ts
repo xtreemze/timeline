@@ -793,12 +793,20 @@ function authoredGroups(
   for (const occurrence of occurrences) {
     const key = canonicalId(occurrence.group);
     if (!key) continue;
-    byGroup.set(key, [...(byGroup.get(key) ?? []), occurrence]);
+    const bucket = byGroup.get(key);
+    if (bucket) bucket.push(occurrence);
+    else byGroup.set(key, [occurrence]);
   }
   return [...byGroup.values()].filter((members) => {
     if (members.length < 2) return false;
-    const spots = members.map((member) => positions.get(member.id) ?? 0);
-    return Math.max(...spots) - Math.min(...spots) < members.length * memberPx;
+    let low = Infinity;
+    let high = -Infinity;
+    for (const member of members) {
+      const spot = positions.get(member.id) ?? 0;
+      if (spot < low) low = spot;
+      if (spot > high) high = spot;
+    }
+    return high - low < members.length * memberPx;
   });
 }
 
