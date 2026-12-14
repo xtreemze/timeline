@@ -150,6 +150,7 @@ Start with the [documentation index](docs/README.md).
 | Product terminology | [docs/LUM-TERMINOLOGY.md](docs/LUM-TERMINOLOGY.md) |
 | Architecture boundaries | [docs/ARCHITECTURE-BOUNDARIES.md](docs/ARCHITECTURE-BOUNDARIES.md) |
 | Contributor contract | [docs/CONTRIBUTOR-ARCHITECTURE.md](docs/CONTRIBUTOR-ARCHITECTURE.md) |
+| Event composition | [docs/EVENT-COMPOSITION.md](docs/EVENT-COMPOSITION.md) |
 | Graph/domain modeling | [docs/GRAPH-MODELING-RULES.md](docs/GRAPH-MODELING-RULES.md) |
 | Spatiotemporal projection | [docs/SPATIOTEMPORAL-PROJECTION.md](docs/SPATIOTEMPORAL-PROJECTION.md) |
 | Evidence and provenance | [docs/EVIDENCE-MODEL.md](docs/EVIDENCE-MODEL.md) |

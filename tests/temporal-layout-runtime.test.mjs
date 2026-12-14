@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import {
   chooseStableLane,
@@ -652,4 +652,172 @@ test("portrait edge dates live on the outer rail rather than beside the timeline
   assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*inset-inline-end:\s*8px/s);
   assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*inset-inline-start:\s*auto/s);
   assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*writing-mode:\s*vertical-rl/s);
+});
+
+test("wide cards spaced beyond the cluster threshold still cluster instead of overlapping", () => {
+  // Phone-width cards: centres 90 px apart (outside the 80 px enter threshold)
+  // but each card is 200 px wide, so two lanes cannot hold six of them.
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1_000 },
+    pixelLength: 1_000,
+    maxLanes: 2,
+    occurrences: ids.map((id, index) => ({ id, start: 100 + index * 90 })),
+    measurements: Object.fromEntries(ids.map((id) => [id, { inlineSize: 200, blockSize: 52 }])),
+  });
+
+  assert.ok(plan.clusters.length > 0, "overflowing cards must form a cluster");
+  const free = plan.placements.filter((placement) => !placement.clustered);
+  for (const [index, left] of free.entries()) {
+    for (const right of free.slice(index + 1)) {
+      if (left.lane !== right.lane) continue;
+      const gap = Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
+      assert.ok(gap >= 0, `${left.id} and ${right.id} overlap in lane ${left.lane}`);
+    }
+  }
+});
+
+test("cards that hang to one side of their anchor are packed by their real extent", () => {
+  // Left of the middle a card hangs after its anchor; right of it, before.
+  const common = {
+    viewport: { start: 0, end: 1_000 },
+    pixelLength: 1_000,
+    occurrences: [
+      { id: "left", start: 450 },
+      { id: "right", start: 580 },
+    ],
+    measurements: {
+      left: { inlineSize: 100, blockSize: 52 },
+      right: { inlineSize: 100, blockSize: 52 },
+    },
+  };
+  const centred = planCommittedTemporalLayout(common);
+  assert.equal(centred.lanes.left, centred.lanes.right);
+
+  const sided = planCommittedTemporalLayout({ ...common, cardAnchorInsetPx: 30 });
+  assert.notEqual(sided.lanes.left, sided.lanes.right);
+});
+
+test("cluster aggregates avoid cards by the cards' one-sided extent", () => {
+  // A card left of the middle hangs after its anchor (100 → 300). Centred, it
+  // would end at 200 and leave lane 0 free for an aggregate at 260.
+  const options = { maxLanes: 2, laneGapPx: 0 };
+  const obstacles = [{ lane: 0, position: 100, inlineSize: 200 }];
+  const aggregates = [{ id: "cluster", position: 260, inlineSize: 60 }];
+  assert.equal(planAggregateLanes(aggregates, obstacles, options).cluster, 0);
+  assert.equal(
+    planAggregateLanes(aggregates, obstacles, {
+      ...options,
+      pixelLength: 1_000,
+      cardAnchorInsetPx: 0,
+    }).cluster,
+    1,
+  );
+});
+
+test("phone-width cards never share a lane while overlapping", () => {
+  const pixelLength = 314;
+  const inset = 32;
+  const width = 190;
+  const anchors = [26, 26, 60, 140, 216, 230, 288, 300];
+  const occurrences = anchors.map((position, index) => ({
+    id: `e${index}`,
+    start: Math.round((position / pixelLength) * 1_000),
+  }));
+  const measurements = Object.fromEntries(
+    occurrences.map((occurrence) => [occurrence.id, { inlineSize: width, blockSize: 52 }]),
+  );
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1_000 },
+    pixelLength,
+    occurrences,
+    measurements,
+    maxLanes: 2,
+    cardAnchorInsetPx: inset,
+  });
+  const extentOf = (placement) =>
+    placement.position < pixelLength / 2
+      ? { start: placement.position - inset, end: placement.position - inset + width }
+      : { start: placement.position + inset - width, end: placement.position + inset };
+  const placed = plan.placements.filter((placement) => !placement.clustered);
+  for (const [i, left] of placed.entries()) {
+    for (const right of placed.slice(i + 1)) {
+      if (left.lane !== right.lane) continue;
+      const a = extentOf(left);
+      const b = extentOf(right);
+      assert.ok(
+        a.end <= b.start || b.end <= a.start,
+        `${left.id} and ${right.id} overlap in lane ${left.lane}`,
+      );
+    }
+  }
+});
+
+test("a cluster that contains long ranges is anchored inside the visible window", () => {
+  const day = 86_400_000;
+  const viewport = { start: Date.UTC(2000, 8, 20), end: Date.UTC(2000, 9, 3) };
+  const longRanges = Array.from({ length: 6 }, (_, index) => ({
+    id: `range-${index}`,
+    start: Date.UTC(1990, 0, 8) + index * day,
+    end: Date.UTC(2013, 9, 1),
+  }));
+  const instants = [
+    { id: "instant-a", start: Date.UTC(2000, 8, 22) },
+    { id: "instant-b", start: Date.UTC(2000, 8, 24) },
+  ];
+  const measurements = Object.fromEntries(
+    [...longRanges, ...instants].map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = planCommittedTemporalLayout({
+    viewport,
+    occurrences: [...longRanges, ...instants],
+    pixelLength: 360,
+    maxLanes: 2,
+    measurements,
+  });
+  assert.ok(plan.clusters.length > 0, "fixture must overflow into a cluster");
+  for (const cluster of plan.clusters) {
+    assert.ok(
+      Number.isFinite(cluster.anchorTime) &&
+        cluster.anchorTime >= viewport.start &&
+        cluster.anchorTime <= viewport.end,
+      `cluster anchor ${cluster.anchorTime} must lie inside the window, not at the centre of its whole span`,
+    );
+  }
+});
+
+test("a cluster keeps its identity while items drift in and out of it during pan and zoom", () => {
+  const day = 86_400_000;
+  const base = Date.UTC(2000, 0, 1);
+  const dense = Array.from({ length: 12 }, (_, index) => ({
+    id: `e${String(index).padStart(2, "0")}`,
+    start: base + index * day,
+  }));
+  const measurements = Object.fromEntries(
+    dense.map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = (occurrences, viewport, previous) =>
+    planCommittedTemporalLayout({
+      viewport,
+      occurrences,
+      pixelLength: 360,
+      maxLanes: 2,
+      measurements,
+      previous,
+    });
+  const first = plan(dense.slice(0, 11), { start: base - day, end: base + 12 * day });
+  assert.ok(first.clusters.length > 0, "fixture must cluster");
+  const second = plan(
+    dense,
+    { start: base - day, end: base + 13 * day },
+    { lanes: first.lanes, anchorRatios: first.anchorRatios, clusters: first.clusters },
+  );
+  assert.ok(second.clusters.length > 0);
+  const firstIds = new Set(first.clusters.map((cluster) => cluster.id));
+  for (const cluster of second.clusters) {
+    assert.ok(
+      firstIds.has(cluster.id),
+      `cluster ${cluster.id} is a new identity; a tile that gains one item must keep its id so it does not rebuild`,
+    );
+  }
 });

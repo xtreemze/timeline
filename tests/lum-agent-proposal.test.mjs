@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import {
   applyLumChangeProposal,
   LUM_CHANGE_PROPOSAL_SCHEMA_ID,
@@ -448,9 +448,9 @@ test("composer options are rejected when the canonical relationship cannot prese
   assert.ok(result.diagnostics.some((finding) => finding.code === "composer-options-unverifiable"));
 });
 
-test("CLI validate-proposal and apply write a new candidate by default", async (t) => {
+test("CLI validate-proposal and apply write a new candidate by default", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-agent-proposal-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const projectPath = path.join(directory, "case.lum.json");
   const proposalPath = path.join(directory, "change.lum-proposal.json");

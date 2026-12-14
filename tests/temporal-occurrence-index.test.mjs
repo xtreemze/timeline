@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { entityId, occurrenceId, relationshipId } from "../src/domain/ids.ts";
 import { projectCanonicalOccurrences } from "../src/projection/canonical-occurrence-projection.ts";

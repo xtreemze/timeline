@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("generated proposal review is a bounded modal application sheet", async () => {
   const [html, css] = await Promise.all([

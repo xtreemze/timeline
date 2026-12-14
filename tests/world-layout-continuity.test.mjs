@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { reconcileWorldLayout } from "../src/projection/world-layout-continuity.ts";
 import { createWorldProjection, worldInstanceId } from "../src/projection/world-projection.ts";
