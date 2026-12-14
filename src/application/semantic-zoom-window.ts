@@ -20,8 +20,9 @@ function spanOf(window: SemanticZoomWindow): number {
  *
  * Only the span follows the slider. The window stays centred on `center`, the
  * point the reader is looking at, so zoom buttons never throw the view back to
- * the story's first event or to the middle of the whole chronology. The slider's
- * lowest value is the one exception: it is defined as the whole context.
+ * the story's first event or to the middle of the whole chronology. The lowest value shows
+ * the whole context: the window stays centred on `center` and is widened just enough to
+ * cover every event, so it equals the whole-context window when the focus is already central.
  */
 export function semanticZoomWindow(
   value: number,
@@ -29,7 +30,11 @@ export function semanticZoomWindow(
   center: number,
 ): SemanticZoomWindow {
   const normalized = Math.min(100, Math.max(0, Number.isFinite(value) ? value : 0));
-  if (normalized <= 0) return targets.all;
+  if (normalized <= 0) {
+    const reach = Math.max(center - targets.all.start, targets.all.end - center);
+    const span = Math.max(spanOf(targets.all), 2 * reach);
+    return { start: center - span / 2, end: center + span / 2 };
+  }
   const [from, to, t] =
     normalized <= 50
       ? [spanOf(targets.all), spanOf(targets.context), normalized / 50]
