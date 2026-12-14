@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi, onTestFinished } from "vite-plus/test";
 
 import { worldDeviceProps } from "../site/world/deck-world-bindings.ts";
 import { DECK_WORLD_LAYER_IDS, DeckWorldSurface } from "../site/world/deck-world-surface.ts";
@@ -166,15 +166,16 @@ function asyncPickingSurfaceHarness() {
   };
 }
 
-test("WebGPU async picking preserves long-press entity drag semantics", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("WebGPU async picking preserves long-press entity drag semantics", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const harness = asyncPickingSurfaceHarness();
   harness.setAsyncPickEntity();
 
   harness.touch("pointerdown", 4, 118, 259, 1_000);
   assert.equal(harness.dataset.worldTouchDrag, "holding");
 
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
   await Promise.resolve();
   await Promise.resolve();
 
@@ -186,8 +187,9 @@ test("WebGPU async picking preserves long-press entity drag semantics", async (t
   });
 });
 
-test("WebGPU async non-entity picks do not retain the touch hold", async (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("WebGPU async non-entity picks do not retain the touch hold", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const harness = asyncPickingSurfaceHarness();
   harness.setAsyncPickNonEntity();
 
@@ -202,6 +204,6 @@ test("WebGPU async non-entity picks do not retain the touch hold", async (t) => 
     undefined,
     "an edge/place hit must yield before the long-press threshold just as WebGL2 does",
   );
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
   assert.deepEqual(harness.begins, []);
 });

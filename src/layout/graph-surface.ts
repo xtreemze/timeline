@@ -38,6 +38,11 @@ export interface GraphProjection {
   readonly nodes: readonly GraphNodeProjection[];
   readonly edges: readonly GraphEdgeProjection[];
   readonly temporal?: TemporalProjectionBounds;
+  /**
+   * Fixed node positions for structured layouts (generation rows). When present the surface places
+   * nodes exactly there and stops the force simulation; when absent the free force layout runs.
+   */
+  readonly positions?: ReadonlyMap<EntityId, { readonly x: number; readonly y: number }>;
 }
 
 export interface GraphSimulationState {

@@ -2,10 +2,11 @@
 
 Lūm treats test discovery, execution and merge gating as part of the product contract.
 
-## Authoritative Node suite
+## Authoritative unit suite (Vitest via Vite+)
 
-`pnpm test` recursively discovers every `tests/**/*.test.mjs` file through
-`scripts/run-node-tests.mjs`. Focused `test:*` commands remain developer conveniences; they do
+`pnpm test` runs `vp test run --config vitest.config.ts`, which discovers every
+`tests/**/*.test.mjs` file (browser and highlight specs stay on Playwright). Tests import
+`test`, `vi` and `onTestFinished` from `vite-plus/test`; use `vi.useFakeTimers()` for time. Focused `test:*` commands remain developer conveniences; they do
 not define the complete suite.
 
 A regression test must not require manual registration in `package.json` or CI. The

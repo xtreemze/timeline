@@ -21,3 +21,12 @@ Documentation-only and non-behavioral metadata changes do not require a new test
 Use the narrowest command during RED/GREEN, then run the relevant broader suite. Before considering work complete, run `pnpm check` and any browser certification directly affected by the change.
 
 Prefer small changes that turn one named failing contract green.
+
+## Colour-scheme QA
+
+Every screen a reader sees must work in both the light and the dark colour scheme. Use the theme
+tokens (`--paper`, `--ink`, `--line`, `--panel`, `--shadow`) instead of fixed colours, and never
+set a background without also setting a text colour that contrasts with it. When you add a panel,
+add its root selector to `READING_CHROME` in `tests/browser/colour-scheme-contrast.spec.ts`; that
+spec fails any text below WCAG AA contrast in either scheme. Take a dark-scheme phone screenshot
+(`colorScheme: "dark"`) before calling UI work done.

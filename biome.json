@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.14/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "files": {
     "includes": [
       "**",
@@ -8,7 +8,9 @@
       "!!test-results",
       "!!playwright-report",
       "!!blob-report",
-      "!!site/evidence-extraction.bundle.js"
+      "!!site/evidence-extraction.bundle.js",
+      "!!dist-storybook",
+      "!!site/design/tokens.css"
     ]
   },
   "formatter": {
@@ -43,14 +45,14 @@
         "noDescendingSpecificity": "off"
       },
       "nursery": {
-        "noReturnInFinally": "error",
-        "noExcessiveSelectorClasses": "error"
+        "noReturnInFinally": "error"
       },
       "a11y": {
         "useGenericFontNames": "error"
       },
       "complexity": {
-        "noImportantStyles": "error"
+        "noImportantStyles": "error",
+        "noExcessiveSelectorClasses": "error"
       }
     }
   },

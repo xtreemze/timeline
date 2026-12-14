@@ -6,7 +6,11 @@
  * alive across pan/zoom so rendering does not become a destructive per-frame rebuild.
  */
 
+import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import type { ApplicationSelection } from "../src/application/selection.ts";
+import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
+import { laneStackOrder } from "../src/application/lane-stacking.ts";
+import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
 import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
@@ -22,7 +26,7 @@ import {
   createRetainedTimelineMetrics,
   type RetainedTimelineSummary,
 } from "../src/performance/retained-timeline-metrics.ts";
-import { activeOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
+import { isolatedViewportOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
 import {
   beginRetention,
   commitRetention,
@@ -57,6 +61,7 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
+import { planItemDisplay, type ItemDisplayPlan } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
@@ -80,6 +85,8 @@ const TOUCH_DOUBLE_TAP_MS = 320;
 const TOUCH_DOUBLE_TAP_DISTANCE_PX = 28;
 const TOUCH_TAP_MOVE_TOLERANCE_PX = 12;
 const CLICK_SUPPRESSION_MS = 450;
+/** A stationary touch held this long is a long press. */
+const TOUCH_LONG_PRESS_MS = 480;
 const CONNECTOR_ROUTE_OFFSET_PX = 22;
 const CONNECTOR_ROUTE_EDGE_INSET_PX = 32;
 const TIMELINE_CARD_AXIS_OFFSET_PX = 44;
@@ -94,6 +101,8 @@ const TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX = 240;
 const MAX_COMMITTED_LANES = 3;
 const COMPACT_HORIZONTAL_RAIL_MAX_PX = 300;
 const COMPACT_HORIZONTAL_MAX_LANES = 2;
+/** Distance from a horizontal card's near edge to its time anchor. */
+const HORIZONTAL_CARD_ANCHOR_INSET_PX = 32;
 const CLUSTER_ENTER_PX = 80;
 const CLUSTER_EXIT_PX = 120;
 const CLUSTER_DEFAULT_PRIMARY_SIZE_PX = 180;
@@ -145,6 +154,11 @@ interface TimelineItem {
   relationChanges?: unknown[];
   graphContext?: unknown;
   editable?: boolean;
+  precisionReasons?: PrecisionReason[];
+  /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
+  significance?: number;
+  /** Dated sub-moments of a compound event, ticked on its range when there is room. */
+  moments?: Array<{ id: string; name: string; start: number }>;
 }
 
 interface SemanticTickSpec {
@@ -623,9 +637,12 @@ export class TimelineViewController {
   zoomSlider: HTMLInputElement | null;
   zoomInButton: HTMLButtonElement | null;
   stage: HTMLDivElement;
+  contextLabel: HTMLDivElement;
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
+  displayPlan: ItemDisplayPlan | null = null;
+  lastRequestedFocusId: string | null = null;
   itemEpoch = 0;
   relationships: TimelineRelationshipBand[] = [];
   occurrences: TimelineOccurrenceIdentity[] = [];
@@ -678,6 +695,12 @@ export class TimelineViewController {
   touchPointers = new Map<number, TouchPointerState>();
   pinch: PinchState | null = null;
   touchTap: TouchTapState | null = null;
+  /** A mouse press on an event card that becomes a camera drag once it moves. */
+  mousePress: { pointerId: number; startX: number; startY: number } | null = null;
+  longPressTimer = 0;
+  /** The window to return to when a second long press leaves the overview. */
+  /** log2 of the pinch zoom factor at the last haptic detent. */
+  pinchDetent = 0;
   lastTouchTap: LastTouchTap | null = null;
   suppressClickUntil = 0;
   interactionVelocity = 0;
@@ -743,6 +766,10 @@ export class TimelineViewController {
     this.axis = document.createElement("div");
     this.axis.className = "timeline-axis";
     this.stage.append(this.axis);
+    this.contextLabel = document.createElement("div");
+    this.contextLabel.className = "timeline-context-label";
+    this.contextLabel.setAttribute("aria-hidden", "true");
+    this.stage.append(this.contextLabel);
     this.surface.replaceChildren(this.stage);
 
     this.semanticList = document.createElement("ol");
@@ -900,16 +927,58 @@ export class TimelineViewController {
       };
     };
 
+    const cancelLongPress = (): void => {
+      if (this.longPressTimer) clearTimeout(this.longPressTimer);
+      this.longPressTimer = 0;
+    };
+
+    const centreOnOccurrence = (target: HTMLElement): void => {
+      const item = this.items.find((candidate) => candidate.id === target.dataset.id);
+      if (!item) return;
+      const span = this.viewport.end - this.viewport.start;
+      const end = Number.isFinite(item.end) ? Number(item.end) : item.start;
+      const middle = (item.start + end) / 2;
+      this.viewport = { start: middle - span / 2, end: middle + span / 2 };
+      this.commitInteraction();
+    };
+
+    const scheduleLongPress = (pointerId: number, target: HTMLElement | null): void => {
+      cancelLongPress();
+      this.longPressTimer = window.setTimeout(() => {
+        this.longPressTimer = 0;
+        const tap = this.touchTap;
+        if (!tap || tap.pointerId !== pointerId || tap.cancelled || this.pinch) return;
+        // The press is spent: no tap, double-tap or click follows its release.
+        tap.cancelled = true;
+        tap.interactive = true;
+        this.lastTouchTap = null;
+        if (this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
+        void motion.pulseHaptic("selection");
+        if (target) {
+          // Hold a card: bring it to the middle of the timeline and open it.
+          centreOnOccurrence(target);
+          this.suppressClickUntil = 0;
+          target.click();
+        }
+        // Holding empty time does nothing: the view never moves unless the reader moves it.
+        // The fit button shows the whole chronology on request.
+        this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+      }, TOUCH_LONG_PRESS_MS);
+    };
+
     const beginPinch = (): boolean => {
       const geometry = pinchGeometry();
       if (!geometry) return false;
       this.cancelWheelGesture();
       this.cancelInertia();
       this.beginInteraction();
+      cancelLongPress();
       this.touchTap = null;
       this.lastTouchTap = null;
       this.pointerDrag = null;
       const span = this.viewport.end - this.viewport.start;
+      this.pinchDetent = 0;
+      void motion.pulseHaptic("tick");
       this.pinch = {
         distance: geometry.distance,
         viewport: { ...this.viewport },
@@ -986,6 +1055,7 @@ export class TimelineViewController {
         this.pointerDrag || this.pinch || this.touchPointers.size || this.wheelGestureMode,
       );
 
+      cancelLongPress();
       this.touchPointers.clear();
       this.pinch = null;
       this.touchTap = null;
@@ -1063,8 +1133,16 @@ export class TimelineViewController {
           beginPinch();
           return;
         }
+        if (!interactiveTarget || timelineOccurrenceTarget) {
+          scheduleLongPress(event.pointerId, timelineOccurrenceTarget);
+        }
         if (interactiveTarget) return;
       } else if (interactiveTarget) {
+        // Cards stay clickable, but a press that moves past the tap tolerance
+        // pans the chronology, so dragging works wherever it starts.
+        this.mousePress = timelineInteractionTarget
+          ? { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY }
+          : null;
         return;
       }
 
@@ -1089,6 +1167,19 @@ export class TimelineViewController {
     });
 
     this.surface.addEventListener("pointermove", (event) => {
+      const press = this.mousePress;
+      if (press?.pointerId === event.pointerId && !this.pointerDrag) {
+        if ((event.buttons & 1) !== 1) {
+          this.mousePress = null;
+        } else if (
+          Math.hypot(event.clientX - press.startX, event.clientY - press.startY) >
+          TOUCH_TAP_MOVE_TOLERANCE_PX
+        ) {
+          this.mousePress = null;
+          this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+          beginSurfaceDrag(event.pointerId, { x: press.startX, y: press.startY });
+        }
+      }
       if (event.pointerType === "touch" && this.touchPointers.has(event.pointerId)) {
         this.touchPointers.set(event.pointerId, {
           pointerId: event.pointerId,
@@ -1104,6 +1195,8 @@ export class TimelineViewController {
             const tap = this.touchTap;
             tap.cancelled = true;
             this.lastTouchTap = null;
+            cancelLongPress();
+            if (!this.pinch) void motion.pulseHaptic("drag");
             if (tap.interactive && !this.pointerDrag && !this.pinch) {
               // A finger may start on a large occurrence target and still mean
               // to move the chronology. Promote the pending tap to a camera
@@ -1127,6 +1220,12 @@ export class TimelineViewController {
           this.pinch.viewport.end - this.pinch.viewport.start,
         );
         const nextSpan = Math.max(MIN_SPAN_MS, originalSpan * factor);
+        // A light detent each time the zoom doubles or halves.
+        const detent = Math.trunc(Math.log2(nextSpan / originalSpan));
+        if (detent !== this.pinchDetent) {
+          this.pinchDetent = detent;
+          void motion.pulseHaptic("tick");
+        }
         const start = this.pinch.anchorTime - nextSpan * geometry.ratio;
         this.viewport = { start, end: start + nextSpan };
         this.interactionVelocity = 0;
@@ -1157,6 +1256,8 @@ export class TimelineViewController {
     });
 
     const finishPointer = (event: PointerEvent): void => {
+      if (this.mousePress?.pointerId === event.pointerId) this.mousePress = null;
+      if (this.touchTap?.pointerId === event.pointerId) cancelLongPress();
       const wasPinching = Boolean(this.pinch);
       const tap =
         event.pointerType === "touch" && this.touchTap?.pointerId === event.pointerId
@@ -1220,6 +1321,11 @@ export class TimelineViewController {
     this.surface.addEventListener("pointerup", finishPointer);
     this.surface.addEventListener("pointercancel", finishPointer);
     this.surface.addEventListener("lostpointercapture", (event) => {
+      // A touch that starts on a card is implicitly captured by that card.
+      // When the press becomes a drag the surface takes the capture, and the
+      // card's own lostpointercapture bubbles here: that hand-over must not
+      // abort the drag it just started.
+      if (event.target !== this.surface) return;
       if (
         this.pointerDrag?.pointerId === event.pointerId ||
         this.touchPointers.has(event.pointerId)
@@ -1390,9 +1496,15 @@ export class TimelineViewController {
     const itemSetChanged =
       previousItemIds.size !== this.items.length ||
       this.items.some((item) => !previousItemIds.has(item.id));
-    const revealRequestedFocus =
-      requestedFocusItem !== null &&
-      (itemSetChanged || !itemOverlapsViewport(requestedFocusItem, this.viewport));
+    const revealRequestedFocus = shouldRevealRequestedFocus({
+      requestedId: requestedFocusItem?.id ?? null,
+      previousRequestedId: this.lastRequestedFocusId,
+      itemSetChanged,
+      overlapsViewport: requestedFocusItem
+        ? itemOverlapsViewport(requestedFocusItem, this.viewport)
+        : false,
+    });
+    this.lastRequestedFocusId = requestedFocusItem?.id ?? null;
 
     this.focusedId = requestedFocusItem
       ? requestedFocusItem.id
@@ -1655,14 +1767,11 @@ export class TimelineViewController {
     const targets = this.semanticZoomTargets();
     if (!targets) return;
     const normalized = clamp(value, 0, 100);
-    const next =
-      normalized <= 50
-        ? this.interpolateSemanticViewport(targets.all, targets.context, normalized / 50)
-        : this.interpolateSemanticViewport(
-            targets.context,
-            targets.isolated,
-            (normalized - 50) / 50,
-          );
+    const next = semanticZoomWindow(
+      normalized,
+      targets,
+      this.viewport.start + (this.viewport.end - this.viewport.start) / 2,
+    );
 
     this.cancelInertia();
     this.beginInteraction();
@@ -2096,8 +2205,9 @@ export class TimelineViewController {
       usable,
       false,
     );
+    // Month names are tick labels now, so the separate axis month labels would repeat them.
     const keepAccents = this.materializeTemporalAccents(
-      authoritativeAccentPlan,
+      { ...authoritativeAccentPlan, axisMonths: [] },
       padding,
       usable,
       false,
@@ -2116,6 +2226,8 @@ export class TimelineViewController {
     }
 
     this.resolveTickLabelCollisions(keepTicks, padding, usable);
+    const contextText = clustering.temporalContextLabel(this.viewport, authoritativeSpec);
+    if (this.contextLabel.textContent !== contextText) this.contextLabel.textContent = contextText;
 
     // Edge dates are viewport references rather than retained chronology objects.
     // During interaction, keep obsolete slots materialized but hidden so the retained
@@ -2778,6 +2890,20 @@ export class TimelineViewController {
       if (cached) measurements[item.id] = cached.measurement;
     }
 
+    this.displayPlan = planItemDisplay(this.items, {
+      start: this.viewport.start,
+      end: this.viewport.end,
+      widthPx: usable,
+      ...(this.focusedId ? { selectedId: this.focusedId } : {}),
+    });
+    const shown = this.displayPlan.visibleIds;
+    occurrences.splice(0, occurrences.length, ...occurrences.filter((item) => shown.has(item.id)));
+    if (this.displayPlan.hiddenCount > 0) {
+      this.surface.dataset.hiddenEvents = String(this.displayPlan.hiddenCount);
+    } else {
+      delete this.surface.dataset.hiddenEvents;
+    }
+
     const maxLanes = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const plannerStarted = performance.now();
     const planned = planCommittedTemporalLayout({
@@ -2785,6 +2911,11 @@ export class TimelineViewController {
       occurrences,
       pixelLength: usable,
       maxLanes,
+      // Horizontal cards hang to one side of their anchor, so pack them by
+      // that real extent rather than as if they were centred on it.
+      ...(this.orientation === "horizontal"
+        ? { cardAnchorInsetPx: HORIZONTAL_CARD_ANCHOR_INSET_PX }
+        : {}),
       clusterThresholds: {
         enterPx: CLUSTER_ENTER_PX,
         exitPx: CLUSTER_EXIT_PX,
@@ -2869,7 +3000,7 @@ export class TimelineViewController {
             ? CLUSTER_DEFAULT_CROSS_SIZE_PX
             : CLUSTER_DEFAULT_PRIMARY_SIZE_PX;
       clusterMeasurements.set(cluster.id, { inlineSize, blockSize });
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       return {
         id: cluster.id,
         position: scale.coordinateFor(anchor, this.viewport, usable),
@@ -2885,8 +3016,13 @@ export class TimelineViewController {
         inlineSize: placement.inlineSize,
       })),
       {
-        maxLanes,
+        // A compact rail caps cards at two lanes; a cluster that fits nowhere
+        // may still take the third rather than cover a card.
+        maxLanes: Math.max(maxLanes, Math.min(MAX_COMMITTED_LANES, maxLanes + 1)),
         laneGapPx: TIMELINE_CARD_LANE_GAP_PX,
+        ...(this.orientation === "horizontal"
+          ? { pixelLength: usable, cardAnchorInsetPx: HORIZONTAL_CARD_ANCHOR_INSET_PX }
+          : {}),
       },
     );
 
@@ -2897,6 +3033,7 @@ export class TimelineViewController {
         // Visual lanes are one-based and inward/negative; aggregate lane
         // planning is zero-based.
         record.lane = -(lane + 1);
+        record.node.style.zIndex = String(laneStackOrder(lane));
         record.connectorGeometryDirty = true;
       }
       return {
@@ -2994,8 +3131,10 @@ export class TimelineViewController {
         event.target instanceof Element
           ? (event.target as Element).closest<HTMLElement>("[data-cluster-item-id]")
           : null;
-      const selectedId = target?.dataset.clusterItemId || cluster.itemIds[0];
-      if (selectedId) this.activateCommittedCluster(cluster, selectedId);
+      // The tile outlives membership changes, so read the live cluster.
+      const live = record.cluster;
+      const selectedId = target?.dataset.clusterItemId || live.itemIds[0];
+      if (selectedId) this.activateCommittedCluster(live, selectedId);
     });
 
     this.updateClusterRecord(record);
@@ -3018,7 +3157,11 @@ export class TimelineViewController {
 
     const tiles = document.createElement("span");
     tiles.className = "timeline-cluster-tiles";
-    for (const item of items.slice(0, 3)) {
+    // Photographs are unreadable when fanned over one another, so a cluster
+    // that holds any shows one full thumbnail and a count of the rest.
+    const photoItem = items.find((item) => item.media?.[0]?.src);
+    const tileItems = photoItem ? [photoItem] : items.slice(0, 3);
+    for (const item of tileItems) {
       const tile = document.createElement("span");
       tile.className = "timeline-cluster-tile";
       tile.dataset.clusterItemId = item.id;
@@ -3051,6 +3194,13 @@ export class TimelineViewController {
       }
       tiles.append(tile);
     }
+    if (photoItem && items.length > 1) {
+      const count = document.createElement("span");
+      count.className = "timeline-cluster-count";
+      count.textContent = `+${items.length - 1}`;
+      count.setAttribute("aria-hidden", "true");
+      tiles.append(count);
+    }
 
     const copy = document.createElement("span");
     copy.className = "timeline-event-copy";
@@ -3075,7 +3225,7 @@ export class TimelineViewController {
       if (terminal.tabIndex !== terminalTabIndex) terminal.tabIndex = terminalTabIndex;
       if (!visible) continue;
 
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       const primary = padding + scale.coordinateFor(anchor, this.viewport, usable);
       const lane = record.lane;
       const laneIndex = Math.max(0, Math.abs(lane) - 1);
@@ -3732,6 +3882,7 @@ export class TimelineViewController {
       Math.abs(previousCrossPosition - shiftedCross) > LAYOUT_CORRECTION_EPSILON_PX;
     record.labelBefore = labelBefore;
     record.crossPosition = shiftedCross;
+    node.style.zIndex = String(laneStackOrder(laneIndex));
     if (previousLabelBefore !== labelBefore) {
       node.dataset.side = labelBefore ? "before" : "after";
       node.classList.toggle("label-before", labelBefore);
@@ -3808,7 +3959,38 @@ export class TimelineViewController {
         range.style.height = `${length}px`;
         range.style.width = "";
       }
+      this.syncMomentTicks(range, this.displayPlan?.expanded.get(item.id), (time) =>
+        Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+      );
     }
+  }
+
+  /** One tick per moment along an expanded compound event's range; none when collapsed. */
+  syncMomentTicks(
+    range: HTMLButtonElement,
+    moments: readonly { id: string; name: string; start: number }[] | undefined,
+    offsetFor: (time: number) => number,
+  ): void {
+    const wanted = moments ?? [];
+    const existing = new Map<string, HTMLElement>();
+    for (const tick of range.querySelectorAll<HTMLElement>(".timeline-moment-tick")) {
+      existing.set(tick.dataset.momentId ?? "", tick);
+    }
+    const keep = new Set(wanted.map((moment) => moment.id));
+    for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
+    for (const moment of wanted) {
+      let tick = existing.get(moment.id);
+      if (!tick) {
+        tick = document.createElement("span");
+        tick.className = "timeline-moment-tick";
+        tick.dataset.momentId = moment.id;
+        tick.title = moment.name;
+        tick.setAttribute("aria-label", moment.name);
+        range.append(tick);
+      }
+      tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
+    }
+    range.classList.toggle("has-moments", wanted.length > 0);
   }
 
   animateEntry(record: SceneRecord): void {
@@ -3843,7 +4025,7 @@ export class TimelineViewController {
         detail: {
           viewport: {
             ...this.viewport,
-            activeOccurrenceIds: activeOccurrenceIds(this.occurrences, this.viewport),
+            activeOccurrenceIds: isolatedViewportOccurrenceIds(this.occurrences, this.viewport),
           },
           committed,
           renderWindow: { ...this.renderWindow },
@@ -3946,7 +4128,12 @@ export class TimelineViewController {
     this.scheduleCommittedGeometryReflow();
   }
 
-  runStructuralTransaction(update: () => void): void {
+  /**
+   * `viewTransition: false` commits synchronously. A View Transition replaces the whole page
+   * with snapshots and paints the named timeline surface above the details popover, so it must
+   * not run while the reader steps between events.
+   */
+  runStructuralTransaction(update: () => void, options: { viewTransition?: boolean } = {}): void {
     this.cancelWheelGesture();
     this.cancelInertia();
     this.beginInteraction();
@@ -3971,6 +4158,7 @@ export class TimelineViewController {
     };
 
     const canTransition =
+      options.viewTransition !== false &&
       !this.reducedMotionQuery?.matches &&
       typeof document.startViewTransition === "function" &&
       !(document as Document & { activeViewTransition?: unknown }).activeViewTransition;
@@ -4125,6 +4313,18 @@ export class TimelineViewController {
         : item.startLabel || "";
 
     veil.append(kicker, heading, time);
+    const precisionText = describePrecisionReasons(item.precisionReasons ?? []);
+    if (precisionText) {
+      const flag = document.createElement("p");
+      flag.className = "timeline-focus-precision-flag";
+      flag.title = `Needs sharpening: ${precisionText}`;
+      const icon = presentation.createIcon("search", { size: 14 });
+      if (icon) flag.append(icon);
+      const label = document.createElement("span");
+      label.textContent = precisionText;
+      flag.append(label);
+      veil.append(flag);
+    }
     hero.append(veil);
     return hero;
   }
@@ -4544,7 +4744,8 @@ export class TimelineViewController {
       );
     };
 
-    this.runStructuralTransaction(update);
+    // Opening from nothing may animate; stepping between events must not (see runStructuralTransaction).
+    this.runStructuralTransaction(update, { viewTransition: this.focusedId === null });
     return true;
   }
 

@@ -216,12 +216,16 @@ export class WorldViewRuntimeController {
       // visible topology is identical, so deferred clustering/fit lifecycle
       // reconciles exactly once at the settled boundary.
       this.#surface.setProjection(renderProjection);
+      if (previous && !sameAnchoredPlaces(previous, renderProjection)) {
+        this.#surface.refitCommittedProjection?.();
+      }
       return;
     }
 
     if (previous && this.#surface.applyProjectionDelta) {
       const delta = diffWorldProjection(previous, renderProjection);
       if (!isEmptyWorldProjectionDelta(delta)) this.#surface.applyProjectionDelta(delta);
+      if (!sameAnchoredPlaces(previous, renderProjection)) this.#surface.refitCommittedProjection?.();
       return;
     }
 
@@ -656,4 +660,21 @@ export class WorldViewRuntimeController {
       throw new Error("WorldViewRuntimeController has been destroyed.");
     }
   }
+}
+
+function anchoredPlaceIds(projection: WorldProjection): Set<string> {
+  const ids = new Set<string>();
+  for (const instance of projection.instances) {
+    for (const anchor of instance.geographicAnchors) ids.add(String(anchor.placeId));
+  }
+  return ids;
+}
+
+/** True when both projections anchor to exactly the same places. */
+function sameAnchoredPlaces(left: WorldProjection, right: WorldProjection): boolean {
+  const a = anchoredPlaceIds(left);
+  const b = anchoredPlaceIds(right);
+  if (a.size !== b.size) return false;
+  for (const id of a) if (!b.has(id)) return false;
+  return true;
 }

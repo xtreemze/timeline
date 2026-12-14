@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("expanded occurrence offers a sentence and routes editing through the shared composer", async () => {
   const [view, app, css, composer, contextDeck] = await Promise.all([

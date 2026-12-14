@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import * as selection from "../site/occurrence-composer-selection.ts";
 
 test("user-selected occurrences open the composer while unrelated selection does not", () => {

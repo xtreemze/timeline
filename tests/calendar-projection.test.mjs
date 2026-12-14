@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 
 import {
   projectOccurrencesToCalendar,
@@ -348,9 +348,9 @@ test("iCalendar serialization is deterministic, escaped, CRLF-delimited, and byt
   }
 });
 
-test("lum calendar exports strict project, story, and occurrence scopes", async (t) => {
+test("lum calendar exports strict project, story, and occurrence scopes", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-calendar-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const input = snapshot({
     type: "instant",

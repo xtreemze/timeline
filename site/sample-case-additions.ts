@@ -859,12 +859,26 @@ export function extendSampleCase(sample) {
     sample.evidence.push(story.evidence);
 
     for (const [id, type, name] of story.entities) {
+      // Fictional characters from different tales can share a name (two
+      // stepmothers); they are distinct nodes by construction.
+      const namesake = sample.entities.filter(
+        (entity) => entity.type === type && entity.name === name,
+      );
+      for (const other of namesake) {
+        other.attributes ??= {};
+        const attributes = other.attributes;
+        attributes.distinctFrom = [...new Set([...((attributes.distinctFrom as string[]) ?? []), id])];
+      }
       sample.entities.push({
         id,
         type,
         name,
         identifiers: [],
-        attributes: { storyId: story.id, fictional: true },
+        attributes: {
+          storyId: story.id,
+          fictional: true,
+          ...(namesake.length > 0 ? { distinctFrom: namesake.map((other) => other.id) } : {}),
+        },
       });
     }
     for (const place of story.places) sample.places.push(makePlace(story, place));
