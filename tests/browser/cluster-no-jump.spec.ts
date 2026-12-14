@@ -1,0 +1,83 @@
+import { devices, expect, test } from "@playwright/test";
+
+// Tapping a cluster must not move the timeline or pick an event for the reader: it opens the
+// members in place, most significant first, and the reader chooses. Fictional data only.
+test.use({ ...devices["Pixel 7"], storageState: { cookies: [], origins: [] } });
+
+const rated = (id: string, day: number, title: string, significance?: number) => ({
+  id,
+  kind: "event",
+  start: `2001-04-${String(day).padStart(2, "0")}`,
+  title,
+  categoryId: "c",
+  ...(significance ? { extensions: { eventComposition: { significance } } } : {}),
+});
+
+const project = {
+  version: 4,
+  title: "Cluster no-jump fixture",
+  categories: [{ id: "c", name: "Fiction", color: "#7C3AED" }],
+  items: [
+    rated("e1", 10, "Minor first", 1),
+    rated("e2", 10, "Minor second", 2),
+    rated("e3", 11, "Defining event", 5),
+    rated("e4", 11, "Minor third", 1),
+    rated("e5", 12, "Minor fourth", 2),
+    rated("e6", 12, "Minor fifth", 1),
+  ],
+  stories: [{ id: "s", title: "Dense", itemIds: ["e1", "e2", "e3", "e4", "e5", "e6"] }],
+};
+
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`tapping a cluster opens its members in place without moving the view (${colorScheme})`, async ({
+    browser,
+  }, info) => {
+    const context = await browser.newContext({ ...devices["Pixel 7"], colorScheme });
+    const page = await context.newPage();
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.goto("/lum/");
+    await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+    await page.locator("#import-json").setInputFiles({
+      name: "dense.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(project)),
+    });
+    await expect(page.locator("#visible-count")).toHaveText(/shown/);
+    const view = () =>
+      page.evaluate(() => {
+        const root = document.querySelector("#timeline-view") as HTMLElement & {
+          ensureTimelineController(): { viewport: { start: number; end: number }; focusedId: string | null };
+        };
+        const controller = root.ensureTimelineController();
+        return { ...controller.viewport, focused: controller.focusedId };
+      });
+    await page.evaluate(([start, end]) => {
+      const root = document.querySelector("#timeline-view") as HTMLElement & {
+        ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };
+      };
+      const controller = root.ensureTimelineController();
+      controller.viewport = { start, end };
+      controller.render();
+      controller.commitInteraction();
+    }, [Date.UTC(2001, 2, 20), Date.UTC(2001, 4, 25)] as const);
+    await page.waitForTimeout(600);
+
+    const cluster = page.locator(".timeline-cluster-terminal").first();
+    await expect(cluster).toBeVisible();
+    await expect(cluster.locator(".timeline-event-copy strong")).toHaveText("Defining event");
+    const before = await view();
+    await cluster.click();
+    const tray = page.locator(".timeline-cluster-members");
+    await expect(tray).toBeVisible();
+    const names = await tray.locator("button").allTextContents();
+    expect(names[0]).toContain("Defining event");
+    expect(await view()).toEqual(before);
+    await page.screenshot({ path: info.outputPath(`cluster-members-${colorScheme}.png`) });
+
+    await tray.locator("button", { hasText: "Minor fourth" }).click();
+    const after = await view();
+    expect(after.focused).toBe("e5");
+    expect({ start: after.start, end: after.end }).toEqual({ start: before.start, end: before.end });
+    await context.close();
+  });
+}

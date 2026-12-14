@@ -1413,12 +1413,8 @@ export class TimelineViewController {
       if (!clusterId) return;
       const cluster = this.committedLayout.clusters.find((c) => c.id === clusterId);
       if (!cluster) return;
-      const target =
-        event.target instanceof Element
-          ? (event.target as Element).closest<HTMLElement>("[data-cluster-item-id]")
-          : null;
-      const selectedId = target?.dataset.clusterItemId || cluster.itemIds[0];
-      if (selectedId) this.activateCommittedCluster(cluster, selectedId);
+      // A tap never picks an event for the reader; it lists the members and lets them choose.
+      this.openClusterMembers(cluster, button);
     });
   }
 
@@ -3124,17 +3120,27 @@ export class TimelineViewController {
     };
     terminal.setAttribute("data-cluster-id", cluster.id);
 
-    // Add click handler directly to button
+    // The tile's children are rebuilt on every update, which can swallow the browser's click
+    // when a render lands between press and release. A press and release in the same place is
+    // a tap whether or not a click follows; a keyboard activation still arrives as a click.
+    let pressedAt: { x: number; y: number; time: number } | null = null;
+    terminal.addEventListener("pointerdown", (event) => {
+      pressedAt = { x: event.clientX, y: event.clientY, time: performance.now() };
+    });
+    terminal.addEventListener("pointerup", (event) => {
+      const press = pressedAt;
+      pressedAt = null;
+      if (!press || performance.now() < this.suppressClickUntil) return;
+      const moved = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+      if (moved > 10 || performance.now() - press.time > 600) return;
+      this.clusterTapAt = performance.now();
+      this.openClusterMembers(record.cluster, terminal);
+    });
     terminal.addEventListener("click", (event) => {
       event.stopPropagation();
-      const target =
-        event.target instanceof Element
-          ? (event.target as Element).closest<HTMLElement>("[data-cluster-item-id]")
-          : null;
+      if (performance.now() - this.clusterTapAt < 500) return;
       // The tile outlives membership changes, so read the live cluster.
-      const live = record.cluster;
-      const selectedId = target?.dataset.clusterItemId || live.itemIds[0];
-      if (selectedId) this.activateCommittedCluster(live, selectedId);
+      this.openClusterMembers(record.cluster, terminal);
     });
 
     this.updateClusterRecord(record);
@@ -3142,9 +3148,7 @@ export class TimelineViewController {
   }
 
   updateClusterRecord(record: ClusterSceneRecord): void {
-    const items = record.cluster.itemIds
-      .map((id) => this.items.find((item) => item.id === id))
-      .filter((item): item is TimelineItem => Boolean(item));
+    const items = this.rankedClusterItems(record.cluster);
     if (!items.length) return;
     const first = items[0];
     if (!first) return;
@@ -3152,7 +3156,7 @@ export class TimelineViewController {
     record.node.style.setProperty("--event-color", first.color || "var(--accent)");
     record.terminal.setAttribute(
       "aria-label",
-      `Select and expand cluster of ${items.length} timeline occurrences`,
+      `Choose among ${items.length} nearby timeline occurrences, led by ${first.title || first.id}`,
     );
 
     const tiles = document.createElement("span");
@@ -3205,9 +3209,9 @@ export class TimelineViewController {
     const copy = document.createElement("span");
     copy.className = "timeline-event-copy";
     const title = document.createElement("strong");
-    title.textContent = `${items.length} occurrences`;
+    title.textContent = first.title || first.id;
     const detail = document.createElement("span");
-    detail.textContent = "Nearby · select and expand";
+    detail.textContent = `+${items.length - 1} nearby · tap to choose`;
     copy.append(title, detail);
     record.terminal.replaceChildren(tiles, copy);
     record.node.classList.toggle(
@@ -3301,25 +3305,13 @@ export class TimelineViewController {
     }
   }
 
+  /**
+   * Choosing a member selects it where it is: the viewport, and with it the map, stays put.
+   * The reader decides what to focus; the app never jumps to the first event on their behalf.
+   */
   activateCommittedCluster(cluster: TemporalLayoutCluster, selectedId: string): void {
-    const items = cluster.itemIds
-      .map((id) => this.items.find((item) => item.id === id))
-      .filter((item): item is TimelineItem => Boolean(item));
-    if (!items.length) return;
-
-    this.expandedClusterItemIds = new Set(cluster.itemIds);
-    const rect = this.surface.getBoundingClientRect();
-    const primaryLength = Math.max(1, this.orientation === "horizontal" ? rect.width : rect.height);
-    const usable = Math.max(1, primaryLength - this.axisPadding(primaryLength) * 2);
-    const expansion = clustering.clusterExpansionViewport(
-      items,
-      this.viewport,
-      usable,
-      CLUSTER_ENTER_PX,
-      { paddingRatio: 0.12, minSpanMs: MIN_SPAN_MS },
-    );
-    if (expansion?.viewport) this.viewport = { ...expansion.viewport };
-    this.commitInteraction();
+    if (!cluster.itemIds.includes(selectedId)) return;
+    this.closeClusterMembers();
     this.focusItem(selectedId, { moveViewport: false });
     this.root.dispatchEvent(
       new CustomEvent("timelineoccurrenceeditrequest", {
@@ -3331,6 +3323,78 @@ export class TimelineViewController {
       }),
     );
     void motion.pulseHaptic("selection");
+  }
+
+  /** Cluster members, most significant first. */
+  rankedClusterItems(cluster: TemporalLayoutCluster): TimelineItem[] {
+    return (cluster.rankedItemIds ?? cluster.itemIds)
+      .map((id) => this.items.find((item) => item.id === id))
+      .filter((item): item is TimelineItem => Boolean(item));
+  }
+
+  clusterTapAt = -Infinity;
+  clusterMembersTray: HTMLElement | null = null;
+  clusterMembersDismiss: ((event: Event) => void) | null = null;
+
+  closeClusterMembers(): void {
+    this.clusterMembersTray?.remove();
+    this.clusterMembersTray = null;
+    if (this.clusterMembersDismiss) {
+      document.removeEventListener("pointerdown", this.clusterMembersDismiss, true);
+      document.removeEventListener("keydown", this.clusterMembersDismiss, true);
+      this.clusterMembersDismiss = null;
+    }
+  }
+
+  /** A list of the cluster's members beside its tile, most significant first. Nothing else moves. */
+  openClusterMembers(cluster: TemporalLayoutCluster, anchor: HTMLElement): void {
+    this.closeClusterMembers();
+    const items = this.rankedClusterItems(cluster);
+    if (!items.length) return;
+    const tray = document.createElement("div");
+    tray.className = "timeline-cluster-members";
+    tray.setAttribute("role", "group");
+    tray.setAttribute("aria-label", `${items.length} nearby events, most significant first`);
+    for (const item of items) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.clusterMemberId = item.id;
+      button.style.setProperty("--member-color", item.color || "var(--accent)");
+      const name = document.createElement("strong");
+      name.textContent = item.title || item.id;
+      const when = document.createElement("span");
+      when.textContent = item.startLabel || "";
+      button.append(name, when);
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.activateCommittedCluster(cluster, item.id);
+      });
+      tray.append(button);
+    }
+    document.body.append(tray);
+    this.clusterMembersTray = tray;
+    const anchorBox = anchor.getBoundingClientRect();
+    const box = tray.getBoundingClientRect();
+    const margin = 8;
+    const left = Math.min(
+      Math.max(margin, anchorBox.left + anchorBox.width / 2 - box.width / 2),
+      Math.max(margin, window.innerWidth - box.width - margin),
+    );
+    const above = anchorBox.top - box.height - margin;
+    const top = above >= margin ? above : Math.min(anchorBox.bottom + margin, window.innerHeight - box.height - margin);
+    tray.style.left = `${left}px`;
+    tray.style.top = `${Math.max(margin, top)}px`;
+    this.clusterMembersDismiss = (event: Event) => {
+      if (event.type === "keydown") {
+        if ((event as KeyboardEvent).key === "Escape") this.closeClusterMembers();
+        return;
+      }
+      if (event.target instanceof Node && tray.contains(event.target)) return;
+      this.closeClusterMembers();
+    };
+    document.addEventListener("pointerdown", this.clusterMembersDismiss, true);
+    document.addEventListener("keydown", this.clusterMembersDismiss, true);
+    tray.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
   }
 
   render(): void {

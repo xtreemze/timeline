@@ -51,7 +51,7 @@ Rules, enforced as `invalid-moment` errors:
 
 `planEventDisplay` decides what a viewport shows, from the window, the width in pixels and the minimum card width:
 
-- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
+- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width, times 3 (`clusterReach`): clusters absorb ordinary density, so events are only hidden beyond that. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
 - **Thinning applies once a timeline rates its events** (any event has an explicit `significance`). Without ratings nothing says which events matter, so all stay and the view's pixel clustering groups the dense ones. A "+N more when zoomed in" chip counts what is hidden.
 - **A compound event is one collapsed card** while it is unselected and too narrow on screen to give each of its moments a tick (30 px each by default).
 - **It expands when there is room**, showing a tick per moment inside its range, and always expands when selected.
@@ -59,6 +59,10 @@ Rules, enforced as `invalid-moment` errors:
 - Events outside the window never count against capacity.
 
 Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ticks along the event's range segment; the adapter carries `significance` and `moments` onto each item as `extensions.eventComposition`. Rendering uses theme tokens and tokenised components, and must be checked on a phone viewport in the light and dark schemes (see `AGENTS.md`, colour-scheme QA).
+
+## Clusters
+
+Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. Esc or a tap elsewhere closes the list.
 
 ## Audit summary
 
