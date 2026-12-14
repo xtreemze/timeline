@@ -55,10 +55,14 @@ function assertFatalGate(workflow, lane, commands) {
 function assertAuthoritativeGates(workflow) {
   assert.match(workflow, /\n  pull_request:\s*\n  push:/, "required PR checks must not be skipped by path filters");
   for (const [lane, commands] of Object.entries({
-    syntax: ["pnpm check:quality", "pnpm check:tdd"],
-    types: ["pnpm types:migrated", "pnpm types:architecture"],
-    unit: ["pnpm test:architecture", "run: pnpm test\n"],
+    syntax: ["pnpm check:quality"],
+    "test-accompaniment": ["pnpm check:tdd"],
+    types: ["pnpm types:migrated"],
+    "architecture-types": ["pnpm types:architecture"],
+    unit: ["run: pnpm test\n"],
+    "architecture-unit": ["pnpm test:architecture"],
     build: ["pnpm build", "test -s dist/index.html"],
+    "runtime-contracts": ["pnpm test:runtime-contracts"],
     "reference-world-force": ["pnpm test:reference-world-force-simulation"],
     "world-force-performance": ["pnpm benchmark:world-force"],
     "world-dag-performance": ["pnpm benchmark:world-dag -- --check"],
