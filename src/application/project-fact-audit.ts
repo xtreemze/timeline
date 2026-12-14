@@ -7,10 +7,14 @@
  *  - unsourced: an occurrence or relationship cites no source;
  *  - orphan-entity: an entity takes part in no relationship;
  *  - near-duplicate: two entities, places or sources have names that are probably one thing;
- *  - missing-reference: an id points at a record that does not exist.
+ *  - missing-reference: an id points at a record that does not exist;
+ *  - same-day-cluster: cards on one day sharing a place or person, probably one event;
+ *  - nested-event: a dated card lies inside a longer card at its place or with its people, and should be a moment of it;
+ *  - invalid-moment: a moment of a compound event is unnamed, undated, duplicated or outside its parent.
  */
 
 import { type ProjectLike } from "./project-property-graph.ts";
+import { auditEventComposition } from "./event-composition.ts";
 import { describeTemporalExtent } from "./temporal-notation.ts";
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -21,7 +25,10 @@ export type AuditKind =
   | "unsourced"
   | "orphan-entity"
   | "near-duplicate"
-  | "missing-reference";
+  | "missing-reference"
+  | "same-day-cluster"
+  | "nested-event"
+  | "invalid-moment";
 
 /**
  * Shared vocabulary with the in-app precision audit (`src/domain/precision-audit.ts`,
@@ -293,6 +300,7 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
   if (sources.length <= limit) {
     findings.push(...pairwiseDuplicates("source", sources, (source) => [str(source["title"])].filter(Boolean)));
   }
+  findings.push(...auditEventComposition(occurrences));
   return findings;
 }
 
@@ -304,6 +312,9 @@ export function summarizeAudit(findings: readonly AuditFinding[]): Record<AuditK
     "orphan-entity": 0,
     "near-duplicate": 0,
     "missing-reference": 0,
+    "same-day-cluster": 0,
+    "nested-event": 0,
+    "invalid-moment": 0,
   };
   for (const finding of findings) summary[finding.kind] += 1;
   return summary;
