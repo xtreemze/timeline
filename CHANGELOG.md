@@ -1,0 +1,26 @@
+# Changelog
+
+## 0.5.0 (2026-12-14)
+
+Reading and navigating
+- Open projects for reading first: details panel, story strip, editing on request (#1239).
+- Touch-first, legible timeline on phones; back gesture closes surfaces; event taps inspect (#1237, #1241).
+- Map frames every place in the visible time range and opens at country scale (#1238, #1247).
+- Fixes: popover blinking, zoom focus, deep-zoom tick labels, missing cards and bare stems (#1251, #1252, #1255).
+- Moment ticks and thinning of rated events when zoomed out (#1254, #1258).
+- Facts shown first; hypotheses, investigations, findings and outcomes beside the event (#1257).
+
+Stories and charts
+- Story charts: family trees and ownership charts in generation rows, drawn top down (#1249, #1250).
+- Icon rules and duplicate-node flags (#1247).
+
+Files and agents
+- Open canonical .lum.json projects without wiping the workspace (#1236).
+- Open Lūm files from downloads; per-frame reflow removed (#1246).
+- Read-only agent query layer, then tiered overview, event subgraph, batched calls and compact output (#1248, #1259).
+- "Suggest change" turns viewer and editor edits into agent prompts (#1262).
+- Case-file standards, ISO map and nine audit rules (#1260).
+
+Engineering
+- Design system: tokens, Tailwind v4, Storybook, Vite+ and Vitest (#1253).
+- Main repaired: type errors and lint (#1263); showcase encoding fix (#1242).
