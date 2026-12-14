@@ -285,8 +285,8 @@
   position: absolute;
   inset-inline-start: 12px;
   bottom: 12px;
-  z-index: 2;
   max-width: calc(100% - 24px);
+  z-index: 400;
   padding: 2px 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -4822,9 +4822,20 @@ luum-occurrence-deck {
   opacity: 0;
 }
 
-/* A stem with no card is a bare bar: hide the stem with its card. */
-.timeline-retained-scene .timeline-event.is-buffered .timeline-event-connector {
+/* A stem with no card is a bare bar: hide the stem with its card, and fade both in together. */
+.timeline-retained-scene .timeline-event .timeline-event-connector,
+.timeline-retained-scene .timeline-event .timeline-event-connector-turn {
+  transition: opacity 140ms ease-out;
+}
+.timeline-retained-scene .timeline-event.is-buffered .timeline-event-connector,
+.timeline-retained-scene .timeline-event.is-buffered .timeline-event-connector-turn {
   opacity: 0;
+}
+
+/* The card being read stays above every other card and stem. */
+.timeline-retained-scene .timeline-event:is(.is-focused, .is-selected),
+.timeline-retained-scene .timeline-cluster.is-selected {
+  z-index: 300 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
