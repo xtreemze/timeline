@@ -5805,6 +5805,7 @@ const SAMPLE = {
     },
   ],
   extensions: {
+    lumProject: { projectKey: "nine-classic-tales-distributed-fictional-casebook" },
     narrative: {
       mode: "fictional",
       validationProfile: "narrative",

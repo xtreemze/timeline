@@ -55,39 +55,73 @@ test("a project link has no kind or id, and bad links are rejected", () => {
   assert.throws(() => formatResourceLink({ project: "p", kind: "entity", id: "" }), /needs an id/);
 });
 
-test("resolution is explicit about stale links", () => {
-  const project = {
-    title: "Case",
-    entities: [{ id: "ana", name: "Ana" }],
-    items: [{ id: "EV-1", title: "Report filed" }],
-    evidence: [{ id: "S-1", title: "Court record" }],
-  };
+const stable = (key, extra = {}) => ({
+  title: "Case",
+  extensions: { lumProject: { projectKey: key } },
+  entities: [{ id: "ana", name: "Ana" }],
+  items: [{ id: "EV-1", title: "Report filed" }],
+  evidence: [{ id: "S-1", title: "Court record" }],
+  stories: [{ id: "st-1", title: "Escort" }],
+  ...extra,
+});
+
+test("project identity is persisted, never derived from the title", () => {
+  assert.equal(projectKeyOf({ title: "Case" }), null);
+  assert.equal(projectKeyOf({ title: "Case", projectKey: "" }), null);
+  assert.equal(projectKeyOf({ projectKey: "velasco-family-master", title: "x" }), "velasco-family-master");
+  assert.equal(projectKeyOf(stable("kept-key")), "kept-key");
+});
+
+test("same title does not make two projects resolve each other's links", () => {
+  const a = stable("case-a");
+  const b = stable("case-b");
+  const ref = { project: "case-a", kind: "occurrence", id: "EV-1" };
+  assert.equal(resolveResourceLink(ref, projectKeyOf(a), a).status, "found");
+  assert.equal(resolveResourceLink(ref, projectKeyOf(b), b).status, "project-mismatch");
+});
+
+test("renaming a project keeps its links valid", () => {
+  const renamed = stable("case-a", { title: "A completely different title" });
+  const ref = { project: "case-a", kind: "entity", id: "ana" };
+  assert.equal(resolveResourceLink(ref, projectKeyOf(renamed), renamed).status, "found");
+});
+
+test("a project without persisted identity cannot open or mint links", () => {
+  const legacy = { title: "Case", items: [{ id: "EV-1", title: "x" }] };
+  const result = resolveResourceLink(
+    { project: "case", kind: "occurrence", id: "EV-1" },
+    projectKeyOf(legacy),
+    legacy,
+  );
+  assert.equal(result.status, "no-project-identity");
+});
+
+test("resolution is explicit about stale links and every supported kind", () => {
+  const project = stable("case");
   const open = projectKeyOf(project);
-  assert.equal(open, "case");
   assert.deepEqual(
     resolveResourceLink({ project: "case", kind: "occurrence", id: "EV-1" }, open, project),
-    {
-      status: "found",
-      ref: { project: "case", kind: "occurrence", id: "EV-1" },
-      label: "Report filed",
-    },
+    { status: "found", ref: { project: "case", kind: "occurrence", id: "EV-1" }, label: "Report filed" },
   );
-  assert.equal(
-    resolveResourceLink({ project: "case", kind: "source", id: "S-1" }, open, project).status,
-    "found",
-  );
+  for (const [kind, id] of [["source", "S-1"], ["story", "st-1"], ["entity", "ana"]]) {
+    assert.equal(resolveResourceLink({ project: "case", kind, id }, open, project).status, "found", kind);
+  }
   assert.equal(
     resolveResourceLink({ project: "case", kind: "entity", id: "nobody" }, open, project).status,
     "missing-resource",
   );
   const other = resolveResourceLink({ project: "other", kind: "entity", id: "ana" }, open, project);
   assert.deepEqual(other.status === "project-mismatch" && other.openProject, "case");
+});
+
+test("an imported canonical project resolves by canonical collections too", () => {
+  const canonical = {
+    projectKey: "canon",
+    occurrences: [{ id: "O-1", title: "Meeting" }],
+    sources: [{ id: "S-9", title: "Memo" }],
+  };
   assert.equal(
-    projectKeyOf({ projectKey: "velasco-family-master", title: "x" }),
-    "velasco-family-master",
-  );
-  assert.equal(
-    projectKeyOf({ title: "x", extensions: { lumProject: { projectKey: "kept-key" } } }),
-    "kept-key",
+    resolveResourceLink({ project: "canon", kind: "occurrence", id: "O-1" }, "canon", canonical).status,
+    "found",
   );
 });

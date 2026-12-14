@@ -99,7 +99,8 @@ export function parseResourceLink(text: string): ResourceRef | null {
 export type ResourceResolution =
   | { readonly status: "found"; readonly ref: ResourceRef; readonly label: string }
   | { readonly status: "project-mismatch"; readonly ref: ResourceRef; readonly openProject: string }
-  | { readonly status: "missing-resource"; readonly ref: ResourceRef };
+  | { readonly status: "missing-resource"; readonly ref: ResourceRef }
+  | { readonly status: "no-project-identity"; readonly ref: ResourceRef };
 
 const COLLECTION: Readonly<Record<Exclude<ResourceKind, "project">, readonly string[]>> = {
   entity: ["entities"],
@@ -116,9 +117,10 @@ const COLLECTION: Readonly<Record<Exclude<ResourceKind, "project">, readonly str
  */
 export function resolveResourceLink(
   ref: ResourceRef,
-  openProjectKey: string,
+  openProjectKey: string | null,
   project: object,
 ): ResourceResolution {
+  if (openProjectKey === null) return { status: "no-project-identity", ref };
   if (ref.project !== openProjectKey) {
     return { status: "project-mismatch", ref, openProject: openProjectKey };
   }
@@ -137,15 +139,13 @@ export function resolveResourceLink(
   return { status: "missing-resource", ref };
 }
 
-/** The project key used in links: the saved project key (kept on open), else a slug of the title. */
-export function projectKeyOf(source: object): string {
+/**
+ * The persisted project key, or null when the project has none. A key is never derived from the
+ * title: two projects can share a title and a rename must not break links.
+ */
+export function projectKeyOf(source: object): string | null {
   const project = source as Readonly<Record<string, unknown>>;
   const extensions = project["extensions"] as { lumProject?: { projectKey?: unknown } } | undefined;
   const explicit = extensions?.lumProject?.projectKey ?? project["projectKey"];
-  if (typeof explicit === "string" && explicit) return explicit;
-  const slug = String(project["title"] ?? "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  return slug || "project";
+  return typeof explicit === "string" && explicit ? explicit : null;
 }

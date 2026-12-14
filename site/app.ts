@@ -7019,13 +7019,34 @@ els.occurrenceReaderBody.addEventListener("click", (event) => {
   toggle.setAttribute("aria-pressed", String(expanded));
 });
 // Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
-function resourceProjectKey(): string {
+function resourceProjectKey(): string | null {
   return projectKeyOf(state);
 }
 
+const NO_IDENTITY_MESSAGE =
+  "This project has no saved identity yet, so it cannot make or open links. Save it as a Lūm project first.";
+
+/** Explicit migration: a project made before stable identities gets one the first time a link is made. */
+function ensureProjectIdentity(): string {
+  const existing = resourceProjectKey();
+  if (existing !== null) return existing;
+  const key = `project-${crypto.randomUUID()}`;
+  const extensions = { ...(state.extensions ?? {}) } as Record<string, unknown>;
+  extensions["lumProject"] = { ...((extensions["lumProject"] as object | undefined) ?? {}), projectKey: key };
+  state.extensions = extensions;
+  persist();
+  return key;
+}
+
 function copyResourceLink(kind: ResourceKind, id: string): void {
-  const link = formatResourceLink({ project: resourceProjectKey(), kind, id }, "https", window.location.href);
-  void navigator.clipboard?.writeText(link).then(
+  const project = ensureProjectIdentity();
+  const link = formatResourceLink({ project, kind, id }, "https", window.location.href);
+  const clipboard = navigator.clipboard;
+  if (!clipboard) {
+    showStatus(link);
+    return;
+  }
+  void clipboard.writeText(link).then(
     () => showStatus("Link copied"),
     () => showStatus(link),
   );
@@ -7043,7 +7064,11 @@ function openResourceLink(text: string): string | null {
   if (resolution.status === "project-mismatch") {
     return `This link is for the project "${ref.project}". Open that project first (this one is "${resolution.openProject}").`;
   }
+  if (resolution.status === "no-project-identity") return NO_IDENTITY_MESSAGE;
   if (resolution.status === "missing-resource") return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
+  if (ref.kind === "source" || ref.kind === "story") {
+    return `This project has the ${ref.kind} "${resolution.label}", but opening a ${ref.kind} from a link is not supported yet.`;
+  }
   if (ref.kind === "occurrence") {
     applicationSelection.select(selectionForTimelineFocus(ref.id, state.relationships), "app");
     openOccurrenceReader(ref.id);

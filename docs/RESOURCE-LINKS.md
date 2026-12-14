@@ -24,3 +24,9 @@ A resource link names a project, a kind of record and the record's canonical id.
 
 ## Not done yet
 Registering the `web+lum` protocol handler and a saved-lens kind; switching projects automatically on a project mismatch; browser tests for project switching.
+
+## Project identity (review fix)
+
+A link names the project by its **persisted** key (`extensions.lumProject.projectKey` or `projectKey`), never by a slug of its title: same-title projects cannot resolve each other's links and renaming keeps links valid. A project with no persisted key resolves to `no-project-identity`, and the app says so. The first time such a project makes a link, the app mints and saves a key (explicit migration, `project-<uuid>`); links minted before that point do not exist.
+
+Opening: occurrence, entity, place and relationship open. Source and story links resolve (so a stale one is reported) but opening them is explicitly refused with a message until a navigation target exists. Occurrence ids are workspace item ids for legacy items and canonical ids for imported canonical projects; a shared navigation or embed host contract is not built yet.
