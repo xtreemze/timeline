@@ -549,27 +549,34 @@ export class DeckStructureSurface implements GraphSurface {
     this.#clearTimers();
     const input = this.#input(event);
     if (this.#arbiter.press(input) !== "holding") return;
-    let hit: CanonicalSelection | null = null;
-    try {
-      hit = selectionFor(
-        this.#deck.pickObject({
-          ...input.point,
-          radius: WORLD_PICKING_RADIUS_PX,
-          layerIds: [DECK_WORLD_LAYER_IDS.entityIcons],
-        }),
-      );
-    } catch {
-      /* Deck may not have drawn its first frame. */
-    }
-    if (hit?.kind !== "entity") return;
-    const id = hit.id as EntityId;
+    const pickNode = (): EntityId | null => {
+      try {
+        const hit = selectionFor(
+          this.#deck.pickObject({
+            ...input.point,
+            radius: WORLD_PICKING_RADIUS_PX,
+            layerIds: [DECK_WORLD_LAYER_IDS.entityIcons],
+          }),
+        );
+        return hit?.kind === "entity" ? (hit.id as EntityId) : null;
+      } catch {
+        // Deck may still be uploading the marker after its selection style changes.
+        return null;
+      }
+    };
+    const initialId = pickNode();
     this.#holdTimer = setTimeout(() => {
       this.#holdTimer = null;
       if (this.#destroyed || !this.#arbiter.threshold(input.pointerId, Date.now())) return;
       this.#commitTimer = setTimeout(() => {
         this.#commitTimer = null;
+        if (this.#destroyed) return;
+        // A picked node's selected marker may acquire a new atlas entry. A
+        // stationary hold is still eligible if that texture became pickable
+        // during the hold; moving before the threshold still belongs to camera.
+        const id = initialId ?? pickNode();
         if (
-          this.#destroyed ||
+          !id ||
           !this.#position(id) ||
           !this.#arbiter.claim(input.pointerId, Date.now())
         )
