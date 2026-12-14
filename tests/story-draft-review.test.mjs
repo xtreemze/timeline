@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
-  reviewStoryDraft,
+  reviewStoryDraft as reviewUntrustedDraft,
   STORY_DRAFT_GUIDANCE,
 } from "../src/application/story-draft-review.ts";
 import { validateLumChangeProposal } from "../scripts/lib/lum-agent-proposal.mjs";
@@ -38,6 +38,11 @@ const draft = () => ({
     },
   ],
 });
+
+const reviewStoryDraft = (project, input) =>
+  reviewUntrustedDraft(project, input, {
+    verifiedFragments: draft().fragments.map((fragment) => ({ ...fragment, locator: "page 1" })),
+  });
 
 const claim = (review, id) => review.claims.find((c) => c.id === id);
 
@@ -197,4 +202,29 @@ test("guidance states the domain rules for any provider", () => {
   for (const rule of ["nouns", "directed", "do not invent", "exact quote"]) {
     assert.ok(STORY_DRAFT_GUIDANCE.toLowerCase().includes(rule), rule);
   }
+});
+
+
+test("draft-supplied fragments cannot establish support merely by citing a known source ID", () => {
+  const d = draft();
+  const review = reviewUntrustedDraft(project(), d);
+  assert.equal(claim(review, "c1").verdict, "candidate");
+  assert.ok(claim(review, "c1").flags.includes("unverified-fragment"));
+  assert.equal(review.proposal.operations.length, 0);
+});
+
+test("host-provided fragment text and source locator must independently match the draft", () => {
+  const d = draft();
+  const verifiedFragments = d.fragments.map((f) => ({ ...f, locator: "page 1" }));
+  const reviewed = reviewUntrustedDraft(project(), d, { verifiedFragments });
+  assert.equal(claim(reviewed, "c1").verdict, "supported");
+  const rel = reviewed.proposal.operations.find((o) => o.record.id === "rel-c1-2");
+  assert.equal(rel.record.attributes.sourceLocator, "page 1");
+
+  d.fragments[0].text = d.fragments[0].text.replace("warned", "thanked");
+  d.claims[0].quote = d.claims[0].quote.replace("warned", "thanked");
+  d.claims[0].predicate = "thanks";
+  const fabricated = reviewUntrustedDraft(project(), d, { verifiedFragments });
+  assert.equal(claim(fabricated, "c1").verdict, "candidate");
+  assert.ok(!fabricated.proposal.operations.some((o) => o.record.id?.startsWith("rel-c1")));
 });
