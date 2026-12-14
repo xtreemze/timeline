@@ -106,7 +106,7 @@ export function handleMessage(message, runner, instructions) {
       try {
         const value = runner(params?.name, params?.arguments ?? {});
         return reply(id, {
-          content: [{ type: "text", text: JSON.stringify(value, null, 1) }],
+          content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: Array.isArray(value) ? { rows: value } : value,
           isError: false,
         });

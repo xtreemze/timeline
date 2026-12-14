@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("embed entry is a versioned, framework-neutral public custom-element surface", async () => {
   const [entry, declarations, docs, config] = await Promise.all([
@@ -10,7 +10,7 @@ test("embed entry is a versioned, framework-neutral public custom-element surfac
     readFile(new URL("../vite.config.ts", import.meta.url), "utf8"),
   ]);
 
-  assert.match(entry, /LUUM_EMBED_VERSION\s*=\s*"0\.4\.0"/);
+  assert.match(entry, /LUUM_EMBED_VERSION\s*=\s*"0\.5\.0"/);
   assert.match(entry, /customElements\.define\("luum-embed-timeline"/);
   assert.match(entry, /customElements\.define\("luum-embed-graph"/);
   assert.match(config, /embed\/luum-embed\.js/);

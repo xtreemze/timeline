@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/case-reasoning-shim.ts");
 
@@ -729,4 +729,35 @@ test("trajectory-derived observations preserve world, timeline, source, and traj
     findings.some((finding) => finding.severity === "error"),
     false,
   );
+});
+
+test("deferred and abandoned enquiries do not satisfy disconfirmation coverage", () => {
+  const review = reasoning.methodologyReview({
+    hypotheses: [
+      { id: "h1", alternativeGroupId: "group" },
+      { id: "h2", alternativeGroupId: "group" },
+      { id: "h3", alternativeGroupId: "group" },
+    ],
+    linesOfEnquiry: [
+      { id: "active", status: "active", testType: "falsify", hypothesisIds: ["h1"] },
+      {
+        id: "deferred",
+        status: "deferred",
+        testType: "discriminate",
+        hypothesisIds: ["h2"],
+        rationale: "Source access pending.",
+      },
+      {
+        id: "abandoned",
+        status: "not-pursued",
+        testType: "falsify",
+        hypothesisIds: ["h3"],
+        rationale: "Source unavailable.",
+      },
+    ],
+  });
+  assert.deepEqual(review.deferredEnquiryIds, ["abandoned", "deferred"]);
+  assert.deepEqual(review.alternativeGroupsWithoutDisconfirmingTest, ["group"]);
+  assert.deepEqual(review.disconfirmingCoverage[0].coveredHypothesisIds, ["h1"]);
+  assert.deepEqual(review.disconfirmingCoverage[0].missingHypothesisIds, ["h2", "h3"]);
 });

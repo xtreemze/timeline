@@ -28,4 +28,4 @@ jobs:
         with:
           node-version: 24
       - continue-on-error: true
-        run: node --test tests/time-scale.test.mjs
+        run: pnpm exec vp test run --config vitest.config.ts tests/time-scale.test.mjs

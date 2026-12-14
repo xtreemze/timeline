@@ -14,7 +14,9 @@
 /packages/simulation/dist
 /packages/simulation/node_modules
 /dist
+/dist-project-site
 /apps/web/dist
 /packages/audio/node_modules
 /packages/scene/dist
 /packages/ui/node_modules
+dist-storybook/

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 async function readJson(path) {
   return JSON.parse(await readFile(new URL(`../${path}`, import.meta.url), "utf8"));
@@ -37,7 +37,7 @@ test("portable plugin manifest identifies the Lūm MCP package", async () => {
 
   assert.equal(manifest.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
   assert.equal(manifest.name, "lum-continuum");
-  assert.equal(manifest.version, "0.4.0");
+  assert.equal(manifest.version, "0.5.0");
   assert.match(manifest.description, /MCP/i);
   assert.equal(manifest.extensions?.["com.openai"]?.interface?.displayName, "Lūm Continuum");
 });

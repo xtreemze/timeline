@@ -31,9 +31,28 @@ Local stdio, for Claude Code or any MCP client:
 }
 ```
 
-Tools (all `readOnlyHint`): `lum_describe`, `lum_cypher`, `lum_get`, `lum_search`, `lum_timeline`, `lum_facts_for_source`, `lum_audit`, `lum_export_provenance`.
+Tools (all `readOnlyHint`): `lum_describe`, `lum_cypher`, `lum_get`, `lum_search`, `lum_timeline`, `lum_facts_for_source`, `lum_audit`, `lum_overview`, `lum_subgraph`, `lum_batch`, `lum_export_provenance`.
 
-The in-browser WebMCP surface (`timeline.*`) remains the editing and validation interface. The same eight read-only tools are also registered there as `timeline.query_describe`, `timeline.query_cypher`, `timeline.query_get`, `timeline.query_search`, `timeline.query_timeline`, `timeline.query_facts_for_source`, `timeline.query_audit` and `timeline.query_export_provenance`; they read the project open in the page (workspace `items` and `evidence` are mapped onto occurrences and sources without adding anything). Both surfaces share `src/application/project-query-tools.ts`.
+## Spending few tokens
+
+The graph should make an agent cheaper, not dearer. Work from broad to deep and batch:
+
+1. **One request for the first look.** `lum_batch` runs up to 25 calls and returns every result, each with its own `ok` or `error`:
+   `[{"tool":"lum_describe"},{"tool":"lum_overview","args":{"level":1,"top":5}},{"tool":"lum_audit"}]`.
+   `maxChars` (default 60,000) caps the reply; calls that would overflow are skipped with a note, never cut mid-record.
+2. **Overview before detail.** `lum_overview` level 0 is the headline (span, counts, leading events, most connected actors, common actions, weak-date and unsourced counts); level 1 adds each story with its leading events; level 2 adds each year. Rows are arrays named by `columns`. Leading events follow the project's own `attributes.significance`, else the derived weight in `docs/EVENT-COMPOSITION.md`.
+3. **Compact rows.** Pass `compact: true` to `lum_cypher` for arrays instead of objects. The CLI prints compact JSON unless you pass `--pretty`.
+4. **Scope to what matters.** `lum_subgraph` returns only the entities and facts of the event ids you give, the same set the map shows when exactly those events are selected. `lum_timeline` takes a span, entity, story or basis. Return only the columns you need in Cypher.
+5. **Deep dive last.** `lum_get` for one record with its facts and sources; `lum_facts_for_source` to trace a source.
+
+```sh
+pnpm lum-query batch case.lum.json '[{"tool":"lum_overview","args":{"level":1}},{"tool":"lum_cypher","args":{"query":"MATCH (a)-[r]->(b) WHERE r.weakPrecision RETURN r.id, r.edtf","compact":true}}]'
+pnpm lum-query overview case.lum.json --level 2 --top 3
+```
+
+In the browser the same tools are `timeline.query_*`; inside `timeline.query_batch` name the inner tools `lum_*`.
+
+The in-browser WebMCP surface (`timeline.*`) remains the editing and validation interface. The same read-only tools are also registered there under `timeline.query_` (`timeline.query_describe`, `timeline.query_cypher`, `timeline.query_overview`, `timeline.query_batch`, and so on); they read the project open in the page (workspace `items` and `evidence` are mapped onto occurrences and sources without adding anything). Both surfaces share `src/application/project-query-tools.ts`.
 
 ## Graph view
 
@@ -65,7 +84,7 @@ Times are ISO 8601-1 strings truncated to their recorded precision, with EDTF (I
 
 ## Audit
 
-`lum_audit` reports weak precision, date notes, unsourced facts, orphan entities, near-duplicate names (accent, case and honorific folding, edit distance, subset of name tokens) and dangling references. It reports weakness only.
+`lum_audit` reports weak precision, date notes, unsourced facts, orphan entities, near-duplicate names (accent, case and honorific folding, edit distance, subset of name tokens) and dangling references, plus the composition rules (EVENT-COMPOSITION.md) and the case-file standards (CASE-FILE-STANDARDS.md: verbs in names, predicate form, date order, long spans, corroboration, significance coverage, source identification, place specification). It reports weakness only.
 
 It uses the same vocabulary as the in-app precision audit (`src/domain/precision-audit.ts`): precision findings carry `reasons` of `coarse-date`, `range`, `approximate` (any `certainty` other than `exact`) or `unsourced`, and duplicate findings carry `same-name`, `contained-name` or `similar-spelling`. `attributes.distinctFrom` on an entity lists ids a reviewer confirmed are different, and silences that pair. The in-app audit works on workspace items; this one works on the canonical project. Keep the two vocabularies identical.
 

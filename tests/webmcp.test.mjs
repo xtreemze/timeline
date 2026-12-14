@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/memgraph-interchange-shim.ts");
 await import("../site/webmcp-shim.ts");
@@ -152,6 +152,9 @@ test("WebMCP registers current document.modelContext tools with mutation annotat
     "timeline.query_timeline",
     "timeline.query_facts_for_source",
     "timeline.query_audit",
+    "timeline.query_overview",
+    "timeline.query_subgraph",
+    "timeline.query_batch",
     "timeline.query_export_provenance",
   ]);
   const cypher = registered.find((entry) => entry.tool.name === "timeline.query_cypher").tool;
@@ -289,6 +292,46 @@ test("WebMCP query tools read the open project, read-only", async () => {
     query: "MATCH (o:Occurrence) RETURN o.id AS id, o.edtf AS when, o.weakPrecision AS weak",
   });
   assert.deepEqual(rows.rows, [{ id: "event-a", when: "2026-09", weak: true }]);
-  assert.deepEqual((await run("timeline.query_facts_for_source", { sourceId: "src-a" })).map((row) => row.id), ["event-a"]);
-  await assert.rejects(() => run("timeline.query_cypher", { query: "MATCH (n) DETACH DELETE n" }), /read-only/);
+  assert.deepEqual(
+    (await run("timeline.query_facts_for_source", { sourceId: "src-a" })).map((row) => row.id),
+    ["event-a"],
+  );
+  await assert.rejects(
+    () => run("timeline.query_cypher", { query: "MATCH (n) DETACH DELETE n" }),
+    /read-only/,
+  );
+});
+
+test("WebMCP query_batch answers several questions in one call", async () => {
+  const registered = [];
+  const modelContext = {
+    async registerTool(tool) {
+      registered.push(tool);
+    },
+  };
+  const project = projectFixture();
+  const adapter = {
+    getGraphContract: () => ({ version: "v1" }),
+    getProject: () => project,
+    auditGraph: () => ({}),
+    validateProject: () => ({}),
+    applyOperations: () => ({}),
+    replaceProject: () => ({}),
+    exportMemgraph: () => ({}),
+    importMemgraph: () => ({}),
+  };
+  await webmcp.register(adapter, { modelContext });
+  const batch = registered.find((tool) => tool.name === "timeline.query_batch");
+  const results = await batch.execute({
+    calls: [
+      { id: "overview", tool: "lum_overview" },
+      {
+        id: "count",
+        tool: "lum_cypher",
+        args: { query: "MATCH (e:Entity) RETURN count(*) AS n", compact: true },
+      },
+    ],
+  });
+  assert.equal(results.length, 2);
+  assert.deepEqual(results[1].result.rows, [[2]]);
 });

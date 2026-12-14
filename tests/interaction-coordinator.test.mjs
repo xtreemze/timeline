@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createInteractionCoordinator } from "../src/interaction/interaction-coordinator.ts";
 import { createSurfaceInteractionController } from "../src/interaction/surface-controller.ts";
@@ -255,7 +255,8 @@ test("embedded event actions and focused detail use shared semantic roles", () =
 test("retained surfaces use the same renderer-style keyboard camera vocabulary", () => {
   assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowLeft" }, "horizontal"), "pan-negative");
   assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowRight" }, "horizontal"), "pan-positive");
-  assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowUp" }, "horizontal"), null);
+  assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowUp" }, "horizontal"), "zoom-in");
+  assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowDown" }, "horizontal"), "zoom-out");
   assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowUp" }, "vertical"), "pan-negative");
   assert.equal(surfaceNavigationFromKeyboard({ key: "ArrowDown" }, "vertical"), "pan-positive");
   assert.equal(surfaceNavigationFromKeyboard({ key: "+" }, "horizontal"), "zoom-in");

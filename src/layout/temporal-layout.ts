@@ -7,6 +7,8 @@ export interface TemporalLayoutOccurrence {
   readonly id: string;
   readonly start: number;
   readonly end?: number | null;
+  /** 1 (minor) to 5 (defining). The most significant member leads a cluster. */
+  readonly significance?: number;
 }
 
 export interface TemporalLayoutMeasurement {
@@ -73,6 +75,10 @@ export interface TemporalLayoutCluster {
    * when the members are long ranges that start and end far outside it.
    */
   readonly anchorTime: number;
+  /** The most significant member (earliest on a tie); the tile is drawn as this event. */
+  readonly leaderId: string;
+  /** Members by significance, then earlier start, then id. `itemIds` stays alphabetical for stable identity. */
+  readonly rankedItemIds: readonly string[];
 }
 
 export interface TemporalLayoutPlacement {
@@ -721,6 +727,14 @@ function clusterGroups(
   return [...thresholdGroups, ...overflow]
     .map((group) => {
       const itemIds = group.map((occurrence) => occurrence.id).sort();
+      const rankedItemIds = [...group]
+        .sort(
+          (left, right) =>
+            finite(right.significance, 0) - finite(left.significance, 0) ||
+            left.start - right.start ||
+            left.id.localeCompare(right.id),
+        )
+        .map((occurrence) => occurrence.id);
       const start = Math.min(...group.map((occurrence) => occurrence.start));
       const end = Math.max(
         ...group.map((occurrence) =>
@@ -739,6 +753,8 @@ function clusterGroups(
         end,
         position,
         anchorTime: Math.min(viewport.end, Math.max(viewport.start, anchorTime)),
+        leaderId: rankedItemIds[0] as string,
+        rankedItemIds: Object.freeze(rankedItemIds),
       });
     });
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("timeline detail promotion is retired in favor of the composer deck", async () => {
   const [view, presentation] = await Promise.all([

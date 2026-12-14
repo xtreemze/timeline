@@ -13,6 +13,7 @@ import {
   describeGraphVocabulary,
   type ProjectLike,
 } from "./project-property-graph.ts";
+import { buildOverview, buildSubgraph, type OverviewOptions } from "./project-query-overview.ts";
 import { parseTemporalSpan } from "./temporal-notation.ts";
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -26,10 +27,7 @@ function str(value: unknown): string {
 }
 
 function fold(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .toLowerCase();
+  return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 export const QUERY_CONVENTIONS = Object.freeze({
@@ -53,6 +51,8 @@ export interface QueryService {
   timeline(options: TimelineQuery): readonly Record<string, unknown>[];
   factsForSource(sourceId: string): readonly Record<string, unknown>[];
   audit(kinds?: readonly AuditKind[]): Record<string, unknown>;
+  overview(options?: OverviewOptions): Record<string, unknown>;
+  subgraph(occurrenceIds: readonly string[]): Record<string, unknown>;
 }
 
 export interface TimelineQuery {
@@ -90,12 +90,22 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
     }
   }
 
-  const entityName = (id: string): string => str(entities.find((entity) => str(entity["id"]) === id)?.["name"]) || id;
+  const entityName = (id: string): string =>
+    str(entities.find((entity) => str(entity["id"]) === id)?.["name"]) || id;
 
   const service: QueryService = {
     describe() {
       const vocabulary = describeGraphVocabulary(graph);
-      const dates = occurrences.map((occurrence) => str(occurrence["time"] && (occurrence["time"] as Rec)["start"] && ((occurrence["time"] as Rec)["start"] as Rec)["value"])).filter(Boolean).sort();
+      const dates = occurrences
+        .map((occurrence) =>
+          str(
+            occurrence["time"] &&
+              (occurrence["time"] as Rec)["start"] &&
+              ((occurrence["time"] as Rec)["start"] as Rec)["value"],
+          ),
+        )
+        .filter(Boolean)
+        .sort();
       return {
         ...meta,
         counts: {
@@ -107,7 +117,11 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
           stories: stories.length,
         },
         span: { earliest: dates[0] ?? null, latest: dates.at(-1) ?? null },
-        stories: stories.map((story) => ({ id: story["id"], title: story["title"], occurrences: ((story["occurrenceIds"] as unknown[] | undefined) ?? []).length })),
+        stories: stories.map((story) => ({
+          id: story["id"],
+          title: story["title"],
+          occurrences: ((story["occurrenceIds"] as unknown[] | undefined) ?? []).length,
+        })),
         graph: vocabulary,
         conventions: QUERY_CONVENTIONS,
         tools: "cypher (read-only openCypher subset), get, search, timeline, sources, audit",
@@ -130,7 +144,9 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
       const out: Record<string, unknown> = { kind: found.kind, record };
       if (found.kind === "entity") {
         out["facts"] = relationships
-          .filter((relationship) => relationship["subjectId"] === id || relationship["objectId"] === id)
+          .filter(
+            (relationship) => relationship["subjectId"] === id || relationship["objectId"] === id,
+          )
           .map((relationship) => ({
             id: relationship["id"],
             subject: entityName(str(relationship["subjectId"])),
@@ -143,7 +159,9 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
       }
       if (found.kind === "occurrence") {
         out["facts"] = relationships
-          .filter((relationship) => (relationship["itemIds"] as unknown[] | undefined)?.includes(id))
+          .filter((relationship) =>
+            (relationship["itemIds"] as unknown[] | undefined)?.includes(id),
+          )
           .map((relationship) => ({
             id: relationship["id"],
             subject: entityName(str(relationship["subjectId"])),
@@ -151,7 +169,9 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
             object: entityName(str(relationship["objectId"])),
             sourceIds: relationship["sourceIds"],
           }));
-        out["sources"] = ((record["sourceIds"] as string[] | undefined) ?? []).map((sourceId) => byId.get(sourceId)?.record ?? { id: sourceId, missing: true });
+        out["sources"] = ((record["sourceIds"] as string[] | undefined) ?? []).map(
+          (sourceId) => byId.get(sourceId)?.record ?? { id: sourceId, missing: true },
+        );
       }
       return out;
     },
@@ -167,20 +187,36 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
             kind,
             id: record["id"],
             label: record["name"] ?? record["title"],
-            time: kind === "occurrence" ? ((record["time"] as Rec | undefined)?.["start"] as Rec | undefined)?.["value"] : undefined,
+            time:
+              kind === "occurrence"
+                ? ((record["time"] as Rec | undefined)?.["start"] as Rec | undefined)?.["value"]
+                : undefined,
           });
         }
       };
-      for (const entity of entities) consider("entity", entity, [str(entity["name"]), ...((entity["alternateNames"] as string[] | undefined) ?? []), str((entity["attributes"] as Rec | undefined)?.["fullName"])]);
-      for (const occurrence of occurrences) consider("occurrence", occurrence, [str(occurrence["title"]), str((occurrence["attributes"] as Rec | undefined)?.["description"])]);
+      for (const entity of entities)
+        consider("entity", entity, [
+          str(entity["name"]),
+          ...((entity["alternateNames"] as string[] | undefined) ?? []),
+          str((entity["attributes"] as Rec | undefined)?.["fullName"]),
+        ]);
+      for (const occurrence of occurrences)
+        consider("occurrence", occurrence, [
+          str(occurrence["title"]),
+          str((occurrence["attributes"] as Rec | undefined)?.["description"]),
+        ]);
       for (const place of places) consider("place", place, [str(place["name"])]);
-      for (const source of sources) consider("source", source, [str(source["title"]), str(source["id"])]);
+      for (const source of sources)
+        consider("source", source, [str(source["title"]), str(source["id"])]);
       return hits;
     },
 
     timeline(query) {
       const span = query.span ? parseTemporalSpan(query.span) : null;
-      if (query.span && !span) throw new Error(`Cannot read span "${query.span}". Use ISO 8601 like 2010, 2010-05/2011-02 or ../2011.`);
+      if (query.span && !span)
+        throw new Error(
+          `Cannot read span "${query.span}". Use ISO 8601 like 2010, 2010-05/2011-02 or ../2011.`,
+        );
       const limit = Math.min(Math.max(query.limit ?? 100, 1), 1000);
       const story = query.storyId ? stories.find((entry) => entry["id"] === query.storyId) : null;
       if (query.storyId && !story) throw new Error(`No story "${query.storyId}".`);
@@ -188,7 +224,11 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
       const involvedByEntity = query.entityId
         ? new Set(
             relationships
-              .filter((relationship) => relationship["subjectId"] === query.entityId || relationship["objectId"] === query.entityId)
+              .filter(
+                (relationship) =>
+                  relationship["subjectId"] === query.entityId ||
+                  relationship["objectId"] === query.entityId,
+              )
               .flatMap((relationship) => (relationship["itemIds"] as string[]) ?? []),
           )
         : null;
@@ -199,11 +239,14 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
         const id = str(node.props["id"]);
         if (inStory && !inStory.has(id)) continue;
         if (involvedByEntity && !involvedByEntity.has(id)) {
-          const participants = list(occurrences.find((entry) => entry["id"] === id)?.["participantContexts"] as never);
+          const participants = list(
+            occurrences.find((entry) => entry["id"] === id)?.["participantContexts"] as never,
+          );
           if (!participants.some((context) => context["entityId"] === query.entityId)) continue;
         }
         if (query.placeId && node.props["placeId"] !== query.placeId) continue;
-        if (query.basis && !((node.props["basis"] as string[]) ?? []).includes(query.basis)) continue;
+        if (query.basis && !((node.props["basis"] as string[]) ?? []).includes(query.basis))
+          continue;
         if (span) {
           const start = typeof node.props["start"] === "string" ? node.props["start"] : null;
           const end = typeof node.props["end"] === "string" ? node.props["end"] : start;
@@ -235,7 +278,14 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
       const rows: Record<string, unknown>[] = [];
       for (const occurrence of occurrences) {
         if (((occurrence["sourceIds"] as string[]) ?? []).includes(sourceId)) {
-          rows.push({ kind: "occurrence", id: occurrence["id"], title: occurrence["title"], time: ((occurrence["time"] as Rec | undefined)?.["start"] as Rec | undefined)?.["value"] });
+          rows.push({
+            kind: "occurrence",
+            id: occurrence["id"],
+            title: occurrence["title"],
+            time: ((occurrence["time"] as Rec | undefined)?.["start"] as Rec | undefined)?.[
+              "value"
+            ],
+          });
         }
       }
       for (const relationship of relationships) {
@@ -250,9 +300,23 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
       return rows;
     },
 
+    overview(options) {
+      return buildOverview(project, options);
+    },
+
+    subgraph(occurrenceIds) {
+      return buildSubgraph(project, occurrenceIds);
+    },
+
     audit(kinds) {
-      const findings = auditProjectFacts(project).filter((finding) => !kinds || kinds.includes(finding.kind));
-      return { summary: summarizeAudit(findings), findings: findings.slice(0, 500), truncated: findings.length > 500 };
+      const findings = auditProjectFacts(project).filter(
+        (finding) => !kinds || kinds.includes(finding.kind),
+      );
+      return {
+        summary: summarizeAudit(findings),
+        findings: findings.slice(0, 500),
+        truncated: findings.length > 500,
+      };
     },
   };
   return service;

@@ -185,6 +185,8 @@ export function surfaceNavigationFromKeyboard(
   if (axis === "horizontal") {
     if (event.key === "ArrowLeft") return "pan-negative";
     if (event.key === "ArrowRight") return "pan-positive";
+    if (event.key === "ArrowUp") return "zoom-in";
+    if (event.key === "ArrowDown") return "zoom-out";
     return null;
   }
 
