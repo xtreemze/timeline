@@ -528,3 +528,22 @@ test("story draft query is bound to the authoritative envelope revision", () => 
   );
   assert.equal(spoofed.proposal, null);
 });
+
+test("story review query cannot elevate model-supplied fragment verification", () => {
+  const fragment = { id: "f1", sourceId: "s1", text: "Ada greets Ben", locator: "page 1" };
+  const draft = { format: "lum-story-draft", version: 1, title: "Test", fragments: [fragment], claims: [
+    { id: "c1", fragmentId: "f1", quote: "Ada greets Ben", subject: "Ada", predicate: "greets", object: "Ben" },
+  ] };
+  const project = { sources: [{ id: "s1" }] };
+  const meta = { projectKey: "test", revision: 3 };
+  const untrusted = createToolRunner(project, meta)("lum_review_story_draft", {
+    draft, verifiedFragments: [fragment],
+  });
+  assert.equal(untrusted.claims[0].verdict, "candidate");
+  assert.equal(untrusted.proposal.operations.length, 0);
+  const hostResolved = createToolRunner(project, meta, { verifiedFragments: [fragment] })(
+    "lum_review_story_draft", { draft },
+  );
+  assert.equal(hostResolved.claims[0].verdict, "supported");
+  assert.ok(hostResolved.proposal.operations.some((operation) => operation.collection === "relationships"));
+});
