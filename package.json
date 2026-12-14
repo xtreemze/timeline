@@ -134,7 +134,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@memgraph/orb": "1.1.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.63.0",
     "@storybook/addon-a11y": "^11.0.5",
     "@storybook/addon-docs": "^11.0.5",
     "@storybook/addon-themes": "^11.0.5",
