@@ -16,7 +16,7 @@ Claim order is story order. The guidance for any provider (OpenAI-compatible, Ol
 
 Three things stay distinct (see EVIDENCE-REVIEW-GATES.md): structural validity (the real `lum agent validate-proposal` runs on the proposal in tests, at a nonzero revision), literal text matching (this review), and factual acceptance (a person; never granted here).
 
-Verdicts: `supported` means only a literal quote match against a fragment of a source that exists in the project. It is not factual acceptance. `candidate` means grounded in the draft alone (no source, or a source the project does not hold); candidates are never promoted into operations and appear in `unresolvedFacts`. `unsupported` and `invalid` are excluded too.
+Verdicts: `supported` means only a literal quote match against an independently host-resolved fragment with a source ID and locator. It is not factual acceptance. `candidate` means grounded in the draft alone (no source, unknown source, or no independently matched fragment); candidates are never promoted into operations and appear in `unresolvedFacts`. `unsupported` and `invalid` are excluded too.
 
 | Flag | Meaning |
 | --- | --- |
@@ -26,13 +26,15 @@ Verdicts: `supported` means only a literal quote match against a fragment of a s
 | `place-not-in-fragment`, `ambiguous-place` | place must be in the quote |
 | `ambiguous-subject`, `ambiguous-object` | more than one existing record matches the name; all are listed as `candidates`, none is chosen |
 | `self-edge`, `verb-in-name` | domain rules, including two names resolving to one record |
-| `no-source`, `unknown-source` | claim stays a `candidate` |
+| `no-source`, `unknown-source`, `unverified-fragment` | claim stays a `candidate` |
 | `undated` | kept, listed in `unresolvedFacts` |
 | `contradicted` | both claims kept; the pair is recorded in `unresolvedFacts` |
 
 Duplicate fragment or claim ids, a missing `projectKey` or revision, and malformed drafts fail closed with located errors and no proposal. Relationship ids never collide with existing ones. Promoted relationships carry `confidence: null` and `attributes.basis: "draft-quote-unverified"`. New entities use type `entity`. Places are never created (no coordinates are invented): an existing place is linked, otherwise the name is kept in attributes and listed as unresolved.
 
-Limitation: fragment text comes from the draft. The review cannot yet prove a fragment is the stored text of the source (no immutable locator or hash in project sources). Until sources carry one, a person must check the quote against the source.
+A model-supplied fragment or locator is never its own verification. The host can independently retrieve source text and pass `StoryDraftSourceContext.verifiedFragments` records (`id`, `sourceId`, `locator`, `text`) through the third argument of `reviewStoryDraft` or `createToolRunner`; this context is not a query-tool argument and is not included in query metadata. Exactly one host record must match the fragment ID, source ID and text, with a nonempty locator. The operation retains that locator in `attributes.sourceLocator`. The host must bind retrieval to the canonical evidence and its lineage; the match itself establishes neither authenticity nor assertion truth.
+
+The existing CLI and WebMCP adapters do not yet independently resolve source fragments, so they return candidates rather than source-supported create operations until that adapter is implemented. WebMCP also needs canonical project key/revision rather than a title-only compatibility view. Missing revision fails closed; the CLI/MCP file loader passes the envelope revision.
 
 ## Not done
 
