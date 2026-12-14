@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("reusable composer stays domain-neutral and exposes interaction contracts", async () => {
   const source = await readFile(

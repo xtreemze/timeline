@@ -1,0 +1,209 @@
+import { css, html, LitElement, nothing } from "lit";
+
+export interface EditRequestDraft {
+  readonly intent: string;
+  readonly note: string;
+  readonly suggestions: readonly string[];
+  readonly files: readonly File[];
+}
+
+/**
+ * Domain-neutral change-request sheet. Collects what an editor wants changed (kind of change,
+ * a note, optional suggestions, evidence files) and emits `request-build`. The host turns
+ * that into text and hands it back through `result`; the sheet only shows, copies and
+ * downloads it. It knows nothing about the graph, so the same sheet can serve other apps.
+ */
+export class ReusableEditRequestSheetElement extends LitElement {
+  static override properties = {
+    open: { type: Boolean, reflect: true },
+    heading: { type: String },
+    targets: { attribute: false },
+    intents: { attribute: false },
+    result: { type: String },
+    bundleJson: { type: String, attribute: "bundle-json" },
+    bundleName: { type: String, attribute: "bundle-name" },
+    errors: { attribute: false },
+    warnings: { attribute: false },
+    files: { state: true },
+    copied: { state: true },
+  };
+
+  declare open: boolean;
+  declare heading: string;
+  declare targets: readonly string[];
+  declare intents: readonly string[];
+  declare result: string;
+  declare bundleJson: string;
+  declare bundleName: string;
+  declare errors: readonly string[];
+  declare warnings: readonly string[];
+  declare files: readonly File[];
+  declare copied: boolean;
+
+  constructor() {
+    super();
+    this.open = false;
+    this.heading = "Suggest a change";
+    this.targets = [];
+    this.intents = ["correct", "add", "remove", "merge", "annotate", "question"];
+    this.result = "";
+    this.bundleJson = "";
+    this.bundleName = "change-request.json";
+    this.errors = [];
+    this.warnings = [];
+    this.files = [];
+    this.copied = false;
+  }
+
+  static override styles = css`
+    :host { display:none; position:fixed; inset:0; z-index:2300; font:inherit; color:var(--ink,CanvasText) }
+    :host([open]) { display:grid; align-items:end; justify-items:center }
+    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--ink,#000) 45%,transparent) }
+    .sheet {
+      position:relative; box-sizing:border-box; inline-size:min(100%,38rem); max-block-size:92dvh; overflow:auto;
+      display:grid; gap:.7rem; padding:1rem; border-radius:1rem 1rem 0 0;
+      background:var(--panel,Canvas); color:var(--ink,CanvasText); border:1px solid var(--line,GrayText);
+      box-shadow:var(--shadow,0 8px 30px #0004); overscroll-behavior:contain;
+    }
+    @media (min-width:700px) { :host([open]) { align-items:center } .sheet { border-radius:1rem } }
+    header { display:flex; align-items:center; justify-content:space-between; gap:.5rem }
+    h2 { margin:0; font-size:1.05rem }
+    .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none }
+    .chips li { padding:.2rem .55rem; border:1px solid var(--line,GrayText); border-radius:99rem; font-size:.8rem; color:var(--muted,GrayText) }
+    label { display:grid; gap:.25rem; font-size:.85rem; color:var(--muted,GrayText) }
+    select, textarea, input[type=file] {
+      font:inherit; color:var(--ink,CanvasText); background:var(--paper,Canvas);
+      border:1px solid var(--line-strong,var(--line,GrayText)); border-radius:.5rem; padding:.55rem; box-sizing:border-box; inline-size:100%;
+    }
+    textarea { min-block-size:5.5rem; resize:vertical }
+    button {
+      min-block-size:44px; min-inline-size:44px; padding:0 .9rem; font:inherit; cursor:pointer;
+      color:var(--ink,CanvasText); background:var(--paper,Canvas); border:1px solid var(--line-strong,var(--line,GrayText)); border-radius:.5rem;
+    }
+    button.primary { background:var(--accent,Highlight); color:var(--paper,Canvas); border-color:transparent }
+    button:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid var(--focus,Highlight); outline-offset:2px }
+    .row { display:flex; flex-wrap:wrap; gap:.5rem }
+    .files { margin:0; padding:0; list-style:none; display:grid; gap:.3rem }
+    .files li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:.85rem }
+    .error { color:var(--danger,#b00020); margin:0; font-size:.85rem }
+    .warn { color:var(--muted,GrayText); margin:0; font-size:.85rem }
+    output { display:block; white-space:pre-wrap; word-break:break-word; font:.78rem/1.4 ui-monospace,monospace; max-block-size:14rem; overflow:auto;
+      padding:.6rem; border:1px solid var(--line,GrayText); border-radius:.5rem; background:var(--paper-2,var(--paper,Canvas)) }
+  `;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.addEventListener("keydown", this.onKey);
+  }
+
+  override disconnectedCallback(): void {
+    this.removeEventListener("keydown", this.onKey);
+    super.disconnectedCallback();
+  }
+
+  override updated(changed: Map<string, unknown>): void {
+    if (changed.has("open") && this.open) {
+      this.renderRoot.querySelector<HTMLTextAreaElement>("textarea[name=note]")?.focus();
+    }
+  }
+
+  private readonly onKey = (event: KeyboardEvent): void => {
+    if (event.key === "Escape") this.close();
+  };
+
+  close(): void {
+    this.open = false;
+    this.dispatchEvent(new CustomEvent("sheet-close", { bubbles: true, composed: true }));
+  }
+
+  private field<T extends HTMLElement>(name: string): T | null {
+    return this.renderRoot.querySelector<T>(`[name=${name}]`);
+  }
+
+  private build(): void {
+    const suggestions = (this.field<HTMLTextAreaElement>("suggestions")?.value ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const detail: EditRequestDraft = {
+      intent: this.field<HTMLSelectElement>("intent")?.value ?? "correct",
+      note: this.field<HTMLTextAreaElement>("note")?.value ?? "",
+      suggestions,
+      files: this.files,
+    };
+    this.copied = false;
+    this.dispatchEvent(new CustomEvent("request-build", { detail, bubbles: true, composed: true }));
+  }
+
+  private async copy(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(this.result);
+      this.copied = true;
+    } catch {
+      this.renderRoot.querySelector<HTMLElement>("output")?.focus();
+    }
+  }
+
+  private download(): void {
+    this.dispatchEvent(
+      new CustomEvent("bundle-download", {
+        detail: { name: this.bundleName, json: this.bundleJson },
+        bubbles: true,
+        composed: true,
+      }),
+    );
+  }
+
+  override render() {
+    return html`
+      <div class="scrim" @click=${() => this.close()}></div>
+      <section class="sheet" role="dialog" aria-modal="true" aria-label=${this.heading}>
+        <header>
+          <h2>${this.heading}</h2>
+          <button type="button" aria-label="Close" @click=${() => this.close()}>✕</button>
+        </header>
+        ${
+          this.targets.length
+            ? html`<ul class="chips" aria-label="About">${this.targets.map((target) => html`<li>${target}</li>`)}</ul>`
+            : nothing
+        }
+        <label>Kind of change
+          <select name="intent">${this.intents.map((intent) => html`<option value=${intent}>${intent}</option>`)}</select>
+        </label>
+        <label>What should change, and why
+          <textarea name="note" rows="4"></textarea>
+        </label>
+        <label>Specific suggestions, one per line (optional)
+          <textarea name="suggestions" rows="2"></textarea>
+        </label>
+        <label>Evidence (optional). Refer to it in the text as [E1], [E2]
+          <input type="file" multiple @change=${(event: Event) => {
+            this.files = Array.from((event.target as HTMLInputElement).files ?? []);
+          }} />
+        </label>
+        ${
+          this.files.length
+            ? html`<ul class="files">${this.files.map(
+                (file, index) => html`<li><span>E${index + 1} ${file.name}</span>
+              <button type="button" aria-label=${`Remove ${file.name}`} @click=${() => {
+                this.files = this.files.filter((_, at) => at !== index);
+              }}>✕</button></li>`,
+              )}</ul>`
+            : nothing
+        }
+        ${this.errors.map((message) => html`<p class="error" role="alert">${message}</p>`)}
+        ${this.warnings.map((message) => html`<p class="warn">${message}</p>`)}
+        <div class="row"><button type="button" class="primary" @click=${() => this.build()}>Prepare prompt</button></div>
+        ${
+          this.result
+            ? html`<output tabindex="0" aria-label="Prompt for the agent">${this.result}</output>
+              <div class="row">
+                <button type="button" class="primary" @click=${() => void this.copy()}>${this.copied ? "Copied" : "Copy prompt"}</button>
+                <button type="button" @click=${() => this.download()}>Download with evidence</button>
+              </div>`
+            : nothing
+        }
+      </section>
+    `;
+  }
+}

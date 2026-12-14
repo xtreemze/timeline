@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("focused map opens at world scale and slowly flies to country context", async () => {
   const [mapSource, appSource] = await Promise.all([

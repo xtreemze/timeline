@@ -84,6 +84,12 @@ interface GraphAudit {
   duplicateFactGroups: string[][];
   mirroredFactPairs: string[][];
   reciprocalActionPairs: Array<{ entityIds: [string, string]; relationshipIds: string[] }>;
+  nearDuplicateEntityGroups: NearDuplicateEntityGroup[];
+}
+
+interface NearDuplicateEntityGroup {
+  entityIds: string[];
+  reason: "same-name" | "contained-name" | "similar-spelling";
 }
 
 interface RelationChangeRecord {
@@ -175,6 +181,11 @@ interface TemporalAdapter {
 interface NeighborhoodOptions {
   depth?: number;
   limit?: number;
+  /**
+   * Optional memo shared by calls over the same, unchanged input (for example one render pass).
+   * Create a fresh Map per input snapshot; never reuse it after the model changes.
+   */
+  cache?: Map<string, unknown>;
 }
 
 interface TemporalRelationOccurrence {
@@ -563,6 +574,181 @@ function findMirroredRelationship(candidate: any, relationships: any[], excludeI
   );
 }
 
+function nameTokens(value: unknown): string[] {
+  return String(value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+}
+
+function withinOneEdit(left: string, right: string): boolean {
+  if (left === right) return true;
+  if (Math.abs(left.length - right.length) > 1) return false;
+  let i = 0;
+  let j = 0;
+  let edits = 0;
+  while (i < left.length && j < right.length) {
+    if (left[i] === right[j]) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    if (left.length > right.length) i += 1;
+    else if (left.length < right.length) j += 1;
+    else {
+      i += 1;
+      j += 1;
+    }
+  }
+  return edits + (left.length - i) + (right.length - j) <= 1;
+}
+
+/** Same words except one word spelled one letter differently; short labels such as "A" and "B" are distinct. */
+function similarSpelling(x: string[], y: string[]): boolean {
+  if (x.length !== y.length) return false;
+  const differing = x.map((token, index) => [token, y[index] as string]).filter(([a, b]) => a !== b);
+  if (differing.length !== 1) return false;
+  const [a = "", b = ""] = differing[0] ?? [];
+  if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
+  return a.length >= 4 && b.length >= 4 && withinOneEdit(a, b);
+}
+
+/**
+ * One entity is one node. Names (display name and alternate names; never the
+ * entity's own full name) that normalise to the same words, nest inside each
+ * other, or differ by one letter mark two nodes of the same type that are
+ * probably one entity drawn twice. `attributes.distinctFrom` lists node ids a
+ * reviewer has confirmed are different.
+ */
+function findNearDuplicateEntities(entities: any[]): NearDuplicateEntityGroup[] {
+  const nodes = (Array.isArray(entities) ? entities : [])
+    .map((entity) => ({
+      id: text(entity?.id, 120),
+      type: text(entity?.type, 40),
+      names: [entity?.name, ...(Array.isArray(entity?.alternateNames) ? entity.alternateNames : [])]
+        .map((name) => nameTokens(name))
+        .filter((tokens) => tokens.length > 0),
+      distinct: new Set<string>(
+        Array.isArray(entity?.attributes?.distinctFrom)
+          ? entity.attributes.distinctFrom.map((id: unknown) => text(id, 120))
+          : [],
+      ),
+    }))
+    .filter((node) => node.id && node.names.length > 0);
+  const parent = new Map<string, string>(nodes.map((node) => [node.id, node.id]));
+  const find = (id: string): string => {
+    let root = id;
+    while (parent.get(root) !== root) root = parent.get(root) as string;
+    return root;
+  };
+  const reasons = new Map<string, NearDuplicateEntityGroup["reason"]>();
+  const rank = { "same-name": 3, "contained-name": 2, "similar-spelling": 1 } as const;
+
+  // Block candidate pairs instead of comparing every pair: same words, a
+  // shared rarest word (containment) or the same words minus one position
+  // (one differing word) are the only ways two names can match.
+  const candidates = new Set<number>();
+  const total = nodes.length;
+  const addCandidates = (members: readonly number[] | undefined, self: number) => {
+    if (!members) return;
+    for (const other of members) {
+      if (other === self) continue;
+      candidates.add(Math.min(self, other) * total + Math.max(self, other));
+    }
+  };
+  const byFullName = new Map<string, number[]>();
+  const byToken = new Map<string, number[]>();
+  const byBlank = new Map<string, number[]>();
+  const push = (map: Map<string, number[]>, key: string, index: number) => {
+    const bucket = map.get(key);
+    if (bucket) bucket.push(index);
+    else map.set(key, [index]);
+  };
+  nodes.forEach((node, index) => {
+    for (const tokens of node.names) {
+      push(byFullName, `${node.type}|${tokens.join(" ")}`, index);
+      for (const token of new Set(tokens)) push(byToken, `${node.type}|${token}`, index);
+      for (let hole = 0; hole < tokens.length; hole += 1) {
+        if ((tokens[hole] as string).length < 4 || /^\d+$/.test(tokens[hole] as string)) continue;
+        const rest = tokens.filter((_, position) => position !== hole).join(" ");
+        push(byBlank, `${node.type}|${tokens.length}|${hole}|${rest}`, index);
+      }
+    }
+  });
+  nodes.forEach((node, index) => {
+    for (const tokens of node.names) {
+      addCandidates(byFullName.get(`${node.type}|${tokens.join(" ")}`), index);
+      for (let hole = 0; hole < tokens.length; hole += 1) {
+        if ((tokens[hole] as string).length < 4 || /^\d+$/.test(tokens[hole] as string)) continue;
+        const rest = tokens.filter((_, position) => position !== hole).join(" ");
+        addCandidates(byBlank.get(`${node.type}|${tokens.length}|${hole}|${rest}`), index);
+      }
+      if (tokens.length >= 2) {
+        let rarest: number[] | undefined;
+        for (const token of new Set(tokens)) {
+          const members = byToken.get(`${node.type}|${token}`);
+          if (!rarest || (members && members.length < rarest.length)) rarest = members;
+        }
+        addCandidates(rarest, index);
+      }
+    }
+  });
+  for (const pair of [...candidates].sort((x, y) => x - y)) {
+    {
+      const a = Math.floor(pair / total);
+      const b = pair % total;
+      const left = nodes[a]!;
+      const right = nodes[b]!;
+      if (left.type !== right.type) continue;
+      if (left.distinct.has(right.id) || right.distinct.has(left.id)) continue;
+      let reason: NearDuplicateEntityGroup["reason"] | null = null;
+      for (const x of left.names) {
+        for (const y of right.names) {
+          const xs = x.join(" ");
+          const ys = y.join(" ");
+          let found: NearDuplicateEntityGroup["reason"] | null = null;
+          if (xs === ys) found = "same-name";
+          else if (
+            Math.min(x.length, y.length) >= 2 &&
+            (x.every((token) => y.includes(token)) || y.every((token) => x.includes(token)))
+          )
+            found = "contained-name";
+          else if (similarSpelling(x, y)) found = "similar-spelling";
+          if (found && (!reason || rank[found] > rank[reason])) reason = found;
+        }
+      }
+      if (!reason) continue;
+      parent.set(find(left.id), find(right.id));
+      const key = [left.id, right.id].sort().join(" ");
+      reasons.set(key, reason);
+    }
+  }
+  const groups = new Map<string, string[]>();
+  for (const node of nodes) {
+    const root = find(node.id);
+    const members = groups.get(root);
+    if (members) members.push(node.id);
+    else groups.set(root, [node.id]);
+  }
+  return [...groups.values()]
+    .filter((members) => members.length > 1)
+    .map((members) => {
+      let best: NearDuplicateEntityGroup["reason"] = "similar-spelling";
+      for (const [key, reason] of reasons) {
+        const [first = "", second = ""] = key.split(" ");
+        if (members.includes(first) && members.includes(second) && rank[reason] > rank[best])
+          best = reason;
+      }
+      return { entityIds: members, reason: best };
+    });
+}
+
 function auditGraphStructure(input: any): GraphAudit {
   const entities = Array.isArray(input?.entities) ? input.entities : [];
   const relationships = Array.isArray(input?.relationships) ? input.relationships : [];
@@ -647,6 +833,7 @@ function auditGraphStructure(input: any): GraphAudit {
     duplicateFactGroups: [...factGroups.values()].filter((ids) => ids.length > 1),
     mirroredFactPairs,
     reciprocalActionPairs,
+    nearDuplicateEntityGroups: findNearDuplicateEntities(entities),
   };
 }
 
@@ -1141,6 +1328,11 @@ export function validateGraphInput(
       `Edges ${first} and ${second} mirror the same action in opposite directions. Add reverse edges only for genuinely distinct reverse actions.`,
     );
   }
+  for (const group of audit.nearDuplicateEntityGroups) {
+    errors.push(
+      `Nodes ${group.entityIds.join(", ")} look like one entity (${group.reason}). Keep one node, or list the others in attributes.distinctFrom once reviewed.`,
+    );
+  }
   for (const id of audit.orphanEntityIds) {
     errors.push(
       `Node ${id}: canonical entity is orphaned and must participate in at least one meaningful action edge.`,
@@ -1175,11 +1367,40 @@ export function graphForWindow(
   viewport: any,
   temporal: any = globalThis.TimelineTemporal,
 ): OrbGraph {
+  const shared = windowGraph(input, viewport, temporal);
+  return { ...shared, edges: shared.edges.map(detachEdgeProperties) };
+}
+
+function detachEdgeProperties<T extends { properties?: any }>(edge: T): T {
+  const properties = edge.properties;
+  if (!properties) return edge;
+  return {
+    ...edge,
+    properties: {
+      ...properties,
+      attributes: cloneJson(properties.attributes),
+      lastChange: properties.lastChange ? cloneJson(properties.lastChange) : null,
+      changes: cloneJson(properties.changes),
+    },
+  };
+}
+
+/** Window graph whose edge attribute/change objects still alias the model; callers must detach before returning them. */
+function windowGraph(
+  input: any,
+  viewport: any,
+  temporal: any = globalThis.TimelineTemporal,
+  cache?: Map<string, unknown>,
+): OrbGraph {
   const entities: EntityNode[] = Array.isArray(input?.entities) ? input.entities : [];
   const relationships: Relationship[] = Array.isArray(input?.relationships)
     ? input.relationships
     : [];
-  const graphData = toOrbGraph({ entities, relationships });
+  let graphData = cache?.get("orb") as OrbGraph | undefined;
+  if (!graphData) {
+    graphData = toOrbGraph({ entities, relationships });
+    cache?.set("orb", graphData);
+  }
   const states = new Map<string, RelationshipState>();
   const relationshipById = new Map<string, Relationship>(
     relationships.map((relationship): [string, Relationship] => [
@@ -1233,9 +1454,9 @@ export function graphForWindow(
         properties: {
           ...edge.properties,
           role: state.role,
-          attributes: cloneJson(state.attributes),
-          lastChange: state.lastChange ? cloneJson(state.lastChange) : null,
-          changes: cloneJson(state.changes),
+          attributes: state.attributes,
+          lastChange: state.lastChange,
+          changes: state.changes,
         },
       };
     })
@@ -1264,7 +1485,7 @@ export function neighborhoodGraph(
 ): OrbGraph {
   const depth = Math.max(0, Math.trunc(options.depth ?? 1));
   const limit = Math.max(1, Math.trunc(options.limit ?? 36));
-  const data = graphForWindow(input, viewport);
+  const data = windowGraph(input, viewport, undefined, options.cache);
   const nodeById = new Map(data.nodes.map((node) => [String(node.id), node]));
   const root = String(rootId || "");
   if (!root) return { nodes: [], edges: [] };
@@ -1327,10 +1548,11 @@ export function neighborhoodGraph(
   return {
     nodes: [...selected]
       .map((id) => nodeById.get(id))
-      .filter((node): node is OrbGraphNode => Boolean(node)),
-    edges: relevantEdges.filter(
-      (edge) => selected.has(String(edge.start)) && selected.has(String(edge.end)),
-    ),
+      .filter((node): node is OrbGraphNode => Boolean(node))
+      .map((node) => (options.cache ? cloneJson(node) : node)),
+    edges: relevantEdges
+      .filter((edge) => selected.has(String(edge.start)) && selected.has(String(edge.end)))
+      .map(detachEdgeProperties),
   };
 }
 
@@ -1510,6 +1732,7 @@ export const TimelineGraph = Object.freeze({
   GRAPH_MODEL_RULES,
   getGraphContract,
   auditGraphStructure,
+  findNearDuplicateEntities,
   findDuplicateRelationship,
   findMirroredRelationship,
   relationshipFactKey,

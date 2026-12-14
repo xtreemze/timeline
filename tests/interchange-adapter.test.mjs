@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/interchange-adapter-shim.ts");
 
@@ -438,4 +438,185 @@ test("legacy canonical bridge rejects timeline items omitted from every story in
       }),
     /not owned by any story/i,
   );
+});
+
+function canonicalEnvelopeFixture() {
+  return {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+    format: "lum-project",
+    interchangeVersion: 1,
+    schemaVersion: 3,
+    projectKey: "fixture-case",
+    revision: 4,
+    savedAt: "2026-12-12T10:00:00.000Z",
+    project: {
+      schemaVersion: 3,
+      entities: [
+        { id: "ent-a", type: "person", name: "Ana", alternateNames: [], sourceIds: [], attributes: {} },
+        { id: "ent-b", type: "organization", name: "Agency", alternateNames: [], sourceIds: [], attributes: {} },
+      ],
+      relationships: [
+        {
+          id: "rel-notice",
+          subjectId: "ent-b",
+          predicate: "notified",
+          objectId: "ent-a",
+          time: { type: "instant", start: { value: "2026-03-02", precision: "day" }, end: null },
+          itemIds: [],
+          sourceIds: ["src-letter"],
+          confidence: null,
+          attributes: { description: "Agency sent a notice.", categoryId: "notice" },
+        },
+      ],
+      occurrences: [
+        {
+          id: "occ-meeting",
+          title: "Meeting held",
+          time: {
+            type: "interval",
+            start: { value: "2026-03-01", precision: "day" },
+            end: { value: "2026-03-03", precision: "day" },
+          },
+          participantContexts: [{ entityId: "ent-a" }, { entityId: "ent-b" }],
+          relationshipIds: [],
+          sourceIds: ["src-letter"],
+          confidence: 0.5,
+          attributes: { description: "Two-day meeting.", categoryId: "notice" },
+        },
+      ],
+      places: [],
+      sources: [
+        { id: "src-letter", title: "Letter", kind: "official-record", sourceName: "Agency", attributes: {} },
+      ],
+      categories: [{ id: "notice", name: "Notices", color: "#2563EB", attributes: {} }],
+      stories: [
+        {
+          id: "story-case",
+          title: "Fixture case",
+          description: "Synthetic fixture.",
+          occurrenceIds: ["occ-meeting", "rel-notice"],
+          placeIds: [],
+          attributes: {},
+        },
+      ],
+    },
+  };
+}
+
+test("recognizes canonical Lūm project envelopes so Open project does not treat them as legacy timelines", () => {
+  assert.equal(adapter.isLumProjectInterchange(canonicalEnvelopeFixture()), true);
+  assert.equal(adapter.isLumProjectInterchange({ items: [], stories: [] }), false);
+  assert.equal(adapter.isLumProjectInterchange(null), false);
+});
+
+test("opens a canonical Lūm project envelope as a workspace timeline without losing records", () => {
+  const { timeline, warnings } = adapter.lumInterchangeToTimeline(canonicalEnvelopeFixture());
+  assert.deepEqual(warnings, []);
+  assert.equal(timeline.title, "Fixture case");
+  assert.deepEqual(
+    timeline.items.map((item) => item.id),
+    ["occ-meeting", "rel-notice-occurrence"],
+  );
+  const meeting = timeline.items[0];
+  assert.equal(meeting.kind, "range");
+  assert.equal(meeting.start, "2026-03-01");
+  assert.equal(meeting.end, "2026-03-03");
+  assert.equal(meeting.description, "Two-day meeting.");
+  assert.equal(meeting.categoryId, "notice");
+  assert.deepEqual(meeting.evidenceIds, ["src-letter"]);
+  assert.equal(meeting.confidence, 0.5);
+
+  const notice = timeline.items[1];
+  assert.equal(notice.kind, "event");
+  assert.equal(notice.title, "Agency notified Ana");
+  assert.equal(notice.start, "2026-03-02");
+
+  const relationship = timeline.relationships.find((record) => record.id === "rel-notice");
+  assert.deepEqual(relationship.itemIds, ["rel-notice-occurrence"]);
+  assert.deepEqual(
+    timeline.evidence.map((record) => [record.id, record.type, record.title]),
+    [["src-letter", "official-record", "Letter"]],
+  );
+  assert.deepEqual(timeline.stories[0].itemIds, ["occ-meeting", "rel-notice-occurrence"]);
+  assert.deepEqual(
+    timeline.entities.map((entity) => entity.id),
+    ["ent-a", "ent-b"],
+  );
+  assert.equal(timeline.categories[0].id, "notice");
+});
+
+test("rejects an invalid canonical Lūm envelope instead of producing an empty timeline", () => {
+  const broken = canonicalEnvelopeFixture();
+  broken.project.relationships[0].objectId = "ent-missing";
+  assert.throws(() => adapter.lumInterchangeToTimeline(broken), /ent-missing|invalid|unknown/i);
+});
+
+test("opening a canonical envelope keeps participant-only entities out of the relationship graph with a warning", () => {
+  const fixture = canonicalEnvelopeFixture();
+  fixture.project.entities.push({
+    id: "ent-carrier",
+    type: "organization",
+    name: "Carrier",
+    alternateNames: [],
+    sourceIds: [],
+    attributes: {},
+  });
+  fixture.project.occurrences[0].participantContexts.push({ entityId: "ent-carrier" });
+  const { timeline, warnings } = adapter.lumInterchangeToTimeline(fixture);
+  assert.deepEqual(
+    timeline.entities.map((entity) => entity.id),
+    ["ent-a", "ent-b"],
+  );
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /ent-carrier/);
+  assert.deepEqual(timeline.extensions.lumProject.participantOnlyEntities, [
+    { id: "ent-carrier", name: "Carrier", occurrenceIds: ["occ-meeting"] },
+  ]);
+});
+
+test("assessments on an occurrence survive import onto the timeline item", () => {
+  const assessments = [
+    { id: "h1", kind: "hypothesis", name: "Debt motive", text: "Possible debt dispute.", sourceIds: ["src-letter"] },
+  ];
+  const envelope = canonicalEnvelopeFixture();
+  envelope.project.occurrences[0].attributes.assessments = assessments;
+  const { timeline } = adapter.lumInterchangeToTimeline(envelope);
+  assert.deepEqual(timeline.items[0].assessments, assessments);
+});
+
+test("opening a canonical envelope carries an event's significance and moments onto its timeline item", () => {
+  const fixture = canonicalEnvelopeFixture();
+  const moment = {
+    id: "occ-meeting-m1",
+    name: "Opening",
+    time: { type: "instant", start: { value: "2026-03-01", precision: "day" }, end: null },
+  };
+  fixture.project.occurrences[0].attributes = {
+    ...fixture.project.occurrences[0].attributes,
+    significance: 4,
+    moments: [moment],
+  };
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.deepEqual(meeting.extensions.eventComposition, { significance: 4, moments: [moment] });
+  const plain = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(plain.extensions.eventComposition, undefined);
+});
+
+test("an occurrence with no relationship keeps its own place and participants so the map can still show it", () => {
+  const fixture = canonicalEnvelopeFixture();
+  fixture.project.places.push({
+    id: "pl-hall",
+    name: "Hall",
+    geometry: { type: "Point", coordinates: [10, 20] },
+    sourceIds: [],
+    attributes: {},
+  });
+  fixture.project.occurrences[0].placeId = "pl-hall";
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.equal(meeting.extensions.lumProject.placeId, "pl-hall");
+  assert.deepEqual(meeting.extensions.lumProject.participantEntityIds, ["ent-a", "ent-b"]);
+  const notice = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(notice.extensions.lumProject.placeId, undefined);
 });

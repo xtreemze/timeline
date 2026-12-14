@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("mobile keyboard occlusion moves only the focused composer footer", async () => {
   const [markup, styles, app, composer, occlusion] = await Promise.all([

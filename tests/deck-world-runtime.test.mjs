@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { createDeckWorldRuntime } from "../site/world/deck-world-runtime.ts";
 import { createWorldViewFactory } from "../site/world/world-view-factory.ts";

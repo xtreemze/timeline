@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import { pathToFileURL } from "node:url";
 import { createLumLanguageServer } from "../scripts/lum-lsp.mjs";
 import { createProjectModule } from "../src/application/project-module.ts";
@@ -63,9 +63,9 @@ function modules() {
   return { entities, relationships };
 }
 
-async function workspaceHarness(t) {
+async function workspaceHarness() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-lsp-workspace-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const { entities, relationships } = modules();
   const entityPath = path.join(directory, "entities.module.lum.json");
   const relationshipPath = path.join(directory, "relationships.module.lum.json");
@@ -89,8 +89,8 @@ async function workspaceHarness(t) {
   return { server, messages, entities, relationships, entityUri, relationshipUri };
 }
 
-test("workspace LSP indexes unopened module files for compatible completion", async (t) => {
-  const harness = await workspaceHarness(t);
+test("workspace LSP indexes unopened module files for compatible completion", async () => {
+  const harness = await workspaceHarness();
   const editable = harness.relationships.replace('"subjectId": "alice"', '"subjectId": ""');
   harness.server.handle({
     jsonrpc: "2.0",
@@ -118,8 +118,8 @@ test("workspace LSP indexes unopened module files for compatible completion", as
   assert.deepEqual(labels, ["alice", "bob"]);
 });
 
-test("workspace definition and references cross module boundaries", async (t) => {
-  const harness = await workspaceHarness(t);
+test("workspace definition and references cross module boundaries", async () => {
+  const harness = await workspaceHarness();
   harness.server.handle({
     jsonrpc: "2.0",
     method: "textDocument/didOpen",
@@ -162,8 +162,8 @@ test("workspace definition and references cross module boundaries", async (t) =>
   assert.ok(refs.some((entry) => entry.uri === harness.relationshipUri));
 });
 
-test("workspace symbols expose canonical module records", async (t) => {
-  const harness = await workspaceHarness(t);
+test("workspace symbols expose canonical module records", async () => {
+  const harness = await workspaceHarness();
   harness.server.handle({
     jsonrpc: "2.0",
     id: 5,
@@ -178,8 +178,8 @@ test("workspace symbols expose canonical module records", async (t) => {
   );
 });
 
-test("module document symbols identify the owned canonical collection", async (t) => {
-  const harness = await workspaceHarness(t);
+test("module document symbols identify the owned canonical collection", async () => {
+  const harness = await workspaceHarness();
   harness.server.handle({
     jsonrpc: "2.0",
     method: "textDocument/didOpen",
@@ -202,8 +202,8 @@ test("module document symbols identify the owned canonical collection", async (t
   assert.ok(symbols.some((symbol) => symbol.name === "entities (2)"));
 });
 
-test("canonical ID rename previews only typed declarations and references across modules", async (t) => {
-  const harness = await workspaceHarness(t);
+test("canonical ID rename previews only typed declarations and references across modules", async () => {
+  const harness = await workspaceHarness();
   harness.server.handle({
     jsonrpc: "2.0",
     method: "textDocument/didOpen",
@@ -249,8 +249,8 @@ test("canonical ID rename previews only typed declarations and references across
   );
 });
 
-test("workspace intelligence never crosses projectKey boundaries", async (t) => {
-  const harness = await workspaceHarness(t);
+test("workspace intelligence never crosses projectKey boundaries", async () => {
+  const harness = await workspaceHarness();
   const foreign = createProjectModule({
     projectKey: "foreign-project",
     storyId: "foreign-story",

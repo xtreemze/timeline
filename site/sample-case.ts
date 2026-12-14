@@ -3784,6 +3784,7 @@ const SAMPLE = {
       identifiers: [],
       attributes: {
         storyId: "story-snow-white",
+        distinctFrom: ["cinderella-prince"],
         fictional: true,
       },
     },
@@ -3864,6 +3865,7 @@ const SAMPLE = {
       identifiers: [],
       attributes: {
         storyId: "story-cinderella",
+        distinctFrom: ["snow-prince"],
         fictional: true,
       },
     },

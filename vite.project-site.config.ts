@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vite";
+import { defineConfig } from "vite-plus";
 
 const entry = fileURLToPath(new URL("./site/project-site-entry.ts", import.meta.url));
 
