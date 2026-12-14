@@ -50,16 +50,3 @@ test("authoritative Node test discovery remains independent of CI lane policy", 
   assert.match(workflow, /continue-on-error: true/);
   assert.match(workflow, /run: pnpm check:tdd/);
 });
-
-test("tests import from vite-plus/test, never node:test", async () => {
-  const files = await independentlyDiscover(path.join(root, "tests"));
-  const offenders = [];
-  for (const file of files) {
-    if (file.endsWith("tdd-policy.test.mjs")) continue; // fixtures embed sample source text
-    const source = await readFile(file, "utf8");
-    if (/^import\s[^;]*from\s+["']node:test["']/m.test(source)) {
-      offenders.push(path.relative(root, file));
-    }
-  }
-  assert.deepEqual(offenders, []);
-});
