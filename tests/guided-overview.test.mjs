@@ -126,8 +126,8 @@ test("summary text comes from the guide, then the description", () => {
   const plan = planGuidedOverview({
     occurrences,
     stories: [
-      { ...story("early", ["a1"], { guide: { summary: "Short." } }), description: "Long." },
-      { ...story("late", ["b1"]), description: "Long." },
+      { ...story("early", ["a1"], { guide: { order: 1, summary: "Short." } }), description: "Long." },
+      { ...story("late", ["b1"], { guide: { order: 2 } }), description: "Long." },
     ],
   });
   assert.equal(plan.chapters[0].summary, "Short.");
