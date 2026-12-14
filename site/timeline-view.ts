@@ -8,6 +8,8 @@
 
 import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import type { ApplicationSelection } from "../src/application/selection.ts";
+import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
+import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
 import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
@@ -23,7 +25,7 @@ import {
   createRetainedTimelineMetrics,
   type RetainedTimelineSummary,
 } from "../src/performance/retained-timeline-metrics.ts";
-import { activeOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
+import { isolatedViewportOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
 import {
   beginRetention,
   commitRetention,
@@ -632,6 +634,7 @@ export class TimelineViewController {
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
+  lastRequestedFocusId: string | null = null;
   itemEpoch = 0;
   relationships: TimelineRelationshipBand[] = [];
   occurrences: TimelineOccurrenceIdentity[] = [];
@@ -688,7 +691,6 @@ export class TimelineViewController {
   mousePress: { pointerId: number; startX: number; startY: number } | null = null;
   longPressTimer = 0;
   /** The window to return to when a second long press leaves the overview. */
-  overviewReturn: TemporalWindow | null = null;
   /** log2 of the pinch zoom factor at the last haptic detent. */
   pinchDetent = 0;
   lastTouchTap: LastTouchTap | null = null;
@@ -918,18 +920,6 @@ export class TimelineViewController {
       this.longPressTimer = 0;
     };
 
-    const toggleOverview = (): void => {
-      const previous = this.overviewReturn;
-      if (previous) {
-        this.overviewReturn = null;
-        this.viewport = { ...previous };
-        this.commitInteraction();
-        return;
-      }
-      this.overviewReturn = { ...this.viewport };
-      this.fitAll();
-    };
-
     const centreOnOccurrence = (target: HTMLElement): void => {
       const item = this.items.find((candidate) => candidate.id === target.dataset.id);
       if (!item) return;
@@ -957,10 +947,9 @@ export class TimelineViewController {
           centreOnOccurrence(target);
           this.suppressClickUntil = 0;
           target.click();
-        } else {
-          // Hold empty time: show the whole chronology; hold again to return.
-          toggleOverview();
         }
+        // Holding empty time does nothing: the view never moves unless the reader moves it.
+        // The fit button shows the whole chronology on request.
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
       }, TOUCH_LONG_PRESS_MS);
     };
@@ -1495,9 +1484,15 @@ export class TimelineViewController {
     const itemSetChanged =
       previousItemIds.size !== this.items.length ||
       this.items.some((item) => !previousItemIds.has(item.id));
-    const revealRequestedFocus =
-      requestedFocusItem !== null &&
-      (itemSetChanged || !itemOverlapsViewport(requestedFocusItem, this.viewport));
+    const revealRequestedFocus = shouldRevealRequestedFocus({
+      requestedId: requestedFocusItem?.id ?? null,
+      previousRequestedId: this.lastRequestedFocusId,
+      itemSetChanged,
+      overlapsViewport: requestedFocusItem
+        ? itemOverlapsViewport(requestedFocusItem, this.viewport)
+        : false,
+    });
+    this.lastRequestedFocusId = requestedFocusItem?.id ?? null;
 
     this.focusedId = requestedFocusItem
       ? requestedFocusItem.id
@@ -1760,14 +1755,11 @@ export class TimelineViewController {
     const targets = this.semanticZoomTargets();
     if (!targets) return;
     const normalized = clamp(value, 0, 100);
-    const next =
-      normalized <= 50
-        ? this.interpolateSemanticViewport(targets.all, targets.context, normalized / 50)
-        : this.interpolateSemanticViewport(
-            targets.context,
-            targets.isolated,
-            (normalized - 50) / 50,
-          );
+    const next = semanticZoomWindow(
+      normalized,
+      targets,
+      this.viewport.start + (this.viewport.end - this.viewport.start) / 2,
+    );
 
     this.cancelInertia();
     this.beginInteraction();
@@ -2979,7 +2971,7 @@ export class TimelineViewController {
             ? CLUSTER_DEFAULT_CROSS_SIZE_PX
             : CLUSTER_DEFAULT_PRIMARY_SIZE_PX;
       clusterMeasurements.set(cluster.id, { inlineSize, blockSize });
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       return {
         id: cluster.id,
         position: scale.coordinateFor(anchor, this.viewport, usable),
@@ -3109,8 +3101,10 @@ export class TimelineViewController {
         event.target instanceof Element
           ? (event.target as Element).closest<HTMLElement>("[data-cluster-item-id]")
           : null;
-      const selectedId = target?.dataset.clusterItemId || cluster.itemIds[0];
-      if (selectedId) this.activateCommittedCluster(cluster, selectedId);
+      // The tile outlives membership changes, so read the live cluster.
+      const live = record.cluster;
+      const selectedId = target?.dataset.clusterItemId || live.itemIds[0];
+      if (selectedId) this.activateCommittedCluster(live, selectedId);
     });
 
     this.updateClusterRecord(record);
@@ -3201,7 +3195,7 @@ export class TimelineViewController {
       if (terminal.tabIndex !== terminalTabIndex) terminal.tabIndex = terminalTabIndex;
       if (!visible) continue;
 
-      const anchor = cluster.start + (cluster.end - cluster.start) / 2;
+      const anchor = cluster.anchorTime;
       const primary = padding + scale.coordinateFor(anchor, this.viewport, usable);
       const lane = record.lane;
       const laneIndex = Math.max(0, Math.abs(lane) - 1);
@@ -3969,7 +3963,7 @@ export class TimelineViewController {
         detail: {
           viewport: {
             ...this.viewport,
-            activeOccurrenceIds: activeOccurrenceIds(this.occurrences, this.viewport),
+            activeOccurrenceIds: isolatedViewportOccurrenceIds(this.occurrences, this.viewport),
           },
           committed,
           renderWindow: { ...this.renderWindow },

@@ -752,3 +752,72 @@ test("phone-width cards never share a lane while overlapping", () => {
     }
   }
 });
+
+test("a cluster that contains long ranges is anchored inside the visible window", () => {
+  const day = 86_400_000;
+  const viewport = { start: Date.UTC(2000, 8, 20), end: Date.UTC(2000, 9, 3) };
+  const longRanges = Array.from({ length: 6 }, (_, index) => ({
+    id: `range-${index}`,
+    start: Date.UTC(1990, 0, 8) + index * day,
+    end: Date.UTC(2013, 9, 1),
+  }));
+  const instants = [
+    { id: "instant-a", start: Date.UTC(2000, 8, 22) },
+    { id: "instant-b", start: Date.UTC(2000, 8, 24) },
+  ];
+  const measurements = Object.fromEntries(
+    [...longRanges, ...instants].map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = planCommittedTemporalLayout({
+    viewport,
+    occurrences: [...longRanges, ...instants],
+    pixelLength: 360,
+    maxLanes: 2,
+    measurements,
+  });
+  assert.ok(plan.clusters.length > 0, "fixture must overflow into a cluster");
+  for (const cluster of plan.clusters) {
+    assert.ok(
+      Number.isFinite(cluster.anchorTime) &&
+        cluster.anchorTime >= viewport.start &&
+        cluster.anchorTime <= viewport.end,
+      `cluster anchor ${cluster.anchorTime} must lie inside the window, not at the centre of its whole span`,
+    );
+  }
+});
+
+test("a cluster keeps its identity while items drift in and out of it during pan and zoom", () => {
+  const day = 86_400_000;
+  const base = Date.UTC(2000, 0, 1);
+  const dense = Array.from({ length: 12 }, (_, index) => ({
+    id: `e${String(index).padStart(2, "0")}`,
+    start: base + index * day,
+  }));
+  const measurements = Object.fromEntries(
+    dense.map((o) => [o.id, { inlineSize: 180, blockSize: 70 }]),
+  );
+  const plan = (occurrences, viewport, previous) =>
+    planCommittedTemporalLayout({
+      viewport,
+      occurrences,
+      pixelLength: 360,
+      maxLanes: 2,
+      measurements,
+      previous,
+    });
+  const first = plan(dense.slice(0, 11), { start: base - day, end: base + 12 * day });
+  assert.ok(first.clusters.length > 0, "fixture must cluster");
+  const second = plan(
+    dense,
+    { start: base - day, end: base + 13 * day },
+    { lanes: first.lanes, anchorRatios: first.anchorRatios, clusters: first.clusters },
+  );
+  assert.ok(second.clusters.length > 0);
+  const firstIds = new Set(first.clusters.map((cluster) => cluster.id));
+  for (const cluster of second.clusters) {
+    assert.ok(
+      firstIds.has(cluster.id),
+      `cluster ${cluster.id} is a new identity; a tile that gains one item must keep its id so it does not rebuild`,
+    );
+  }
+});
