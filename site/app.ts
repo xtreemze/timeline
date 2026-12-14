@@ -66,6 +66,7 @@ import {
 import { proposeInvestigationAction } from "./occurrence-composer-preview.ts";
 import {
   shouldOpenComposerForSelection,
+  itemScopeForRelationship,
   timelineItemIdForRelationshipSelection,
 } from "./occurrence-composer-selection.ts";
 import {
@@ -2140,6 +2141,7 @@ function syncOccurrenceComposerSelection(selection = applicationSelection.curren
   const selectionContext = {
     selectedOccurrenceId: String(relationship.id),
     ...(selectedItemId ? { selectedItemId } : {}),
+    itemScope: itemScopeForRelationship(relationship, state.items, selection.itemId),
     title: selectedItem?.title ?? null,
     description: selectedItem?.description ?? relationship.role ?? null,
     media:

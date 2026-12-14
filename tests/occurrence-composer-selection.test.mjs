@@ -77,3 +77,27 @@ test("world relationship activation resolves the matching chronology item before
     "leave-home",
   );
 });
+
+test("item scope says whether category and tags can be edited for the selected occurrence", () => {
+  const items = [{ id: "a" }, { id: "b" }];
+  assert.equal(selection.itemScopeForRelationship({ itemIds: ["a"] }, items), "exact");
+  assert.equal(selection.itemScopeForRelationship({ itemIds: ["a", "b"] }, items, "b"), "exact");
+  assert.equal(selection.itemScopeForRelationship({ itemIds: ["a", "b"] }, items), "ambiguous");
+  assert.equal(selection.itemScopeForRelationship({ itemIds: [] }, items), "unavailable");
+  assert.equal(selection.itemScopeForRelationship({ itemIds: ["ghost"] }, items), "unavailable");
+});
+
+test("category and tag suggestions are only offered for an exact item scope", () => {
+  const suggestions = [
+    { kind: "category" },
+    { kind: "tag" },
+    { kind: "entity" },
+    { kind: "place" },
+  ];
+  const kinds = (scope) =>
+    selection.suggestionsForItemScope(suggestions, scope).map((entry) => entry.kind);
+  assert.deepEqual(kinds("exact"), ["category", "tag", "entity", "place"]);
+  assert.deepEqual(kinds(undefined), ["category", "tag", "entity", "place"]);
+  assert.deepEqual(kinds("ambiguous"), ["entity", "place"]);
+  assert.deepEqual(kinds("unavailable"), ["entity", "place"]);
+});

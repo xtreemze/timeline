@@ -10,6 +10,7 @@ import {
 } from "../../src/layout/world-graph-style.ts";
 import { semanticColorCss } from "../../src/presentation/semantic-color.ts";
 import { iconPathData } from "../event-presentation.ts";
+import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import {
   type ComposerTimelineContext,
   type ComposerWorldContext,
@@ -63,6 +64,8 @@ export interface OccurrenceComposerSelectionContext {
   readonly selectedEntityId?: string | null;
   readonly selectedOccurrenceId?: string | null;
   readonly selectedItemId?: string | null;
+  /** Whether category and tags can be edited: one exact chronology item, several, or none. */
+  readonly itemScope?: "exact" | "ambiguous" | "unavailable";
   readonly composition?: string | null;
   readonly title?: string | null;
   readonly description?: string | null;
@@ -1198,6 +1201,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
             ? { selectedOccurrenceId: context.selectedOccurrenceId }
             : {}),
           ...(context.selectedItemId ? { selectedItemId: context.selectedItemId } : {}),
+          ...(context.itemScope ? { itemScope: context.itemScope } : {}),
           ...(context.composition ? { composition: context.composition } : {}),
           ...(context.title ? { title: context.title } : {}),
           ...(context.description ? { description: context.description } : {}),
@@ -1299,6 +1303,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     return JSON.stringify({
       occurrence: context?.selectedOccurrenceId ?? "",
       item: context?.selectedItemId ?? "",
+      scope: context?.itemScope ?? "",
       entity: context?.selectedEntityId ?? "",
       subject: context?.relationship?.subjectId ?? "",
       object: context?.relationship?.objectId ?? "",
@@ -1526,17 +1531,20 @@ export class LuumOccurrenceComposerElement extends LitElement {
         : parsed.stage === "subject" && this.selectedSubjectId()
           ? [this.selectedSubjectId()!]
           : [];
-    return occurrenceComposerSuggestions(this.value, {
-      entities: this.data.entities,
-      places: this.data.places,
-      categories: this.data.categories,
-      tags: this.data.tags,
-      timelineDefault: this.timelineContext?.value ?? null,
-      locationDefault: this.selectionContext?.place?.name ?? this.worldContext?.label ?? null,
-      preferredEntityIds,
-      predicates: this.data.predicates,
-      cursorOffset: this.cursorOffset,
-    });
+    return suggestionsForItemScope(
+      occurrenceComposerSuggestions(this.value, {
+        entities: this.data.entities,
+        places: this.data.places,
+        categories: this.data.categories,
+        tags: this.data.tags,
+        timelineDefault: this.timelineContext?.value ?? null,
+        locationDefault: this.selectionContext?.place?.name ?? this.worldContext?.label ?? null,
+        preferredEntityIds,
+        predicates: this.data.predicates,
+        cursorOffset: this.cursorOffset,
+      }),
+      this.selectionContext?.itemScope,
+    );
   }
 
   private requestOpen(): void {
@@ -2591,6 +2599,17 @@ export class LuumOccurrenceComposerElement extends LitElement {
                       title="Save and open the full edge editor"
                       @click=${() => this.openAdvancedEdit()}
                     >Details</button>`
+                  : nothing
+              }
+              ${
+                this.selectionContext?.selectedOccurrenceId &&
+                this.selectionContext.itemScope &&
+                this.selectionContext.itemScope !== "exact"
+                  ? html`<span class="composer-chip" data-chip-kind="item-scope" data-chip-tone="neutral">${
+                      this.selectionContext.itemScope === "ambiguous"
+                        ? "Select one timeline event to edit category or tags"
+                        : "No timeline event linked; category and tags unavailable"
+                    }</span>`
                   : nothing
               }
               <span
