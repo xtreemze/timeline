@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 
-import { compactTickLabel, planTemporalAccents } from "../site/timeline-clustering.ts";
+import { compactTickLabel, planTemporalAccents, temporalContextLabel } from "../site/timeline-clustering.ts";
 
 function utc(year, month, day, hour = 0) {
   const date = new Date(0);
@@ -62,10 +62,48 @@ test("ambient edge identities stay stable while panning inside one calendar buck
   assert.notEqual(first.edgeAccents[0].time, second.edgeAccents[0].time);
 });
 
-test("tick labels defer repeated calendar context to ambient edge dates", () => {
+test("every tick carries its own finest-unit label, whatever else is on screen", () => {
   const sample = utc(2026, 0, 15, 12);
-  assert.equal(compactTickLabel(sample, { unit: "month" }, true), "");
-  assert.equal(compactTickLabel(sample, { unit: "day" }, true), "15");
-  assert.equal(compactTickLabel(sample, { unit: "week" }, true), "15");
-  assert.equal(compactTickLabel(sample, { unit: "hour" }, true), "12:00");
+  for (const ambient of [true, false]) {
+    assert.equal(compactTickLabel(sample, { unit: "year" }, ambient), "2026");
+    assert.equal(compactTickLabel(sample, { unit: "month" }, ambient), "JAN");
+    assert.equal(compactTickLabel(sample, { unit: "week" }, ambient), "15");
+    assert.equal(compactTickLabel(sample, { unit: "day" }, ambient), "15");
+    assert.equal(compactTickLabel(sample, { unit: "hour" }, ambient), "12:00");
+    assert.equal(compactTickLabel(sample, { unit: "minute" }, ambient), "12:00");
+  }
+});
+
+test("the context label names the coarser calendar unit above the tick unit", () => {
+  const v = (a, b) => ({ start: a, end: b });
+  const mid = (a, b) => v(a, b);
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 0, 1), utc(2012, 0, 1)), { unit: "month" }),
+    "2010 → 2011",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 2, 1), utc(2010, 9, 1)), { unit: "month" }),
+    "2010",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 8, 3), utc(2010, 9, 20)), { unit: "day" }),
+    "SEP → OCT 2010",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 8, 3), utc(2010, 8, 20)), { unit: "day" }),
+    "SEP 2010",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 4, 5, 6), utc(2010, 4, 5, 18)), { unit: "hour" }),
+    "5 MAY 2010",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 4, 5, 20), utc(2010, 4, 6, 8)), { unit: "hour" }),
+    "5 MAY → 6 MAY 2010",
+  );
+  assert.equal(
+    temporalContextLabel(mid(utc(2010, 11, 31, 20), utc(2011, 0, 1, 8)), { unit: "hour" }),
+    "31 DEC 2010 → 1 JAN 2011",
+  );
+  assert.equal(temporalContextLabel(mid(0, 1000), null), "");
 });

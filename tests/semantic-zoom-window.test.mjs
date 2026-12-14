@@ -29,6 +29,14 @@ test("span shrinks monotonically as the slider moves toward isolation", () => {
   }
 });
 
-test("whole-context value shows the whole context", () => {
-  assert.deepEqual(semanticZoomWindow(0, targets, 3000 * DAY), targets.all);
+test("whole-context value covers the whole context without moving off the current focus", () => {
+  const centre = 3000 * DAY;
+  const next = semanticZoomWindow(0, targets, centre);
+  assert.equal((next.start + next.end) / 2, centre, "the focus must stay at the centre");
+  assert.ok(next.start <= targets.all.start && next.end >= targets.all.end, "whole context stays visible");
+});
+
+test("whole-context value is exactly the whole context when the focus is already central", () => {
+  const centre = (targets.all.start + targets.all.end) / 2;
+  assert.deepEqual(semanticZoomWindow(0, targets, centre), targets.all);
 });

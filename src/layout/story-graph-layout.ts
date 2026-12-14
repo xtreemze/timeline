@@ -78,13 +78,23 @@ export function scopeToStoryGraph<N extends StoryGraphNode, E extends StoryGraph
       drawn.has(String(edge.label ?? "")) &&
       edge.temporalState !== "inactive",
   );
-  const seen = new Set<string>();
-  const unique = edges.filter((edge) => {
-    const key = `${edge.start}\u0000${edge.end}\u0000${edge.label ?? ""}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  // One line per pair of nodes: the first declared relation (descent before inverse descent
+  // before peer) wins, so a person who both owns and manages a firm is drawn once, at the owner level.
+  const priority = [...config.descent, ...config.descentInverse, ...config.peer];
+  const rank = (edge: E) => priority.indexOf(String(edge.label ?? ""));
+  const byPair = new Map<string, E>();
+  for (const edge of edges) {
+    const key = [String(edge.start), String(edge.end)].sort().join("\u0000");
+    const kept = byPair.get(key);
+    if (!kept || rank(edge) < rank(kept)) byPair.set(key, edge);
+  }
+  const inverse = new Set(config.descentInverse);
+  // Arrows run from the higher level (owner, parent, authority) to the lower one.
+  const unique = [...byPair.values()].map((edge) =>
+    inverse.has(String(edge.label ?? ""))
+      ? ({ ...edge, start: edge.end, end: edge.start, oriented: true } as E)
+      : edge,
+  );
   const connected = new Set(unique.flatMap((edge) => [String(edge.start), String(edge.end)]));
   const nodes = data.nodes.filter((node) => connected.has(String(node.id)));
   return { nodes, edges: unique };
@@ -103,7 +113,12 @@ export function storyGraphPositions(
     const start = String(edge.start);
     const end = String(edge.end);
     if (descent.has(label)) links.push({ from: start, to: end, kind: "descent" });
-    else if (inverse.has(label)) links.push({ from: end, to: start, kind: "descent" });
+    else if (inverse.has(label))
+      links.push(
+        (edge as { oriented?: boolean }).oriented
+          ? { from: start, to: end, kind: "descent" }
+          : { from: end, to: start, kind: "descent" },
+      );
     else if (peer.has(label)) links.push({ from: start, to: end, kind: "peer" });
   }
   return layoutGenerations({

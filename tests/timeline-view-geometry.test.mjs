@@ -392,3 +392,11 @@ test("ranges stay light while the timeline rail itself is the stronger shape", a
   );
   assert.ok(fill <= 30, `range fill is ${fill}%; it should be a quiet tint`);
 });
+
+test("buffered events hide their stem together with their card", async () => {
+  const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
+  assert.match(
+    css,
+    /\.timeline-event\.is-buffered \.timeline-event-connector\s*\{[^}]*opacity:\s*0/,
+  );
+});
