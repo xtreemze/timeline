@@ -45,6 +45,7 @@ export interface ReaderState {
     readonly predicate?: string;
     readonly placeId?: string | null;
     readonly itemIds?: readonly string[];
+    readonly sourceIds?: readonly string[];
   }[];
 }
 
@@ -68,6 +69,12 @@ export interface ReaderAssessmentSection {
   readonly items: readonly ReaderAssessment[];
 }
 
+export interface ReaderRelationshipFact {
+  readonly relationshipId: string;
+  readonly text: string;
+  readonly sourceIds: readonly string[];
+}
+
 export interface OccurrenceReaderModel {
   readonly id: string;
   readonly title: string;
@@ -76,7 +83,7 @@ export interface OccurrenceReaderModel {
   readonly category: { readonly name: string; readonly color: string } | null;
   readonly tags: readonly string[];
   readonly paragraphs: readonly string[];
-  readonly facts: readonly string[];
+  readonly facts: readonly ReaderRelationshipFact[];
   readonly sources: readonly string[];
   /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
   readonly precisionNote: string;
@@ -157,12 +164,15 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
       .split(/\n\s*\n/)
       .map((paragraph) => paragraph.trim())
       .filter(Boolean),
-    facts: linked.map(
-      (relationship) =>
-        `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
-    ),
+    facts: linked.map((relationship) => ({
+      relationshipId: relationship.id,
+      text: `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
+      sourceIds: [...new Set(relationship.sourceIds ?? [])],
+    })),
     sources: [...(item.evidenceIds ?? [])],
-    precisionNote: describePrecisionReasons(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? []),
+    precisionNote: (auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])
+      .map((reason) => reason === "unsourced" ? "No event source attached" : describePrecisionReasons([reason]))
+      .join("; "),
     media: (item.media ?? [])
       .filter((entry) => typeof entry?.src === "string" && entry.src)
       .map((entry) => ({ src: entry.src, alt: entry.alt ?? "", caption: entry.caption ?? "" })),
@@ -227,7 +237,22 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
   if (model.facts.length) {
     const facts = element(doc, "ul", "occurrence-reader-facts");
     facts.setAttribute("aria-label", "Who did what");
-    for (const fact of model.facts) facts.append(element(doc, "li", undefined, fact));
+    for (const fact of model.facts) {
+      const row = element(doc, "li");
+      row.setAttribute("data-relationship-id", fact.relationshipId);
+      row.append(element(doc, "span", undefined, fact.text));
+      row.append(
+        element(
+          doc,
+          "p",
+          "occurrence-reader-assessment-trail",
+          fact.sourceIds.length
+            ? `Relationship sources: ${fact.sourceIds.join(", ")}`
+            : "No relationship source attached",
+        ),
+      );
+      facts.append(row);
+    }
     body.append(facts);
   }
   if (model.media.length) {
@@ -276,6 +301,6 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     body.append(block);
   }
   if (model.sources.length) {
-    body.append(element(doc, "p", "occurrence-reader-sources", `Sources: ${model.sources.join(", ")}`));
+    body.append(element(doc, "p", "occurrence-reader-sources", `Event sources: ${model.sources.join(", ")}`));
   }
 }
