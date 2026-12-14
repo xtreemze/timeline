@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("project site kit is framework-neutral, Vite 8+, and native-first", async () => {
   const [entry, capabilityHost, declarations, docs, motion, packageJson, config, release, ci] = await Promise.all([

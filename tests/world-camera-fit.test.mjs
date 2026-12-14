@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 
 import { DeckWorldSurface } from "../site/world/deck-world-surface.ts";
 import { fitWorldCamera } from "../src/layout/world-camera-fit.ts";
@@ -159,10 +159,10 @@ test("default startup begins zoomed out and flies once to readable content", () 
   );
 });
 
-test("reduced motion skips the startup flight while keeping the readable fit", (t) => {
+test("reduced motion skips the startup flight while keeping the readable fit", () => {
   const originalMatchMedia = globalThis.matchMedia;
   globalThis.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: reduce)" });
-  t.after(() => {
+  onTestFinished(() => {
     globalThis.matchMedia = originalMatchMedia;
   });
 

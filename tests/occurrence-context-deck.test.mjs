@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { occurrenceContextDeckFrames } from "../site/occurrence-context-deck.ts";
 
 test("occurrence context deck preserves all media and appends context", () => {

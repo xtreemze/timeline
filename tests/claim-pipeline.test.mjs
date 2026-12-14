@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { reviewCandidateClaim } from "../src/application/claim-review.ts";
 import { validateCandidateClaim, validateFragment } from "../src/domain/claim.ts";
 import {

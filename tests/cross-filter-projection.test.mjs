@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 import { ANALYTICAL_LENS_SCHEMA_VERSION } from "../src/application/analytical-lens.ts";
 import {

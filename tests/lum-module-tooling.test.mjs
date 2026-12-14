@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test, onTestFinished } from "vite-plus/test";
 import { createLumLanguageServer } from "../scripts/lum-lsp.mjs";
 import {
   createProjectModule,
@@ -44,9 +44,9 @@ test("module formatter and linter share deterministic Lūm formatting", () => {
   assert.ok(lint.diagnostics.some((finding) => finding.code === "non-canonical-format"));
 });
 
-test("lum check/lint/fmt auto-detect project modules", async (t) => {
+test("lum check/lint/fmt auto-detect project modules", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-module-cli-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const modulePath = path.join(directory, `entities${LUM_PROJECT_MODULE_FILE_EXTENSION}`);
   const canonical = validModule();
   await writeFile(modulePath, JSON.stringify(JSON.parse(canonical)), "utf8");
@@ -66,9 +66,9 @@ test("lum check/lint/fmt auto-detect project modules", async (t) => {
   assert.equal(await readFile(modulePath, "utf8"), canonical);
 });
 
-test("lum init-module creates a strict current module scaffold", async (t) => {
+test("lum init-module creates a strict current module scaffold", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-module-init-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const target = path.join(directory, "entities.module.lum.json");
 
   const result = runLum([
@@ -88,9 +88,9 @@ test("lum init-module creates a strict current module scaffold", async (t) => {
   assert.deepEqual(parsed.records, []);
 });
 
-test("lum check-modules performs whole-project validation across module files", async (t) => {
+test("lum check-modules performs whole-project validation across module files", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-modules-workspace-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const entities = validModule("entities", [
     {
@@ -142,9 +142,9 @@ test("lum check-modules performs whole-project validation across module files", 
   assert.equal(payload.moduleCount, 3);
 });
 
-test("check-modules accepts story references to relationship-derived occurrences", async (t) => {
+test("check-modules accepts story references to relationship-derived occurrences", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-modules-story-rel-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const files = [
     [
@@ -252,9 +252,9 @@ test("VS Code selects the module schema without applying the project schema", as
   assert.ok(projectAssociation.fileMatch.includes("!*.module.lum.json"));
 });
 
-test("check-modules maps cross-module semantic failures back to the owning module file", async (t) => {
+test("check-modules maps cross-module semantic failures back to the owning module file", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-modules-source-map-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
   const entitiesPath = path.join(directory, "entities.module.lum.json");
   const relationshipsPath = path.join(directory, "relationships.module.lum.json");
@@ -299,9 +299,9 @@ test("check-modules maps cross-module semantic failures back to the owning modul
   assert.equal(finding.path, "/records/0/objectId");
 });
 
-test("lum split writes one module per collection and lum join restores the project", async (t) => {
+test("lum split writes one module per collection and lum join restores the project", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-split-cli-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const { createEmptyProjectInterchange, formatProjectInterchange } = await import(
     "../src/application/project-interchange.ts"
   );
@@ -329,9 +329,9 @@ test("lum split writes one module per collection and lum join restores the proje
   assert.deepEqual(rebuilt.project, original.project);
 });
 
-test("lum bundle externalizes media and lum unbundle restores the document", async (t) => {
+test("lum bundle externalizes media and lum unbundle restores the document", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "lum-bundle-cli-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
   const png =
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHb1TxAAAAABJRU5ErkJggg==";
   const source = { title: "Legacy", items: [{ id: "a", media: [{ src: png, alt: "x" }] }] };

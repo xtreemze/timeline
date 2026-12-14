@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 await import("../site/timeline-graph-shim.ts");
 const graph = globalThis.TimelineGraph;
