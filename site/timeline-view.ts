@@ -4655,7 +4655,19 @@ export class TimelineViewController {
     options: { moveViewport?: boolean; direction?: number; detail?: "auto" | "open" } = {},
   ) {
     const item = this.items.find((candidate) => candidate.id === id);
-    if (!item) return false;
+    if (!item) {
+      // The app may be hiding it (a long period); it can reveal the item and ask again.
+      const reveal = new CustomEvent("timelinefocusmissing", {
+        bubbles: true,
+        cancelable: true,
+        detail: { id },
+      });
+      this.root.dispatchEvent(reveal);
+      if (!reveal.defaultPrevented) return false;
+      return this.items.some((candidate) => candidate.id === id)
+        ? this.focusItem(id, options)
+        : false;
+    }
     // Opening an event is a new single selection; it replaces anything picked one by one.
     if (this.pickedIds.size > 0 && !this.pickedIds.has(id)) this.setPicked(new Set());
     const moveViewport = options.moveViewport !== false;

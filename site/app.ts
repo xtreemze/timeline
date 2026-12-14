@@ -6877,6 +6877,16 @@ els.timelineViewRoot.addEventListener("timelineviewportchange", (event) => {
   settledSpatialWindow.push(viewport, Boolean(event.detail?.committed));
 });
 
+els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
+  const id = (event as CustomEvent<{ id: string }>).detail?.id;
+  const item = id ? getItem(id) : null;
+  if (!item || ui.showPeriods) return;
+  ui.showPeriods = true;
+  els.togglePeriods.setAttribute("aria-pressed", "true");
+  renderTimeline();
+  event.preventDefault();
+});
+
 els.timelineViewRoot.addEventListener("timelinepickchange", (event) => {
   // Events picked with a long press decide what the map shows, wherever they sit in time.
   temporalGraphView?.setPicked?.(Array.isArray(event.detail?.ids) ? event.detail.ids : []);
