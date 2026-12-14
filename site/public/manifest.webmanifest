@@ -52,8 +52,14 @@
     {
       "action": "./lum/",
       "accept": {
+        "application/vnd.lum.project+json": [
+          ".lum.json",
+          ".lum",
+          ".luum"
+        ],
         "application/json": [
           ".lum.json",
+          ".lum",
           ".luum"
         ]
       }
@@ -86,5 +92,24 @@
         }
       ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./lum/share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "project",
+          "accept": [
+            "application/vnd.lum.project+json",
+            "application/json",
+            ".lum.json",
+            ".lum",
+            ".luum"
+          ]
+        }
+      ]
+    }
+  }
 }

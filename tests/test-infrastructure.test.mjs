@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import test from "node:test";
-
-import { discoverNodeTests } from "../scripts/run-node-tests.mjs";
+import { test } from "vite-plus/test";
 
 const root = path.resolve(new URL("..", import.meta.url).pathname);
 
@@ -18,23 +16,31 @@ async function independentlyDiscover(directory) {
   return files;
 }
 
-test("the authoritative Node test command discovers every .test.mjs file recursively", async () => {
+test("the authoritative test command is Vitest via Vite+ and covers every .test.mjs file", async () => {
   const packageJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
-  assert.equal(packageJson.scripts?.test, "node scripts/run-node-tests.mjs");
+  assert.equal(packageJson.scripts?.test, "vp test run --config vitest.config.ts");
 
-  const expected = (await independentlyDiscover(path.join(root, "tests")))
+  const config = await readFile(path.join(root, "vitest.config.ts"), "utf8");
+  assert.match(config, /include:\s*\["tests\/\*\*\/\*\.test\.mjs"\]/);
+  const excluded = [...config.matchAll(/"(tests\/[^"*]+)\/\*\*"/g)].map((match) => match[1]);
+
+  const files = (await independentlyDiscover(path.join(root, "tests")))
     .map((file) => path.relative(root, file).split(path.sep).join("/"))
     .sort((a, b) => a.localeCompare(b));
-  const actual = await discoverNodeTests(root);
-  assert.deepEqual(actual, expected);
-
+  assert.ok(files.length > 0);
+  for (const file of files) {
+    assert.ok(
+      !excluded.some((directory) => file.startsWith(`${directory}/`)),
+      `${file} is excluded from the Vitest run`,
+    );
+  }
   for (const formerlyOmitted of [
     "tests/evidence-extraction.test.mjs",
     "tests/footer-controls.test.mjs",
     "tests/graph-inference.test.mjs",
     "tests/timeline-ambient-context.test.mjs",
   ]) {
-    assert.ok(actual.includes(formerlyOmitted), `Node discovery must include ${formerlyOmitted}`);
+    assert.ok(files.includes(formerlyOmitted), `discovery must include ${formerlyOmitted}`);
   }
 });
 

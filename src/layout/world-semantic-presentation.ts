@@ -420,6 +420,8 @@ export function declutterWorldLabels<T>(
  * rendered node radius. Sugiyama/D3 own graph spacing; the camera owns zoom.
  */
 export const WORLD_LOCAL_GRAPH_RADIUS_PX = 320;
+/** Drawn spacing relative to the force layout's edge-to-edge packing. */
+export const WORLD_NODE_SPACING_SCALE = 2.6;
 const WORLD_METERS_PER_PIXEL_AT_ZOOM_0 = 40_075_016.686 / 512;
 
 export function worldFloatingGraphRadiusPx(zoom: number): number {
@@ -447,7 +449,10 @@ export function worldPresentationOffsetScale(
   const metersPerPixel = (WORLD_METERS_PER_PIXEL_AT_ZOOM_0 * cosine) / 2 ** zoom;
   const viewportRadius =
     Number.isFinite(maxRadiusPx) && maxRadiusPx > 0 ? maxRadiusPx : Number.POSITIVE_INFINITY;
-  const collisionMatchedRadiusPx = typicalOffsetMeters / WORLD_FORCE_COLLISION_METERS_PER_PX;
+  // The force layout packs markers edge to edge; draw it a little looser so
+  // neighbouring markers keep a visible gap and their labels do not collide.
+  const collisionMatchedRadiusPx =
+    (typicalOffsetMeters / WORLD_FORCE_COLLISION_METERS_PER_PX) * WORLD_NODE_SPACING_SCALE;
   const targetRadiusPx = Math.min(
     worldFloatingGraphRadiusPx(zoom),
     viewportRadius,

@@ -4,6 +4,7 @@
  */
 
 import {
+  clampIconStrokeWidth,
   normalizeSemanticIconName,
   SEMANTIC_ICON_NAMES,
 } from "../src/presentation/semantic-icons.ts";
@@ -336,6 +337,8 @@ export function normalizeTags(value: unknown): Tag[] {
 
 interface IconOptions {
   size?: number;
+  /** Outline weight in 24-unit grid units; clamped to the shared range. */
+  strokeWidth?: number;
 }
 
 /** Path data of a semantic icon (24x24 viewBox, stroked), for non-DOM renderers. */
@@ -351,7 +354,7 @@ export function createIcon(name: string, options?: IconOptions): SVGSVGElement {
   svg.setAttribute("height", String(options?.size || 16));
   svg.setAttribute("fill", "none");
   svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-width", String(clampIconStrokeWidth(options?.strokeWidth)));
   svg.setAttribute("stroke-linecap", "round");
   svg.setAttribute("stroke-linejoin", "round");
   svg.setAttribute("aria-hidden", "true");

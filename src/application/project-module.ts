@@ -375,3 +375,41 @@ export function assembleProjectModules(
   }
   return Object.freeze({ snapshot: validation.snapshot, serialized });
 }
+
+export interface SplitProjectModule {
+  readonly collection: ProjectModuleCollection;
+  readonly fileName: string;
+  readonly recordCount: number;
+  readonly serialized: string;
+}
+
+/**
+ * Splits a whole project into one reviewable module per non-empty collection.
+ * `assembleProjectModules` is the exact inverse, so a split never loses data.
+ */
+export function splitProjectIntoModules(serializedProject: string): readonly SplitProjectModule[] {
+  const validation = validateProjectInterchange(serializedProject);
+  if (!validation.valid) {
+    throw new Error(
+      `Project is invalid: ${validation.diagnostics
+        .map((finding) => `${finding.path || "/"}: ${finding.message}`)
+        .join(" ")}`,
+    );
+  }
+  const { projectKey, project } = validation.snapshot;
+  const storyId = project.stories?.[0]?.id ?? projectKey;
+  const modules: SplitProjectModule[] = [];
+  for (const collection of LUM_PROJECT_MODULE_COLLECTIONS) {
+    const records = (project[collection] ?? []) as readonly unknown[];
+    if (records.length === 0) continue;
+    modules.push(
+      Object.freeze({
+        collection,
+        fileName: `${collection}${LUM_PROJECT_MODULE_FILE_EXTENSION}`,
+        recordCount: records.length,
+        serialized: createProjectModule({ projectKey, storyId, collection, records }),
+      }),
+    );
+  }
+  return Object.freeze(modules);
+}

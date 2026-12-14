@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("semantic zoom again maps whole context through local context to isolation", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /semanticZoomTargets\(\)/);
-  assert.match(source, /interpolateSemanticViewport/);
-  assert.match(source, /normalized <= 50/);
-  assert.match(source, /targets\.all,\s*targets\.context/);
-  assert.match(source, /targets\.context,\s*targets\.isolated/);
+  // The slider maps to a span only; the window stays centred on the current focus.
+  assert.match(source, /semanticZoomWindow\(/);
   assert.match(source, /semanticZoomValueForSpan/);
   assert.match(source, /aria-valuetext/);
   assert.match(source, /zoomSlider\?\.addEventListener\("input"/);
