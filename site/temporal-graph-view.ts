@@ -3,6 +3,7 @@
  * Owns application-level graph projection/focus state while rendering through GraphSurface.
  */
 
+import type { ApplicationSelection } from "../src/application/selection.ts";
 import { entityId, relationshipId } from "../src/domain/ids.ts";
 import type {
   CanonicalSelection,
@@ -14,7 +15,11 @@ import type {
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
 import { createOrbGraphSurfaceFactory, type OrbFactory } from "../src/layout/orb-graph-surface.ts";
-import { scopeToStoryGraph, type StoryGraphConfig, storyGraphPositions } from "../src/layout/story-graph-layout.ts";
+import {
+  scopeToStoryGraph,
+  type StoryGraphConfig,
+  storyGraphPositions,
+} from "../src/layout/story-graph-layout.ts";
 import { TimelineOrbGraph } from "../src/orb-graph-entry.js";
 
 interface Viewport {
@@ -145,6 +150,8 @@ class TemporalGraphViewController {
   private cachedEdgesWhileHeld: GraphEdgeProjection[] | null;
   private edgeUpdateDelayTimer: ReturnType<typeof globalThis.setTimeout> | 0;
   private storyGraph: StoryGraphConfig | null = null;
+  private releaseTimelineTracking: (() => void) | null = null;
+  private destroyed = false;
 
   constructor(root: HTMLElement, surfaceFactory: GraphSurfaceFactory) {
     this.root = root;
@@ -197,6 +204,7 @@ class TemporalGraphViewController {
   }
 
   private handleSurfaceEvent(event: GraphSurfaceEvent): void {
+    if (this.destroyed) return;
     if (event.kind === "selection-changed") {
       this.activateSelection(event.selection);
       return;
@@ -257,6 +265,24 @@ class TemporalGraphViewController {
     timelineSurface.addEventListener("pointerdown", onPointerDown, { capture: true });
     timelineSurface.addEventListener("pointerup", onPointerUp, { capture: true });
     timelineSurface.addEventListener("pointercancel", onPointerUp, { capture: true });
+    this.releaseTimelineTracking = () => {
+      timelineSurface.removeEventListener("pointerdown", onPointerDown, { capture: true });
+      timelineSurface.removeEventListener("pointerup", onPointerUp, { capture: true });
+      timelineSurface.removeEventListener("pointercancel", onPointerUp, { capture: true });
+    };
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    if (this.layoutFrame) cancelAnimationFrame(this.layoutFrame);
+    this.layoutFrame = 0;
+    this.resizeObserver?.disconnect();
+    this.releaseTimelineTracking?.();
+    this.releaseTimelineTracking = null;
+    if (this.edgeUpdateDelayTimer) globalThis.clearTimeout(this.edgeUpdateDelayTimer);
+    this.edgeUpdateDelayTimer = 0;
+    this.surface.destroy();
   }
 
   private isPointerHeld(): boolean {
@@ -292,6 +318,27 @@ class TemporalGraphViewController {
     this.render();
   }
 
+  setSelection(selection: ApplicationSelection | null): void {
+    const next =
+      selection?.kind === "entity"
+        ? { kind: "entity" as const, id: entityId(selection.id) }
+        : selection?.kind === "relationship"
+          ? { kind: "relationship" as const, id: relationshipId(selection.id) }
+          : null;
+    if (this.selection?.kind === next?.kind && this.selection?.id === next?.id) return;
+    this.selection = next;
+    this.surface.setSelection(next);
+  }
+
+  private publishSelection(selection: CanonicalSelection): void {
+    this.root.dispatchEvent(
+      new CustomEvent("worldselectionchange", {
+        bubbles: true,
+        detail: { selection },
+      }),
+    );
+  }
+
   setFocus(id: string | number | null): void {
     const next = id ? String(id) : null;
     if (next === this.focusedId) return;
@@ -304,6 +351,14 @@ class TemporalGraphViewController {
 
   resetView(): void {
     this.surface.recenter();
+  }
+
+  zoomIn(): void {
+    this.surface.zoomIn();
+  }
+
+  zoomOut(): void {
+    this.surface.zoomOut();
   }
 
   refreshLayout(): void {
@@ -342,6 +397,7 @@ class TemporalGraphViewController {
   ): void {
     if (selection.kind !== "entity") return;
     this.selection = selection;
+    this.publishSelection(selection);
     this.root.dispatchEvent(
       new CustomEvent("graphnodeselect", {
         bubbles: true,
@@ -352,6 +408,7 @@ class TemporalGraphViewController {
 
   private activateSelection(selection: CanonicalSelection): void {
     this.selection = selection;
+    this.publishSelection(selection);
     const data = this.currentGraphData();
 
     if (selection.kind === "entity") {
@@ -451,7 +508,14 @@ class TemporalGraphViewController {
     if (this.windowLabel) this.windowLabel.textContent = formatWindow(this.viewport);
 
     const graphIsEmpty = data.nodes.length === 0 && data.edges.length === 0;
-    const nextSignature = `${topologySignature(data)}|${projection.positions ? [...projection.positions].map(([id, point]) => `${id}:${point.x},${point.y}`).sort().join(";") : ""}`;
+    const nextSignature = `${topologySignature(data)}|${
+      projection.positions
+        ? [...projection.positions]
+            .map(([id, point]) => `${id}:${point.x},${point.y}`)
+            .sort()
+            .join(";")
+        : ""
+    }`;
     if (nextSignature !== this.signature) {
       this.signature = nextSignature;
       if (this.hasRenderedData) {

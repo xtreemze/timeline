@@ -86,6 +86,7 @@ import {
   createWorldTemporalWindow,
   type ScreenPoint,
   type WorldCameraState,
+  type WorldFocusFraming,
   type WorldHit,
   type WorldRenderContinuitySample,
   type WorldSelection,
@@ -4696,9 +4697,13 @@ export class DeckWorldSurface implements WorldSurface {
     else this.#deck.setProps({ viewState: deckViewState(this.#camera) });
   }
 
-  focusEntity(id: EntityId): void {
+  focusEntity(id: EntityId, framing?: WorldFocusFraming): void {
     this.#setLabelFocus("entity", id);
     const instance = this.#projection.instances.find((candidate) => candidate.canonicalId === id);
+    if (framing === "regional") {
+      this.#focusRegion(instance?.geographicAnchors.map((anchor) => [anchor.longitude, anchor.latitude, 0]) ?? []);
+      return;
+    }
     const placeId = instance?.geographicAnchors[0]?.placeId;
     const placeMemberCount = placeId
       ? this.#projection.instances.filter(
@@ -4729,7 +4734,7 @@ export class DeckWorldSurface implements WorldSurface {
     );
   }
 
-  focusOccurrence(id: CanonicalOccurrenceId): void {
+  focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void {
     const relationship = relationshipDatums(
       this.#projection,
       this.#instanceIndex(),
@@ -4739,7 +4744,8 @@ export class DeckWorldSurface implements WorldSurface {
     ).datums.find((datum) => String(datum.relationshipId) === String(id));
     if (relationship) {
       this.#setLabelFocus("relationship", relationship.relationshipId);
-      this.#focusPosition(relationship.path[0] ?? null);
+      if (framing === "regional") this.#focusRegion(relationship.path);
+      else this.#focusPosition(relationship.path[0] ?? null);
       return;
     }
 
@@ -4749,15 +4755,20 @@ export class DeckWorldSurface implements WorldSurface {
         candidate.occurrenceIds?.some((occurrenceId) => occurrenceId === id),
     );
     if (instance) {
-      this.focusEntity(instance.canonicalId);
+      this.focusEntity(instance.canonicalId, framing);
       return;
     }
 
     this.#focusPosition(null);
   }
 
-  focusPlace(id: PlaceId): void {
+  focusPlace(id: PlaceId, framing?: WorldFocusFraming): void {
     this.#setLabelFocus("place", id);
+    if (framing === "regional") {
+      const position = placeDatums(this.#projection.instances, this.#selection, this.#placeDatumCache).datums.find((datum) => datum.placeId === id)?.position;
+      this.#focusRegion(position ? [position] : []);
+      return;
+    }
     const memberCount = this.#projection.instances.filter(
       (instance) => instance.geographicAnchors[0]?.placeId === id,
     ).length;
@@ -6700,6 +6711,13 @@ export class DeckWorldSurface implements WorldSurface {
       markerThreshold > 0 ? markerThreshold + 0.25 : 0,
       denseThreshold > 0 ? denseThreshold + 0.25 : 0,
     );
+  }
+
+  #focusRegion(positions: readonly WorldRenderPosition[]): void {
+    // A region spans at least 18 degrees with additional viewport padding.
+    // Keep multi-country relationships in frame instead of following one city.
+    const camera = fitWorldCamera(positions, this.#viewportSize(), this.#camera, 18);
+    if (camera) this.setCamera(camera);
   }
 
   #focusPosition(position: WorldRenderPosition | null, zoom = this.#detailFocusZoom()): void {

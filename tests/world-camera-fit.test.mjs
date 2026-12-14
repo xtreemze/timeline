@@ -318,3 +318,28 @@ test("a committed projection re-frames an automatic camera but never one the use
   surface.refitCommittedProjection();
   assert.equal(surface.getCamera().longitude, 5, "a camera the user placed stays put");
 });
+
+test("regional story focus frames a country and its neighbors without changing detail focus", () => {
+  for (const [longitude, latitude] of [
+    [18.0686, 59.3293],
+    [-87.19, 14.07],
+  ]) {
+    const r = runtime();
+    const viewport = { clientWidth: 412, clientHeight: 600 };
+    const surface = new DeckWorldSurface(viewport, r);
+    surface.setProjection(placed(longitude, latitude));
+    surface.setCamera({ ...CURRENT, longitude, latitude, zoom: 12 });
+    surface.focusEntity(`e-${longitude}`, "regional");
+    const regional = surface.getCamera();
+    const pixelsPerDegree = (512 / 360) * 2 ** regional.zoom;
+    const visibleDegrees =
+      Math.min(viewport.clientWidth, viewport.clientHeight * Math.cos((latitude * Math.PI) / 180)) /
+      pixelsPerDegree;
+    assert.ok(visibleDegrees >= 24, `only ${visibleDegrees} degrees visible`);
+    assert.ok(Math.abs(regional.longitude - longitude) < 1e-9);
+    assert.equal(regional.latitude, latitude);
+    surface.focusEntity(`e-${longitude}`);
+    assert.ok(surface.getCamera().zoom > regional.zoom, "explicit detail focus remains available");
+    surface.destroy();
+  }
+});

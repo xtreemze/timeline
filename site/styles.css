@@ -4469,6 +4469,18 @@ body {
   display: none;
 }
 
+.story-strip-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.story-strip-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .story-strip-chip {
   flex: none;
   min-height: 36px;
@@ -4582,7 +4594,14 @@ body {
   display: none;
 }
 
-/* Story chart: a family tree or ownership chart drawn over the map in generation rows. */
+/* Mode-specific controls share the existing footer and leave the timeline controls available. */
+[data-world-controls-slot][hidden],
+#structure-view-controls[hidden],
+.story-focus-controls > [hidden] {
+  display: none;
+}
+
+/* Structural chart: a family tree or ownership chart drawn over the map in generation rows. */
 .story-chart {
   position: absolute;
   inset: 0;

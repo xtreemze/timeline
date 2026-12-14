@@ -41,6 +41,7 @@ import {
   projectCanonicalWorldOccurrences,
   type WorldEntityPresentation,
 } from "../../src/projection/world-occurrence-projection.ts";
+import type { WorldFocusFraming } from "../../src/layout/world-surface.ts";
 import type { WorldProjection } from "../../src/projection/world-projection.ts";
 import { TimelineTemporal } from "../temporal-standards.ts";
 
@@ -49,9 +50,9 @@ export interface WorldProjectionRuntime {
   previewProjection?(projection: WorldProjection): void;
   setTemporalWindow(window: WorldViewViewport): void;
   setContextRelationships?(ids: readonly RelationshipId[]): void;
-  focusEntity(id: EntityId): void;
-  focusOccurrence(id: CanonicalOccurrenceId): void;
-  focusPlace(id: PlaceId): void;
+  focusEntity(id: EntityId, framing?: WorldFocusFraming): void;
+  focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void;
+  focusPlace(id: PlaceId, framing?: WorldFocusFraming): void;
   fitToContent(): boolean;
   zoomToContent(): boolean;
   refresh(): void;
@@ -447,6 +448,7 @@ export class WorldProjectionView {
   #sharedActiveIds: readonly string[] | null = null;
   #previewActiveIds: readonly string[] | null = null;
   #focusId: string | null = null;
+  #focusFraming: WorldFocusFraming | undefined;
   #presentationMode = false;
   #entityIds = new Set<string>();
   #entityPresentation = new Map<EntityId, WorldEntityPresentation>();
@@ -691,9 +693,10 @@ export class WorldProjectionView {
     return true;
   }
 
-  setFocus(id: string | number | null): void {
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     const next = id === null || id === undefined ? null : String(id);
-    if (next === this.#focusId) return;
+    if (next === this.#focusId && framing === this.#focusFraming) return;
+    this.#focusFraming = framing;
     const previousContextual = Boolean(
       this.#focusId && this.#relationshipIdsByItem.has(this.#focusId),
     );
@@ -905,22 +908,22 @@ export class WorldProjectionView {
     if (!this.#focusId) return;
 
     if (this.#entityIds.has(this.#focusId)) {
-      this.#runtime.focusEntity(entityId(this.#focusId));
+      this.#runtime.focusEntity(entityId(this.#focusId), this.#focusFraming);
       return;
     }
     if (this.#placeIds.has(this.#focusId)) {
-      this.#runtime.focusPlace(placeId(this.#focusId));
+      this.#runtime.focusPlace(placeId(this.#focusId), this.#focusFraming);
       return;
     }
     const standalone = this.#occurrenceByStringId.get(this.#focusId);
     if (standalone) {
-      this.#runtime.focusOccurrence(standalone.id);
+      this.#runtime.focusOccurrence(standalone.id, this.#focusFraming);
       return;
     }
 
     const focusedRelationshipId = relationshipId(this.#focusId);
     if (this.#relationshipById.has(focusedRelationshipId)) {
-      this.#runtime.focusOccurrence(focusedRelationshipId);
+      this.#runtime.focusOccurrence(focusedRelationshipId, this.#focusFraming);
     }
   }
 }

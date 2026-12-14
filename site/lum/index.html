@@ -42,6 +42,11 @@
         <luum-occurrence-composer id="occurrence-composer"></luum-occurrence-composer>
         <div id="timeline-view-controls" class="app-footer-zone app-footer-view" role="group" aria-label="View controls">
           <div class="view-control-group world-view-control-group" data-world-controls-slot role="group" aria-label="World view controls"></div>
+          <div id="structure-view-controls" class="view-control-group" role="group" aria-label="Structure view controls" hidden>
+            <button id="structure-zoom-out" class="toolbar-control" type="button" data-semantic-icon="zoom-out" aria-label="Zoom structure out" title="Zoom structure out"></button>
+            <button id="structure-zoom-in" class="toolbar-control" type="button" data-semantic-icon="zoom-in" aria-label="Zoom structure in" title="Zoom structure in"></button>
+            <button id="structure-fit" class="toolbar-control" type="button" data-semantic-icon="fit" aria-label="Fit structure" title="Fit structure"></button>
+          </div>
           <div id="timeline-view-toolbar" class="view-control-group timeline-local-toolbar" role="group" aria-label="Timeline view controls">
             <button id="timeline-orientation-toggle" class="toolbar-control" type="button" data-view-control data-semantic-icon="portrait" aria-label="Switch to portrait timeline" title="Switch to portrait timeline">
               <span class="sr-only">Switch to portrait timeline</span>
@@ -1219,6 +1224,14 @@
               <div id="browser-story-list" class="browser-story-list" aria-live="polite"></div>
             </section>
 
+            <section class="browser-story-section" aria-labelledby="browser-structures-heading">
+              <div class="browser-section-heading">
+                <h3 id="browser-structures-heading">Structures</h3>
+                <span id="browser-structure-count" class="browser-section-count">0</span>
+              </div>
+              <div id="browser-structure-list" class="browser-story-list" aria-live="polite"></div>
+            </section>
+
             <div class="browser-section-heading browser-category-heading">
               <div>
                 <p class="kicker">Categories</p>
@@ -1345,7 +1358,7 @@
                 <span class="sr-only">Project title</span>
                 <input id="timeline-title" type="text" maxlength="120" autocomplete="off" placeholder="Untitled project" readonly aria-readonly="true" tabindex="-1">
               </label>
-              <nav id="story-strip" class="story-strip" aria-label="Stories" hidden></nav>
+              <nav id="story-strip" class="story-strip" aria-label="Display views" hidden></nav>
               <div id="story-focus" class="story-focus story-focus-header" aria-live="polite" hidden>
                 <div class="story-focus-copy">
                   <span class="story-focus-context" aria-hidden="true">Story</span>
@@ -1444,8 +1457,8 @@
             <div class="temporal-graph-canvas" role="application" tabindex="0" aria-describedby="graph-surface-help" aria-label="Node and edge graph synchronized to the visible timeline window"></div>
           </luum-world-surface>
           <div id="story-chart" class="story-chart" hidden data-story-chart>
-            <p id="story-chart-help" class="sr-only">Chart of the open story. Entities sit in rows by generation or level; drag to pan, pinch to zoom. Move the timeline to see who belonged to the chart at that time.</p>
-            <div class="story-chart-canvas" role="application" tabindex="0" aria-describedby="story-chart-help" aria-label="Story chart synchronized to the visible timeline window"></div>
+            <p id="story-chart-help" class="sr-only">Chart of the selected structure. Entities sit in rows by generation or level; drag to pan, pinch to zoom. Move the timeline to see who belonged to the chart at that time.</p>
+            <div class="story-chart-canvas" role="application" tabindex="0" aria-describedby="story-chart-help" aria-label="Structure chart synchronized to the visible timeline window"></div>
           </div>
         </section>
 
