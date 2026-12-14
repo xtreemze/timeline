@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("embed timeline and graph stay domain-neutral and expose host branding tokens", async () => {
   const [timeline, graph, theme] = await Promise.all([

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("human-facing project copy uses Lūm/project/occurrence terminology", async () => {
   const [html, app, inference, manifest] = await Promise.all([

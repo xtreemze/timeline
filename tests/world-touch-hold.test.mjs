@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test, vi, onTestFinished } from "vite-plus/test";
 
 import { DECK_WORLD_LAYER_IDS, DeckWorldSurface } from "../site/world/deck-world-surface.ts";
 import { worldPointerDragMayStart } from "../src/interaction/world-pointer-policy.ts";
@@ -222,21 +222,23 @@ function surfaceHarness() {
   };
 }
 
-test("a quick one-finger touch drag starting on an entity pans the globe instead of dragging", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a quick one-finger touch drag starting on an entity pans the globe instead of dragging", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(80);
+  vi.advanceTimersByTime(80);
   h.touch("pointermove", 4, 140, 259);
 
   assert.equal(h.dragStart(4), false, "deck keeps the gesture for camera panning");
   assert.deepEqual(h.begins, []);
 });
 
-test("camera-owned touch release cannot become compatibility double-click focus", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("camera-owned touch release cannot become compatibility double-click focus", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
   h.surface.setCamera({ longitude: 18, latitude: 59, zoom: 2, bearing: 0, pitch: 0 });
@@ -258,8 +260,9 @@ test("camera-owned touch release cannot become compatibility double-click focus"
   );
 });
 
-test("clean touch taps still double-tap focus immediately after camera navigation", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("clean touch taps still double-tap focus immediately after camera navigation", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
   h.surface.setCamera({ longitude: 18, latitude: 59, zoom: 2, bearing: 0, pitch: 0 });
@@ -279,35 +282,37 @@ test("clean touch taps still double-tap focus immediately after camera navigatio
   );
 });
 
-test("a queued pre-threshold move processed after the hold timer still remains a pan", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a queued pre-threshold move processed after the hold timer still remains a pan", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
   h.touch("pointerdown", 4, 118, 259, 1_000);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS);
   assert.equal(h.dataset.worldTouchDrag, "holding");
   assert.deepEqual(h.begins, []);
 
   // This input physically happened 40 ms after pointer-down, before the hold
   // threshold, but is only delivered after the threshold timer ran.
   h.touch("pointermove", 4, 160, 280, 1_040);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(1);
 
   assert.equal(h.dataset.worldTouchDrag, undefined);
   assert.deepEqual(h.begins, [], "late delivery must not turn a swipe into a node drag");
   assert.equal(h.dragStart(4), false, "deck keeps ownership for the camera pan");
 });
 
-test("a long press on an entity then drag claims the node drag", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a long press on an entity then drag claims the node drag", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
   h.touch("pointerdown", 4, 118, 259);
   assert.equal(h.dataset.worldTouchDrag, "holding");
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(1);
   assert.equal(h.dataset.worldTouchDrag, "active");
   assert.deepEqual(h.surface.getAccessibleSnapshot().selection, { kind: "entity", id: "alice" });
   assert.deepEqual(
@@ -328,8 +333,9 @@ test("a long press on an entity then drag claims the node drag", (t) => {
   assert.equal(h.dataset.worldTouchDrag, undefined);
 });
 
-test("touch hold locks the camera before handing the node to the drag sink", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("touch hold locks the camera before handing the node to the drag sink", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
   h.surface.setCamera({ longitude: 18, latitude: 59, zoom: 5, bearing: 0, pitch: 20 });
@@ -343,8 +349,8 @@ test("touch hold locks the camera before handing the node to the drag sink", (t)
   });
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(1);
 
   assert.deepEqual(
     h.surface.getCamera(),
@@ -353,14 +359,15 @@ test("touch hold locks the camera before handing the node to the drag sink", (t)
   );
 });
 
-test("owned long-press release reaches deck so its touch contact terminates", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("owned long-press release reaches deck so its touch contact terminates", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(1);
   assert.equal(h.dataset.worldTouchDrag, "active");
 
   const move = h.touch("pointermove", 4, 160, 280);
@@ -389,8 +396,9 @@ test("owned long-press release reaches deck so its touch contact terminates", (t
   );
 });
 
-test("long-press pickup flashes without changing the actively dragged node altitude", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("long-press pickup flashes without changing the actively dragged node altitude", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
@@ -400,8 +408,8 @@ test("long-press pickup flashes without changing the actively dragged node altit
   const initialPosition = initialLayer.props.getPosition(initialDatum);
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(1);
   assert.deepEqual(h.begins, [[4, worldInstanceId("alice", "meeting")]]);
 
   const flashedLayer = h.entityIconLayer();
@@ -435,15 +443,16 @@ test("long-press pickup flashes without changing the actively dragged node altit
   );
 });
 
-test("a second finger during the hold cancels it and never starts a node drag", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a second finger during the hold cancels it and never starts a node drag", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(100);
+  vi.advanceTimersByTime(100);
   h.touch("pointerdown", 5, 180, 259);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
 
   assert.equal(h.dataset.worldTouchDrag, undefined);
   assert.equal(h.dragStart(4), false);
@@ -451,15 +460,16 @@ test("a second finger during the hold cancels it and never starts a node drag", 
 });
 
 for (const ending of ["pointerup", "pointercancel"]) {
-  test(`a non-owning second finger ${ending} cannot clear an active node drag`, (t) => {
-    t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+  test(`a non-owning second finger ${ending} cannot clear an active node drag`, () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+    onTestFinished(() => vi.useRealTimers());
     const h = surfaceHarness();
     h.setPickResult({ object: h.alice() });
 
     const initialPosition = h.entityIconLayer().props.getPosition(h.aliceIcon());
     h.touch("pointerdown", 4, 118, 259);
-    t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-    t.mock.timers.tick(1);
+    vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+    vi.advanceTimersByTime(1);
     assert.equal(h.dataset.worldTouchDrag, "active");
     assert.equal(h.begins.length, 1);
 
@@ -483,14 +493,15 @@ for (const ending of ["pointerup", "pointercancel"]) {
   });
 }
 
-test("stationary long-press on empty world launches authoring without claiming a node drag", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("stationary long-press on empty world launches authoring without claiming a node drag", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult(null);
 
   h.touch("pointerdown", 4, 118, 259, 1_000);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
-  t.mock.timers.tick(1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(1);
 
   const request = h.dispatched.find((event) => event.type === "worldcontextrequest");
   assert.ok(request, "empty-world hold publishes the authoring context request");
@@ -514,15 +525,16 @@ test("stationary long-press on empty world launches authoring without claiming a
   );
 });
 
-test("moving empty-world touch before the hold threshold remains camera-owned", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("moving empty-world touch before the hold threshold remains camera-owned", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult(null);
 
   h.touch("pointerdown", 4, 10, 10, 1_000);
-  t.mock.timers.tick(80);
+  vi.advanceTimersByTime(80);
   h.touch("pointermove", 4, 40, 10, 1_080);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS * 2);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS * 2);
 
   assert.equal(
     h.dispatched.some((event) => event.type === "worldcontextrequest"),
@@ -531,15 +543,16 @@ test("moving empty-world touch before the hold threshold remains camera-owned", 
   assert.deepEqual(h.begins, []);
 });
 
-test("a second finger cancels empty-world authoring hold and yields to camera pinch", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a second finger cancels empty-world authoring hold and yields to camera pinch", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult(null);
 
   h.touch("pointerdown", 4, 10, 10, 1_000);
-  t.mock.timers.tick(100);
+  vi.advanceTimersByTime(100);
   h.touch("pointerdown", 5, 60, 10, 1_100);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS * 2);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS * 2);
 
   assert.equal(
     h.dispatched.some((event) => event.type === "worldcontextrequest"),
@@ -571,8 +584,9 @@ test("destroy removes every touch-hold listener", () => {
   assert.equal(h.listeners.size, 0);
 });
 
-test("a claimed node drag stops deck event propagation so the controller never pans", (t) => {
-  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10_000 });
+test("a claimed node drag stops deck event propagation so the controller never pans", () => {
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout"], now: 10_000 });
+  onTestFinished(() => vi.useRealTimers());
   const h = surfaceHarness();
   h.setPickResult({ object: h.alice() });
   let stopped = 0;
@@ -590,7 +604,7 @@ test("a claimed node drag stops deck event propagation so the controller never p
   assert.equal(stopped, 0, "an unclaimed touch drag stays with the camera");
 
   h.touch("pointerdown", 4, 118, 259);
-  t.mock.timers.tick(WORLD_TOUCH_HOLD_MS + 1);
+  vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
   assert.equal(
     h.entityLayer().props.onDragStart({ object: h.alice(), x: 118, y: 259 }, event("touch")),
     true,

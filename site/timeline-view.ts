@@ -9,6 +9,7 @@
 import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import type { ApplicationSelection } from "../src/application/selection.ts";
 import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
+import { laneStackOrder } from "../src/application/lane-stacking.ts";
 import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
 import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
@@ -3012,6 +3013,7 @@ export class TimelineViewController {
         // Visual lanes are one-based and inward/negative; aggregate lane
         // planning is zero-based.
         record.lane = -(lane + 1);
+        record.node.style.zIndex = String(laneStackOrder(lane));
         record.connectorGeometryDirty = true;
       }
       return {
@@ -3860,6 +3862,7 @@ export class TimelineViewController {
       Math.abs(previousCrossPosition - shiftedCross) > LAYOUT_CORRECTION_EPSILON_PX;
     record.labelBefore = labelBefore;
     record.crossPosition = shiftedCross;
+    node.style.zIndex = String(laneStackOrder(laneIndex));
     if (previousLabelBefore !== labelBefore) {
       node.dataset.side = labelBefore ? "before" : "after";
       node.classList.toggle("label-before", labelBefore);
