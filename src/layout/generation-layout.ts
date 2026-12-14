@@ -181,7 +181,7 @@ export function layoutGenerations(
         placedBelow.length;
       left = Math.max(left, mean - width / 2);
     }
-    unit.forEach((member, index) => placedX.set(member, left + index * nodeGap));
+    for (const [index, member] of unit.entries()) placedX.set(member, left + index * nodeGap);
     units.push(unit);
     for (const member of unit) unitOf.set(member, unit);
     cursor.set(String(row), left + width + nodeGap);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { validateProjectInterchange } from "../src/application/project-interchange.ts";
 import {
   assembleProjectModules,

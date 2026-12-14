@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import { test } from "vite-plus/test";
 
 test("highlight reel normalizes only transition intermediates to the manifest presentation clock", async () => {
   const source = await readFile(

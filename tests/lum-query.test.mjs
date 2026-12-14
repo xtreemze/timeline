@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { test } from "vite-plus/test";
 import { CypherError, runCypher } from "../src/application/cypher-subset.ts";
 import { auditProjectFacts, namesProbablySame } from "../src/application/project-fact-audit.ts";
 import { exportProjectAsProvenanceJsonLd } from "../src/application/project-provenance-export.ts";
