@@ -447,6 +447,7 @@ export class WorldProjectionView {
   #sharedActiveIds: readonly string[] | null = null;
   #previewActiveIds: readonly string[] | null = null;
   #focusId: string | null = null;
+  #pickedIds: readonly CanonicalOccurrenceId[] = Object.freeze([]);
   #presentationMode = false;
   #entityIds = new Set<string>();
   #entityPresentation = new Map<EntityId, WorldEntityPresentation>();
@@ -703,6 +704,28 @@ export class WorldProjectionView {
     else this.#focusCurrent();
   }
 
+  /**
+   * Events the reader picked one by one. While any is picked the map shows exactly those events'
+   * nodes and edges, wherever they sit in time, instead of the window's activation. Ids the model
+   * does not know are ignored.
+   */
+  setPicked(ids: readonly string[]): void {
+    const known = ids
+      .map((id): CanonicalOccurrenceId | null => {
+        const standalone = this.#occurrenceByStringId.get(String(id));
+        if (standalone) return standalone.id;
+        const relationship = relationshipId(String(id));
+        return this.#relationshipById.has(relationship) ? relationship : null;
+      })
+      .filter((id): id is CanonicalOccurrenceId => id !== null);
+    const next = Object.freeze([...new Set(known)].sort());
+    const same =
+      next.length === this.#pickedIds.length && next.every((id, index) => id === this.#pickedIds[index]);
+    if (same) return;
+    this.#pickedIds = next;
+    this.#render();
+  }
+
   setPresentationMode(active: boolean): void {
     this.#presentationMode = Boolean(active);
   }
@@ -761,14 +784,30 @@ export class WorldProjectionView {
     const contextualOccurrence = this.#focusId
       ? this.#occurrenceByStringId.get(this.#focusId)
       : undefined;
-    const activeIds: readonly CanonicalOccurrenceId[] = contextualIds?.length
-      ? contextualOccurrence
+    const picked = this.#pickedIds.length > 0;
+    const activeIds: readonly CanonicalOccurrenceId[] = picked
+      ? this.#pickedIds
+      : contextualOccurrence
         ? Object.freeze([contextualOccurrence.id])
-        : Object.freeze(contextualIds.filter((id) => this.#relationshipById.has(id)))
-      : base.activeIds;
-    const weights = contextualIds?.length
-      ? new Map(activeIds.map((id) => [id, base.weights.get(id) ?? 1] as const))
-      : base.weights;
+        : contextualIds?.length
+          ? Object.freeze(contextualIds.filter((id) => this.#relationshipById.has(id)))
+          : base.activeIds;
+    const weights =
+      picked || contextualOccurrence || contextualIds?.length
+        ? new Map(activeIds.map((id) => [id, base.weights.get(id) ?? 1] as const))
+        : base.weights;
+    const pickedRelationshipIds = picked
+      ? Object.freeze(
+          [
+            ...new Set(
+              this.#pickedIds.flatMap((id) => {
+                const standalone = this.#occurrenceByStringId.get(String(id));
+                return standalone ? [...standalone.relationshipIds] : [id as RelationshipId];
+              }),
+            ),
+          ].filter((id) => this.#relationshipById.has(id)),
+        )
+      : undefined;
 
     return Object.freeze({
       projection: projectCanonicalWorldOccurrences(
@@ -779,11 +818,14 @@ export class WorldProjectionView {
         activeIds,
         this.#spatialAnchors,
         {
-          entityPresentation: this.#entityPresentationFor(activeIds, contextualIds),
+          entityPresentation: this.#entityPresentationFor(
+            activeIds,
+            pickedRelationshipIds ?? contextualIds,
+          ),
           temporalWeights: weights,
         },
       ),
-      contextualIds,
+      contextualIds: pickedRelationshipIds ?? contextualIds,
     });
   }
 

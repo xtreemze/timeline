@@ -327,3 +327,27 @@ test("a new transient burst never replays a stale settled viewport", () => {
 
   assert.deepEqual(applied, [first, second]);
 });
+
+test("picked events replace the window's activation, even when they are not in the window", () => {
+  const { view, getProjection } = harness();
+  view.setModel(model);
+  view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+
+  view.setPicked(["later"]);
+  assert.deepEqual(edgeIds(getProjection()), ["later"]);
+
+  view.setPicked(["meeting", "later"]);
+  assert.deepEqual(edgeIds(getProjection()).sort(), ["later", "meeting"]);
+
+  view.setPicked([]);
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+});
+
+test("picking something the model does not know leaves the window's activation alone", () => {
+  const { view, getProjection } = harness();
+  view.setModel(model);
+  view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
+  view.setPicked(["not-in-the-model"]);
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+});
