@@ -2861,7 +2861,9 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 function renderStoryStrip(): void {
   const stories = state.stories.filter((story) => story.itemIds.length > 0);
   els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
+  const guide = guideChip();
   els.storyStrip.replaceChildren(
+    ...(guide ? [guide] : []),
     ...stories.map((story) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -2881,8 +2883,7 @@ const guideUi = { open: false, signature: "", plan: null as GuidedOverview | nul
 
 function syncGuide(): void {
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
-  const toggle = document.querySelector<HTMLButtonElement>("#guide-toggle");
-  if (!panel || !toggle) return;
+  if (!panel) return;
   const signature = `${state.items.length}:${state.stories.map((s) => `${s.id}/${s.itemIds.length}`).join(",")}`;
   if (signature !== guideUi.signature) {
     guideUi.signature = signature;
@@ -2910,7 +2911,6 @@ function syncGuide(): void {
     panel.plan = guideUi.plan;
   }
   const available = (guideUi.plan?.chapters.length ?? 0) > 0;
-  toggle.hidden = !available;
   if (!available) guideUi.open = false;
   // A project that curates its own chapters opens on the guide once; others keep the quiet button.
   if (available && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
@@ -2918,13 +2918,27 @@ function syncGuide(): void {
     guideUi.open = true;
   }
   panel.hidden = !guideUi.open;
-  toggle.setAttribute("aria-expanded", String(guideUi.open));
+  document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
 }
 
-document.querySelector("#guide-toggle")?.addEventListener("click", () => {
-  guideUi.open = !guideUi.open;
-  syncGuide();
-});
+// The guide opens from the first chip of the story strip, so the crowded dock gains no button.
+function guideChip(): HTMLButtonElement | null {
+  if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "guide-toggle";
+  button.className = "story-strip-chip story-strip-guide";
+  button.textContent = "Guide";
+  button.title = "Guided overview";
+  button.setAttribute("aria-controls", "guide-panel");
+  button.setAttribute("aria-expanded", String(guideUi.open));
+  button.addEventListener("click", () => {
+    guideUi.open = !guideUi.open;
+    syncGuide();
+  });
+  return button;
+}
+
 document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
   guideUi.open = false;
   syncGuide();
