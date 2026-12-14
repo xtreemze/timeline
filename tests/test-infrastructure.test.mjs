@@ -44,9 +44,44 @@ test("the authoritative test command is Vitest via Vite+ and covers every .test.
   }
 });
 
-test("authoritative Node test discovery remains independent of CI lane policy", async () => {
+function assertFatalGate(workflow, lane, commands) {
+  const start = workflow.indexOf(`\n  ${lane}:\n`);
+  assert.ok(start >= 0, `missing CI gate: ${lane}`);
+  const block = workflow.slice(start + lane.length + 5).split(/\n {2}[a-z][a-z0-9-]*:/)[0];
+  assert.doesNotMatch(block, /continue-on-error:\s*true/, `${lane} must fail on errors`);
+  for (const command of commands) assert.ok(block.includes(command), `${lane} missing ${command}`);
+}
+
+function assertAuthoritativeGates(workflow) {
+  assert.match(workflow, /\n  pull_request:\s*\n  push:/, "required PR checks must not be skipped by path filters");
+  for (const [lane, commands] of Object.entries({
+    syntax: ["pnpm check:quality", "pnpm check:tdd"],
+    types: ["pnpm types:migrated", "pnpm types:architecture"],
+    unit: ["pnpm test:architecture", "run: pnpm test\n"],
+    build: ["pnpm build", "test -s dist/index.html"],
+    "reference-world-force": ["pnpm test:reference-world-force-simulation"],
+    "world-force-performance": ["pnpm benchmark:world-force"],
+    "world-dag-performance": ["pnpm benchmark:world-dag -- --check"],
+    "dense-world-force-performance": ["pnpm benchmark:world-force:dense"],
+    "production-d3-performance": ["pnpm benchmark:world-force:d3 -- --check"],
+    "world-surface-certification-browser": ["world-interaction-coverage.spec.ts", "world-performance-certification.spec.ts"],
+    "pages-runtime-browser": ["playwright.pages.config.ts"],
+    "contextual-authoring-browser": ["pnpm test:contextual-authoring-browser"],
+    "project-import-review-browser": ["pnpm test:project-import-review-browser"],
+    "graph-touch-browser": ["pnpm test:graph-touch-browser"],
+    "timeline-continuity-browser": ["pnpm test:timeline-continuity-browser"],
+    "structural-composition-browser": ["pnpm test:structural-composition-browser"],
+    "application-shell-browser": ["tests/playwright/mobile-screen.spec.ts"],
+    "interaction-browser": ["tests/playwright/interaction.spec.ts"],
+    "retained-performance-browser": ["pnpm test:retained-performance-browser"],
+    "project-persistence-browser": ["pnpm test:project-persistence-browser"],
+    "reusable-components-browser": ["pnpm test:reusable-components-browser"],
+  })) {
+    assertFatalGate(workflow, lane, commands);
+  }
+}
+
+test("authoritative CI lanes run independently and fail on errors", async () => {
   const workflow = await readFile(path.join(root, ".github/workflows/timeline-view.yml"), "utf8");
-  assert.match(workflow, /run: pnpm test/);
-  assert.match(workflow, /continue-on-error: true/);
-  assert.match(workflow, /run: pnpm check:tdd/);
+  assertAuthoritativeGates(workflow);
 });
