@@ -1072,6 +1072,18 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     relationshipItemIds.set(relationshipIdValue, linked);
   };
 
+  const composition = (attributes: Record<string, unknown>): Record<string, unknown> => {
+    const significance = Number(attributes.significance);
+    const moments = Array.isArray(attributes.moments) ? structuredClone(attributes.moments) : [];
+    if (!Number.isFinite(significance) && moments.length === 0) return {};
+    return {
+      eventComposition: {
+        ...(Number.isFinite(significance) ? { significance } : {}),
+        ...(moments.length > 0 ? { moments } : {}),
+      },
+    };
+  };
+
   const pushItem = (
     id: string,
     title: string,
@@ -1118,6 +1130,7 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
             ? { participantEntityIds: placement.participantEntityIds }
             : {}),
         },
+        ...composition(attributes),
       },
     });
     itemIds.add(id);
