@@ -134,7 +134,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
     "@memgraph/orb": "1.1.0",
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.66.0",
     "@storybook/addon-a11y": "^11.0.5",
     "@storybook/addon-docs": "^11.0.5",
     "@storybook/addon-themes": "^11.0.5",
@@ -156,11 +156,11 @@
     "@luma.gl/core": "9.4.2",
     "@luma.gl/webgl": "9.4.2",
     "@luma.gl/webgpu": "9.4.2",
-    "d3-dag": "1.2.2",
+    "d3-dag": "2.0.0",
     "d3-force": "3.0.1",
     "leaflet": "1.9.4",
     "lit": "3.3.3",
-    "pdfjs-dist": "6.4.299",
+    "pdfjs-dist": "6.5.438",
     "topojson-client": "3.1.0",
     "world-atlas": "2.0.2"
   },
