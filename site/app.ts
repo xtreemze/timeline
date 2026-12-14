@@ -2995,6 +2995,9 @@ function renderTimeline() {
               : undefined,
             precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
             ...eventCompositionForItem(item),
+            ...(Array.isArray(item.extensions?.lumProject?.participantEntityIds)
+              ? { participantIds: item.extensions.lumProject.participantEntityIds.map(String) }
+              : {}),
             kind: item.kind,
             title: item.title,
             description: item.description,

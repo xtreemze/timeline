@@ -274,3 +274,28 @@ export function planItemDisplay(items: readonly FlatItem[], viewport: DisplayVie
     hiddenCount: hidden.size,
   };
 }
+
+export interface ClusterMemberFacts {
+  readonly id: string;
+  readonly placeKey?: string;
+  readonly participantIds?: readonly string[];
+}
+
+/**
+ * Splits a cluster's members (already ranked by significance) into those that relate to its
+ * leader, by sharing its place or a participant, and the rest. Order is kept inside each group.
+ */
+export function splitClusterMembers<T extends ClusterMemberFacts>(
+  leader: ClusterMemberFacts,
+  members: readonly T[],
+): { related: T[]; other: T[] } {
+  const people = new Set(leader.participantIds ?? []);
+  const related: T[] = [];
+  const other: T[] = [];
+  for (const member of members) {
+    const samePlace = Boolean(leader.placeKey) && member.placeKey === leader.placeKey;
+    const sharesPerson = (member.participantIds ?? []).some((id) => people.has(id));
+    (samePlace || sharesPerson ? related : other).push(member);
+  }
+  return { related, other };
+}

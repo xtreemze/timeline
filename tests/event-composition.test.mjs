@@ -210,3 +210,23 @@ test("flat plan expands a compound item that has room and lists its moment posit
   const narrow = planItemDisplay(items, { start: t0, end: t0 + 400 * DAY, widthPx: 400, minCardPx: 100 });
   assert.equal(narrow.expanded.has("k"), false);
 });
+
+import { splitClusterMembers } from "../src/application/event-composition.ts";
+
+test("cluster members split into those that relate to the leader and the rest", () => {
+  const leader = { id: "l", placeKey: "mill", participantIds: ["ana", "bo"] };
+  const split = splitClusterMembers(leader, [
+    { id: "samePlace", placeKey: "mill", participantIds: [] },
+    { id: "sharedPerson", placeKey: "town", participantIds: ["bo"] },
+    { id: "unrelated", placeKey: "town", participantIds: ["cy"] },
+    { id: "noInfo" },
+  ]);
+  assert.deepEqual(split.related.map((m) => m.id), ["samePlace", "sharedPerson"]);
+  assert.deepEqual(split.other.map((m) => m.id), ["unrelated", "noInfo"]);
+});
+
+test("members keep their significance order inside each group, and no leader info means all are other", () => {
+  const split = splitClusterMembers({ id: "l" }, [{ id: "a", placeKey: "x" }, { id: "b" }]);
+  assert.deepEqual(split.related, []);
+  assert.deepEqual(split.other.map((m) => m.id), ["a", "b"]);
+});

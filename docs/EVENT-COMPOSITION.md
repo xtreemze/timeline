@@ -62,7 +62,7 @@ Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ti
 
 ## Clusters
 
-Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. Esc or a tap elsewhere closes the list.
+Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. The list shows the lead first, then the members that relate to it (same place or a shared participant, via `splitClusterMembers`) under "Related to the lead", then the rest under "Nearby". Esc or a tap elsewhere closes the list.
 
 ## Audit summary
 

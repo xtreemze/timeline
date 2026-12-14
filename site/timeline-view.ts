@@ -61,7 +61,7 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
-import { planItemDisplay, type ItemDisplayPlan } from "../src/application/event-composition.ts";
+import { planItemDisplay, splitClusterMembers, type ItemDisplayPlan } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
@@ -155,6 +155,8 @@ interface TimelineItem {
   graphContext?: unknown;
   editable?: boolean;
   precisionReasons?: PrecisionReason[];
+  /** Entities taking part in an occurrence that has no relationship of its own. */
+  participantIds?: string[];
   /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
@@ -3332,6 +3334,22 @@ export class TimelineViewController {
       .filter((item): item is TimelineItem => Boolean(item));
   }
 
+  /** What a cluster member shares with others: its place and the entities in its relations. */
+  clusterFactsFor(item: TimelineItem): { id: string; placeKey: string; participantIds: string[] } {
+    const place = (item.location as { id?: unknown } | null)?.id;
+    const participantIds = new Set<string>(item.participantIds ?? []);
+    for (const relation of item.relations ?? []) {
+      const { subjectId, objectId } = relation as { subjectId?: unknown; objectId?: unknown };
+      if (subjectId) participantIds.add(String(subjectId));
+      if (objectId) participantIds.add(String(objectId));
+    }
+    return {
+      id: item.id,
+      placeKey: place ? String(place) : item.locationName || "",
+      participantIds: [...participantIds],
+    };
+  }
+
   clusterTapAt = -Infinity;
   clusterMembersTray: HTMLElement | null = null;
   clusterMembersDismiss: ((event: Event) => void) | null = null;
@@ -3355,7 +3373,15 @@ export class TimelineViewController {
     tray.className = "timeline-cluster-members";
     tray.setAttribute("role", "group");
     tray.setAttribute("aria-label", `${items.length} nearby events, most significant first`);
-    for (const item of items) {
+    const [leader, ...rest] = items;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const split = leader
+      ? splitClusterMembers(
+          this.clusterFactsFor(leader),
+          rest.map((item) => this.clusterFactsFor(item)),
+        )
+      : { related: [], other: [] };
+    const addButton = (item: TimelineItem): void => {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.clusterMemberId = item.id;
@@ -3370,6 +3396,25 @@ export class TimelineViewController {
         this.activateCommittedCluster(cluster, item.id);
       });
       tray.append(button);
+    };
+    const addHeading = (text: string): void => {
+      const heading = document.createElement("p");
+      heading.className = "timeline-cluster-members-heading";
+      heading.textContent = text;
+      tray.append(heading);
+    };
+    const pick = (facts: { id: string }[]): TimelineItem[] =>
+      facts.map((fact) => byId.get(fact.id)).filter((item): item is TimelineItem => Boolean(item));
+    if (leader) addButton(leader);
+    const related = pick(split.related);
+    const other = pick(split.other);
+    if (related.length) {
+      addHeading("Related to the lead");
+      related.forEach(addButton);
+    }
+    if (other.length) {
+      if (related.length) addHeading("Nearby");
+      other.forEach(addButton);
     }
     document.body.append(tray);
     this.clusterMembersTray = tray;
