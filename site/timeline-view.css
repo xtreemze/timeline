@@ -5800,3 +5800,56 @@ luum-occurrence-deck {
     padding-inline-start: 0.5rem;
   }
 }
+
+/* Moment ticks on an expanded compound event. */
+.timeline-range-segment .timeline-moment-tick {
+  position: absolute;
+  top: 50%;
+  left: var(--moment-offset, 0);
+  width: 3px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 2px;
+  background: var(--ink);
+  outline: 1px solid var(--paper);
+  pointer-events: none;
+}
+.is-portrait .timeline-range-segment .timeline-moment-tick {
+  top: var(--moment-offset, 0);
+  left: 50%;
+  width: 18px;
+  height: 3px;
+  transform: translate(-50%, -50%);
+}
+
+/* Count of events hidden by significance while zoomed out. */
+.timeline-surface[data-hidden-events]::after {
+  content: "+" attr(data-hidden-events) " more when zoomed in";
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  z-index: 20;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 0.75rem;
+  pointer-events: none;
+}
+
+/* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
+@keyframes timeline-moment-tick-in {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+.timeline-range-segment .timeline-moment-tick {
+  animation: timeline-moment-tick-in 180ms ease-out backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .timeline-range-segment .timeline-moment-tick {
+    animation: none;
+  }
+}

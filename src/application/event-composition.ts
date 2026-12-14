@@ -216,3 +216,56 @@ export function planEventDisplay(occurrences: readonly unknown[], viewport: Disp
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
   return { entries, hiddenCount: visible.length - shown.length };
 }
+
+export interface FlatItem {
+  readonly id: string;
+  readonly start: number;
+  readonly end?: number | null;
+  readonly significance?: number;
+  readonly moments?: readonly { readonly id: string; readonly name: string; readonly start: number }[];
+}
+export interface ItemDisplayPlan {
+  readonly visibleIds: ReadonlySet<string>;
+  readonly expanded: ReadonlyMap<string, FlatItem["moments"]>;
+  readonly hiddenCount: number;
+}
+/**
+ * The same thinning and expansion for the timeline view's flat items. Thinning only applies once
+ * at least one item carries an explicit `significance`: without ratings nothing says which events
+ * matter, so every event stays (the view's pixel clustering still groups dense ones).
+ */
+export function planItemDisplay(items: readonly FlatItem[], viewport: DisplayViewport): ItemDisplayPlan {
+  const minCard = viewport.minCardPx ?? 120;
+  const minMoment = viewport.minMomentPx ?? 30;
+  const pxPerMs = viewport.widthPx / Math.max(1, viewport.end - viewport.start);
+  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard));
+  const rate = (item: FlatItem): number =>
+    item.significance !== undefined
+      ? Math.min(5, Math.max(1, Math.round(item.significance)))
+      : (item.moments?.length ? 2 : 1);
+  const endOf = (item: FlatItem): number => (Number.isFinite(item.end) ? (item.end as number) : item.start);
+  const inWindow = items.filter((item) => endOf(item) >= viewport.start && item.start <= viewport.end);
+  const rated = items.some((item) => item.significance !== undefined);
+  const hidden = new Set<string>();
+  if (rated && inWindow.length > capacity) {
+    const ranked = [...inWindow].sort(
+      (a, b) =>
+        Number(b.id === viewport.selectedId) - Number(a.id === viewport.selectedId) ||
+        rate(b) - rate(a) ||
+        a.start - b.start ||
+        a.id.localeCompare(b.id),
+    );
+    for (const item of ranked.slice(capacity)) hidden.add(item.id);
+  }
+  const expanded = new Map<string, FlatItem["moments"]>();
+  for (const item of inWindow) {
+    if (hidden.has(item.id) || !item.moments?.length) continue;
+    const room = (endOf(item) - item.start) * pxPerMs >= item.moments.length * minMoment;
+    if (room || item.id === viewport.selectedId) expanded.set(item.id, item.moments);
+  }
+  return {
+    visibleIds: new Set(items.filter((item) => !hidden.has(item.id)).map((item) => item.id)),
+    expanded,
+    hiddenCount: hidden.size,
+  };
+}

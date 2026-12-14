@@ -1267,6 +1267,22 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
+function eventCompositionForItem(item) {
+  const composition = item.extensions?.eventComposition;
+  if (!composition) return {};
+  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
+    .map((moment) => ({
+      id: String(moment.id),
+      name: String(moment.name ?? ""),
+      start: temporal.sortKey(moment.time?.start),
+    }))
+    .filter((moment) => moment.id && Number.isFinite(moment.start));
+  return {
+    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
+    ...(moments.length > 0 ? { moments } : {}),
+  };
+}
+
 function parseDate(value) {
   const parsed = temporal.parse(value);
   if (!parsed) return null;
@@ -2967,6 +2983,7 @@ function renderTimeline() {
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
             precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
+            ...eventCompositionForItem(item),
             kind: item.kind,
             title: item.title,
             description: item.description,

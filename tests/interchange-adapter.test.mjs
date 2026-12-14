@@ -573,3 +573,22 @@ test("opening a canonical envelope keeps participant-only entities out of the re
     { id: "ent-carrier", name: "Carrier", occurrenceIds: ["occ-meeting"] },
   ]);
 });
+
+test("opening a canonical envelope carries an event's significance and moments onto its timeline item", () => {
+  const fixture = canonicalEnvelopeFixture();
+  const moment = {
+    id: "occ-meeting-m1",
+    name: "Opening",
+    time: { type: "instant", start: { value: "2026-03-01", precision: "day" }, end: null },
+  };
+  fixture.project.occurrences[0].attributes = {
+    ...fixture.project.occurrences[0].attributes,
+    significance: 4,
+    moments: [moment],
+  };
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.deepEqual(meeting.extensions.eventComposition, { significance: 4, moments: [moment] });
+  const plain = timeline.items.find((item) => item.id === "rel-notice-occurrence");
+  assert.equal(plain.extensions.eventComposition, undefined);
+});
