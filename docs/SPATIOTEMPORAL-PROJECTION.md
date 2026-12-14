@@ -135,6 +135,13 @@ Conceptually:
 
 Visual altitude may depend on semantic zoom, density and interaction state. It must remain deterministic for fixed projection inputs and must not masquerade as canonical altitude.
 
+### Screen-space collision spacing and zoom
+
+The force layout works in metres, so at regional zoom many fixed-pixel markers from neighbouring places land on top of each other and hide the edges between them. Two rules govern this, both presentation-only:
+
+- **Zoom may give a place-local graph a little more room.** `worldFloatingGraphRadiusPx(zoom)` is no longer constant: it grows by 10% of the base radius per zoom level above 3 and is capped at 2x the base (`WORLD_LOCAL_GRAPH_RADIUS_PX`). The old rule that graph scale is invariant under zoom is withdrawn; the camera still owns map scale, and Sugiyama/D3 still own graph topology.
+- **Every visible marker keeps its own space on screen.** `spreadWorldPixels` (`src/layout/world-screen-spread.ts`) is a pure, deterministic, order-independent pass in Web-Mercator pixels. It pushes overlapping markers apart by at most one viewport graph radius, never moves selected or dragged markers, and returns nothing when there is already room. `DeckWorldSurface` applies the result inside entity datum construction, so edges, labels and picking all follow the displaced marker. The canonical anchor and the stored layout offset never change; the existing tether layer draws a leader line from the true anchor to a displaced marker, so geography stays readable. Results are memoized per projection, zoom, selection and drag.
+
 At local/high zoom, a planar/tangent representation may be used when it materially improves precision or interaction, while retaining the same `WorldProjection` identities and anchors.
 
 ## Spatial anchors and forces
