@@ -1729,7 +1729,13 @@ test("d3-dag route hints guide relationship geometry while preserving live endpo
   const relationship = relationshipLayer.props.data[0];
   const path = relationshipLayer.props.getPath(relationship);
   assert.equal(path.length, 3);
-  assert.deepEqual(path[0].slice(0, 2), [18.0686, 59.3293]);
+  // Contract change (collision spacing): markers that would overlap on screen are displaced,
+  // and the edge endpoint follows the displaced marker, never the raw anchor.
+  const sourceMarker = calls.setProps
+    .at(-1)
+    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities)
+    .props.data.find((datum) => datum.worldInstanceId === source.id);
+  assert.deepEqual(path[0].slice(0, 2), sourceMarker.position.slice(0, 2));
   assert.ok(path[1][1] > path[0][1], "intermediate route point follows the DAG northing hint");
   assert.ok(path.at(-1)[0] > path[0][0], "live target endpoint remains force/geography-derived");
 });
@@ -3965,5 +3971,60 @@ test("world renderer bounds semantic style memoization and releases retained gra
   assert.match(
     source,
     /destroy\(\): void \{[\s\S]*this\.#topologyIndex\.replace\(this\.#projection\)/,
+  );
+});
+
+test("markers that would pile up on screen are spaced apart with tethers back to their anchors", async () => {
+  const { lngLatToWorldPixels } = await import("../src/layout/world-screen-spread.ts");
+  const { calls, runtime } = harness();
+  const zoom = 7.5;
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18.0686,
+    latitude: 59.3293,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  // Fictional pile: 12 entities in 12 places about 150 m apart (far under one marker radius).
+  const instances = Array.from({ length: 12 }, (_, index) =>
+    createProjectedWorldInstance({
+      id: worldInstanceId(`e${index}`, `occ-${index}`),
+      canonicalId: `e${index}`,
+      occurrenceId: `occ-${index}`,
+      geographicAnchors: [
+        {
+          placeId: `p${index}`,
+          longitude: 18.0686 + (index % 4) * 0.002,
+          latitude: 59.3293 + Math.floor(index / 4) * 0.0013,
+          sourceAltitude: 0,
+          influence: 1,
+        },
+      ],
+      temporalWeight: 1,
+      visualWeight: 1,
+      retained: false,
+    }),
+  );
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+
+  const layers = calls.setProps.at(-1).layers;
+  const entities = layers.find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.entities);
+  assert.ok(entities);
+  const points = entities.props.data
+    .filter((datum) => datum.kind === "entity")
+    .map((datum) => lngLatToWorldPixels(datum.position[0], datum.position[1], zoom));
+  assert.equal(points.length, 12);
+  for (let i = 0; i < points.length; i += 1) {
+    for (let j = i + 1; j < points.length; j += 1) {
+      const distance = Math.hypot(points[i][0] - points[j][0], points[i][1] - points[j][1]);
+      assert.ok(
+        distance >= 2 * WORLD_ENTITY_MIN_HIT_RADIUS_PX - 0.5,
+        `markers ${i} and ${j} overlap (${distance.toFixed(1)}px)`,
+      );
+    }
+  }
+  assert.ok(
+    layers.some((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.tethers),
+    "displaced markers keep a leader line to their true anchor",
   );
 });
