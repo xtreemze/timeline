@@ -630,6 +630,11 @@ test("opening a canonical envelope carries authored clustering onto its timeline
     clusterLabel: "Meeting days",
     partOf: undefined,
   };
+  fixture.project.occurrences.push({
+    ...fixture.project.occurrences[0],
+    id: "occ-meeting-two",
+    attributes: { cluster: "meeting-days" },
+  });
   const { timeline } = adapter.lumInterchangeToTimeline(fixture);
   const meeting = timeline.items.find((item) => item.id === "occ-meeting");
   assert.deepEqual(meeting.extensions.eventComposition, {
