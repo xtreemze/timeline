@@ -424,11 +424,23 @@ export const WORLD_LOCAL_GRAPH_RADIUS_PX = 320;
 export const WORLD_NODE_SPACING_SCALE = 2.6;
 const WORLD_METERS_PER_PIXEL_AT_ZOOM_0 = 40_075_016.686 / 512;
 
+/** Zoom at which a local graph starts to gain extra room. */
+const WORLD_GRAPH_ROOM_START_ZOOM = 3;
+/** Extra readable radius gained per zoom level past the start, as a share of the base. */
+const WORLD_GRAPH_ROOM_PER_ZOOM = 0.1;
+/** The graph never claims more than this multiple of the base radius. */
+const WORLD_GRAPH_ROOM_MAX_SCALE = 2;
+
+/**
+ * Readable radius of one place-local graph. Zoom is allowed a small, bounded
+ * effect: zooming into a dense neighbourhood gives its graph extra room, so
+ * the 2D graph is not frozen while the map magnifies beneath it. Overlap that
+ * remains between neighbouring places is a separate, later concern.
+ */
 export function worldFloatingGraphRadiusPx(zoom: number): number {
-  // Keep the parameter in the renderer-neutral contract: callers still use
-  // this function at arbitrary zooms, but the readability radius is invariant.
   if (!Number.isFinite(zoom)) return WORLD_LOCAL_GRAPH_RADIUS_PX;
-  return WORLD_LOCAL_GRAPH_RADIUS_PX;
+  const extra = Math.max(0, zoom - WORLD_GRAPH_ROOM_START_ZOOM) * WORLD_GRAPH_ROOM_PER_ZOOM;
+  return WORLD_LOCAL_GRAPH_RADIUS_PX * Math.min(WORLD_GRAPH_ROOM_MAX_SCALE, 1 + extra);
 }
 
 export function worldPresentationOffsetScale(
@@ -649,4 +661,39 @@ export function worldEntityFloatPx(zoom: number): number {
     WORLD_ENTITY_FLOAT_PX *
     2 ** (-(zoom - WORLD_ENTITY_FLOAT_DETAIL_ZOOM) / WORLD_ENTITY_FLOAT_HALF_LIFE_ZOOM);
   return Math.max(WORLD_ENTITY_FLOAT_MIN_PX, decayed);
+}
+
+/** Direction chevron for a Cartesian hierarchy. Same screen-space size and
+ * proportions as the geographic path; no longitude wrapping or latitude scaling. */
+export function planarEdgeArrowhead(
+  source: WorldRenderPosition,
+  target: WorldRenderPosition,
+  zoom: number,
+  targetRadiusPx: number,
+): readonly [WorldRenderPosition, WorldRenderPosition, WorldRenderPosition] | null {
+  const dx = target[0] - source[0];
+  const dy = target[1] - source[1];
+  const length = Math.hypot(dx, dy);
+  const scale = 2 ** zoom;
+  if (!(length > 0) || !(scale > 0)) return null;
+  const head = Math.min(WORLD_EDGE_ARROW_LENGTH_PX / scale, length * 0.4);
+  const fraction = Math.max(
+    0.2,
+    Math.min(ARROW_APEX_FRACTION, 1 - Math.min(targetRadiusPx / scale / length, 0.45)),
+  );
+  const apex: WorldRenderPosition = [
+    source[0] + dx * fraction,
+    source[1] + dy * fraction,
+    source[2],
+  ];
+  const ux = dx / length;
+  const uy = dy / length;
+  const halfWidth = head * ARROW_HALF_WIDTH_RATIO;
+  const bx = apex[0] - ux * head;
+  const by = apex[1] - uy * head;
+  return [
+    [bx - uy * halfWidth, by + ux * halfWidth, source[2]],
+    apex,
+    [bx + uy * halfWidth, by - ux * halfWidth, source[2]],
+  ];
 }

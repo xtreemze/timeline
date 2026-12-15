@@ -11,6 +11,8 @@ import {
 } from "../site/occurrence-composer-context.ts";
 import {
   acceptComposerSuggestion,
+  advanceComposerMultiOption,
+  toggleComposerMultiOption,
   composerCompletionSuffix,
   composerCursorSection,
   composerEditableSections,
@@ -109,6 +111,59 @@ test("category and tag suggestion lists expose selected values for keyboard mult
   assert.equal(tagSuggestions.find((suggestion) => suggestion.label === "travel")?.selected, false);
 });
 
+test("multi-select completes an unfinished tag without losing accepted categories or tags", () => {
+  const input = '@alice meets @bob [category: "Research, Analysis", tags: work|fri';
+  const options = {
+    entities: [],
+    places: [],
+    categories: [{ id: "research", name: "Research, Analysis" }],
+    tags: ["work", "friend", "urgent"],
+  };
+  const suggestion = occurrenceComposerSuggestions(input, options).find(
+    (candidate) => candidate.kind === "tag" && candidate.label === "friend",
+  );
+  assert.ok(suggestion?.replaceRange, "partial tag is a replacement, not an accepted value");
+  const toggled = toggleComposerMultiOption(
+    input,
+    "tag",
+    suggestion.label,
+    suggestion.replaceRange,
+  );
+  assert.equal(
+    toggled.value,
+    '@alice meets @bob [category: "Research, Analysis", tags: work|friend]',
+  );
+  assert.equal(toggled.cursorOffset, toggled.value.length - 1);
+  assert.deepEqual(parseOccurrenceSentence(toggled.value).options.tags, ["work", "friend"]);
+});
+
+test("advancing an unfinished option block retains quoted values and earlier selections", () => {
+  const input = '@alice meets @bob [categories: "Research, Analysis"|Conflict';
+  const advanced = advanceComposerMultiOption(input, "category");
+  assert.equal(
+    advanced.value,
+    '@alice meets @bob [categories: "Research, Analysis"|Conflict, tags: ]',
+  );
+  assert.equal(advanced.cursorOffset, advanced.value.length - 1);
+});
+
+test("multi-select suggests quoted tags with internal delimiters without treating them as grammar", () => {
+  const input = '@alice meets @bob [category: Observation, tags: "red,blue"|ur';
+  const options = {
+    entities: [],
+    places: [],
+    categories: [],
+    tags: ["red,blue", "urgent", "work"],
+  };
+  const suggestions = occurrenceComposerSuggestions(input, options);
+  assert.equal(suggestions.find((candidate) => candidate.label === "red,blue")?.selected, true);
+  const urgent = suggestions.find((candidate) => candidate.label === "urgent");
+  assert.ok(urgent?.replaceRange);
+  const toggled = toggleComposerMultiOption(input, "tag", urgent.label, urgent.replaceRange);
+  assert.deepEqual(parseOccurrenceSentence(toggled.value).options.tags, ["red,blue", "urgent"]);
+  assert.equal(parseOccurrenceSentence(toggled.value).options.category, "Observation");
+});
+
 test("quoted grammar words remain entity and place text instead of structural clauses", () => {
   const noContext = parseOccurrenceSentence('Alice reads "Meeting at Dawn"');
   assert.equal(noContext.stage, "complete");
@@ -124,6 +179,22 @@ test("quoted grammar words remain entity and place text instead of structural cl
   assert.equal(parsed.object?.name, "War on Drugs");
   assert.equal(parsed.place?.name, "Museum on Main");
   assert.deepEqual(parsed.time, { kind: "instant", start: "2026-09-28" });
+});
+
+test("quoted clause markers and brackets preserve literal text and editable spans", () => {
+  const sentence =
+    'Alice(note: "A, B)") reads "Status on Today" at "Office at West" [tags: "a[b]c"]';
+  const parsed = parseOccurrenceSentence(sentence);
+  assert.equal(parsed.stage, "complete");
+  assert.equal(parsed.subject?.properties.note, "A, B)");
+  assert.equal(parsed.object?.name, "Status on Today");
+  assert.equal(parsed.place?.name, "Office at West");
+  assert.equal(parsed.time, null);
+  assert.deepEqual(parsed.options.tags, ["a[b]c"]);
+  const sections = composerEditableSections(sentence);
+  assert.equal(sections.find((section) => section.kind === "object")?.text, "Status on Today");
+  assert.equal(sections.find((section) => section.kind === "place")?.text, "Office at West");
+  assert.equal(sections.find((section) => section.kind === "tag")?.text, "a[b]c");
 });
 
 test("quoted option delimiters and tags round-trip without semantic loss", () => {
@@ -387,6 +458,30 @@ test("accepted partial action and multi-word object advance exactly one grammar 
   );
   assert.equal(acceptedObject.value, 'Alice receives "Big Bad Wolf" ');
   assert.equal(parseOccurrenceSentence(acceptedObject.value).stage, "complete");
+});
+
+test("partial multi-word object completion replaces only the fragment and preserves canonical identity", () => {
+  const input = "@alice receives Big B";
+  const suggestions = occurrenceComposerSuggestions(input, {
+    entities: [
+      { id: "wolf-a", name: "Big Bad Wolf", type: "person" },
+      { id: "wolf-b", name: "Big Bad Wolf", type: "person" },
+    ],
+    places: [],
+    categories: [],
+    cursorOffset: input.length,
+  });
+  const suggestion = suggestions.find((candidate) => candidate.insertText === "@wolf-b");
+  assert.ok(suggestion);
+  assert.deepEqual(suggestion.replaceRange, { start: input.indexOf("Big"), end: input.length });
+  const accepted = acceptComposerSuggestion(
+    input,
+    suggestion,
+    parseOccurrenceSentence(input).stage,
+  );
+  assert.equal(accepted.value, "@alice receives @wolf-b ");
+  assert.equal(accepted.cursorOffset, accepted.value.length);
+  assert.equal(parseOccurrenceSentence(accepted.value).object?.name, "@wolf-b");
 });
 
 test("accepted place and time suggestions advance out of their cursor-local sections", () => {
@@ -673,6 +768,28 @@ test("entity suggestions use canonical IDs when a primary name collides with ano
   assert.ok(local);
   assert.equal(local.insertText, "@alice");
   assert.deepEqual(local.replaceRange, { start: 0, end: 4 });
+});
+
+test("editing a known action offers project alternatives before generic actions", () => {
+  const input = "@alice meets @bob at Stockholm on 2026-09-28";
+  const options = {
+    entities: [],
+    places: [],
+    categories: [],
+    predicates: [{ name: "reunitesWith", icon: "relation", color: "#42658a" }],
+    cursorOffset: input.indexOf("meets") + 2,
+  };
+  const suggestions = occurrenceComposerSuggestions(input, options);
+  assert.equal(suggestions[0]?.insertText, "meets");
+  const alternate = suggestions[1];
+  assert.equal(alternate?.insertText, "reunitesWith");
+  assert.equal(alternate?.color, "#42658a");
+  assert.equal(
+    acceptComposerSuggestion(input, alternate, parseOccurrenceSentence(input).stage).value,
+    "@alice reunitesWith @bob at Stockholm on 2026-09-28",
+  );
+  const blank = occurrenceComposerSuggestions("@alice ", { ...options, cursorOffset: 7 });
+  assert.equal(blank[0]?.insertText, "reunitesWith");
 });
 
 test("caret-local action suggestions rank typo-nearest actions and carry semantic glyphs", () => {

@@ -25,15 +25,16 @@ export interface StoryGraphConfig {
 }
 
 export interface StoryGraphNode {
-  readonly id: string;
+  readonly id: string | number;
 }
 
 export interface StoryGraphEdge {
-  readonly id: string;
-  readonly start: string;
-  readonly end: string;
+  readonly id: string | number;
+  readonly start: string | number;
+  readonly end: string | number;
   readonly label?: string;
   readonly temporalState?: string;
+  readonly oriented?: boolean;
 }
 
 function strings(value: unknown): string[] {
@@ -115,7 +116,7 @@ export function storyGraphPositions(
     if (descent.has(label)) links.push({ from: start, to: end, kind: "descent" });
     else if (inverse.has(label))
       links.push(
-        (edge as { oriented?: boolean }).oriented
+        edge.oriented
           ? { from: start, to: end, kind: "descent" }
           : { from: end, to: start, kind: "descent" },
       );

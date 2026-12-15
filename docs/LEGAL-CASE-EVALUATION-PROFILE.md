@@ -1,6 +1,6 @@
 # Legal-case evaluation profile
 
-Status: design contract / implementation guide. This is a jurisdiction-neutral extension of [CASE-ANALYSIS-METHODOLOGY.md](CASE-ANALYSIS-METHODOLOGY.md), not a new canonical collection or a claim of certification.
+Status: design contract / implementation guide. First slice implemented in `src/application/legal-evaluation.ts` (tests: `tests/legal-evaluation.test.mjs`): citation, rule-version, characterization, competence, timing and review-completion checks and a frozen per-authority report projection, on the synthetic scenario below. Deferred: private case adapter, UI and export, schema fields. This is a jurisdiction-neutral extension of [CASE-ANALYSIS-METHODOLOGY.md](CASE-ANALYSIS-METHODOLOGY.md), not a new canonical collection or a claim of certification.
 
 ## Purpose and non-goals
 

@@ -193,3 +193,56 @@ test("strict Lūm shape rejects unknown fields inside canonical composition reco
     ),
   );
 });
+
+function structured(attributesById) {
+  const doc = baseProject();
+  doc.project.entities = [
+    { id: "alice", type: "person", name: "Alice", alternateNames: [], sourceIds: [], attributes: {} },
+  ];
+  doc.project.occurrences = Object.entries(attributesById).map(([id, attributes]) => ({
+    id,
+    title: id,
+    time: null,
+    participantContexts: [{ entityId: "alice" }],
+    relationshipIds: [],
+    sourceIds: [],
+    confidence: 1,
+    attributes,
+  }));
+  return JSON.stringify(doc);
+}
+
+test("import rejects authored structure that points nowhere, nests, or conflicts", () => {
+  for (const attrs of [
+    { a: { partOf: "missing" } },
+    { a: { partOf: "b" }, b: { partOf: "a" } },
+    { a: { partOf: "b", cluster: "g" }, b: {} },
+    { a: { cluster: "solo" } },
+    { a: { cluster: "g", clusterLead: true }, b: { cluster: "g", clusterLead: true } },
+  ]) {
+    const validation = validateProjectInterchange(structured(attrs));
+    assert.equal(validation.valid, false, JSON.stringify(attrs));
+    assert.ok(
+      validation.diagnostics.some((d) => d.code === "invalid-structure"),
+      JSON.stringify(validation.diagnostics),
+    );
+  }
+});
+
+test("valid authored structure imports and survives a format round trip unchanged", () => {
+  const source = structured({
+    parent: { significance: 4, moments: [] },
+    child: { partOf: "parent" },
+    x: { cluster: "g", clusterLead: true, clusterLabel: "Group" },
+    y: { cluster: "g" },
+  });
+  const first = validateProjectInterchange(source);
+  assert.equal(first.valid, true);
+  if (!first.valid) return;
+  const second = validateProjectInterchange(formatProjectInterchange(source));
+  assert.equal(second.valid, true);
+  if (!second.valid) return;
+  const attrs = (v) => Object.fromEntries(v.snapshot.project.occurrences.map((o) => [o.id, o.attributes]));
+  assert.deepEqual(attrs(second), attrs(first));
+  assert.equal(attrs(second).x.clusterLabel, "Group");
+});

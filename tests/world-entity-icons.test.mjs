@@ -310,3 +310,20 @@ test("world marker memoization is bounded so authored styles cannot retain unlim
   assert.match(source, /return marker/);
   assert.doesNotMatch(source, /return cacheMarker\(key, marker\)/);
 });
+
+test("world marker cache reuses recent textures and evicts the oldest authored style", () => {
+  const base = worldNodeStyle({ type: "person" }, WORLD_LIGHT_PALETTE);
+  const firstStyle = { ...base, fill: "#010000" };
+  const first = worldNodeMarker(firstStyle);
+  assert.equal(worldNodeMarker(firstStyle), first);
+  let latestStyle = firstStyle;
+  let latest = first;
+  for (let index = 1; index <= 192; index += 1) {
+    latestStyle = { ...base, fill: `#01${index.toString(16).padStart(4, "0")}` };
+    latest = worldNodeMarker(latestStyle);
+  }
+  assert.equal(worldNodeMarker(latestStyle), latest, "most recent texture remains cached");
+  const recreated = worldNodeMarker(firstStyle);
+  assert.notEqual(recreated, first, "oldest distinct style must be evicted");
+  assert.equal(recreated.url, first.url, "eviction does not change rendering");
+});

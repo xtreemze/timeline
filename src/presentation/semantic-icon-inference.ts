@@ -29,6 +29,9 @@ export interface SemanticIconQualityAudit {
 const GENERIC_ICON_NAMES = new Set<SemanticIconName>([
   "person",
   "group",
+  "organization",
+  "authority",
+  "court",
   "object",
   "evidence",
   "place",
@@ -146,7 +149,14 @@ export function suggestSemanticIcon(entity: {
   if (!name) return null;
 
   const typeFallback = defaultSemanticIconForEntityType(entity.type);
-  if (typeFallback === "group" || typeFallback === "evidence" || typeFallback === "place") {
+  if (
+    typeFallback === "group" ||
+    typeFallback === "organization" ||
+    typeFallback === "authority" ||
+    typeFallback === "court" ||
+    typeFallback === "evidence" ||
+    typeFallback === "place"
+  ) {
     return null;
   }
 

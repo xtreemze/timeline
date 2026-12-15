@@ -226,7 +226,8 @@ export class WorldViewRuntimeController {
     if (previous && this.#surface.applyProjectionDelta) {
       const delta = diffWorldProjection(previous, renderProjection);
       if (!isEmptyWorldProjectionDelta(delta)) this.#surface.applyProjectionDelta(delta);
-      if (!sameAnchoredPlaces(previous, renderProjection)) this.#surface.refitCommittedProjection?.();
+      if (!sameAnchoredPlaces(previous, renderProjection))
+        this.#surface.refitCommittedProjection?.();
       return;
     }
 
@@ -408,19 +409,19 @@ export class WorldViewRuntimeController {
     this.#surface.setContextRelationships?.(ids);
   }
 
-  focusEntity(id: Parameters<WorldSurface["focusEntity"]>[0]): void {
+  focusEntity(...args: Parameters<WorldSurface["focusEntity"]>): void {
     this.#assertAlive();
-    this.#surface.focusEntity(id);
+    this.#surface.focusEntity(...args);
   }
 
-  focusOccurrence(id: Parameters<WorldSurface["focusOccurrence"]>[0]): void {
+  focusOccurrence(...args: Parameters<WorldSurface["focusOccurrence"]>): void {
     this.#assertAlive();
-    this.#surface.focusOccurrence(id);
+    this.#surface.focusOccurrence(...args);
   }
 
-  focusPlace(id: Parameters<WorldSurface["focusPlace"]>[0]): void {
+  focusPlace(...args: Parameters<WorldSurface["focusPlace"]>): void {
     this.#assertAlive();
-    this.#surface.focusPlace(id);
+    this.#surface.focusPlace(...args);
   }
 
   fitToContent(): boolean {

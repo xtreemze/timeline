@@ -490,3 +490,20 @@ test("deck world runtime exposes an optional map controller type lazily", () => 
   });
   assert.equal(withoutController.createMapControllerType, undefined);
 });
+
+test("shared deck runtime creates an orthographic view through the same bindings", () => {
+  const runtime = createDeckWorldRuntime({
+    deck() {},
+    globeView() {},
+    scatterplotLayer() {},
+    pathLayer() {},
+    orthographicView(props) {
+      return { kind: "orthographic", props };
+    },
+  });
+  assert.equal(typeof runtime.createOrthographicView, "function");
+  assert.deepEqual(runtime.createOrthographicView({ id: "structure", flipY: true }), {
+    kind: "orthographic",
+    props: { id: "structure", flipY: true },
+  });
+});

@@ -179,6 +179,15 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
 export const CROWDED_COUNT = 6;
 export const CROWDED_WINDOW_MS = 7 * 86_400_000;
 
+/** Structure errors only, for the typed import boundary. */
+export function authoredStructureErrors(
+  occurrences: readonly unknown[],
+): Array<{ id: string; message: string }> {
+  const findings: AuditFinding[] = [];
+  auditAuthoredStructure(occurrences as readonly Rec[], findings);
+  return findings.map((finding) => ({ id: finding.id, message: finding.message }));
+}
+
 function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): void {
   const byId = new Map(all.map((o) => [str(o["id"]), o]));
   const attr = (o: Rec): Rec => (o["attributes"] ?? {}) as Rec;

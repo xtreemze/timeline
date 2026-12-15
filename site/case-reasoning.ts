@@ -294,7 +294,7 @@ function wholeNumber(value: unknown, minimum: number = 0): number | null {
 export function normalizeCitationLocator(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
-  const type = CITATION_LOCATOR_TYPES.includes(obj.type as string) ? (obj.type as string) : "";
+  const type = CITATION_LOCATOR_TYPES.find((value) => value === obj.type) ?? "";
   if (!type) return null;
   const locator: Record<string, unknown> = { type };
   const label = text(obj.label, 500);
@@ -336,15 +336,11 @@ export function normalizeCitationLocator(raw: unknown): Record<string, unknown> 
   return locator;
 }
 
-export function normalizeRecord(
-  raw: unknown,
-  type: string,
-  index: number = 0,
-): Record<string, unknown> | null {
+export function normalizeRecord(raw: unknown, type: string, index: number = 0) {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const id = text(obj.id, 160) || `${type}-${index + 1}`;
-  const record: Record<string, unknown> = {
+  const base = {
     id,
     type,
     text: text(obj.text ?? obj.title ?? obj.description, 12000),
@@ -363,149 +359,148 @@ export function normalizeRecord(
     assumptionIds: idList(obj.assumptionIds),
   };
 
+  const record: typeof base & Record<string, unknown> = base;
+
   if (type === "assumption") {
-    const status = text(raw.status, 80);
-    record.status = ASSUMPTION_STATUSES.includes(status as any) ? status : "open";
-    record.hypothesisIds = idList(raw.hypothesisIds);
-    record.propositionIds = idList(raw.propositionIds);
-    record.basisIds = idList(raw.basisIds ?? raw.inputIds);
+    const status = text(obj.status, 80);
+    record.status = ASSUMPTION_STATUSES.find((value) => value === status) ?? "open";
+    record.hypothesisIds = idList(obj.hypothesisIds);
+    record.propositionIds = idList(obj.propositionIds);
+    record.basisIds = idList(obj.basisIds ?? obj.inputIds);
   } else if (type === "question") {
-    const status = text(raw.status, 80);
-    record.status = QUESTION_STATUSES.includes(status as any) ? status : "open";
-    record.hypothesisIds = idList(raw.hypothesisIds);
-    record.propositionIds = idList(raw.propositionIds);
-    record.answerAssertionIds = idList(raw.answerAssertionIds);
+    const status = text(obj.status, 80);
+    record.status = QUESTION_STATUSES.find((value) => value === status) ?? "open";
+    record.hypothesisIds = idList(obj.hypothesisIds);
+    record.propositionIds = idList(obj.propositionIds);
+    record.answerAssertionIds = idList(obj.answerAssertionIds);
   } else if (type === "lineOfEnquiry") {
-    const status = text(raw.status, 80);
-    record.status = ENQUIRY_STATUSES.includes(status as any) ? status : "proposed";
-    const testType = text(raw.testType, 80);
-    record.testType = ENQUIRY_TEST_TYPES.includes(testType as any) ? testType : "discover";
-    record.questionIds = idList(raw.questionIds);
-    record.hypothesisIds = idList(raw.hypothesisIds);
-    record.propositionIds = idList(raw.propositionIds);
-    record.targetIds = idList(raw.targetIds);
-    record.resultIds = idList(raw.resultIds);
-    record.expectedDiscriminator = text(raw.expectedDiscriminator ?? raw.expectedResult, 12000);
+    const status = text(obj.status, 80);
+    record.status = ENQUIRY_STATUSES.find((value) => value === status) ?? "proposed";
+    const testType = text(obj.testType, 80);
+    record.testType = ENQUIRY_TEST_TYPES.find((value) => value === testType) ?? "discover";
+    record.questionIds = idList(obj.questionIds);
+    record.hypothesisIds = idList(obj.hypothesisIds);
+    record.propositionIds = idList(obj.propositionIds);
+    record.targetIds = idList(obj.targetIds);
+    record.resultIds = idList(obj.resultIds);
+    record.expectedDiscriminator = text(obj.expectedDiscriminator ?? obj.expectedResult, 12000);
   } else if (type === "indicator") {
-    const state = text(raw.state, 80);
-    record.state = INDICATOR_STATES.includes(state as any) ? state : "unknown";
-    record.hypothesisIds = idList(raw.hypothesisIds);
-    record.propositionIds = idList(raw.propositionIds);
-    record.observationIds = idList(raw.observationIds);
+    const state = text(obj.state, 80);
+    record.state = INDICATOR_STATES.find((value) => value === state) ?? "unknown";
+    record.hypothesisIds = idList(obj.hypothesisIds);
+    record.propositionIds = idList(obj.propositionIds);
+    record.observationIds = idList(obj.observationIds);
     record.temporalScope =
-      raw.temporalScope && typeof raw.temporalScope === "object"
-        ? structuredClone(raw.temporalScope)
+      obj.temporalScope && typeof obj.temporalScope === "object"
+        ? structuredClone(obj.temporalScope)
         : null;
   } else if (type === "informationReview") {
-    const finding = text(raw.finding, 80);
-    record.finding = INFORMATION_FINDINGS.includes(finding as any) ? finding : "unknown";
-    record.targetIds = idList(raw.targetIds);
-    record.methodId = text(raw.methodId, 160) || "quality-of-information-check";
+    const finding = text(obj.finding, 80);
+    record.finding = INFORMATION_FINDINGS.find((value) => value === finding) ?? "unknown";
+    record.targetIds = idList(obj.targetIds);
+    record.methodId = text(obj.methodId, 160) || "quality-of-information-check";
   } else if (type === "citation") {
-    record.assertionId = text(raw.assertionId, 160);
-    record.evidenceId = text(raw.evidenceId, 160);
+    record.assertionId = text(obj.assertionId, 160);
+    record.evidenceId = text(obj.evidenceId, 160);
     record.evidenceIds = record.evidenceId ? [record.evidenceId] : [];
-    record.relation = CITATION_RELATIONS.includes(raw.relation) ? raw.relation : "mentions";
-    record.locator = normalizeCitationLocator(raw.locator);
-    record.excerpt = text(raw.excerpt, 24000);
-    record.analystNote = text(raw.analystNote ?? raw.note, 12000);
-    record.linkageConfidence = text(raw.linkageConfidence ?? raw.confidence, 80);
+    record.relation =
+      CITATION_RELATIONS.find((relation) => relation === obj.relation) ?? "mentions";
+    record.locator = normalizeCitationLocator(obj.locator);
+    record.excerpt = text(obj.excerpt, 24000);
+    record.analystNote = text(obj.analystNote ?? obj.note, 12000);
+    record.linkageConfidence = text(obj.linkageConfidence ?? obj.confidence, 80);
   } else if (type === "observation") {
-    record.evidenceIds = idList(raw.evidenceIds);
-    record.itemIds = idList(raw.itemIds ?? (raw.itemId ? [raw.itemId] : []));
+    record.evidenceIds = idList(obj.evidenceIds);
+    record.itemIds = idList(obj.itemIds ?? (obj.itemId ? [obj.itemId] : []));
     record.relationshipIds = idList(
-      raw.relationshipIds ?? (raw.relationshipId ? [raw.relationshipId] : []),
+      obj.relationshipIds ?? (obj.relationshipId ? [obj.relationshipId] : []),
     );
-    record.placeIds = idList(raw.placeIds ?? (raw.placeId ? [raw.placeId] : []));
-    record.entityIds = idList(raw.entityIds ?? (raw.entityId ? [raw.entityId] : []));
+    record.placeIds = idList(obj.placeIds ?? (obj.placeId ? [obj.placeId] : []));
+    record.entityIds = idList(obj.entityIds ?? (obj.entityId ? [obj.entityId] : []));
     record.trajectoryIds = idList(
-      raw.trajectoryIds ?? (raw.trajectoryId ? [raw.trajectoryId] : []),
+      obj.trajectoryIds ?? (obj.trajectoryId ? [obj.trajectoryId] : []),
     );
-    record.methodId = text(raw.methodId, 160);
+    record.methodId = text(obj.methodId, 160);
     record.temporalScope =
-      raw.temporalScope && typeof raw.temporalScope === "object"
-        ? structuredClone(raw.temporalScope)
+      obj.temporalScope && typeof obj.temporalScope === "object"
+        ? structuredClone(obj.temporalScope)
         : null;
   } else if (type === "assertion") {
-    record.citationIds = idList(raw.citationIds);
-    record.itemIds = idList(raw.itemIds ?? (raw.itemId ? [raw.itemId] : []));
-    record.issueIds = idList(raw.issueIds);
+    record.citationIds = idList(obj.citationIds);
+    record.itemIds = idList(obj.itemIds ?? (obj.itemId ? [obj.itemId] : []));
+    record.issueIds = idList(obj.issueIds);
   } else if (type === "hypothesis") {
-    record.observationIds = idList(raw.observationIds);
-    record.assertionIds = idList(raw.assertionIds);
-    record.assessment = text(raw.assessment, 80) || "open";
-    const hypothesisKind = text(raw.hypothesisKind ?? raw.kind, 80);
-    record.hypothesisKind = HYPOTHESIS_KINDS.includes(hypothesisKind as any)
-      ? hypothesisKind
-      : "general";
-    record.alternativeGroupId = text(raw.alternativeGroupId, 160);
-    record.unknownEntityId = text(raw.unknownEntityId, 160);
-    record.candidateEntityId = text(raw.candidateEntityId, 160);
-    const candidateScope = text(raw.candidateScope, 80);
-    record.candidateScope = IDENTITY_CANDIDATE_SCOPES.includes(candidateScope as any)
-      ? candidateScope
-      : record.candidateEntityId
-        ? "entity"
-        : "";
+    record.observationIds = idList(obj.observationIds);
+    record.assertionIds = idList(obj.assertionIds);
+    record.assessment = text(obj.assessment, 80) || "open";
+    const hypothesisKind = text(obj.hypothesisKind ?? obj.kind, 80);
+    record.hypothesisKind = HYPOTHESIS_KINDS.find((value) => value === hypothesisKind) ?? "general";
+    record.alternativeGroupId = text(obj.alternativeGroupId, 160);
+    record.unknownEntityId = text(obj.unknownEntityId, 160);
+    record.candidateEntityId = text(obj.candidateEntityId, 160);
+    const candidateScope = text(obj.candidateScope, 80);
+    record.candidateScope =
+      IDENTITY_CANDIDATE_SCOPES.find((value) => value === candidateScope) ??
+      (record.candidateEntityId ? "entity" : "");
   } else if (type === "proposition") {
-    record.assertionIds = idList(raw.assertionIds);
-    record.level = text(raw.level, 80);
-    record.alternativeGroupId = text(raw.alternativeGroupId, 160);
+    record.assertionIds = idList(obj.assertionIds);
+    record.level = text(obj.level, 80);
+    record.alternativeGroupId = text(obj.alternativeGroupId, 160);
   } else if (type === "analysis") {
-    record.mode = text(raw.mode, 80) || "investigative";
-    record.observationIds = idList(raw.observationIds);
-    record.assertionIds = idList(raw.assertionIds);
-    record.hypothesisIds = idList(raw.hypothesisIds);
-    record.propositionIds = idList(raw.propositionIds);
-    record.methodId = text(raw.methodId, 160);
-    record.methodVersion = text(raw.methodVersion, 160);
-    record.conditioningInformation = text(raw.conditioningInformation, 12000);
-    record.reviewStatus = text(raw.reviewStatus, 80) || "unreviewed";
+    record.mode = text(obj.mode, 80) || "investigative";
+    record.observationIds = idList(obj.observationIds);
+    record.assertionIds = idList(obj.assertionIds);
+    record.hypothesisIds = idList(obj.hypothesisIds);
+    record.propositionIds = idList(obj.propositionIds);
+    record.methodId = text(obj.methodId, 160);
+    record.methodVersion = text(obj.methodVersion, 160);
+    record.conditioningInformation = text(obj.conditioningInformation, 12000);
+    record.reviewStatus = text(obj.reviewStatus, 80) || "unreviewed";
   } else if (type === "legalIssue") {
-    record.authorityIds = idList(raw.authorityIds);
-    record.ruleIds = idList(raw.ruleIds);
-    record.assertionIds = idList(raw.assertionIds);
-    record.analysisIds = idList(raw.analysisIds);
+    record.authorityIds = idList(obj.authorityIds);
+    record.ruleIds = idList(obj.ruleIds);
+    record.assertionIds = idList(obj.assertionIds);
+    record.analysisIds = idList(obj.analysisIds);
   } else if (type === "claim") {
-    record.assertionIds = idList(raw.assertionIds);
-    record.analysisIds = idList(raw.analysisIds);
-    record.ruleIds = idList(raw.ruleIds);
-    record.counterclaimIds = idList(raw.counterclaimIds);
+    record.assertionIds = idList(obj.assertionIds);
+    record.analysisIds = idList(obj.analysisIds);
+    record.ruleIds = idList(obj.ruleIds);
+    record.counterclaimIds = idList(obj.counterclaimIds);
   } else if (type === "thesis") {
-    record.claimIds = idList(raw.claimIds);
-    record.counterclaimIds = idList(raw.counterclaimIds);
+    record.claimIds = idList(obj.claimIds);
+    record.counterclaimIds = idList(obj.counterclaimIds);
   } else if (type === "review") {
-    record.targetIds = idList(raw.targetIds);
-    record.reviewerEntityId = text(raw.reviewerEntityId, 160);
-    record.decision = text(raw.decision, 80) || "pending";
-    record.reviewedAt = text(raw.reviewedAt, 80);
+    record.targetIds = idList(obj.targetIds);
+    record.reviewerEntityId = text(obj.reviewerEntityId, 160);
+    record.decision = text(obj.decision, 80) || "pending";
+    record.reviewedAt = text(obj.reviewedAt, 80);
   }
 
   return record;
 }
 
-function normalizeCollection(value: unknown, type: string): Record<string, unknown>[] {
+type NormalizedRecord = NonNullable<ReturnType<typeof normalizeRecord>>;
+
+function normalizeCollection(value: unknown, type: string): NormalizedRecord[] {
   const source = Array.isArray(value) ? value : [];
   const seen = new Set<string>();
-  const records: Record<string, unknown>[] = [];
+  const records: NormalizedRecord[] = [];
   source.forEach((raw, index) => {
     const record = normalizeRecord(raw, type, index);
-    if (!record || seen.has(record.id as string)) return;
-    seen.add(record.id as string);
+    if (!record || seen.has(record.id)) return;
+    seen.add(record.id);
     records.push(record);
   });
   return records;
 }
 
-export function normalizeEdge(raw: unknown, index: number = 0): Record<string, unknown> | null {
+export function normalizeEdge(raw: unknown, index: number = 0) {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const fromId = text(obj.fromId, 160);
   const toId = text(obj.toId, 160);
   if (!fromId || !toId) return null;
-  const predicate = EDGE_PREDICATES.includes(obj.predicate as string)
-    ? (obj.predicate as string)
-    : "reliesOn";
+  const predicate = EDGE_PREDICATES.find((value) => value === obj.predicate) ?? "reliesOn";
   return {
     id: text(obj.id, 160) || `reasoning-edge-${index + 1}`,
     fromId,
@@ -521,14 +516,36 @@ export function normalizeEdge(raw: unknown, index: number = 0): Record<string, u
   };
 }
 
-export function normalizeReasoning(raw: unknown): Record<string, unknown> {
+type NormalizedEdge = NonNullable<ReturnType<typeof normalizeEdge>>;
+type ReasoningCollection = keyof typeof COLLECTION_TYPES;
+type NormalizedReasoning = Record<ReasoningCollection, NormalizedRecord[]> & {
+  edges: NormalizedEdge[];
+};
+
+export function normalizeReasoning(raw: unknown): NormalizedReasoning {
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const result: Record<string, unknown> = {};
-  for (const [collection, type] of Object.entries(COLLECTION_TYPES)) {
-    result[collection] = normalizeCollection(source[collection], type as string);
-  }
+  const result: NormalizedReasoning = {
+    observations: normalizeCollection(source.observations, COLLECTION_TYPES.observations),
+    citations: normalizeCollection(source.citations, COLLECTION_TYPES.citations),
+    assertions: normalizeCollection(source.assertions, COLLECTION_TYPES.assertions),
+    assumptions: normalizeCollection(source.assumptions, COLLECTION_TYPES.assumptions),
+    questions: normalizeCollection(source.questions, COLLECTION_TYPES.questions),
+    hypotheses: normalizeCollection(source.hypotheses, COLLECTION_TYPES.hypotheses),
+    propositions: normalizeCollection(source.propositions, COLLECTION_TYPES.propositions),
+    linesOfEnquiry: normalizeCollection(source.linesOfEnquiry, COLLECTION_TYPES.linesOfEnquiry),
+    indicators: normalizeCollection(source.indicators, COLLECTION_TYPES.indicators),
+    informationReviews: normalizeCollection(
+      source.informationReviews,
+      COLLECTION_TYPES.informationReviews,
+    ),
+    analyses: normalizeCollection(source.analyses, COLLECTION_TYPES.analyses),
+    legalIssues: normalizeCollection(source.legalIssues, COLLECTION_TYPES.legalIssues),
+    claims: normalizeCollection(source.claims, COLLECTION_TYPES.claims),
+    theses: normalizeCollection(source.theses, COLLECTION_TYPES.theses),
+    reviews: normalizeCollection(source.reviews, COLLECTION_TYPES.reviews),
+    edges: [],
+  };
   const seenEdges = new Set<string>();
-  result.edges = [];
   (Array.isArray(source.edges) ? source.edges : []).forEach((rawEdge, index) => {
     const edge = normalizeEdge(rawEdge, index);
     if (!edge || seenEdges.has(edge.id)) return;
@@ -538,11 +555,12 @@ export function normalizeReasoning(raw: unknown): Record<string, unknown> {
   return result;
 }
 
-export function recordsOf(reasoning: unknown): Record<string, unknown>[] {
+export function recordsOf(reasoning: unknown): NormalizedRecord[] {
   const normalized = normalizeReasoning(reasoning);
-  const records: Record<string, unknown>[] = [];
-  for (const collection of Object.keys(COLLECTION_TYPES))
-    records.push(...(normalized[collection] as Record<string, unknown>[]));
+  const records: NormalizedRecord[] = [];
+  for (const collection of Object.keys(COLLECTION_TYPES) as ReasoningCollection[]) {
+    records.push(...normalized[collection]);
+  }
   return records;
 }
 
@@ -724,8 +742,11 @@ export function identityCandidateEvidenceAssessments(
   for (const hypothesis of normalized.hypotheses) {
     if (
       hypothesis.hypothesisKind !== "identity" ||
+      typeof hypothesis.unknownEntityId !== "string" ||
       !hypothesis.unknownEntityId ||
+      typeof hypothesis.candidateEntityId !== "string" ||
       !hypothesis.candidateEntityId ||
+      typeof hypothesis.alternativeGroupId !== "string" ||
       !hypothesis.alternativeGroupId
     ) {
       continue;
@@ -852,7 +873,7 @@ export function summarizeSupport(id: string, reasoning: any) {
 export function collectAssertionCitations(id: string, reasoning: any) {
   const normalized = normalizeReasoning(reasoning);
   const assertion = normalized.assertions.find((record: any) => record.id === id);
-  const linkedIds = new Set(assertion?.citationIds || []);
+  const linkedIds = new Set(idList(assertion?.citationIds));
   const citations = normalized.citations.filter(
     (citation: any) => citation.assertionId === id || linkedIds.has(citation.id),
   );
@@ -926,7 +947,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
     }
 
     if (record.type === "citation") {
-      const assertion = recordById.get(record.assertionId);
+      const assertion = recordById.get(text(record.assertionId, 160));
       if (!record.assertionId) {
         add(
           "error",
@@ -948,7 +969,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
           record.id,
           "Citation target is not a factual assertion.",
         );
-      } else if (!assertion.citationIds.includes(record.id)) {
+      } else if (!idList(assertion.citationIds).includes(record.id)) {
         add(
           "warning",
           "citation-backlink-missing",
@@ -972,7 +993,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
         );
     }
     if (record.type === "assertion") {
-      for (const citationId of record.citationIds) {
+      for (const citationId of idList(record.citationIds)) {
         const citation = recordById.get(citationId);
         if (citation && citation.type !== "citation") {
           add(
@@ -993,7 +1014,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
     }
 
     if (record.type === "assumption") {
-      if (record.basisIds.length === 0 && record.inputIds.length === 0) {
+      if (idList(record.basisIds).length === 0 && record.inputIds.length === 0) {
         add(
           "warning",
           "assumption-basis-missing",
@@ -1015,7 +1036,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
       }
     }
     if (record.type === "question") {
-      if (record.status === "answered" && record.answerAssertionIds.length === 0) {
+      if (record.status === "answered" && idList(record.answerAssertionIds).length === 0) {
         add(
           "warning",
           "answered-question-without-assertion",
@@ -1041,7 +1062,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
           "Deferred or not-pursued line of enquiry requires a recorded rationale.",
         );
       }
-      if (record.status === "completed" && record.resultIds.length === 0) {
+      if (record.status === "completed" && idList(record.resultIds).length === 0) {
         add(
           "warning",
           "completed-enquiry-result-missing",
@@ -1050,9 +1071,9 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
         );
       }
       if (
-        ["discriminate", "falsify"].includes(record.testType) &&
-        record.hypothesisIds.length === 0 &&
-        record.propositionIds?.length === 0
+        ["discriminate", "falsify"].includes(text(record.testType, 80)) &&
+        idList(record.hypothesisIds).length === 0 &&
+        idList(record.propositionIds).length === 0
       ) {
         add(
           "warning",
@@ -1063,7 +1084,10 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
       }
     }
     if (record.type === "indicator") {
-      if (["observed", "absent"].includes(record.state) && record.observationIds.length === 0) {
+      if (
+        ["observed", "absent"].includes(text(record.state, 80)) &&
+        idList(record.observationIds).length === 0
+      ) {
         add(
           "warning",
           "indicator-observation-missing",
@@ -1073,7 +1097,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
       }
     }
     if (record.type === "informationReview") {
-      if (record.targetIds.length === 0) {
+      if (idList(record.targetIds).length === 0) {
         add(
           "error",
           "information-review-target-missing",
@@ -1082,7 +1106,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
         );
       }
       if (
-        ["conflicted", "limited"].includes(record.finding) &&
+        ["conflicted", "limited"].includes(text(record.finding, 80)) &&
         !record.rationale &&
         !record.limitations
       ) {
@@ -1162,7 +1186,7 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
     if (
       record.type === "analysis" &&
       record.mode === "evaluative" &&
-      record.propositionIds.length < 2
+      idList(record.propositionIds).length < 2
     ) {
       add(
         "warning",
@@ -1179,10 +1203,10 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
         "Claim has no linked factual, analytical, rule, or source support.",
       );
     }
-    if (record.type === "thesis" && record.claimIds.length === 0) {
+    if (record.type === "thesis" && idList(record.claimIds).length === 0) {
       add("warning", "unsupported-thesis", record.id, "Thesis has no linked claims.");
     }
-    if (record.type === "legalIssue" && record.ruleIds.length === 0) {
+    if (record.type === "legalIssue" && idList(record.ruleIds).length === 0) {
       add(
         "warning",
         "legal-rule-gap",
@@ -1194,7 +1218,12 @@ export function validateReasoning(reasoning: any, options: any = {}): Validation
 
   const identityGroups = new Map<string, Record<string, any>[]>();
   for (const hypothesis of normalized.hypotheses) {
-    if (hypothesis.hypothesisKind !== "identity" || !hypothesis.alternativeGroupId) continue;
+    if (
+      hypothesis.hypothesisKind !== "identity" ||
+      typeof hypothesis.alternativeGroupId !== "string" ||
+      !hypothesis.alternativeGroupId
+    )
+      continue;
     const group = identityGroups.get(hypothesis.alternativeGroupId) ?? [];
     group.push(hypothesis);
     identityGroups.set(hypothesis.alternativeGroupId, group);
@@ -1261,7 +1290,8 @@ export function methodologyReview(reasoning: any, options: any = {}) {
   const alternativeGroups = new Map<string, Record<string, any>[]>();
 
   for (const hypothesis of normalized.hypotheses) {
-    if (!hypothesis.alternativeGroupId) continue;
+    if (typeof hypothesis.alternativeGroupId !== "string" || !hypothesis.alternativeGroupId)
+      continue;
     const group = alternativeGroups.get(hypothesis.alternativeGroupId) ?? [];
     group.push(hypothesis);
     alternativeGroups.set(hypothesis.alternativeGroupId, group);
@@ -1271,13 +1301,15 @@ export function methodologyReview(reasoning: any, options: any = {}) {
     ([alternativeGroupId, hypotheses]) => {
       const hypothesisIds = new Set(hypotheses.map((hypothesis) => hypothesis.id));
       const enquiries = normalized.linesOfEnquiry.filter(
-        (enquiry: any) =>
-          ["discriminate", "falsify"].includes(enquiry.testType) &&
-          enquiry.hypothesisIds.some((id: string) => hypothesisIds.has(id)),
+        (enquiry) =>
+          enquiry.status !== "deferred" &&
+          enquiry.status !== "not-pursued" &&
+          ["discriminate", "falsify"].includes(text(enquiry.testType, 80)) &&
+          idList(enquiry.hypothesisIds).some((id) => hypothesisIds.has(id)),
       );
       const coveredHypothesisIds = new Set<string>();
       for (const enquiry of enquiries) {
-        for (const hypothesisId of enquiry.hypothesisIds) {
+        for (const hypothesisId of idList(enquiry.hypothesisIds)) {
           if (hypothesisIds.has(hypothesisId)) coveredHypothesisIds.add(hypothesisId);
         }
       }
@@ -1313,7 +1345,9 @@ export function methodologyReview(reasoning: any, options: any = {}) {
       .map((record: any) => record.id)
       .sort(),
     unresolvedInformationReviewIds: normalized.informationReviews
-      .filter((record: any) => ["conflicted", "limited", "unknown"].includes(record.finding))
+      .filter((record: any) =>
+        ["conflicted", "limited", "unknown"].includes(text(record.finding, 80)),
+      )
       .map((record: any) => record.id)
       .sort(),
     unknownIndicatorIds: normalized.indicators

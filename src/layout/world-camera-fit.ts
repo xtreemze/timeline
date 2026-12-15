@@ -52,6 +52,7 @@ export function fitWorldCamera(
   positions: readonly WorldRenderPosition[],
   viewport: WorldViewportSize,
   current: WorldCameraState,
+  minimumSpanDegrees = MIN_SPAN_DEGREES,
 ): WorldCameraState | null {
   const finite = positions.filter(
     (position) => Number.isFinite(position[0]) && Number.isFinite(position[1]),
@@ -76,8 +77,8 @@ export function fitWorldCamera(
   const zoomFor = (degrees: number, pixels: number) =>
     Math.log2((Math.max(1, pixels) * FILL_RATIO) / (pixelsPerDegreeAtZoom0 * degrees));
   const zoom = Math.min(
-    zoomFor(Math.max(MIN_SPAN_DEGREES, longitudeSpan), viewport.width),
-    zoomFor(Math.max(MIN_SPAN_DEGREES, north - south) / latitudeScale, viewport.height),
+    zoomFor(Math.max(minimumSpanDegrees, longitudeSpan), viewport.width),
+    zoomFor(Math.max(minimumSpanDegrees, north - south) / latitudeScale, viewport.height),
   );
 
   return createWorldCameraState({

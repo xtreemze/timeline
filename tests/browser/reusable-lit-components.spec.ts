@@ -146,6 +146,7 @@ test("retained timeline destroys and recreates its controller across disconnects
   expect(firstGeneration).toBeTruthy();
 
   await timeline.evaluate((element) => {
+    if (!(element instanceof HTMLElement)) throw new Error("Expected an HTML timeline element.");
     const parent = element.parentElement;
     if (!parent) throw new Error("timeline has no parent");
     element.remove();

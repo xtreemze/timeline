@@ -82,3 +82,29 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
   }
 }
+
+test("guide coexists with distinct Stories and Structures display modes", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  const mixed = {
+    ...project,
+    entities: [{ id: "parent", type: "organization", name: "Parent" }, { id: "child", type: "organization", name: "Child" }],
+    relationships: [{ id: "ownership", subjectId: "parent", predicate: "owns", objectId: "child", itemIds: ["a"] }],
+    stories: [...project.stories, { id: "structure", title: "Ownership", itemIds: ["a"], extensions: { graph: { layout: "generations", entityIds: ["parent", "child"], descent: ["owns"] } } }],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "mixed-guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#guide-panel")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Stories", exact: true })).toBeVisible();
+  await page.getByRole("group", { name: "Structures", exact: true }).getByRole("button", { name: "Ownership" }).click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "structures");
+  await expect(page.locator("#guide-panel")).toBeHidden();
+  await page.locator("#story-exit").click();
+  await expect(page.getByRole("button", { name: "Guide", exact: true })).toBeVisible();
+});

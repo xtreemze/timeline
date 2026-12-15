@@ -70,7 +70,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     if (!box) throw new Error("timeline has no box");
     const y = box.y + box.height * 0.8;
     let x = box.x + box.width * 0.75;
-    const touch = (type: string, px: number) =>
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", px: number) =>
       cdp.send("Input.dispatchTouchEvent", {
         type,
         touchPoints: type === "touchEnd" ? [] : [{ x: px, y, id: 1 }],

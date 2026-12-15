@@ -41,8 +41,11 @@ test("cluster thumbnails do not overlap each other", async ({ page }) => {
   );
   for (let a = 0; a < boxes.length; a += 1) {
     for (let b = a + 1; b < boxes.length; b += 1) {
-      const x = Math.min(boxes[a].right, boxes[b].right) - Math.max(boxes[a].left, boxes[b].left);
-      const y = Math.min(boxes[a].bottom, boxes[b].bottom) - Math.max(boxes[a].top, boxes[b].top);
+      const first = boxes[a];
+      const second = boxes[b];
+      if (!first || !second) throw new Error("Missing measured thumbnail bounds.");
+      const x = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+      const y = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
       expect(x > 4 && y > 4, `thumbnails ${a} and ${b} overlap`).toBe(false);
     }
   }

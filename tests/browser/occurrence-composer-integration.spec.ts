@@ -436,6 +436,8 @@ test("one native composer input decorates semantic ranges inline and keeps exact
   await composer.locator(".compact").click();
   const input = composer.locator('input[role="combobox"]');
   await input.fill("Alice(icon: pi");
+  await expect(composer.locator(".option").filter({ hasText: "icon: pig" })).toHaveCount(0);
+  await input.fill("Alice(icon: pro");
   await expect(composer.locator(".composer-world-preview .preview-node").first()).toContainText(
     "Alice",
   );
@@ -443,7 +445,7 @@ test("one native composer input decorates semantic ranges inline and keeps exact
     .locator(".composer-world-preview .preview-node img")
     .first()
     .getAttribute("src");
-  const iconOption = composer.locator(".option").filter({ hasText: "icon: pig" });
+  const iconOption = composer.locator(".option").filter({ hasText: "icon: protection" });
   await expect(iconOption).toBeVisible();
   await expect(iconOption.locator(".option-detail")).toHaveClass(/composer-chip/);
   await iconOption.hover();
