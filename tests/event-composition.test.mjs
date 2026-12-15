@@ -292,3 +292,71 @@ test("auditing 50,000 authored occurrences stays linear", () => {
   assert.ok(Array.isArray(findings));
   assert.ok(elapsed < 3000, `authored structure audit took ${Math.round(elapsed)} ms for 50k occurrences`);
 });
+
+test("authoring audit distinguishes unconnected entities, occurrence-only entities and dangling actions", () => {
+  const entity = (id) => ({ id, name: "Person " + id, type: "person", attributes: {} });
+  const edge = (id, subjectId, objectId, extra = {}) => ({
+    id, subjectId, objectId, predicate: "contacts", time: null, itemIds: [], sourceIds: ["s1"], ...extra,
+  });
+  const p = {
+    entities: ["a", "b", "unary", "context", "isolated", "invalid"].map(entity),
+    relationships: [edge("valid", "a", "b"), edge("dangling", "invalid", "absent")],
+    occurrences: [
+      occ("standalone", at("2020-03-01"), { people: ["unary"] }),
+      { ...occ("grouped", at("2020-04-01"), { people: ["a", "context"] }), relationshipIds: ["valid"] },
+    ],
+    sources: [{ id: "s1", title: "Record", kind: "document" }],
+  };
+  const f = auditProjectFacts(p);
+  assert.deepEqual(f.filter(x => x.kind === "orphan-entity").map(x => x.id).sort(), ["invalid", "isolated"]);
+  assert.deepEqual(f.filter(x => x.kind === "participant-only-entity").map(x => x.id).sort(), ["context", "unary"]);
+  assert.ok(f.some(x => x.kind === "orphan-edge" && x.id === "dangling"));
+  assert.ok(!f.some(x => x.kind === "orphan-edge" && x.id === "valid"));
+});
+
+test("authoring audit flags inherited-date risks without treating untimed structural relations as errors", () => {
+  const ed = (id, predicate, time, itemIds) => ({ id, subjectId: "a", objectId: "b", predicate, time, itemIds, sourceIds: ["s1"] });
+  const p = {
+    entities: [{ id: "a", name: "Person A" }, { id: "b", name: "Person B" }],
+    relationships: [
+      ed("later", "identifies", at("2021-01-03"), ["event"]),
+      ed("unknown", "reportsTo", null, ["event"]),
+      ed("structure", "parents", null, []),
+      ed("precise", "visits", at("2020-01-03"), ["event"]),
+    ],
+    occurrences: [{ ...occ("event", span("2020-01-01", "2020-01-04")), relationshipIds: ["later", "unknown", "precise", "missing"] }],
+  };
+  const f = auditProjectFacts(p);
+  assert.ok(f.some(x => x.kind === "research-action" && x.id === "later"));
+  assert.ok(f.some(x => x.kind === "edge-time-mismatch" && x.id === "later"));
+  assert.ok(f.some(x => x.kind === "edge-time-missing" && x.id === "unknown"));
+  assert.ok(f.some(x => x.kind === "missing-reference" && x.id === "event"));
+  assert.ok(!f.some(x => ["edge-time-missing", "orphan-edge"].includes(x.kind) && x.id === "structure"));
+  assert.ok(!f.some(x => x.kind === "edge-time-mismatch" && x.id === "precise"));
+});
+
+test("authoring audit checks guide leads and chart members against actual references and relations", () => {
+  const p = {
+    entities: ["a", "b", "c"].map(id => ({ id, name: "Person " + id })),
+    occurrences: [occ("high", at("2020-01-01"), { attributes: { significance: 5 } }), occ("low", at("2020-01-02"), { attributes: { significance: 1 } })],
+    relationships: [{ id: "kin", subjectId: "a", objectId: "b", predicate: "parents", time: null, itemIds: [] }],
+    stories: [
+      { id: "chapter", occurrenceIds: ["high", "low"], attributes: { guide: { leadIds: ["low", "absent"] } } },
+      { id: "chart", occurrenceIds: [], attributes: { graph: { layout: "generations", entityIds: ["a", "b", "c"], descent: ["parents"] } } },
+    ],
+  };
+  const f = auditProjectFacts(p);
+  assert.ok(f.some(x => x.kind === "invalid-guide" && x.id === "chapter"));
+  assert.ok(f.some(x => x.kind === "guide-priority" && x.id === "chapter"));
+  assert.ok(f.some(x => x.kind === "story-graph-isolate" && x.id === "chart" && x.related.includes("c")));
+  assert.ok(!f.some(x => x.kind === "story-graph-isolate" && x.related.includes("a")));
+});
+
+test("duplicate action facts are reported without treating different dates as duplicates", () => {
+  const edge = (id, time, sourceIds) => ({ id, subjectId: "a", objectId: "b", predicate: "contacts", time, itemIds: [], sourceIds });
+  const result = auditProjectFacts({
+    entities: [{ id: "a", name: "Person A" }, { id: "b", name: "Person B" }],
+    relationships: [edge("first", at("2020-01-01"), ["s1"]), edge("copy", at("2020-01-01"), ["s2"]), edge("later", at("2020-02-01"), ["s1"])],
+  });
+  assert.deepEqual(result.filter(f => f.kind === "duplicate-action").map(f => f.id), ["copy"]);
+});
