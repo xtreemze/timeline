@@ -1321,7 +1321,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     await page.mouse.down();
     await page.waitForTimeout(600); // long-press dwell
     const camera = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
-    for (const [dx, dy] of [[36, 20], [80, 40], [-42, 30], [65, -20]]) {
+    for (const [dx, dy] of [[36, 20], [80, 40], [-42, 30], [65, -20]] as const) {
       const target = { x: x + dx, y: y + dy };
       await page.mouse.move(target.x, target.y, { steps: 3 });
       await expect.poll(async () => page.evaluate(({ id, target }) => {
