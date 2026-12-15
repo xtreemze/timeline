@@ -9,15 +9,23 @@ const project = {
   categories: [{ id: "c", name: "Works", color: "#7C3AED" }],
   items: [
     { id: "a", kind: "event", start: "1998-04-02", title: "Survey", categoryId: "c" },
-    { id: "b", kind: "event", start: "1999-09-14", title: "Funding vote", categoryId: "c" },
+    { id: "b", kind: "range", start: "1999-09-14", end: "1999-10-14", title: "Funding vote", categoryId: "c" },
     { id: "c", kind: "event", start: "2004-11-03", title: "Lens returns", categoryId: "c" },
   ],
   stories: [
     { id: "s1", title: "Decline", itemIds: ["a", "b"], extensions: { guide: { order: 1 } } },
     { id: "s2", title: "Restoration", itemIds: ["c"], extensions: { guide: { order: 2 } } },
   ],
-  entities: [],
-  relationships: [],
+  entities: [{ id: "surveyors", type: "organization", name: "Surveyors" }, { id: "lens", type: "object", name: "Lens" }],
+  places: [
+    { id: "stockholm", name: "Stockholm", geometry: { type: "Point", coordinates: [18.0686, 59.3293] }, crs: "OGC:CRS84" },
+    { id: "oslo", name: "Oslo", geometry: { type: "Point", coordinates: [10.7522, 59.9139] }, crs: "OGC:CRS84" },
+  ],
+  relationships: [
+    { id: "r1", subjectId: "surveyors", predicate: "surveys", objectId: "lens", placeId: "stockholm", itemIds: ["a"] },
+    { id: "r2", subjectId: "surveyors", predicate: "funds", objectId: "lens", placeId: "oslo", itemIds: ["b"] },
+    { id: "r3", subjectId: "surveyors", predicate: "restores", objectId: "lens", placeId: "stockholm", itemIds: ["c"] },
+  ],
 };
 
 const VIEWPORTS = {
@@ -30,7 +38,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     test.describe(`${colorScheme} scheme, phone ${orientation}`, () => {
       test.use({ colorScheme, viewport });
 
-      test("the guide opens, steps through the path and closes", async ({ page }) => {
+      test("the guide opens, steps through the path and closes", async ({ page }, testInfo) => {
         page.on("dialog", (dialog) => dialog.accept());
         await page.goto("/lum/");
         await page.waitForFunction(
@@ -44,18 +52,70 @@ for (const colorScheme of ["light", "dark"] as const) {
         const guide = page.locator("#guide-panel");
         await expect(guide).toBeVisible();
         await expect(guide.getByText("3 events · 2 chapters")).toBeVisible();
-        await guide.getByRole("button", { name: "Start" }).click();
+        await page.evaluate(() => {
+          document.addEventListener("worldviewportchange", (event) => {
+            const camera = (event as CustomEvent).detail?.camera;
+            if (camera) document.documentElement.dataset.guideTestCamera = JSON.stringify(camera);
+          });
+        });
+        const cameraIsRegionalAt = async (longitude: number, latitude: number) => {
+          await expect.poll(async () => page.evaluate(({ longitude, latitude }) => {
+            const raw = document.documentElement.dataset.guideTestCamera;
+            if (!raw) return false;
+            const camera = JSON.parse(raw);
+            const graph = document.querySelector(".temporal-graph-canvas")?.getBoundingClientRect();
+            if (!graph) return false;
+            const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
+            const visibleDegrees = Math.min(graph.width, graph.height * Math.cos(latitude * Math.PI / 180)) / pixelsPerDegree;
+            // Small/short viewports may reach the renderer's minimum zoom clamp; in
+            // that case the camera must be at the widest available view.
+            return Math.abs(camera.longitude - longitude) < 0.1 &&
+              Math.abs(camera.latitude - latitude) < 0.1 &&
+              (visibleDegrees >= 24 || camera.zoom <= 0.6);
+          }, { longitude, latitude })).toBe(true);
+        };
+
+        await guide.getByRole("button", { name: /Decline/ }).click();
         await expect(guide.getByText("Survey", { exact: true })).toBeVisible();
+        await cameraIsRegionalAt(18.0686, 59.3293);
         await guide.getByRole("button", { name: "Next step" }).click();
         await expect(guide.getByText("Funding vote")).toBeVisible();
+        const extent = await page.evaluate(() => {
+          const root = document.querySelector("#timeline-view") as HTMLElement & {
+            ensureTimelineController: () => { getViewport: () => { start: number; end: number } };
+          };
+          return root.ensureTimelineController().getViewport();
+        });
+        expect(extent.start).toBeLessThanOrEqual(Date.UTC(1999, 8, 14));
+        expect(extent.end).toBeGreaterThanOrEqual(Date.UTC(1999, 9, 14));
+        expect(extent.end - extent.start).toBeLessThan(45 * 86_400_000);
+        await cameraIsRegionalAt(10.7522, 59.9139);
+        if (colorScheme === "dark") {
+          await page.screenshot({ path: testInfo.outputPath("guide-dark-phone.png") });
+        }
         await guide.getByRole("button", { name: "Next step" }).click();
         await expect(guide.getByText("Restoration · 2004-11-03")).toBeVisible();
         await expect(guide.getByRole("button", { name: "Next step" })).toBeDisabled();
-        await guide.getByRole("button", { name: "Explore freely" }).click();
+        await guide.getByRole("button", { name: "Close guide" }).click();
         await expect(guide).toBeHidden();
+        // Ordinary previous/next navigation follows the same duration framing.
+        const adjacentExtent = await page.evaluate(() => {
+          const root = document.querySelector("#timeline-view") as HTMLElement & {
+            ensureTimelineController: () => {
+              focusAdjacent: (direction: number) => boolean;
+              getViewport: () => { start: number; end: number };
+            };
+          };
+          const controller = root.ensureTimelineController();
+          controller.focusAdjacent(-1);
+          return controller.getViewport();
+        });
+        expect(adjacentExtent.start).toBeLessThanOrEqual(Date.UTC(1999, 8, 14));
+        expect(adjacentExtent.end).toBeGreaterThanOrEqual(Date.UTC(1999, 9, 14));
+        expect(adjacentExtent.end - adjacentExtent.start).toBeLessThan(45 * 86_400_000);
       });
 
-      test("the sheet never covers the focused event card", async ({ page }) => {
+      test("the guide never covers the timeline surface", async ({ page }) => {
         page.on("dialog", (dialog) => dialog.accept());
         await page.goto("/lum/");
         await page.waitForFunction(
@@ -67,17 +127,23 @@ for (const colorScheme of ["light", "dark"] as const) {
           buffer: Buffer.from(JSON.stringify(project)),
         });
         const guide = page.locator("#guide-panel");
-        await guide.getByRole("button", { name: "Start" }).click();
-        await page.waitForTimeout(1500);
-        const overlap = await page.evaluate(() => {
+        const overlap = () => page.evaluate(() => {
           const sheet = document.querySelector("#guide-panel")?.getBoundingClientRect();
-          const card = document.querySelector("[data-id='a']")?.getBoundingClientRect();
-          if (!sheet || !card || card.width === 0) return 0;
+          const card = document.querySelector("#timeline-surface")?.getBoundingClientRect();
+          if (!sheet || !card || card.width === 0 || card.height === 0) return -1;
           const w = Math.min(sheet.right, card.right) - Math.max(sheet.left, card.left);
           const h = Math.min(sheet.bottom, card.bottom) - Math.max(sheet.top, card.top);
           return Math.max(0, w) * Math.max(0, h);
         });
-        expect(overlap).toBe(0);
+        await expect.poll(overlap).toBe(0);
+        await guide.getByRole("button", { name: "Start" }).click();
+        await expect.poll(overlap).toBe(0);
+        if (orientation === "landscape") {
+          await expect.poll(async () => (await page.locator("#presentation-stage").boundingBox())?.width ?? 0)
+            .toBeGreaterThan(viewport.width * 0.9);
+        }
+        await guide.getByRole("button", { name: "Chapters" }).click();
+        await expect.poll(overlap).toBe(0);
       });
     });
   }
