@@ -11,6 +11,7 @@
  * gets a sensible tour. Chart stories (`attributes.graph`) are structure, not chapters.
  */
 
+import { planWorkspacePlacement, type LayoutRect } from "../layout/workspace-layout.ts";
 import { eventSignificance } from "./event-composition.ts";
 import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
@@ -98,11 +99,16 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
     });
     if (!members.length) return [];
     const start = Math.min(...members.map((m) => m.from));
-    const end = Math.max(...members.map((m) => m.from));
+    const end = Math.max(...members.map((m) => m.to));
+    const memberIds = new Set(members.map((m) => m.id));
     const curated = Array.isArray(guide["leadIds"])
-      ? (guide["leadIds"] as unknown[]).filter(
-          (id): id is string => typeof id === "string" && dated.has(id),
-        )
+      ? [
+          ...new Set(
+            (guide["leadIds"] as unknown[]).filter(
+              (id): id is string => typeof id === "string" && memberIds.has(id),
+            ),
+          ),
+        ]
       : null;
     const count =
       Number.isFinite(Number(guide["leads"])) && Number(guide["leads"]) > 0
@@ -149,24 +155,108 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
   });
 
   const chapters = drafts.map((d) => d.chapter);
-  const path: GuideWaypoint[] = chapters.flatMap((chapter) =>
-    chapter.leadIds.map((eventId) => ({ chapterId: chapter.id, eventId, index: 0 })),
-  );
-  const indexed = path.map((waypoint, index) => ({ ...waypoint, index }));
+  // One waypoint per chapter and lead; an event that ends one chapter and opens the next is not
+  // visited twice in a row.
+  const path: GuideWaypoint[] = [];
+  for (const chapter of chapters) {
+    for (const eventId of chapter.leadIds) {
+      if (path[path.length - 1]?.eventId === eventId) continue;
+      path.push({ chapterId: chapter.id, eventId, index: path.length });
+    }
+  }
   return {
     span: { from, to },
     totals: { events: all.length, chapters: chapters.length },
     chapters,
-    path: indexed,
+    path,
   };
 }
 
+/** The waypoint before or after `index` on the path; identity is the waypoint, not the event. */
 export function guideNeighbour(
   plan: GuidedOverview,
-  eventId: string,
+  index: number,
   direction: 1 | -1,
 ): GuideWaypoint | null {
-  const at = plan.path.findIndex((waypoint) => waypoint.eventId === eventId);
-  if (at < 0) return null;
-  return plan.path[at + direction] ?? null;
+  return plan.path[index + direction] ?? null;
+}
+
+/** Index of the waypoint for an event, preferring the chapter the reader is already in. */
+export function guideWaypointIndex(
+  plan: GuidedOverview,
+  eventId: string,
+  chapterId?: string,
+): number {
+  const inChapter = chapterId
+    ? plan.path.findIndex((w) => w.eventId === eventId && w.chapterId === chapterId)
+    : -1;
+  return inChapter >= 0 ? inChapter : plan.path.findIndex((w) => w.eventId === eventId);
+}
+
+/** Everything that can change a plan; used to invalidate a cached one. FNV-1a over a canonical string. */
+export function guideInputSignature(
+  input: Pick<GuidedOverviewInput, "occurrences" | "stories">,
+): string {
+  const canonical = JSON.stringify([
+    input.occurrences.map((o) => [
+      o["id"],
+      o["title"],
+      o["time"],
+      rec(o["attributes"])["significance"],
+      rec(o["attributes"])["moments"],
+      Array.isArray(o["sourceIds"]) ? o["sourceIds"].length : 0,
+    ]),
+    input.stories.map((s) => [s.id, s.title, s.description, s.occurrenceIds, s.attributes]),
+  ]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < canonical.length; i += 1) {
+    hash ^= canonical.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${canonical.length}:${hash.toString(16)}`;
+}
+
+export interface GuideSheetPlacementInput {
+  readonly viewport: LayoutRect;
+  readonly sheetHeight: number;
+  readonly dockHeight: number;
+  /** Rectangles the sheet must not cover, such as the focused event card. */
+  readonly protectedRects: readonly LayoutRect[];
+}
+
+/** Bottom sheet by default; top when the bottom would cover something protected. */
+export function guideSheetPlacement(input: GuideSheetPlacementInput): "bottom" | "top" {
+  const { viewport, sheetHeight, dockHeight } = input;
+  const margin = 8;
+  const snapshot = planWorkspacePlacement({
+    viewport,
+    protectedRegions: input.protectedRects.map((rect, index) => ({
+      id: `protected-${index}`,
+      rect,
+    })),
+    candidates: [
+      {
+        id: "bottom",
+        rect: {
+          x: viewport.x + margin,
+          y: viewport.y + viewport.height - dockHeight - sheetHeight - margin,
+          width: viewport.width - 2 * margin,
+          height: sheetHeight,
+        },
+      },
+      {
+        id: "top",
+        rect: {
+          x: viewport.x + margin,
+          y: viewport.y + margin,
+          width: viewport.width - 2 * margin,
+          height: sheetHeight,
+        },
+      },
+    ],
+  });
+  const bottom = snapshot.candidates.find((c) => c.id === "bottom");
+  if (bottom && bottom.violations.length === 0) return "bottom";
+  const top = snapshot.candidates.find((c) => c.id === "top");
+  return top && top.violations.length === 0 ? "top" : "bottom";
 }

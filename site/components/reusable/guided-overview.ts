@@ -11,6 +11,8 @@ export interface GuideEventLabel {
 export interface GuideFocusDetail {
   readonly chapterId: string;
   readonly eventId: string;
+  /** Waypoint index on the path; the identity of the step, since an event can lead two chapters. */
+  readonly index: number;
 }
 
 const year = (ms: number): string => String(new Date(ms).getUTCFullYear());
@@ -27,14 +29,14 @@ export class GuidedOverviewElement extends LitElement {
   static override properties = {
     plan: { attribute: false },
     labels: { attribute: false },
-    currentEventId: { attribute: "current-event-id", reflect: true },
+    currentIndex: { type: Number, attribute: "current-index", reflect: true },
     heading: {},
     chaptersOpen: { state: true },
   };
 
   declare plan: GuidedOverview | null;
   declare labels: Readonly<Record<string, GuideEventLabel>>;
-  declare currentEventId: string | null;
+  declare currentIndex: number | null;
   declare heading: string;
   declare chaptersOpen: boolean;
 
@@ -42,7 +44,7 @@ export class GuidedOverviewElement extends LitElement {
     super();
     this.plan = null;
     this.labels = {};
-    this.currentEventId = null;
+    this.currentIndex = null;
     this.heading = "Overview";
     this.chaptersOpen = true;
   }
@@ -88,12 +90,12 @@ export class GuidedOverviewElement extends LitElement {
     .position { color: var(--muted); font-variant-numeric: tabular-nums; }
   `;
 
-  private emitFocus(chapterId: string, eventId: string): void {
+  private emitFocus(chapterId: string, eventId: string, index: number): void {
     // Once the reader is on the path, fold the chapter list away so the timeline stays visible.
     this.chaptersOpen = false;
     this.dispatchEvent(
       new CustomEvent<GuideFocusDetail>("guide-focus", {
-        detail: { chapterId, eventId },
+        detail: { chapterId, eventId, index },
         bubbles: true,
         composed: true,
       }),
@@ -106,10 +108,11 @@ export class GuidedOverviewElement extends LitElement {
 
   private step(direction: 1 | -1): void {
     if (!this.plan) return;
-    const target = this.currentEventId
-      ? guideNeighbour(this.plan, this.currentEventId, direction)
-      : (this.plan.path[0] ?? null);
-    if (target) this.emitFocus(target.chapterId, target.eventId);
+    const target =
+      this.currentIndex === null
+        ? (this.plan.path[0] ?? null)
+        : guideNeighbour(this.plan, this.currentIndex, direction);
+    if (target) this.emitFocus(target.chapterId, target.eventId, target.index);
   }
 
   override render() {
@@ -117,9 +120,7 @@ export class GuidedOverviewElement extends LitElement {
     if (!plan || plan.chapters.length === 0) {
       return html`<header><h2>${this.heading}</h2></header><p class="meta" style="padding:1rem">No chapters to guide through yet.</p>`;
     }
-    const current = this.currentEventId
-      ? plan.path.find((w) => w.eventId === this.currentEventId)
-      : undefined;
+    const current = this.currentIndex === null ? undefined : plan.path[this.currentIndex];
     const label = current ? this.labels[current.eventId] : undefined;
     const chapterOfCurrent = current
       ? plan.chapters.find((c) => c.id === current.chapterId)
@@ -143,8 +144,11 @@ export class GuidedOverviewElement extends LitElement {
               class="chapter"
               type="button"
               aria-current=${chapter.id === current?.chapterId ? "true" : "false"}
-              ?disabled=${chapter.leadIds.length === 0}
-              @click=${() => chapter.leadIds[0] && this.emitFocus(chapter.id, chapter.leadIds[0])}
+              ?disabled=${!plan.path.some((w) => w.chapterId === chapter.id)}
+              @click=${() => {
+                const first = plan.path.find((w) => w.chapterId === chapter.id);
+                if (first) this.emitFocus(first.chapterId, first.eventId, first.index);
+              }}
             >
               <strong>${chapter.title}</strong>
               <span class="meta">${yearsOf(chapter.from, chapter.to)} · ${chapter.eventCount} ${chapter.eventCount === 1 ? "event" : "events"}</span>

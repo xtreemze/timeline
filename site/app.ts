@@ -41,7 +41,10 @@ import { projectTimelineOccurrences } from "../src/projection/timeline-projectio
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import { buildEditRequest } from "../src/application/edit-request.ts";
-import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
+import type {
+  EditRequestDraft,
+  ReusableEditRequestSheetElement as EditRequestSheetHost,
+} from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -96,8 +99,16 @@ import {
 } from "./ui/investigation-workspace.ts";
 // Import ESM modules
 import "./components/timeline-element.ts";
-import { GuidedOverviewElement, type GuideFocusDetail } from "./components/reusable/guided-overview.ts";
-import { planGuidedOverview, type GuidedOverview } from "../src/application/guided-overview.ts";
+import {
+  GuidedOverviewElement,
+  type GuideFocusDetail,
+} from "./components/reusable/guided-overview.ts";
+import {
+  guideInputSignature,
+  guideSheetPlacement,
+  planGuidedOverview,
+  type GuidedOverview,
+} from "../src/application/guided-overview.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
@@ -1288,7 +1299,9 @@ function eventCompositionForItem(item) {
     }))
     .filter((moment) => moment.id && Number.isFinite(moment.start));
   return {
-    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
+    ...(Number.isFinite(composition.significance)
+      ? { significance: composition.significance }
+      : {}),
     ...(moments.length > 0 ? { moments } : {}),
   };
 }
@@ -2878,48 +2891,91 @@ function renderStoryStrip(): void {
 
 // Guided overview: a project-level tour. It reads stories as chapters (see
 // src/application/guided-overview.ts) and drives the same focus the timeline already has.
-if (!customElements.get("lum-guide")) customElements.define("lum-guide", class extends GuidedOverviewElement {});
-const guideUi = { open: false, signature: "", plan: null as GuidedOverview | null, autoOffered: false };
+if (!customElements.get("lum-guide"))
+  customElements.define("lum-guide", class extends GuidedOverviewElement {});
+const guideUi = {
+  open: false,
+  signature: "",
+  plan: null as GuidedOverview | null,
+  autoOffered: false,
+  currentEventId: null as string | null,
+};
+
+function guideInput() {
+  return {
+    occurrences: state.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      time: item.time,
+      sourceIds: item.evidenceIds,
+      attributes: (item.extensions?.eventComposition as Record<string, unknown> | undefined) ?? {},
+    })),
+    stories: state.stories.map((story) => ({
+      id: story.id,
+      title: story.title,
+      description: story.description,
+      occurrenceIds: story.itemIds,
+      attributes: story.extensions ?? {},
+    })),
+  };
+}
 
 function syncGuide(): void {
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (!panel) return;
-  const signature = `${state.items.length}:${state.stories.map((s) => `${s.id}/${s.itemIds.length}`).join(",")}`;
+  const input = guideInput();
+  const signature = guideInputSignature(input);
   if (signature !== guideUi.signature) {
     guideUi.signature = signature;
-    guideUi.plan = planGuidedOverview({
-      occurrences: state.items.map((item) => ({
-        id: item.id,
-        time: item.time,
-        sourceIds: item.evidenceIds,
-        attributes: (item.extensions?.eventComposition as Record<string, unknown> | undefined) ?? {},
-      })),
-      stories: state.stories.map((story) => ({
-        id: story.id,
-        title: story.title,
-        description: story.description,
-        occurrenceIds: story.itemIds,
-        attributes: story.extensions ?? {},
-      })),
-    });
+    guideUi.plan = planGuidedOverview(input);
     panel.labels = Object.fromEntries(
       guideUi.plan.path.map((waypoint) => {
         const item = getItem(waypoint.eventId);
-        return [waypoint.eventId, { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) }];
+        return [
+          waypoint.eventId,
+          { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) },
+        ];
       }),
     );
+    // A changed plan keeps the reader's place only if that waypoint is still the same step.
+    const kept = panel.currentIndex === null ? null : guideUi.plan.path[panel.currentIndex];
+    if (!kept || kept.eventId !== guideUi.currentEventId) panel.currentIndex = null;
     panel.plan = guideUi.plan;
   }
   const available = (guideUi.plan?.chapters.length ?? 0) > 0;
   if (!available) guideUi.open = false;
-  // A project that curates its own chapters opens on the guide once; others keep the quiet button.
+  // A project that curates its own chapters opens on the guide once; others keep the chip.
   if (available && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
     guideUi.autoOffered = true;
     guideUi.open = true;
   }
   panel.hidden = !guideUi.open;
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
+  placeGuideSheet(panel);
 }
+
+// The sheet sits at the bottom unless that would cover the focused event card.
+function placeGuideSheet(panel: HTMLElement): void {
+  if (!guideUi.open) return;
+  const card = guideUi.currentEventId
+    ? els.timelineViewRoot.querySelector(`[data-id="${CSS.escape(guideUi.currentEventId)}"]`)
+    : null;
+  const rect = card?.getBoundingClientRect();
+  const dock = document.querySelector(".app-tool-dock")?.getBoundingClientRect();
+  panel.dataset.placement = guideSheetPlacement({
+    viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+    sheetHeight: panel.getBoundingClientRect().height,
+    dockHeight: dock?.height ?? 68,
+    protectedRects:
+      rect && rect.width > 0
+        ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }]
+        : [],
+  });
+}
+window.addEventListener("resize", () => {
+  const panel = document.querySelector<HTMLElement>("#guide-panel");
+  if (panel) placeGuideSheet(panel);
+});
 
 // The guide opens from the first chip of the story strip, so the crowded dock gains no button.
 function guideChip(): HTMLButtonElement | null {
@@ -2944,13 +3000,14 @@ document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
   syncGuide();
 });
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
-  const { eventId } = (event as CustomEvent<GuideFocusDetail>).detail;
+  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
   const panel = event.currentTarget as GuidedOverviewElement;
-  const previous = panel.currentEventId;
-  const path = guideUi.plan?.path ?? [];
-  const direction = path.findIndex((w) => w.eventId === eventId) < path.findIndex((w) => w.eventId === previous) ? -1 : 1;
-  panel.currentEventId = eventId;
+  const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
+  panel.currentIndex = index;
+  guideUi.currentEventId = eventId;
   timelineView?.focusItem(eventId, { direction });
+  // The card is placed after the focus transition has started.
+  requestAnimationFrame(() => requestAnimationFrame(() => placeGuideSheet(panel)));
 });
 
 function renderTimeline() {
@@ -7110,7 +7167,8 @@ const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 function toBase64(buffer: ArrayBuffer): string {
   let binary = "";
   const bytes = new Uint8Array(buffer);
-  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
 }
 
@@ -7148,7 +7206,11 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
     sha256: hashes[index],
   }));
   const built = buildEditRequest({
-    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
+    projectKey:
+      String(state.title || "project")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "") || "project",
     intent: draft.intent,
     targets: editRequestTargets,
     note: draft.note,
@@ -7173,9 +7235,15 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   const warnings = [...built.warnings];
   let files: unknown[] = [];
   if (total > MAX_BUNDLE_BYTES) {
-    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
+    warnings.push(
+      "Evidence is over 15 MB, so the download lists it by hash. Send the files with it.",
+    );
   } else {
-    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
+    files = buffers.map((buffer, index) => ({
+      label: `E${index + 1}`,
+      name: evidence[index].name,
+      base64: toBase64(buffer),
+    }));
   }
   sheet.errors = [];
   sheet.warnings = warnings;
@@ -7188,16 +7256,20 @@ els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMod
 
 // While the details panel is open, left/right arrows move between events
 // (taking precedence over timeline panning); form fields keep their arrows.
-window.addEventListener("keydown", (event) => {
-  if (els.occurrenceReader.hidden) return;
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
-}, true);
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (els.occurrenceReader.hidden) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+  },
+  true,
+);
 
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;

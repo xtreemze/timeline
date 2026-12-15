@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { planGuidedOverview, guideNeighbour } from "../src/application/guided-overview.ts";
+import {
+  guideInputSignature,
+  guideNeighbour,
+  guideSheetPlacement,
+  planGuidedOverview,
+} from "../src/application/guided-overview.ts";
 
 const at = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
 const occ = (id, date, extra = {}) => ({
@@ -116,10 +121,10 @@ test("the path runs chapter by chapter and neighbours cross chapter boundaries",
     plan.path.map((w) => w.eventId),
     ["a1", "a2", "b1", "b2"],
   );
-  assert.equal(guideNeighbour(plan, "a2", 1)?.chapterId, "late");
-  assert.equal(guideNeighbour(plan, "b1", -1)?.eventId, "a2");
-  assert.equal(guideNeighbour(plan, "a1", -1), null);
-  assert.equal(guideNeighbour(plan, "b2", 1), null);
+  assert.equal(guideNeighbour(plan, 1, 1)?.chapterId, "late");
+  assert.equal(guideNeighbour(plan, 2, -1)?.eventId, "a2");
+  assert.equal(guideNeighbour(plan, 0, -1), null);
+  assert.equal(guideNeighbour(plan, 3, 1), null);
 });
 
 test("summary text comes from the guide, then the description", () => {
@@ -149,7 +154,7 @@ test("once any story is curated, only curated stories are chapters", () => {
   assert.deepEqual(plan.chapters.map((c) => c.id).sort(), ["also", "curated"]);
 });
 
-test("a chapter's years follow when its events start, so one long period does not stretch it", () => {
+test("a chapter's extent is its events' actual extents, ranges included", () => {
   const long = {
     id: "long",
     title: "long",
@@ -165,5 +170,70 @@ test("a chapter's years follow when its events start, so one long period does no
     occurrences: [...occurrences, long],
     stories: [story("early", ["a1", "a3", "long"])],
   });
-  assert.ok(plan.chapters[0].to < Date.UTC(2002, 0, 1));
+  assert.ok(plan.chapters[0].to >= Date.UTC(2030, 0, 1));
+});
+
+test("curated leads are limited to the chapter's own members and de-duplicated", () => {
+  const plan = planGuidedOverview({
+    occurrences,
+    stories: [story("early", ["a1", "a2"], { guide: { leadIds: ["a2", "b1", "a2", "a1"] } })],
+  });
+  assert.deepEqual(plan.chapters[0].leadIds, ["a2", "a1"]);
+});
+
+test("a shared event keeps one waypoint per chapter and never repeats back to back", () => {
+  const plan = planGuidedOverview({
+    occurrences,
+    stories: [
+      story("one", ["a1", "a2"], { guide: { order: 1, leadIds: ["a1", "a2"] } }),
+      story("two", ["a2", "b1"], { guide: { order: 2, leadIds: ["a2", "b1"] } }),
+    ],
+  });
+  assert.deepEqual(
+    plan.path.map((w) => `${w.chapterId}:${w.eventId}`),
+    ["one:a1", "one:a2", "two:b1"],
+  );
+  assert.deepEqual(
+    plan.path.map((w) => w.index),
+    [0, 1, 2],
+  );
+});
+
+test("the input signature changes when titles, times, significance or guide data change, not otherwise", () => {
+  const base = { occurrences, stories: [story("s", ["a1"], { guide: { order: 1 } })] };
+  const same = guideInputSignature(structuredClone(base));
+  assert.equal(guideInputSignature(base), same);
+  const renamed = structuredClone(base);
+  renamed.occurrences[0].title = "other";
+  assert.notEqual(guideInputSignature(renamed), same);
+  const moved = structuredClone(base);
+  moved.occurrences[0].time = at("2001-02-02");
+  assert.notEqual(guideInputSignature(moved), same);
+  const weighed = structuredClone(base);
+  weighed.occurrences[0].attributes = { significance: 5 };
+  assert.notEqual(guideInputSignature(weighed), same);
+  const regrouped = structuredClone(base);
+  regrouped.stories[0].occurrenceIds = ["a2"];
+  assert.notEqual(guideInputSignature(regrouped), same);
+  const rewritten = structuredClone(base);
+  rewritten.stories[0].attributes.guide.summary = "x";
+  assert.notEqual(guideInputSignature(rewritten), same);
+});
+
+test("the sheet sits at the bottom unless it would cover the focused card, then at the top", () => {
+  const viewport = { x: 0, y: 0, width: 390, height: 800 };
+  const clear = guideSheetPlacement({
+    viewport,
+    sheetHeight: 230,
+    dockHeight: 68,
+    protectedRects: [],
+  });
+  assert.equal(clear, "bottom");
+  const covered = guideSheetPlacement({
+    viewport,
+    sheetHeight: 230,
+    dockHeight: 68,
+    protectedRects: [{ x: 20, y: 560, width: 350, height: 90 }],
+  });
+  assert.equal(covered, "top");
 });

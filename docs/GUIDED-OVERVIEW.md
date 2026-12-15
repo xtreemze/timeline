@@ -15,7 +15,7 @@ A reader who opens a large project should grasp it in a minute and still be able
 
 `planGuidedOverview` (`src/application/guided-overview.ts`) is pure and needs no curation:
 
-- Stories become chapters, ordered by their first event. A chapter's years run from its first to its last event start, so one long period does not stretch it. Chart stories (`attributes.graph`) and empty stories are not chapters.
+- Stories become chapters, ordered by their first event. A chapter spans its events' real extents, ranges included. Chart stories (`attributes.graph`) and empty stories are not chapters.
 - Lead events are the most significant events of the chapter (`eventSignificance`), capped at five, shown in time order.
 
 An editor or agent curates by setting `attributes.guide` on a story:
@@ -36,3 +36,10 @@ Once any story carries a `guide`, the tour is exactly the curated stories; the r
 - Mobile first: a bottom sheet under 48rem, a docked panel above it; 44px targets; nothing depends on hover.
 - No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
 - The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.
+
+## Identity, caching and placement
+
+- A waypoint is one step on the path: chapter plus event, with its own index. An event that leads two chapters gets a waypoint in each and is never visited twice in a row. The component tracks the reader's waypoint index, not an event id.
+- Curated `leadIds` count only if the event belongs to that chapter; duplicates are dropped.
+- The host rebuilds the plan when `guideInputSignature` changes. The signature covers titles, times, significance, moments, source counts, story membership and guide data, so same-length edits and project swaps invalidate it.
+- `guideSheetPlacement` uses the workspace layout planner: the sheet sits at the bottom unless that covers the focused event card, then at the top. It re-evaluates after each step and on resize.

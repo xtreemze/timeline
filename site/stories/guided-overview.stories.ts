@@ -46,11 +46,11 @@ const labels = Object.fromEntries(
 
 const meta: Meta = {
   title: "Components/Guided overview",
-  args: { currentEventId: null, heading: "Overview" },
-  render: ({ currentEventId, heading }) =>
-    html`<story-guided-overview .plan=${plan} .labels=${labels} .heading=${heading} current-event-id=${currentEventId ?? ""}></story-guided-overview>`,
+  args: { currentIndex: null, heading: "Overview" },
+  render: ({ currentIndex, heading }) =>
+    html`<story-guided-overview .plan=${plan} .labels=${labels} .heading=${heading} .currentIndex=${currentIndex}></story-guided-overview>`,
 };
 export default meta;
 
 export const Start: StoryObj = {};
-export const MidPath: StoryObj = { args: { currentEventId: "l3" } };
+export const MidPath: StoryObj = { args: { currentIndex: 2 } };
