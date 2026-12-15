@@ -32,7 +32,7 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
     "webgl",
   );
 
-  await page.goto("/?renderer=webgpu");
+  await page.goto("/lum/?renderer=webgpu");
   const container = page.locator(".temporal-graph-canvas").first();
   await expect(container).toHaveAttribute("data-world-renderer", "webgpu");
   await expect(container.locator('[role="status"]')).toContainText(/World view: [1-9]/);
