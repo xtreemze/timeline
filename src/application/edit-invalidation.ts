@@ -37,7 +37,16 @@ export const FIELD_CLASSES = Object.freeze({
 } satisfies Record<keyof CanonicalRelationship, FieldClass>);
 
 export type EditDimension = "subject" | "object" | "predicate" | "place" | "time";
-export type FieldAction = "keep" | "clear" | "review";
+export type FieldAction = "keep" | "clear" | "reverify";
+
+/** `attributes` is mixed: these keys carry evidence semantics and follow the support rules. */
+export const EVIDENCE_ATTRIBUTE_KEYS: readonly string[] = [
+  "basis",
+  "sourceQuote",
+  "sourceQuotes",
+  "classification",
+  "supportReview",
+];
 
 type Relationship = Readonly<Record<string, unknown>> & {
   readonly attributes?: Readonly<Record<string, unknown>>;
@@ -53,6 +62,8 @@ export interface EditAssessment {
   readonly dimensions: EditDimension[];
   readonly reviewRequired: boolean;
   readonly fields: FieldAssessment[];
+  /** Attribute keys that carried evidence semantics for the old assertion. */
+  readonly attributeKeys: { readonly reverify: string[] };
 }
 
 const DIMENSION_FIELDS: readonly (readonly [EditDimension, string])[] = [
@@ -106,27 +117,43 @@ export function assessRelationshipEdit(before: Relationship, after: Relationship
     ) {
       action = "clear";
     } else if (fieldClass === "provenance-bound" && dimensions.length > 0 && present(before[field])) {
-      action = "review";
+      action = "reverify";
     }
     return { field, class: fieldClass, action };
   });
+  const reverifyAttributes =
+    dimensions.length > 0
+      ? Object.keys(before.attributes ?? {}).filter((key) => EVIDENCE_ATTRIBUTE_KEYS.includes(key))
+      : [];
   return {
     dimensions,
-    reviewRequired: fields.some((entry) => entry.action === "review"),
+    reviewRequired:
+      fields.some((entry) => entry.action === "reverify") || reverifyAttributes.length > 0,
     fields,
+    attributeKeys: { reverify: reverifyAttributes },
   };
 }
 
 export interface EditOptions {
   readonly at: string;
-  /** Fields the user explicitly confirmed should carry over to the new assertion. */
+  /** The project revision this edit is committed in; recorded on the history entry. */
+  readonly revision?: number;
+  /**
+   * Fields the user explicitly re-confirmed for the new assertion: top-level names, or
+   * `attributes.<key>` for evidence attributes.
+   */
   readonly confirm?: readonly string[];
 }
 
 export interface EditHistoryEntry {
   readonly at: string;
+  readonly revision: number | null;
   readonly dimensions: EditDimension[];
+  /** The whole previous assertion, including the support that belonged to it. */
   readonly previous: Relationship;
+  /** Fields and attribute keys removed from the current assertion pending re-verification. */
+  readonly reverifyFields: string[];
+  readonly confirmed: string[];
 }
 
 export interface EditResult {
@@ -135,6 +162,19 @@ export interface EditResult {
   readonly history: EditHistoryEntry[];
 }
 
+const EMPTY_SUPPORT: Readonly<Record<string, unknown>> = {
+  sourceIds: [],
+  itemIds: [],
+  confidence: null,
+};
+
+/**
+ * Applies an edit. Support (sources, evidence items, confidence, evidence attributes) and
+ * context bound to the old assertion are removed from the current relationship unless the
+ * caller confirms them, so existing audits (`unsourced`) and exports see only support that
+ * was re-verified. The old assertion and its support stay in the history entry. A changed
+ * identity throws.
+ */
 export function applyReviewedEdit(
   before: Relationship,
   after: Relationship,
@@ -143,15 +183,34 @@ export function applyReviewedEdit(
   const assessment = assessRelationshipEdit(before, after);
   const confirmed = new Set(options.confirm ?? []);
   const next: Record<string, unknown> = { ...after };
+  const removed: string[] = [];
   for (const entry of assessment.fields) {
-    if (entry.action === "clear" && !confirmed.has(entry.field)) delete next[entry.field];
+    if (entry.action === "keep" || confirmed.has(entry.field)) continue;
+    removed.push(entry.field);
+    if (entry.action === "clear") delete next[entry.field];
+    else if (entry.field in EMPTY_SUPPORT) next[entry.field] = EMPTY_SUPPORT[entry.field];
   }
-  if (assessment.reviewRequired) {
-    next["attributes"] = { ...(after.attributes ?? {}), supportReview: "required" };
+  if (assessment.attributeKeys.reverify.length > 0) {
+    const attributes = { ...(after.attributes ?? {}) };
+    for (const key of assessment.attributeKeys.reverify) {
+      if (confirmed.has(`attributes.${key}`)) continue;
+      delete attributes[key];
+      removed.push(`attributes.${key}`);
+    }
+    next["attributes"] = attributes;
   }
   const history: EditHistoryEntry[] =
     assessment.dimensions.length > 0
-      ? [{ at: options.at, dimensions: assessment.dimensions, previous: before }]
+      ? [
+          {
+            at: options.at,
+            revision: options.revision ?? null,
+            dimensions: assessment.dimensions,
+            previous: before,
+            reverifyFields: removed,
+            confirmed: [...confirmed],
+          },
+        ]
       : [];
   return { relationship: next, assessment, history };
 }

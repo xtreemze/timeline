@@ -22,3 +22,9 @@ Editing a relationship in place must not leave evidence or context attached to a
 ## Not done
 
 Wiring into the composer edit path and a browser review affordance (belongs with the edit-requests work), and persisting `history` as a canonical collection. Commands in #519 should call `applyReviewedEdit` so edits are transactional.
+
+## Support isolation (review follow-up)
+
+A generic `supportReview` flag was dropped: nothing downstream honoured it. On a material edit, `applyReviewedEdit` now removes the old support from the **current** relationship (`sourceIds` and `itemIds` become empty, `confidence` becomes null, evidence attributes `basis`, `sourceQuote(s)`, `classification` are deleted) unless the caller names them in `confirm`. The existing audit therefore reports the edited assertion as `unsourced` until a person re-verifies it, and exports never show stale support as current. The whole previous assertion, with its support, is in the history entry along with `revision`, the dimensions changed, the fields removed and the fields confirmed. `attributes` is a mixed field: `EVIDENCE_ATTRIBUTE_KEYS` are evidence semantics, all other keys (custom prose, display) are preserved. A changed or empty id throws. `FIELD_CLASSES` is checked against the live `lum-project-v1` schema in a test.
+
+Still not done: persisting history as a canonical collection and wiring this into the composer and command transactions (#519).
