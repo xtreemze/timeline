@@ -129,9 +129,20 @@ test("offset scale changes continuously across nearby zoom values", () => {
 
   assert.notEqual(near, low);
   assert.notEqual(farther, near);
-  const expectedRatio = 2 ** -0.0075;
+  // Collision-matched spacing is constant in pixels, so only metres/pixel changes.
+  const expectedRatio = 2 ** -0.01;
   assert.ok(Math.abs(near / low - expectedRatio) < 1e-9);
   assert.ok(Math.abs(farther / near - expectedRatio) < 1e-9);
+});
+
+test("graph-limited offset scale follows the bounded zoom-dependent graph radius", () => {
+  const typical = 10_000;
+  const low = worldPresentationOffsetScale(7, 100, typical, 0);
+  const near = worldPresentationOffsetScale(7.01, 100, typical, 0);
+  const expectedRatio =
+    (worldFloatingGraphRadiusPx(7.01) / worldFloatingGraphRadiusPx(7)) * 2 ** -0.01;
+  assert.ok(Math.abs(near / low - expectedRatio) < 1e-9);
+  assert.ok(Math.abs(worldLocalRadiusPx(typical * low, 7, 0) - 448) < 1e-9);
 });
 
 test("decluster readability grows with node footprint but is capped by the viewport", () => {

@@ -164,7 +164,8 @@ test("force collision matches the visible/touch footprint for default markers", 
 
 test("default force spacing remains independent from compact screen marker scale", () => {
   assert.equal(DEFAULT_WORLD_FORCE_SCENE_POLICY.baseCollisionRadiusMeters, 360);
-  assert.equal(DEFAULT_WORLD_FORCE_SCENE_POLICY.edgeRestLengthMeters, 1800);
+  // The 2.4 layout scale introduced in #1224 intentionally widens edge spacing.
+  assert.equal(DEFAULT_WORLD_FORCE_SCENE_POLICY.edgeRestLengthMeters, 2160);
   assert.ok(
     DEFAULT_WORLD_FORCE_SCENE_POLICY.edgeRestLengthMeters >
       DEFAULT_WORLD_FORCE_SCENE_POLICY.baseCollisionRadiusMeters * 2,
