@@ -752,7 +752,7 @@ const els = {
 
 function populateSemanticIconSuggestions() {
   els.semanticIconSuggestions.replaceChildren(
-    ...presentation.ICON_NAMES.map((icon) => {
+    ...presentation.AUTHORING_ICON_NAMES.map((icon) => {
       const option = document.createElement("option");
       option.value = icon;
       option.label = semanticIconLabel(icon);
