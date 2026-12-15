@@ -55,18 +55,19 @@ for (const colorScheme of ["light", "dark"] as const) {
         const probe = document
           .createElement("canvas")
           .getContext("2d", { willReadFrequently: true }) as CanvasRenderingContext2D;
-        const rgb = (css: string) => {
+        const rgb = (css: string): [number, number, number] => {
           probe.clearRect(0, 0, 1, 1);
           probe.fillStyle = "#000";
           probe.fillStyle = css;
           probe.fillRect(0, 0, 1, 1);
-          return [...probe.getImageData(0, 0, 1, 1).data].slice(0, 3);
+          const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+          if (r === undefined || g === undefined || b === undefined) throw new Error("Missing RGB sample.");
+          return [r, g, b];
         };
-        const lum = (c: number[]) => {
-          const [r, g, b] = c.map((v) =>
-            v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4,
-          );
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        const lum = ([r, g, b]: readonly [number, number, number]) => {
+          const linear = (v: number) =>
+            v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+          return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
         };
         const bgOf = (el: Element): string => {
           for (let n: Element | null = el; n; n = n.parentElement) {
@@ -83,7 +84,8 @@ for (const colorScheme of ["light", "dark"] as const) {
             .join("");
           if (!own) continue;
           const style = getComputedStyle(el);
-          const [a, b] = [lum(rgb(style.color)), lum(rgb(bgOf(el)))];
+          const a = lum(rgb(style.color));
+          const b = lum(rgb(bgOf(el)));
           const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
           if (ratio < 4.5) bad.push(`${own.slice(0, 30)} ${ratio.toFixed(2)}`);
         }
