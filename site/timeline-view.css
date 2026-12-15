@@ -5937,7 +5937,7 @@ luum-occurrence-deck {
   transform: translateY(-50%);
   max-width: min(154px, 30vw);
 }
-.timeline-range-segment .timeline-moment-label.is-grouped:is(:hover, :focus-within)::after {
+.timeline-range-segment .timeline-moment-label.is-grouped:is(:hover, :focus-within, .is-open)::after {
   content: attr(data-detail);
   position: absolute;
   z-index: 10;
