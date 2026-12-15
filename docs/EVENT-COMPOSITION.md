@@ -10,9 +10,9 @@ Lūm gives a high-level view in space and time, usually read from start to end, 
 
 An event is one thing that happened, described once. Several cards for one thing make the timeline longer and the whole view harder to read, so:
 
-1. **Same day, same place or same person: one event until shown otherwise.** Two or more cards on one calendar day that share a place or a participant are flagged `same-day-cluster`. Merge them into one card (keeping every source and note), or keep one as the parent and make the others its moments (below).
+1. **Same day, same place or same person: one event until shown otherwise.** Two or more cards on one calendar day that share a place or a participant are flagged `same-day-cluster`. Review for true duplicates or a shared episode; retain independent actions and all sources. Refine times only with source-supported detail, explicitly marking uncertainty or inference.
 2. **One card per distinct fact, not per source.** Reports of one incident from several sources become one card with several sources.
-3. **A card inside a short compound event is a moment.** A dated card that lies within the dates of another card of at most 60 days, and shares its place or a person, is flagged `nested-event`. Longer spans are phases or periods: they give context and nothing is nested into them.
+3. **A card inside a short compound event is a moment.** A dated card that lies within the dates of another card of at most 60 days, and shares its place or a person, is flagged `nested-event` for review, not automatic consolidation. Longer spans are phases or periods: they give context and nothing is nested into them.
 4. **Different places or different people on one day are different events.** The audit does not flag them.
 5. Use a range only when no specific date exists. A compound event may be a range because its moments carry the exact dates.
 
@@ -45,24 +45,21 @@ Rules, enforced as `invalid-moment` errors:
 
 ## Significance
 
-`attributes.significance` is an integer from 1 (minor) to 5 (defining). When it is absent Lūm derives a weight: 1, plus one for every two sources (up to two), plus one when the event has moments. Authors set it explicitly for the events that anchor the story; those survive the furthest zoom-out.
+`attributes.significance` is an integer from 1 (minor) to 5 (defining). When it is absent Lūm derives a weight: 1, plus one for every two sources (up to two), plus one when the event has moments. Authors set it explicitly for the events that anchor the story; those lead overview clusters without hiding lower-rated events.
 
-## Display: collapse, thin, expand
+## Display: cluster and expand without hiding facts
 
-`planEventDisplay` decides what a viewport shows, from the window, the width in pixels and the minimum card width:
+- All in-window events are available to the layout at every zoom level. Significance ranks cluster members, never removes them; there is no “more when zoomed in” count.
+- A compound event expands when its range has space, or when selected. Each authored moment and explicitly linked dated edge within the parent range has a distinct tick at its own start coordinate. The label retains the action or moment name and the original temporal precision (including uncertainty); no dates are inherited from the parent.
+- Coincident ticks retain their identities. Only their labels group when too close; as zoom separates positions, labels separate. Off-window ticks are not moved to the edge of the viewport.
+- Unknown or out-of-range action dates are not placed on the parent's range. Review out-of-range links and preserve independent actions rather than inventing dates.
+- The range's accessible name lists visible moment and action dates. The browser fixture checks labels, distinct relationship IDs and exact coincident coordinates.
 
-- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width, times 3 (`clusterReach`): clusters absorb ordinary density, so events are only hidden beyond that. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
-- **Thinning applies once a timeline rates its events** (any event has an explicit `significance`). Without ratings nothing says which events matter, so all stay and the view's pixel clustering groups the dense ones. A "+N more when zoomed in" chip counts what is hidden.
-- **A compound event is one collapsed card** while it is unselected and too narrow on screen to give each of its moments a tick (30 px each by default).
-- **It expands when there is room**, showing a tick per moment inside its range, and always expands when selected.
-- **The selected event is always shown**, whatever its significance.
-- Events outside the window never count against capacity.
-
-Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ticks along the event's range segment; the adapter carries `significance` and `moments` onto each item as `extensions.eventComposition`. Rendering uses theme tokens and tokenised components, and must be checked on a phone viewport in the light and dark schemes (see `AGENTS.md`, colour-scheme QA).
+Rendering: `site/timeline-view.ts`, via `planItemDisplay` and `projectEventMoments`; the projection does not add canonical graph nodes, edges or dates.
 
 ## Clusters
 
-Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. The list shows the lead first, then the members that relate to it (same place or a shared participant, via `splitClusterMembers`) under "Related to the lead", then the rest under "Nearby". Esc or a tap elsewhere closes the list.
+Dense events that still do not fit become a cluster tile. The tile is led by its most significant member (`leaderId`; the earliest on a tie; `rankedItemIds` orders the rest) and shows that event's title with "+N nearby". A tap on a tile never picks an event, zooms, or moves the timeline or map: it lists the members in place, most significant first, and the reader chooses. Choosing a member focuses it with `moveViewport: false`. The list shows the lead first, then the members that relate to it (same place or a shared participant, via `splitClusterMembers`) under "Related to the lead", then the rest under "Nearby". The list scrolls independently; “Show individual cards on timeline” explicitly expands members without altering dates or the viewport. Esc or a tap elsewhere closes the list.
 
 ## Authored structure (the file leads, the app follows)
 
@@ -70,7 +67,7 @@ The `.lum` file may declare how its events group and rank at each zoom level. Au
 
 | Attribute | Meaning |
 | --- | --- |
-| `significance` | Overview tier, 1 (minor) to 5 (defining). Higher tiers survive zooming out first and lead their cluster. |
+| `significance` | Overview tier, 1 (minor) to 5 (defining). Higher tiers lead their cluster; no tier hides events. |
 | `moments` | Dated sub-moments of a compound event (see above). |
 | `partOf` | Id of the parent occurrence of a compound event. The parent leads; the parts collapse into it. One level only. |
 | `cluster` | An authored group id. Members sharing it collapse into one tile. |
