@@ -340,3 +340,12 @@ test("generated project import review has a fatal full Chromium certification la
   );
   assert.match(workflow, /run:\s*pnpm test:project-import-review-browser/);
 });
+
+test("showcase pacing is re-measured on shared CI runners without weakening the thresholds (#1226)", () => {
+  // A single measurement on a shared runner misses 95% about one run in seven on identical code.
+  // Retrying re-measures; every accepted artifact still passes the strict check unchanged.
+  assert.match(highlightConfig, /retries:\s*process\.env\.CI\s*\?\s*2\s*:\s*0/);
+  assert.match(highlightSpec, /MIN_PACED_INTERVAL_RATIO\s*=\s*0\.95/);
+  assert.match(highlightSpec, /MAX_PACED_INTERVAL_SECONDS\s*=\s*0\.022/);
+  assert.match(highlightSpec, /MIN_PACED_INTERVAL_SECONDS\s*=\s*0\.012/);
+});
