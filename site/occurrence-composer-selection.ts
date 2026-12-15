@@ -75,3 +75,30 @@ export function timelineItemIdForRelationshipSelection(
   if (requested && linkedItemIds.includes(requested)) return requested;
   return linkedItemIds.length === 1 ? (linkedItemIds[0] ?? null) : null;
 }
+
+/** Whether the selected occurrence maps to one chronology item (category and tags live there). */
+export type ComposerItemScope = "exact" | "ambiguous" | "unavailable";
+
+export function itemScopeForRelationship(
+  relationship: RelationshipSelectionRecord,
+  items: readonly TimelineSelectionItemRecord[],
+  requestedItemId?: string | null,
+): ComposerItemScope {
+  if (timelineItemIdForRelationshipSelection(relationship, items, requestedItemId)) return "exact";
+  const known = new Set(items.map((item) => selectionText(item.id)));
+  const linked = new Set(
+    (Array.isArray(relationship.itemIds) ? relationship.itemIds : [])
+      .map(selectionText)
+      .filter((id) => known.has(id)),
+  );
+  return linked.size > 1 ? "ambiguous" : "unavailable";
+}
+
+/** Category and tags belong to a chronology item, so they are not offered without an exact one. */
+export function suggestionsForItemScope<T extends { readonly kind: string }>(
+  suggestions: readonly T[],
+  scope: ComposerItemScope | undefined,
+): readonly T[] {
+  if (!scope || scope === "exact") return suggestions;
+  return suggestions.filter((entry) => entry.kind !== "category" && entry.kind !== "tag");
+}
