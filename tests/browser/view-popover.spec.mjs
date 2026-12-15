@@ -475,6 +475,7 @@ test("Browse opens an example story into visible timeline context", async ({ pag
     const graph = document.querySelector("#presentation-stage > .graph-lens:not([hidden])");
     const graphRect = graph?.getBoundingClientRect();
     const stack = document.elementsFromPoint(x, y);
+    const innerHit = button.getRootNode().elementFromPoint?.(x, y);
     return {
       overlapsWorld:
         Boolean(graphRect) &&
@@ -482,13 +483,13 @@ test("Browse opens an example story into visible timeline context", async ({ pag
         x <= graphRect.right &&
         y >= graphRect.top &&
         y <= graphRect.bottom,
-      buttonOwnsHit: Boolean(stack[0]?.closest("#story-next")),
+      buttonOwnsHit: Boolean(innerHit?.closest("#story-next")) && stack[0]?.id === "guide-panel",
       worldIsUnderButton: stack.some((node) => Boolean(node.closest(".graph-lens"))),
     };
   });
-  expect(titlebarStack.overlapsWorld).toBe(true);
+  expect(titlebarStack.overlapsWorld).toBe(false);
   expect(titlebarStack.buttonOwnsHit).toBe(true);
-  expect(titlebarStack.worldIsUnderButton).toBe(true);
+  expect(titlebarStack.worldIsUnderButton).toBe(false);
 
   await page.locator("#timeline-title").click();
   await expect(page.locator("#timeline-title")).toBeFocused();
