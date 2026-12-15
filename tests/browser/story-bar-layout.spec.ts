@@ -5,8 +5,8 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const project = {
   version: 4,
-  title: "Velasco family: master chronology",
-  categories: [{ id: "violence", name: "Kidnappings, killings and attacks", color: "#B91C1C" }],
+  title: "Lighthouse restoration: master chronology",
+  categories: [{ id: "violence", name: "Renovation, engineering work and community consultations", color: "#B91C1C" }],
   items: Array.from({ length: 6 }, (_, index) => ({
     id: `e${index + 1}`,
     kind: "event",
@@ -17,7 +17,7 @@ const project = {
   stories: [
     {
       id: "s1",
-      title: "Kidnappings, killings and attacks",
+      title: "Renovation, engineering work and community consultations",
       itemIds: ["e1", "e2", "e3", "e4", "e5", "e6"],
     },
   ],
@@ -35,9 +35,8 @@ async function openStory(page: Page) {
     buffer: Buffer.from(JSON.stringify(project)),
   });
   await expect(page.locator("#visible-count")).toHaveText("6 shown");
-  const chip = page.locator(".story-strip-chip").first();
-  if (await chip.isVisible()) await chip.click();
-  else await page.locator("#story-strip-open, [data-story-id]").first().click();
+  await page.getByRole("button", { name: "Guide", exact: true }).click();
+  await page.locator("#guide-panel").getByRole("button", { name: project.stories[0].title }).click();
   await expect(page.locator("#story-focus")).toBeVisible();
 }
 
@@ -45,7 +44,7 @@ test("the story title does not overlap the position counter or controls", async 
   await openStory(page);
   const boxes = await page.evaluate(() => {
     const rect = (selector: string) => {
-      const box = document.querySelector(selector)?.getBoundingClientRect();
+      const box = document.querySelector("#guide-panel")?.shadowRoot?.querySelector(selector)?.getBoundingClientRect();
       if (!box) throw new Error(`Missing ${selector}`);
       return { left: box.left, right: box.right, top: box.top, bottom: box.bottom };
     };
