@@ -87,7 +87,7 @@ test("a dense same-anchor pile stays inside the work budget and reports truncati
     const started = performance.now();
     const result = solve(nodes, { gapPx: gap, maxDisplacementPx: 200 });
     const elapsed = performance.now() - started;
-    assert.ok(result.pairChecks <= DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS * 1.2 + count * 40);
+    assert.ok(result.pairChecks <= DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS);
     assert.equal(result.truncated, true, `${count} coincident markers cannot settle in budget`);
     for (const { dx, dy } of result.offsets.values()) assert.ok(Math.hypot(dx, dy) <= 200 + 1e-6);
     assert.ok(elapsed < 4_000, `${count} markers took ${elapsed.toFixed(0)}ms`);
@@ -98,4 +98,11 @@ test("a modest pile settles within budget without truncation", () => {
   const result = solve(pile(30), { gapPx: gap, maxDisplacementPx: 400 });
   assert.equal(result.truncated, false);
   assert.ok(result.iterations > 0);
+});
+
+
+test("pair-check budget is a strict upper bound even within a dense bucket", () => {
+  const result = solve(pile(100), { gapPx: gap, maxDisplacementPx: 200, maxPairChecks: 7 });
+  assert.equal(result.pairChecks, 7);
+  assert.equal(result.truncated, true);
 });
