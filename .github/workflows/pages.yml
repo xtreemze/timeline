@@ -239,9 +239,10 @@ jobs:
           lum="$(curl -fsSL "$LUM_URL")"
           printf '%s' "$lum" | grep -q 'id="app-shell"'
 
+  # A published blank or noninteractive world is a failed deployment
+  # certification, even if uploading the Pages artifact itself succeeded.
   deployed-world:
     needs: deploy
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
