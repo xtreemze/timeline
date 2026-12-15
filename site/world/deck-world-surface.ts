@@ -1,4 +1,11 @@
-import { deckGraphDirection, deckGraphEdgeAlpha, deckGraphLabel, deckGraphMarker, deckGraphMarkerAlpha, deckGraphPath } from "./deck-graph-layers.ts";
+import {
+  deckGraphDirection,
+  deckGraphEdgeAlpha,
+  deckGraphLabel,
+  deckGraphMarker,
+  deckGraphMarkerAlpha,
+  deckGraphPath,
+} from "./deck-graph-layers.ts";
 import type {
   CanonicalOccurrenceId,
   EntityId,
@@ -2097,7 +2104,6 @@ const LABEL_FALLBACK_FONT_FAMILY = 'ui-monospace, "SF Mono", Menlo, Consolas, mo
 const GRATICULE = worldGraticule();
 const LABEL_MARKER_GAP_PX = 8;
 
-
 export function worldGraphLabelSize(
   datum: Pick<DeckWorldLabelDatum, "kind" | "emphasized">,
 ): number {
@@ -3227,7 +3233,20 @@ export class DeckWorldSurface implements WorldSurface {
   #lastTouchTap: WorldTouchTap | null = null;
   #lastPointerType: string | null = null;
 
+  // The rejected controller gesture may emit an inertia frame after pointer-up.
+  // Only fresh input (or an explicit camera command) may take ownership again.
+  readonly #unlockReleasedDragCamera = (): void => {
+    if (this.#activeDragPointerId === null) this.#dragCameraLock = null;
+  };
+
+  readonly #handleCameraKeyDown = (event: KeyboardEvent): void => {
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "+", "=", "-"].includes(event.key)) {
+      this.#unlockReleasedDragCamera();
+    }
+  };
+
   readonly #handleTouchPointerDown = (event: TouchPointerEvent): void => {
+    this.#unlockReleasedDragCamera();
     if (typeof event.pointerType === "string") this.#lastPointerType = event.pointerType;
     const touch = touchPointer(event);
     if (!touch) return;
@@ -3560,7 +3579,6 @@ export class DeckWorldSurface implements WorldSurface {
     this.#activeDragPointerId = null;
     this.#clearDragFlash({ render: false });
     this.#setActiveDragInstance(null);
-    this.#dragCameraLock = null;
   };
 
   readonly #handleLostPointerCapture = (event: PointerEvent): void => {
@@ -3587,7 +3605,6 @@ export class DeckWorldSurface implements WorldSurface {
     this.#activeDragPointerId = null;
     this.#clearDragFlash({ render: false });
     this.#setActiveDragInstance(null);
-    this.#dragCameraLock = null;
   };
 
   #deckCursor(
@@ -3800,6 +3817,13 @@ export class DeckWorldSurface implements WorldSurface {
           return;
         }
         const cameraInteractionActive = deckCameraInteractionActive(interactionState);
+        // Initial controller/resize feedback is not user intent. Keep the
+        // first content fit available even if deck initializes before data.
+        if (
+          !cameraInteractionActive &&
+          (!this.#cameraOwned || (this.#autoFitted && !this.#startupFlightTarget))
+        )
+          return;
         this.#setCameraInteractionActive(cameraInteractionActive);
         this.#cancelSpatialModeFlush();
         const next = cameraFromRuntime(viewState, this.#camera);
@@ -3816,10 +3840,21 @@ export class DeckWorldSurface implements WorldSurface {
               return;
             }
             if (!cameraInteractionActive) {
-              // The transition settled without a user gesture. Preserve the
-              // automatic-fit ownership so resize may still reframe it.
+              // Ignore delayed pre-flight viewport feedback. A passive frame
+              // can settle the flight only at the requested destination.
+              const target = this.#startupFlightTarget;
+              const longitudeDistance = Math.abs(
+                ((next.longitude - target.longitude + 540) % 360) - 180,
+              );
+              if (
+                longitudeDistance > 1e-6 ||
+                Math.abs(next.latitude - target.latitude) > 1e-6 ||
+                Math.abs(next.zoom - target.zoom) > 1e-6
+              )
+                return;
+              // Preserve automatic-fit ownership so resize may still reframe.
               this.#startupFlightTarget = null;
-              this.#camera = next;
+              this.#camera = target;
               this.#publishCameraContext();
               this.#syncClusterLifecycle();
               if (this.#zoomNeedsRender()) this.#render();
@@ -3913,6 +3948,8 @@ export class DeckWorldSurface implements WorldSurface {
     );
     this.#container.addEventListener?.("lostpointercapture", this.#handleLostPointerCapture);
     this.#container.addEventListener?.("dblclick", this.#handleDoubleClick as EventListener);
+    this.#container.addEventListener?.("wheel", this.#unlockReleasedDragCamera, true);
+    this.#container.addEventListener?.("keydown", this.#handleCameraKeyDown as EventListener, true);
     this.#container.addEventListener?.("keydown", this.#handleKeyDown as EventListener);
 
     this.#liveRegion = this.#createLiveRegion();
@@ -4170,7 +4207,7 @@ export class DeckWorldSurface implements WorldSurface {
    */
   refitCommittedProjection(): void {
     this.#assertAlive();
-    if (!this.#autoFitted) return;
+    if (this.#activeDragPointerId !== null || (this.#cameraOwned && !this.#autoFitted)) return;
     this.#cameraOwned = false;
     this.#autoFitCamera(this.#autoFitMode);
     this.#reclusterIfZoomCrossedThreshold();
@@ -4208,6 +4245,8 @@ export class DeckWorldSurface implements WorldSurface {
 
   #reframe(mode: "globe" | "content"): void {
     this.#assertAlive();
+    if (this.#activeDragPointerId !== null) return;
+    this.#unlockReleasedDragCamera();
     this.#startupFlightPending = false;
     this.#startupFlightTarget = null;
     this.#cameraOwned = false;
@@ -4554,7 +4593,7 @@ export class DeckWorldSurface implements WorldSurface {
    * allowed; subsequent resize/tool reframes remain direct.
    */
   #autoFitCamera(mode: "globe" | "content" = "content"): void {
-    if (this.#cameraOwned) return;
+    if (this.#cameraOwned || this.#activeDragPointerId !== null) return;
     // Frame the true geography, not the magnified presentation offsets.
     const positions = this.#projection.instances
       .map((instance) => anchorPosition(instance))
@@ -4702,12 +4741,22 @@ export class DeckWorldSurface implements WorldSurface {
 
   setCamera(camera: WorldCameraState): void {
     this.#assertAlive();
+    const bounded = boundedWorldCamera(camera);
+    // A deliberate renderer-mode replacement must still cancel an incompatible
+    // drag. Ordinary camera requests, including incidental focus, are ignored.
+    if (
+      this.#activeDragPointerId !== null &&
+      (this.#localView === null ||
+        selectWorldSpatialMode(bounded, this.#spatialMode) === this.#spatialMode)
+    )
+      return;
+    this.#unlockReleasedDragCamera();
     this.#startupFlightPending = false;
     this.#startupFlightTarget = null;
     this.#discardProjectionHandoffPresentation();
     this.#cameraOwned = true;
     this.#autoFitted = false;
-    this.#camera = boundedWorldCamera(camera);
+    this.#camera = bounded;
     this.#publishCameraContext();
     this.#syncSpatialMode();
     this.#syncClusterLifecycle();
@@ -4722,7 +4771,9 @@ export class DeckWorldSurface implements WorldSurface {
     this.#setLabelFocus("entity", id);
     const instance = this.#projection.instances.find((candidate) => candidate.canonicalId === id);
     if (framing === "regional") {
-      this.#focusRegion(instance?.geographicAnchors.map((anchor) => [anchor.longitude, anchor.latitude, 0]) ?? []);
+      this.#focusRegion(
+        instance?.geographicAnchors.map((anchor) => [anchor.longitude, anchor.latitude, 0]) ?? [],
+      );
       return;
     }
     const placeId = instance?.geographicAnchors[0]?.placeId;
@@ -4786,7 +4837,11 @@ export class DeckWorldSurface implements WorldSurface {
   focusPlace(id: PlaceId, framing?: WorldFocusFraming): void {
     this.#setLabelFocus("place", id);
     if (framing === "regional") {
-      const position = placeDatums(this.#projection.instances, this.#selection, this.#placeDatumCache).datums.find((datum) => datum.placeId === id)?.position;
+      const position = placeDatums(
+        this.#projection.instances,
+        this.#selection,
+        this.#placeDatumCache,
+      ).datums.find((datum) => datum.placeId === id)?.position;
       this.#focusRegion(position ? [position] : []);
       return;
     }
@@ -5071,6 +5126,12 @@ export class DeckWorldSurface implements WorldSurface {
     this.#cancelHoverRender();
     this.#container.removeEventListener?.("lostpointercapture", this.#handleLostPointerCapture);
     this.#container.removeEventListener?.("dblclick", this.#handleDoubleClick as EventListener);
+    this.#container.removeEventListener?.("wheel", this.#unlockReleasedDragCamera, true);
+    this.#container.removeEventListener?.(
+      "keydown",
+      this.#handleCameraKeyDown as EventListener,
+      true,
+    );
     this.#container.removeEventListener?.("keydown", this.#handleKeyDown as EventListener);
     this.#liveRegion?.remove?.();
     this.#accessibleMirror?.destroy();
@@ -5140,6 +5201,19 @@ export class DeckWorldSurface implements WorldSurface {
       : null;
   }
 
+  #claimDragCamera(): void {
+    // Direct manipulation is user camera ownership too: the map underneath
+    // must not refit on selection, a host resize, or the next projection.
+    this.#cameraOwned = true;
+    this.#autoFitted = false;
+    this.#startupFlightPending = false;
+    this.#startupFlightTarget = null;
+    this.#pendingSpatialModeSync = false;
+    this.#cancelSpatialModeFlush();
+    this.#clearTransitionStartPending();
+    this.#deck.setProps({ viewState: deckViewState(this.#camera) });
+  }
+
   #beginTouchEntityDrag(
     pointerId: number,
     instanceId: WorldInstanceId,
@@ -5164,6 +5238,7 @@ export class DeckWorldSurface implements WorldSurface {
       return false;
     }
 
+    this.#claimDragCamera();
     // A touch long-press has explicitly claimed direct manipulation. Keep the
     // camera locked at every zoom for this gesture; capture-phase moves below
     // keep deck's controller from accumulating more pan/zoom input.
@@ -5193,7 +5268,6 @@ export class DeckWorldSurface implements WorldSurface {
     this.#activeDragPointerId = null;
     this.#clearDragFlash({ render: false });
     this.#setActiveDragInstance(null);
-    this.#dragCameraLock = null;
     void pulseHaptic("release");
     return released;
   }
@@ -5234,6 +5308,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#setCameraInteractionActive(false);
     const claimed = sink.begin(pointerId, target.instanceId, target.position);
     if (claimed) {
+      this.#claimDragCamera();
       if (!touch) void pulseHaptic("tick");
       this.#render();
       // deck.gl ignores the layer handler's return value; only a handled
@@ -5284,7 +5359,6 @@ export class DeckWorldSurface implements WorldSurface {
     this.#activeDragPointerId = null;
     this.#clearDragFlash({ render: false });
     this.#setActiveDragInstance(null);
-    this.#dragCameraLock = null;
     void pulseHaptic("release");
     return released;
   }
@@ -6327,9 +6401,7 @@ export class DeckWorldSurface implements WorldSurface {
         endpointColor(entityResult.byId.get(edge.targetInstanceId))
       );
     };
-    const edgeAlpha = (
-      edge: Pick<DeckWorldRelationshipDatum, "selected" | "emphasized">,
-    ): number =>
+    const edgeAlpha = (edge: Pick<DeckWorldRelationshipDatum, "selected" | "emphasized">): number =>
       deckGraphEdgeAlpha(edge.selected, edge.emphasized);
     const visibleDirectionRelationships = relationships.filter(
       (relationship) =>
