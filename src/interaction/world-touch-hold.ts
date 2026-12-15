@@ -9,7 +9,7 @@
  * Pure and renderer-neutral: callers pass explicit timestamps and points.
  */
 
-/** Matches the legacy Orb surface's touch node hold threshold. */
+/** Shared node hold threshold for deck.gl world and structure surfaces. */
 export const WORLD_TOUCH_HOLD_MS = 420;
 export const WORLD_TOUCH_HOLD_TOLERANCE_PX = 10;
 

@@ -85,12 +85,11 @@ test("deferred spatial view reports renderer state replay failures", async () =>
   assert.match(String(errors[0]), /projection replay failed/);
 });
 
-test("production entrypoints keep PDF, deck/luma, and Orb behind dynamic imports", async () => {
-  const [app, worldShim, worldBindings, legacyShim] = await Promise.all([
+test("production entrypoints keep PDF and deck/luma behind dynamic imports", async () => {
+  const [app, worldShim, worldBindings] = await Promise.all([
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/world-view-shim.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/world/deck-world-bindings.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/temporal-graph-view-shim.ts", import.meta.url), "utf8"),
   ]);
 
   assert.doesNotMatch(app, /from\s+["']\.\.\/src\/evidence-extraction-entry\.js["']/);
@@ -103,10 +102,8 @@ test("production entrypoints keep PDF, deck/luma, and Orb behind dynamic imports
     /import\s+\{\s*webgpuAdapter\s*\}\s+from\s+["']@luma\.gl\/webgpu["']/,
   );
   assert.match(worldBindings, /import\(["']@luma\.gl\/webgpu["']\)/);
+  assert.match(app, /import\(["']\.\/temporal-graph-view\.ts["']\)/);
 
-  assert.doesNotMatch(legacyShim, /from\s+["']\.\.\/src\/orb-graph-entry\.js["']/);
-  assert.doesNotMatch(legacyShim, /from\s+["']\.\/temporal-graph-view\.ts["']/);
-  assert.match(legacyShim, /import\(["']\.\/temporal-graph-view\.ts["']\)/);
 });
 
 test("Vite keeps the 500 kB warning meaningful instead of raising its threshold", async () => {
@@ -129,4 +126,17 @@ test("workspace redirect keeps canonical URL build-safe", async () => {
     /<link rel="canonical" href="https:\/\/xtreemze\.github\.io\/timeline\/lum\/">/,
   );
   assert.doesNotMatch(workspace, /<link rel="canonical" href="\.\/lum\/">/);
+});
+
+test("deck.gl is the sole shipped graph renderer", async () => {
+  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(pkg.devDependencies["@memgraph/orb"], undefined);
+  const config = await readFile(new URL("../vite.config.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(config, /legacy-graph|memgraph/);
+  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /globalThis\.TemporalGraphView/);
+  const controller = await readFile(new URL("../site/temporal-graph-view.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(controller, /orb-graph|OrbFactory/);
+  const shim = await readFile(new URL("../site/world-view-shim.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(shim, /legacySpatialFactory|fallback:/);
 });

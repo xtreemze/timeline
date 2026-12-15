@@ -1,114 +1,112 @@
 import { expect, test } from "@playwright/test";
 import { touchscreen } from "../support/touch-gestures.ts";
 
-type GraphPosition = { x: number; y: number };
-type GraphData = {
-  nodes: Array<{ id: number; label: string; properties: { timelineType: string } }>;
-  edges: never[];
-};
-
-interface TouchGraphController {
-  setData(data: GraphData): void;
-  recenter(): void;
-  getNodePosition(id: number): GraphPosition | null;
-  getNodeCanvasPosition(id: number): GraphPosition | null;
+interface TouchGraphFixture {
+  pick(x: number, y: number): string | null;
+  reflow(): void;
   destroy(): void;
 }
 
 declare global {
   interface Window {
-    __touchNodeGraph?: TouchGraphController;
+    __touchNodeGraph?: TouchGraphFixture;
   }
 }
 
-test("long-press touch moves an Orb node", async ({ page }, testInfo) => {
+test("long-press touch keeps the deck.gl structure node attached through every move and reflow", async ({
+  page,
+}, testInfo) => {
   test.skip(!testInfo.project.use.hasTouch, "touch-only graph interaction contract");
-  expect(testInfo.project.use.hasTouch).toBe(true);
   await page.goto("/lum/");
-  await page.setViewportSize({ width: 375, height: 812 });
   await page.evaluate(async () => {
-    const moduleUrl = "/temporal-graph-view-shim.ts";
-    const { loadTimelineOrbGraph } = await import(moduleUrl);
-    const TimelineOrbGraph = await loadTimelineOrbGraph();
+    const structureUrl = "/world/deck-structure-surface.ts";
+    const runtimeUrl = "/world/deck-world-runtime.ts";
+    const bindingsUrl = "/world/deck-world-bindings.ts";
+    const [{ DeckStructureSurface }, { createDeckWorldRuntime }, { realDeckWorldBindings }] =
+      await Promise.all([import(structureUrl), import(runtimeUrl), import(bindingsUrl)]);
     const fixture = document.createElement("div");
     fixture.id = "touch-node-drag-fixture";
     Object.assign(fixture.style, {
       position: "fixed",
       inset: "0 auto auto 0",
-      width: "360px",
-      height: "520px",
+      width: "min(360px, 100vw)",
+      height: "min(320px, 100vh)",
       zIndex: "2147483647",
       touchAction: "none",
-      background: "white",
+      background: "var(--paper)",
+      color: "var(--ink)",
     });
     document.body.append(fixture);
-
-    const graph = TimelineOrbGraph.create(fixture);
-    if (!graph) throw new Error("Timeline Orb graph bridge unavailable");
-    window.__touchNodeGraph = graph;
-    graph.setData({
-      nodes: [{ id: 1, label: "Touch node", properties: { timelineType: "person" } }],
+    const runtime = createDeckWorldRuntime(realDeckWorldBindings);
+    let deck: ReturnType<typeof runtime.createDeck>;
+    const surface = new DeckStructureSurface(
+      fixture,
+      {
+        ...runtime,
+        createDeck(props: Parameters<typeof runtime.createDeck>[0]) {
+          deck = runtime.createDeck(props);
+          return deck;
+        },
+      },
+      () => {},
+    );
+    const projection = (x: number, y: number) => ({
+      nodes: [{ id: "touch-node", label: "Touch node", kind: "person" }],
       edges: [],
+      positions: new Map([["touch-node", { x, y }]]),
     });
+    surface.setProjection(projection(0, 0));
+    window.__touchNodeGraph = {
+      pick(x, y) {
+        const picked = deck.pickObject({ x, y, radius: 2, layerIds: ["lum-world-entity-icons"] });
+        return picked?.object?.id ?? null;
+      },
+      reflow() {
+        surface.transitionProjection(projection(100, -90));
+      },
+      destroy() {
+        surface.destroy();
+        fixture.remove();
+      },
+    };
   });
 
   const fixture = page.locator("#touch-node-drag-fixture");
-  const canvas = fixture.locator("canvas");
-  await expect(canvas).toBeVisible();
-
-  await page.waitForFunction(() => Boolean(window.__touchNodeGraph?.getNodePosition(1)));
-  await page.evaluate(() => window.__touchNodeGraph?.recenter());
-  await page.waitForFunction(() => {
-    const graph = window.__touchNodeGraph;
-    const canvas = document.querySelector<HTMLCanvasElement>("#touch-node-drag-fixture canvas");
-    const point = graph?.getNodeCanvasPosition(1);
-    return Boolean(
-      canvas &&
-        point &&
-        point.x >= 0 &&
-        point.x <= canvas.clientWidth &&
-        point.y >= 0 &&
-        point.y <= canvas.clientHeight,
-    );
-  });
-
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("Graph canvas has no layout box");
-
-  const nodeCanvas = await page.evaluate(() => window.__touchNodeGraph?.getNodeCanvasPosition(1));
-  if (!nodeCanvas) throw new Error("Graph node has no canvas position");
-
-  const startClient = {
-    x: box.x + nodeCanvas.x,
-    y: box.y + nodeCanvas.y,
-  };
-
+  await expect(fixture).toHaveAttribute("data-world-renderer", "webgl");
+  const box = await fixture.boundingBox();
+  if (!box) throw new Error("Missing deck.gl chart fixture");
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const pick = (p: { x: number; y: number }) =>
+    page.evaluate(({ x, y }) => window.__touchNodeGraph?.pick(x, y), {
+      x: p.x - box.x,
+      y: p.y - box.y,
+    });
+  await expect.poll(() => pick(start)).toBe("touch-node");
+  const before = await fixture.getAttribute("data-structure-camera");
+  if (!before) throw new Error("Missing structure camera");
   const finger = await touchscreen(page);
-  await finger.move([startClient]);
-  await expect(fixture).toHaveAttribute("data-touch-drag", "holding");
-  await expect(fixture).toHaveAttribute("data-touch-drag", "active");
-
-  const beforeMove = await page.evaluate(() => window.__touchNodeGraph?.getNodePosition(1));
-  if (!beforeMove) throw new Error("Graph node has no simulation position before drag");
-
-  const dragClient = { x: startClient.x + 72, y: startClient.y + 24 };
-  await finger.move([dragClient]);
-
-  await page.waitForFunction(({ x, y }) => {
-    const next = window.__touchNodeGraph?.getNodePosition(1);
-    return Boolean(next && Math.hypot(next.x - x, next.y - y) > 5);
-  }, beforeMove);
-
-  const moved = await page.evaluate(() => window.__touchNodeGraph?.getNodePosition(1));
-  if (!moved) throw new Error("Graph node has no simulation position after drag");
-  expect(Math.hypot(moved.x - beforeMove.x, moved.y - beforeMove.y)).toBeGreaterThan(5);
-
+  await finger.move([start]);
+  await expect(fixture).toHaveAttribute("data-world-touch-drag", "active");
+  const first = { x: start.x + 54, y: start.y + 24 };
+  await finger.move([first]);
+  await expect.poll(() => pick(first)).toBe("touch-node");
+  // A hierarchy update while the contact is held must not move the marker.
+  await page.evaluate(() => window.__touchNodeGraph?.reflow());
+  await expect.poll(() => pick(first)).toBe("touch-node");
+  const second = { x: start.x - 55, y: start.y + 42 };
+  await finger.move([second]);
+  await expect.poll(() => pick(second)).toBe("touch-node");
+  await expect.poll(() => pick(first)).toBeNull();
+  await expect(fixture).toHaveAttribute("data-structure-camera", before);
   await finger.end();
-  await expect(fixture).not.toHaveAttribute("data-touch-drag");
-
+  await expect(fixture).not.toHaveAttribute("data-world-touch-drag");
+  await expect.poll(() => pick(second)).toBe("touch-node");
+  await testInfo.attach("final-drag-position", {
+    body: await page.screenshot(),
+    contentType: "image/png",
+  });
   await page.evaluate(() => {
     window.__touchNodeGraph?.destroy();
     delete window.__touchNodeGraph;
-    document.querySelector("#touch-node-drag-fixture")?.remove();
   });
 });

@@ -80,7 +80,7 @@ test.describe("production WorldSurface in the app", () => {
     const webgl2 = await page.evaluate(() =>
       Boolean(document.createElement("canvas").getContext("webgl2")),
     );
-    test.skip(!webgl2, "WebGL2 unavailable; the Orb fallback is used instead.");
+    test.skip(!webgl2, "WebGL2 unavailable in this environment.");
 
     const status = page.locator('.temporal-graph-canvas [role="status"]');
     await expect(status).toContainText(

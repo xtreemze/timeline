@@ -44,7 +44,9 @@ function wrapDeckInstance(deck: InstanceType<typeof Deck>): DeckRuntimeInstance 
       )) as DeckRuntimePickingInfo | null;
     },
     getViewports(rect) {
-      return deck.getViewports(rect as Parameters<typeof deck.getViewports>[0]);
+      // Asynchronous graphics-device setup can leave the view manager absent
+      // while the application is already replaying its initial projection.
+      return deck.isInitialized ? deck.getViewports(rect as Parameters<typeof deck.getViewports>[0]) : [];
     },
     redraw(force) {
       deck.redraw(force);

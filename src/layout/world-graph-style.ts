@@ -1,7 +1,5 @@
 /**
- * Renderer-neutral node and edge styling for the WorldSurface, ported from
- * the Orb graph's defaults (src/orb-graph-entry.js) so the globe keeps the
- * established visual language. Each object's own style (an entity or
+ * Renderer-neutral node and edge styling shared by world and structure surfaces. Each object's own style (an entity or
  * relationship `attributes.style`, a place `style.marker`) overrides the
  * defaults; anything invalid or missing falls back to them.
  */

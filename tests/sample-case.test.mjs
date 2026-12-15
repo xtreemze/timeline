@@ -1070,9 +1070,9 @@ test("chronology items remain edge context and never become graph nodes", () => 
     }
   }
 
-  const orb = graph.toOrbGraph(sample);
-  assert.equal(orb.nodes.length, sample.entities.length);
-  assert.ok(orb.nodes.every((node) => entityIds.has(node.id)));
+  const projected = graph.toTemporalGraph(sample);
+  assert.equal(projected.nodes.length, sample.entities.length);
+  assert.ok(projected.nodes.every((node) => entityIds.has(node.id)));
 });
 
 test("places are reusable spatial records and never graph nodes", () => {

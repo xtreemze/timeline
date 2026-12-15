@@ -20,7 +20,7 @@ test("cluster zoom policy is hysteretic and never emits geometry progress", () =
   assert.equal(worldClusterWantsCollapsed(4.8, THRESHOLD, "collapsed"), false);
 });
 
-test("Orb-style staging retires edges before member cleanup", () => {
+test("Topology staging retires edges before member cleanup", () => {
   assert.equal(WORLD_CLUSTER_EDGE_RELEASE_MS, 420);
   assert.equal(WORLD_CLUSTER_SETTLE_MS, 1_500);
   assert.ok(WORLD_CLUSTER_EDGE_RELEASE_MS < WORLD_CLUSTER_SETTLE_MS);

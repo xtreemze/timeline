@@ -142,13 +142,13 @@ interface Relationship {
   attributes?: Record<string, any>;
 }
 
-interface OrbGraphNode {
+interface TemporalGraphNode {
   id: string;
   label: string;
   properties: Record<string, any>;
 }
 
-interface OrbGraphEdge {
+interface TemporalGraphEdge {
   id: string;
   start: string;
   end: string;
@@ -157,9 +157,9 @@ interface OrbGraphEdge {
   properties: Record<string, any>;
 }
 
-interface OrbGraph {
-  nodes: OrbGraphNode[];
-  edges: OrbGraphEdge[];
+interface TemporalGraphData {
+  nodes: TemporalGraphNode[];
+  edges: TemporalGraphEdge[];
 }
 
 interface TemporalViewport {
@@ -1366,7 +1366,7 @@ export function graphForWindow(
   input: any,
   viewport: any,
   temporal: any = globalThis.TimelineTemporal,
-): OrbGraph {
+): TemporalGraphData {
   const shared = windowGraph(input, viewport, temporal);
   return { ...shared, edges: shared.edges.map(detachEdgeProperties) };
 }
@@ -1391,15 +1391,15 @@ function windowGraph(
   viewport: any,
   temporal: any = globalThis.TimelineTemporal,
   cache?: Map<string, unknown>,
-): OrbGraph {
+): TemporalGraphData {
   const entities: EntityNode[] = Array.isArray(input?.entities) ? input.entities : [];
   const relationships: Relationship[] = Array.isArray(input?.relationships)
     ? input.relationships
     : [];
-  let graphData = cache?.get("orb") as OrbGraph | undefined;
+  let graphData = cache?.get("temporal-graph") as TemporalGraphData | undefined;
   if (!graphData) {
-    graphData = toOrbGraph({ entities, relationships });
-    cache?.set("orb", graphData);
+    graphData = toTemporalGraph({ entities, relationships });
+    cache?.set("temporal-graph", graphData);
   }
   const states = new Map<string, RelationshipState>();
   const relationshipById = new Map<string, Relationship>(
@@ -1482,7 +1482,7 @@ export function neighborhoodGraph(
   rootId: unknown,
   viewport: TemporalViewport | null | undefined,
   options: NeighborhoodOptions = {},
-): OrbGraph {
+): TemporalGraphData {
   const depth = Math.max(0, Math.trunc(options.depth ?? 1));
   const limit = Math.max(1, Math.trunc(options.limit ?? 36));
   const data = windowGraph(input, viewport, undefined, options.cache);
@@ -1548,7 +1548,7 @@ export function neighborhoodGraph(
   return {
     nodes: [...selected]
       .map((id) => nodeById.get(id))
-      .filter((node): node is OrbGraphNode => Boolean(node))
+      .filter((node): node is TemporalGraphNode => Boolean(node))
       .map((node) => (options.cache ? cloneJson(node) : node)),
     edges: relevantEdges
       .filter((edge) => selected.has(String(edge.start)) && selected.has(String(edge.end)))
@@ -1591,14 +1591,14 @@ export function temporalRelationProjection(
   return projected;
 }
 
-export function toOrbGraph({
+export function toTemporalGraph({
   entities = [],
   relationships = [],
 }: {
   entities?: EntityNode[];
   relationships?: Relationship[];
-} = {}): OrbGraph {
-  const nodes: OrbGraphNode[] = [];
+} = {}): TemporalGraphData {
+  const nodes: TemporalGraphNode[] = [];
   const seen = new Set();
 
   for (const entity of entities) {
@@ -1727,6 +1727,9 @@ export function migrateLegacySpatialModel(
   return migrated;
 }
 
+/** @deprecated Use toTemporalGraph; this alias only serializes canonical graph data. */
+export const toOrbGraph = toTemporalGraph;
+
 export const TimelineGraph = Object.freeze({
   GRAPH_CONTRACT_VERSION,
   GRAPH_MODEL_RULES,
@@ -1750,5 +1753,6 @@ export const TimelineGraph = Object.freeze({
   relationshipStateAt,
   relationshipWindowState,
   temporalRelationProjection,
-  toOrbGraph,
+  toTemporalGraph,
+  toOrbGraph: toTemporalGraph,
 });

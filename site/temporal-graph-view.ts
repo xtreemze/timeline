@@ -22,13 +22,11 @@ import type {
   GraphSurfaceFactory,
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
-import { createOrbGraphSurfaceFactory, type OrbFactory } from "../src/layout/orb-graph-surface.ts";
 import {
   scopeToStoryGraph,
   type StoryGraphConfig,
   storyGraphPositions,
 } from "../src/layout/story-graph-layout.ts";
-import { TimelineOrbGraph } from "../src/orb-graph-entry.js";
 
 interface Viewport {
   start: number;
@@ -92,10 +90,6 @@ function getGraph(): TimelineGraphRuntime {
     throw new Error("TimelineGraph must load before TemporalGraphView.");
   }
   return graph as TimelineGraphRuntime;
-}
-
-function getOrbFactory(): OrbFactory {
-  return TimelineOrbGraph as OrbFactory;
 }
 
 function formatWindow(viewport: Viewport | null): string {
@@ -596,13 +590,10 @@ class TemporalGraphViewController {
 
 export function create(
   root: HTMLElement | null,
-  surfaceFactory?: GraphSurfaceFactory,
+  surfaceFactory: GraphSurfaceFactory,
 ): TemporalGraphViewController | null {
   if (!root) return null;
-  return new TemporalGraphViewController(
-    root,
-    surfaceFactory ?? createOrbGraphSurfaceFactory(getOrbFactory()),
-  );
+  return new TemporalGraphViewController(root, surfaceFactory);
 }
 
 const TemporalGraphViewObj = { create } as const;

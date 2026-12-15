@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.describe("production world view startup", () => {
-  test("registers a real deck.gl-backed TimelineWorldView and selects it over Orb", async ({
+  test("registers a real deck.gl-backed TimelineWorldView as the sole renderer", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -41,7 +41,7 @@ test.describe("production world view startup", () => {
     });
 
     if (!registration.webgl2) {
-      test.skip(true, "WebGL2 unavailable in this environment; Orb fallback is expected.");
+      test.skip(true, "WebGL2 unavailable in this environment.");
       return;
     }
 
@@ -65,4 +65,19 @@ test.describe("production world view startup", () => {
     );
     expect(consoleErrors, "persisted project must initialize the world without errors").toEqual([]);
   });
+});
+
+test("deck.gl starts and renders the world while its graphics device initializes", async ({ page }) => {
+  const rendererErrors: string[] = [];
+  page.on("console", (message) => {
+    if (message.text().includes("Failed to initialize the deck.gl world view")) {
+      rendererErrors.push(message.text());
+    }
+  });
+  await page.goto("/lum/");
+  const world = page.locator(".temporal-graph-canvas");
+  await expect(world).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(world.locator("canvas").first()).toBeVisible();
+  await expect(world.locator('[role="status"]')).toContainText(/World view:/);
+  expect(rendererErrors).toEqual([]);
 });

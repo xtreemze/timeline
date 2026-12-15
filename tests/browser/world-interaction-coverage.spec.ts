@@ -1301,8 +1301,18 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.waitForTimeout(600); // long-press dwell
-    await page.mouse.move(x + 80, y + 40, { steps: 10 });
-    await page.waitForTimeout(100);
+    const camera = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+    for (const [dx, dy] of [[36, 20], [80, 40], [-42, 30], [65, -20]]) {
+      const target = { x: x + dx, y: y + dy };
+      await page.mouse.move(target.x, target.y, { steps: 3 });
+      await expect.poll(async () => page.evaluate(({ id, target }) => {
+        const surface = window.__worldPerfHarness.surface;
+        const position = surface.getRenderedInstancePositions().get(id);
+        const point = position && surface.project(position);
+        return point ? Math.hypot(point.x - target.x, point.y - target.y) : Infinity;
+      }, { id: setup.worldInstanceId, target })).toBeLessThan(3);
+      expect(await page.evaluate(() => window.__worldPerfHarness.surface.getCamera())).toEqual(camera);
+    }
     await page.mouse.up();
 
     const dragSinkCalls = await page.evaluate(() => window.__worldPerfHarness.dragSinkCalls);

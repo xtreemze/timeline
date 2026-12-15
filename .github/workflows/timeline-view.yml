@@ -36,7 +36,6 @@ on:
       - 'tests/project-site-kit.test.mjs'
       - 'tests/embed-release-contract.test.mjs'
       - '.github/workflows/release-embed.yml'
-      - 'src/orb-graph-entry.js'
       - 'src/leaflet-entry.js'
       - 'src/domain/**'
       - 'src/application/**'
@@ -234,7 +233,6 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - run: node --check src/orb-graph-entry.js
       - run: node --check src/evidence-extraction-entry.js
       - run: pnpm test:browser-certification-config
       - run: pnpm test:runtime-contracts

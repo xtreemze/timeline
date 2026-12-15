@@ -362,7 +362,7 @@ function lintArchitectureBoundaries(file, source) {
   const isLayout = file.startsWith("src/layout/");
   const isInteraction = file.startsWith("src/interaction/");
   const isRendererAdapter =
-    file === "src/layout/graph-surface.ts" || file === "src/layout/orb-graph-surface.ts";
+    file === "src/layout/graph-surface.ts";
   if (!isDomain && !isApplication && !isProjection && !isLayout && !isInteraction) return;
 
   const imports = [...source.matchAll(/(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g)].map(

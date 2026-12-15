@@ -215,7 +215,7 @@ test("shared semantic icons follow one Lucide-compatible monochrome stroke contr
     );
   }
 
-  const orbAdapter = await readFile(new URL("../src/orb-graph-entry.js", import.meta.url), "utf8");
-  assert.match(orbAdapter, /color="white" stroke="currentColor" stroke-width="2"/);
-  assert.doesNotMatch(orbAdapter, /stroke="white"/);
+  const marker = await readFile(new URL("../site/world/world-node-marker.ts", import.meta.url), "utf8");
+  assert.match(marker, /fill="none" color="\$\{style.foreground\}" stroke="currentColor"/);
+  assert.match(marker, /stroke-width="\$\{clampIconStrokeWidth\(undefined\)\}"/);
 });
