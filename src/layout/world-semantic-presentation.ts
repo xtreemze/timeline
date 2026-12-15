@@ -424,11 +424,23 @@ export const WORLD_LOCAL_GRAPH_RADIUS_PX = 320;
 export const WORLD_NODE_SPACING_SCALE = 2.6;
 const WORLD_METERS_PER_PIXEL_AT_ZOOM_0 = 40_075_016.686 / 512;
 
+/** Zoom at which a local graph starts to gain extra room. */
+const WORLD_GRAPH_ROOM_START_ZOOM = 3;
+/** Extra readable radius gained per zoom level past the start, as a share of the base. */
+const WORLD_GRAPH_ROOM_PER_ZOOM = 0.1;
+/** The graph never claims more than this multiple of the base radius. */
+const WORLD_GRAPH_ROOM_MAX_SCALE = 2;
+
+/**
+ * Readable radius of one place-local graph. Zoom is allowed a small, bounded
+ * effect: zooming into a dense neighbourhood gives its graph extra room, so
+ * the 2D graph is not frozen while the map magnifies beneath it. Overlap that
+ * remains between neighbouring places is a separate, later concern.
+ */
 export function worldFloatingGraphRadiusPx(zoom: number): number {
-  // Keep the parameter in the renderer-neutral contract: callers still use
-  // this function at arbitrary zooms, but the readability radius is invariant.
   if (!Number.isFinite(zoom)) return WORLD_LOCAL_GRAPH_RADIUS_PX;
-  return WORLD_LOCAL_GRAPH_RADIUS_PX;
+  const extra = Math.max(0, zoom - WORLD_GRAPH_ROOM_START_ZOOM) * WORLD_GRAPH_ROOM_PER_ZOOM;
+  return WORLD_LOCAL_GRAPH_RADIUS_PX * Math.min(WORLD_GRAPH_ROOM_MAX_SCALE, 1 + extra);
 }
 
 export function worldPresentationOffsetScale(
