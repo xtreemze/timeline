@@ -129,6 +129,7 @@ function create(container, handlers = {}) {
     story: resolvedColor(container, "--story", "#7256b5"),
   };
 
+  let destroyed = false;
   let currentMode = "worker-cpu";
   // Fixed node positions for structured layouts (generation rows); null runs the free force layout.
   let staticPositions = null;
@@ -552,6 +553,7 @@ function create(container, handlers = {}) {
 
   function startCameraInertia(velocity) {
     if (
+      destroyed ||
       !velocity ||
       prefersReducedMotion() ||
       !motion?.decayVelocity ||
@@ -1713,7 +1715,9 @@ function create(container, handlers = {}) {
   function fitStaticChart() {
     if (!staticPositions || staticPositions.size === 0) return;
     const settings = orb?._renderer?._settings;
-    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    const points = [...staticPositions.values()].filter(
+      (point) => Number.isFinite(point.x) && Number.isFinite(point.y),
+    );
     if (!points.length) return;
     const xs = points.map((point) => point.x);
     const width = Math.max(1, Math.max(...xs) - Math.min(...xs));
@@ -1725,8 +1729,17 @@ function create(container, handlers = {}) {
     const renderer = orb?._renderer;
     const canvas = orb?.canvas;
     const transform = canvas?.__zoom;
-    if (!renderer || !canvas || !transform || !(transform.k < READABLE_CHART_ZOOM) || !staticPositions?.size) return;
-    const points = [...staticPositions.values()].filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+    if (
+      !renderer ||
+      !canvas ||
+      !transform ||
+      !(transform.k < READABLE_CHART_ZOOM) ||
+      !staticPositions?.size
+    )
+      return;
+    const points = [...staticPositions.values()].filter(
+      (point) => Number.isFinite(point.x) && Number.isFinite(point.y),
+    );
     const topY = Math.min(...points.map((point) => point.y));
     const top = points.filter((point) => point.y === topY);
     const rootX = top.reduce((sum, point) => sum + point.x, 0) / top.length;
@@ -1760,14 +1773,15 @@ function create(container, handlers = {}) {
     }
     requestAutoFit();
     orb.render(() => {
+      if (destroyed) return;
       applyPendingAutoFit();
       // The renderer has the new positions by the next frame; fit once more so the whole chart shows.
       globalThis.requestAnimationFrame?.(() => {
-        if (staticPositions && !userOwnsCamera) {
+        if (!destroyed && staticPositions && !userOwnsCamera) {
           fitStaticChart();
           // The fit animates for zoomFitTransitionMs; adjust once it has settled.
           globalThis.setTimeout?.(() => {
-            if (staticPositions && !userOwnsCamera) openWideChartReadably();
+            if (!destroyed && staticPositions && !userOwnsCamera) openWideChartReadably();
           }, 700);
         }
       });
@@ -1969,6 +1983,9 @@ function create(container, handlers = {}) {
       selectGraphObject(object);
       return true;
     },
+    clearSelection() {
+      selectGraphObject(null);
+    },
     recenter() {
       cancelCameraInertia();
       cameraGesture = null;
@@ -2012,6 +2029,9 @@ function create(container, handlers = {}) {
       return simulationCoordinator.getState();
     },
     destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      clearDragFlashTimer();
       cancelCameraInertia();
       cancelScheduledGraphRender();
       cancelScheduledTouchDrag();

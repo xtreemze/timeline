@@ -1,11 +1,11 @@
 import type { ApplicationSelection } from "../../src/application/selection.ts";
-import type { WorldCameraState } from "../../src/layout/world-surface.ts";
+import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
 
 export interface CompatibleSpatialView {
   setModel(model: unknown): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
-  setFocus(id: string | number | null): void;
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setSelection?(selection: ApplicationSelection | null): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;

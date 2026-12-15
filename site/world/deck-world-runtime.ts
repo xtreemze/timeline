@@ -6,6 +6,7 @@ export interface DeckWorldBindings {
   readonly globeControllerType?: () => unknown;
   readonly flyToInterpolator?: () => unknown;
   readonly mapControllerType?: () => unknown;
+  readonly orthographicView?: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly mapView?: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly scatterplotLayer: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly pathLayer: (props: Readonly<Record<string, unknown>>) => unknown;
@@ -48,6 +49,13 @@ export function createDeckWorldRuntime(bindings: DeckWorldBindings): DeckWorldRu
       ? {
           createMapView(props: Readonly<Record<string, unknown>>) {
             return bindings.mapView?.(props) ?? null;
+          },
+        }
+      : {}),
+    ...(bindings.orthographicView
+      ? {
+          createOrthographicView(props: Readonly<Record<string, unknown>>) {
+            return bindings.orthographicView?.(props) ?? null;
           },
         }
       : {}),
