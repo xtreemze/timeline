@@ -360,3 +360,22 @@ test("duplicate action facts are reported without treating different dates as du
   });
   assert.deepEqual(result.filter(f => f.kind === "duplicate-action").map(f => f.id), ["copy"]);
 });
+
+test("duplicate review preserves distinct participation capacities and does not collapse malformed time", () => {
+  const historical = at("2020-01-01");
+  const edge = (id, time, roleType) => ({
+    id, subjectId: "a", objectId: "b", predicate: "contacts", time,
+    subjectContext: { roleType }, itemIds: [], sourceIds: [],
+  });
+  const result = auditProjectFacts({
+    entities: [{ id: "a", name: "Person A" }, { id: "b", name: "Person B" }],
+    relationships: [
+      edge("first", historical, "personal"),
+      edge("copy", historical, "personal"),
+      edge("representative", historical, "representative"),
+      edge("timeless", null, "personal"),
+      edge("malformed", { type: "invalid" }, "personal"),
+    ],
+  });
+  assert.deepEqual(result.filter(f => f.kind === "duplicate-action").map(f => f.id), ["copy"]);
+});
