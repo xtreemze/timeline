@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 
-import { guideNeighbour, type GuidedOverview } from "../../../src/application/guided-overview.ts";
+import { guideNeighbour, type GuideRoute, type GuidedOverview } from "../../../src/application/guided-overview.ts";
 
 export interface GuideEventLabel {
   readonly title: string;
@@ -13,6 +13,7 @@ export interface GuideFocusDetail {
   readonly eventId: string;
   /** Waypoint index on the path; the identity of the step, since an event can lead two chapters. */
   readonly index: number;
+  readonly routeId?: string;
 }
 
 const year = (ms: number): string => String(new Date(ms).getUTCFullYear());
@@ -20,15 +21,17 @@ const yearsOf = (from: number, to: number): string =>
   year(from) === year(to) ? year(from) : `${year(from)}–${year(to)}`;
 
 /**
- * Domain-neutral guided overview: chapters on one shared time axis, plus a stepper that walks
- * the lead events from start to end. It owns no project state. The host passes a plan from
- * `planGuidedOverview`, labels for the lead events and the focused event id, and reacts to
- * `guide-focus` and `guide-close`. Touch targets are 44px; nothing depends on hover.
+ * Domain-neutral navigator: curated overview, complete story routes and structural views.
+ * One catalog and stepper; the host owns scope, cursor, selection, and canonical focus.
+ * Touch targets are 44px; nothing depends on hover.
  */
 export class GuidedOverviewElement extends LitElement {
   static override properties = {
     plan: { attribute: false },
     labels: { attribute: false },
+    routes: { attribute: false },
+    activeRoute: { attribute: false },
+    routeIndex: { type: Number },
     currentIndex: { type: Number, attribute: "current-index", reflect: true },
     heading: {},
     chaptersOpen: { type: Boolean, attribute: "chapters-open", reflect: true },
@@ -36,6 +39,9 @@ export class GuidedOverviewElement extends LitElement {
 
   declare plan: GuidedOverview | null;
   declare labels: Readonly<Record<string, GuideEventLabel>>;
+  declare routes: readonly GuideRoute[];
+  declare activeRoute: GuideRoute | null;
+  declare routeIndex: number;
   declare currentIndex: number | null;
   declare heading: string;
   declare chaptersOpen: boolean;
@@ -44,8 +50,11 @@ export class GuidedOverviewElement extends LitElement {
     super();
     this.plan = null;
     this.labels = {};
+    this.routes = [];
+    this.activeRoute = null;
+    this.routeIndex = 0;
     this.currentIndex = null;
-    this.heading = "Overview";
+    this.heading = "Guide";
     this.chaptersOpen = true;
   }
 
@@ -65,8 +74,10 @@ export class GuidedOverviewElement extends LitElement {
     header { justify-content: space-between; border-bottom: 1px solid var(--line); }
     h2 { margin: 0; font-size: 1rem; }
     .totals { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
-    ol[hidden] { display: none; }
-    ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.5rem; list-style: none; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .catalog[hidden], [hidden] { display: none !important; }
+    .catalog { min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+    .catalog h3 { margin: 0.5rem 0.75rem 0; font-size: 0.75rem; color: var(--muted); }
+    ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.5rem; list-style: none; min-block-size: 0; }
     @container (min-width: 40rem) { ol { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); } }
     button {
       min-block-size: 44px; min-inline-size: 44px; padding: 0.4rem 0.75rem;
@@ -83,7 +94,7 @@ export class GuidedOverviewElement extends LitElement {
     .axis { position: relative; block-size: 6px; background: var(--line); border-radius: 3px; }
     .axis i { position: absolute; inset-block: 0; background: var(--story); border-radius: 3px; min-inline-size: 3px; }
     footer { flex-wrap: wrap; }
-    ol:not([hidden]) + footer { border-top: 1px solid var(--line); }
+    .catalog:not([hidden]) + footer { border-top: 1px solid var(--line); }
     footer button { flex: 0 0 auto; padding: 0.25rem; display: grid; place-items: center; }
     .step-text { flex: 1 1 100%; order: -1; min-inline-size: 0; }
     .position { margin-inline-start: auto; }
@@ -93,15 +104,16 @@ export class GuidedOverviewElement extends LitElement {
     }
     .step-text strong, .step-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
     .step-text span { color: var(--muted); }
+    .overview-choice { margin: 0.5rem; }
     .position { color: var(--muted); font-variant-numeric: tabular-nums; }
   `;
 
-  private emitFocus(chapterId: string, eventId: string, index: number): void {
+  private emitFocus(chapterId: string, eventId: string, index: number, routeId?: string): void {
     // Once the reader is on the path, fold the chapter list away so the timeline stays visible.
     this.chaptersOpen = false;
     this.dispatchEvent(
       new CustomEvent<GuideFocusDetail>("guide-focus", {
-        detail: { chapterId, eventId, index },
+        detail: { chapterId, eventId, index, ...(routeId ? { routeId } : {}) },
         bubbles: true,
         composed: true,
       }),
@@ -113,6 +125,13 @@ export class GuidedOverviewElement extends LitElement {
   };
 
   private step(direction: 1 | -1): void {
+    if (this.activeRoute) {
+      if (this.activeRoute.kind === "structure") return;
+      const index = this.routeIndex + direction;
+      const id = this.activeRoute.eventIds[index];
+      if (id) this.emitFocus(this.activeRoute.id, id, index, this.activeRoute.id);
+      return;
+    }
     if (!this.plan) return;
     const target =
       this.currentIndex === null
@@ -121,62 +140,56 @@ export class GuidedOverviewElement extends LitElement {
     if (target) this.emitFocus(target.chapterId, target.eventId, target.index);
   }
 
+  private selectRoute(id: string | null): void {
+    this.chaptersOpen = false;
+    this.dispatchEvent(new CustomEvent("guide-route", { detail: { id }, bubbles: true, composed: true }));
+    void this.updateComplete.then(() => this.shadowRoot?.querySelector<HTMLButtonElement>(".toggle")?.focus({ preventScroll: true }));
+  }
+
   override render() {
     const plan = this.plan;
-    if (!plan || plan.chapters.length === 0) {
-      return html`<header><h2>${this.heading}</h2></header><p class="meta" style="padding:1rem">No chapters to guide through yet.</p>`;
-    }
-    const current = this.currentIndex === null ? undefined : plan.path[this.currentIndex];
-    const label = current ? this.labels[current.eventId] : undefined;
-    const chapterOfCurrent = current
-      ? plan.chapters.find((c) => c.id === current.chapterId)
-      : undefined;
+    const route = this.activeRoute;
+    const structure = route?.kind === "structure";
+    const current = this.currentIndex === null ? undefined : plan?.path[this.currentIndex];
+    const eventId = route ? route.eventIds[this.routeIndex] : current?.eventId;
+    const label = eventId ? this.labels[eventId] : undefined;
+    const chapter = current ? plan?.chapters.find((entry) => entry.id === current.chapterId) : undefined;
+    const index = route ? this.routeIndex : this.currentIndex;
+    const length = route ? route.eventIds.length : (plan?.path.length ?? 0);
+    const renderRoute = (entry: GuideRoute) => html`<li>
+      <button class="chapter" type="button" aria-current=${entry.id === route?.id ? "true" : "false"}
+        aria-label=${entry.title} @click=${() => this.selectRoute(entry.id)}>
+        <strong>${entry.title}</strong>
+        <span class="meta">${entry.chapter ? `${yearsOf(entry.chapter.from, entry.chapter.to)} · ` : ""}
+          ${entry.kind === "structure" ? "Relationship structure" : `${entry.eventIds.length} events`}
+        </span>
+        ${entry.summary ? html`<span class="summary">${entry.summary}</span>` : nothing}
+        ${entry.chapter ? html`<span class="axis" aria-hidden="true"><i style="inset-inline-start:${(entry.chapter.axis.start * 100).toFixed(2)}%;inline-size:${((entry.chapter.axis.end - entry.chapter.axis.start) * 100).toFixed(2)}%"></i></span>` : nothing}
+      </button>
+    </li>`;
     return html`
-      ${this.chaptersOpen ? html`<header>
-        <div>
-          <h2>${this.heading}</h2>
-          <p class="totals">
-            ${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}
-          </p>
+      ${this.chaptersOpen ? html`<header><div>
+        <h2>${this.heading}</h2>
+        ${plan?.chapters.length ? html`<p class="totals">${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}</p>` : nothing}
+      </div></header>` : nothing}
+      <div class="catalog" ?hidden=${!this.chaptersOpen}>
+        ${route && plan?.path.length ? html`<button class="overview-choice" type="button" @click=${() => this.selectRoute(null)}>Project overview</button>` : nothing}
+        ${["story", "structure"].map((kind) => {
+          const entries = this.routes.filter((entry) => entry.kind === kind);
+          const title = kind === "story" ? "Stories" : "Structures";
+          return entries.length ? html`<section role="group" aria-label=${title}><h3>${title}</h3><ol>${entries.map(renderRoute)}</ol></section>` : nothing;
+        })}
+      </div>
+      <footer id="story-focus" aria-label="Guide navigation">
+        <button class="toggle" type="button" aria-label="Stories and structures" title="Stories and structures" aria-expanded=${String(this.chaptersOpen)} @click=${this.toggleChapters}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+        <button id="story-prev" type="button" aria-label="Previous step" ?hidden=${structure || length === 0} ?disabled=${index === null || index <= 0} @click=${() => this.step(-1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+        <div class="step-text story-focus-copy" aria-live="polite">
+          ${route ? html`<strong id="story-focus-title">${route.title}</strong><span>${structure ? "Structure" : label?.title ?? eventId ?? ""}${!structure && label?.when ? ` · ${label.when}` : ""}</span>`
+            : html`<strong id="story-focus-title">${current ? label?.title ?? current.eventId : "Project overview"}</strong><span>${current ? `${chapter?.title ?? ""}${label?.when ? ` · ${label.when}` : ""}` : length ? "Start the curated highlights" : "Choose a story or structure"}</span>`}
         </div>
-      </header>` : nothing}
-      <ol aria-label="Chapters, in reading order" ?hidden=${!this.chaptersOpen}>
-        ${plan.chapters.map(
-          (chapter) => html`<li>
-            <button
-              class="chapter"
-              type="button"
-              aria-current=${chapter.id === current?.chapterId ? "true" : "false"}
-              ?disabled=${!plan.path.some((w) => w.chapterId === chapter.id)}
-              @click=${() => {
-                const first = plan.path.find((w) => w.chapterId === chapter.id);
-                if (first) this.emitFocus(first.chapterId, first.eventId, first.index);
-              }}
-            >
-              <strong>${chapter.title}</strong>
-              <span class="meta">${yearsOf(chapter.from, chapter.to)} · ${chapter.eventCount} ${chapter.eventCount === 1 ? "event" : "events"}</span>
-              ${chapter.summary ? html`<span class="summary">${chapter.summary}</span>` : nothing}
-              <span class="axis" aria-hidden="true"
-                ><i style="inset-inline-start:${(chapter.axis.start * 100).toFixed(2)}%;inline-size:${((chapter.axis.end - chapter.axis.start) * 100).toFixed(2)}%"></i
-              ></span>
-            </button>
-          </li>`,
-        )}
-      </ol>
-      <footer aria-label="Guided path">
-        <button class="toggle" type="button" aria-label="Chapters" title="Chapters" aria-expanded=${String(this.chaptersOpen)} @click=${this.toggleChapters}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-        <button type="button" aria-label="Previous step" ?disabled=${current ? current.index === 0 : true} @click=${() => this.step(-1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-        <div class="step-text" aria-live="polite">
-          ${
-            current
-              ? html`<strong>${label?.title ?? current.eventId}</strong
-                ><span>${chapterOfCurrent?.title}${label?.when ? ` · ${label.when}` : ""}</span>`
-              : html`<strong>Start the guided path</strong>`
-          }
-        </div>
-        <span class="position">${current ? current.index + 1 : 0} / ${plan.path.length}</span>
-        <button type="button" aria-label=${current ? "Next step" : "Start"} ?disabled=${current ? current.index >= plan.path.length - 1 : false} @click=${() => this.step(1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-        <button type="button" aria-label="Close guide" title="Close guide" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        <span id="story-focus-position" class="position" ?hidden=${structure || length === 0}>${index === null ? 0 : index + 1} / ${length}</span>
+        <button id="story-next" type="button" aria-label=${index === null ? "Start" : "Next step"} ?hidden=${structure || length === 0} ?disabled=${length === 0 || (index !== null && index >= length - 1)} @click=${() => this.step(1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button id="story-exit" type="button" aria-label="Close guide" title="Close guide" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </footer>
     `;
   }
