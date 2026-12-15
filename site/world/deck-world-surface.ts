@@ -3008,12 +3008,6 @@ function clusterIdFromPicking(info: DeckRuntimePickingInfo | null): string | nul
   return typeof info.object.clusterId === "string" ? info.object.clusterId : null;
 }
 
-function clusterMemberCountFromPicking(info: DeckRuntimePickingInfo | null): number {
-  if (!info || !isRecord(info.object) || info.object.kind !== "cluster") return 1;
-  const members = info.object.clusterMembers;
-  return Array.isArray(members) ? Math.max(1, members.length) : 1;
-}
-
 function clusterPositionFromPicking(
   info: DeckRuntimePickingInfo | null,
 ): WorldRenderPosition | null {
@@ -6712,17 +6706,6 @@ export class DeckWorldSurface implements WorldSurface {
       latitude: position[1],
       zoom,
     });
-  }
-
-  #focusCluster(position: WorldRenderPosition, memberCount = 1): void {
-    const densityThreshold = clusterZoomThresholdForPlaceDensity(
-      this.#clusterEntityFootprintRadiusPx(),
-      memberCount,
-    );
-    this.#focusPosition(
-      position,
-      Math.max(this.#detailFocusZoom(this.#camera.zoom + 1), densityThreshold + 0.25),
-    );
   }
 
   /**
