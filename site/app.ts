@@ -39,6 +39,7 @@ import {
   normalizeSemanticIconName,
   semanticIconLabel,
 } from "../src/presentation/semantic-icons.ts";
+import { projectEventMoments } from "../src/application/event-composition.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
@@ -1345,7 +1346,7 @@ function authoredParentIds(items) {
   );
 }
 
-function eventCompositionForItem(item, authoredParents = new Set()) {
+function eventCompositionForItem(item, authoredParents = new Set(), relationships: Array<{ id: string; name: string; time: unknown }> = []) {
   const composition = item.extensions?.eventComposition;
   const group = composition?.cluster
     ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
@@ -1354,18 +1355,18 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
       : authoredParents.has(item.id)
         ? { group: `part:${item.id}`, lead: true }
         : {};
-  if (!composition) return group;
-  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
-    .map((moment) => ({
-      id: String(moment.id),
-      name: String(moment.name ?? ""),
-      start: temporal.sortKey(moment.time?.start),
-    }))
-    .filter((moment) => moment.id && Number.isFinite(moment.start));
+  const moments = item.kind === "range"
+    ? projectEventMoments(
+        item.time,
+        Array.isArray(composition?.moments) ? composition.moments : [],
+        relationships,
+        temporal.sortKey,
+      )
+    : [];
   return {
     ...group,
-    ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
-    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
+    ...(composition?.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
+    ...(Number.isFinite(composition?.significance) ? { significance: composition.significance } : {}),
     ...(moments.length > 0 ? { moments } : {}),
   };
 }
@@ -3215,9 +3216,16 @@ function renderTimeline() {
             lumProject && typeof lumProject === "object" && "participantEntityIds" in lumProject
               ? lumProject.participantEntityIds
               : undefined;
-          const primaryRelationship = state.relationships.find((candidate) =>
+          const linkedRelationships = state.relationships.filter((candidate) =>
             (candidate.itemIds || []).some((id) => String(id) === String(item.id)),
           );
+          const primaryRelationship = linkedRelationships[0];
+          const eventComposition = eventCompositionForItem(item, authoredParents, linkedRelationships.map((relationship) => ({
+            id: relationship.id,
+            name: `${entityOrItemName(relationship.subjectId)} ${relationship.predicate} ${entityOrItemName(relationship.objectId)}`,
+            time: relationship.time,
+          })));
+
           const itemTime = temporal.sortKey(item.time?.start || item.start);
           const eventViewport = Number.isFinite(itemTime)
             ? { start: itemTime, end: itemTime }
@@ -3229,7 +3237,7 @@ function renderTimeline() {
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
             precisionReasons: [...(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])],
-            ...eventCompositionForItem(item, authoredParents),
+            ...eventComposition,
             ...(Array.isArray(participantIds)
               ? { participantIds: participantIds.map(String) }
               : {}),
@@ -3239,7 +3247,7 @@ function renderTimeline() {
             categoryName: category.name,
             color: semanticColorCss(category.color, "active"),
             start: temporal.sortKey(item.time?.start || item.start),
-            end: item.end ? temporal.sortKey(item.time?.end || item.end) : null,
+            end: item.end ? Math.max(temporal.sortKey(item.time?.end || item.end), ...(eventComposition.moments ?? []).map((moment) => moment.start)) : null,
             startLabel: formatDateInline(item.start),
             endLabel: item.end ? formatDateInline(item.end) : "",
             locationName:
