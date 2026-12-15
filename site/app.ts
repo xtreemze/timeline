@@ -1283,9 +1283,23 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
-function eventCompositionForItem(item) {
+/** Ids of events that have parts, so a parent leads the group of its parts. */
+function authoredParentIds(items) {
+  return new Set(
+    items.map((item) => item.extensions?.eventComposition?.partOf).filter((id) => typeof id === "string" && id),
+  );
+}
+
+function eventCompositionForItem(item, authoredParents = new Set()) {
   const composition = item.extensions?.eventComposition;
-  if (!composition) return {};
+  const group = composition?.cluster
+    ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
+    : composition?.partOf
+      ? { group: `part:${composition.partOf}` }
+      : authoredParents.has(item.id)
+        ? { group: `part:${item.id}`, lead: true }
+        : {};
+  if (!composition) return group;
   const moments = (Array.isArray(composition.moments) ? composition.moments : [])
     .map((moment) => ({
       id: String(moment.id),
@@ -1294,6 +1308,8 @@ function eventCompositionForItem(item) {
     }))
     .filter((moment) => moment.id && Number.isFinite(moment.start));
   return {
+    ...group,
+    ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
     ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
     ...(moments.length > 0 ? { moments } : {}),
   };
@@ -2983,6 +2999,7 @@ function renderTimeline() {
     ),
   ].filter(Number.isFinite);
 
+  const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
       [
@@ -3002,7 +3019,10 @@ function renderTimeline() {
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
             precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
-            ...eventCompositionForItem(item),
+            ...eventCompositionForItem(item, authoredParents),
+            ...(Array.isArray(item.extensions?.lumProject?.participantEntityIds)
+              ? { participantIds: item.extensions.lumProject.participantEntityIds.map(String) }
+              : {}),
             kind: item.kind,
             title: item.title,
             description: item.description,
