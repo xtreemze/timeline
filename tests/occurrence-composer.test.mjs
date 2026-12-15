@@ -405,6 +405,30 @@ test("accepted partial action and multi-word object advance exactly one grammar 
   assert.equal(parseOccurrenceSentence(acceptedObject.value).stage, "complete");
 });
 
+test("partial multi-word object completion replaces only the fragment and preserves canonical identity", () => {
+  const input = "@alice receives Big B";
+  const suggestions = occurrenceComposerSuggestions(input, {
+    entities: [
+      { id: "wolf-a", name: "Big Bad Wolf", type: "person" },
+      { id: "wolf-b", name: "Big Bad Wolf", type: "person" },
+    ],
+    places: [],
+    categories: [],
+    cursorOffset: input.length,
+  });
+  const suggestion = suggestions.find((candidate) => candidate.insertText === "@wolf-b");
+  assert.ok(suggestion);
+  assert.deepEqual(suggestion.replaceRange, { start: input.indexOf("Big"), end: input.length });
+  const accepted = acceptComposerSuggestion(
+    input,
+    suggestion,
+    parseOccurrenceSentence(input).stage,
+  );
+  assert.equal(accepted.value, "@alice receives @wolf-b ");
+  assert.equal(accepted.cursorOffset, accepted.value.length);
+  assert.equal(parseOccurrenceSentence(accepted.value).object?.name, "@wolf-b");
+});
+
 test("accepted place and time suggestions advance out of their cursor-local sections", () => {
   const placeInput = 'Alice meets Bob at "Deep Forst"';
   const placeSuggestion = occurrenceComposerSuggestions(placeInput, {
