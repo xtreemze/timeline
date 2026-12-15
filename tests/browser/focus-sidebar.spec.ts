@@ -279,3 +279,82 @@ test("Browse and persistent View controls retain selected occurrence context", a
   await expect(composer.locator('input[role="combobox"]')).toHaveValue(selectedValue);
   await expect(page.locator(".timeline-event-detail:visible")).toHaveCount(0);
 });
+
+
+test("reader Edit event hydrates the exact multi-relationship occurrence", async ({ page }) => {
+  // Unlike the legacy authoring tests, exercise the default reading-mode entry point.
+  await page.evaluate(() => {
+    localStorage.removeItem("lum:editing");
+    localStorage.setItem("lum:reading-hint", "dismissed");
+  });
+  await page.reload();
+  await expect(page.locator("#app-shell")).toHaveAttribute("data-reading", "true");
+  await ensureSample(page);
+
+  const terminal = page
+    .locator("#timeline-view .timeline-event-terminal:visible")
+    .and(page.getByRole("button", { name: /The pigs leave home/ }))
+    .first();
+  await expect(terminal).toBeVisible();
+  const id = await terminal.evaluate((button) =>
+    button.closest(".timeline-event")?.getAttribute("data-id"),
+  );
+  expect(id).toBeTruthy();
+  await terminal.click();
+  const reader = page.locator("#occurrence-reader");
+  await expect(reader).toBeVisible();
+  await expect(reader.getByRole("heading", { name: "The pigs leave home" })).toBeVisible();
+  await expect(page.locator("#occurrence-composer")).not.toHaveAttribute("active", "");
+  await reader.getByRole("button", { name: "Edit event", exact: true }).click();
+
+  await expect(page.locator("#control-panel")).toBeVisible();
+  await expect(page.locator("#item-id")).toHaveValue(id ?? "");
+  await expect(page.locator("#item-title")).toHaveValue("The pigs leave home");
+  await expect(page.locator("#item-start-date")).not.toHaveValue("");
+  await expect(page.locator("#save-item")).toHaveText("Save changes");
+});
+
+test("mobile composer close control stays inside the visible viewport", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("Mobile Chrome"), "Phone layout contract");
+  await ensureSample(page);
+  const composer = page.locator("#occurrence-composer");
+  await composer.getByRole("button", { name: "Open occurrence composer" }).click();
+  const close = composer.getByRole("button", { name: "Close occurrence composer" });
+  await expect(close).toBeVisible();
+  await expect.poll(async () =>
+    close.evaluate((button) => {
+      const rect = button.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const left = viewport?.offsetLeft ?? 0;
+      const top = viewport?.offsetTop ?? 0;
+      const right = left + (viewport?.width ?? window.innerWidth);
+      const bottom = top + (viewport?.height ?? window.innerHeight);
+      return rect.width >= 44 && rect.height >= 44 &&
+        rect.left >= left - 1 && rect.top >= top - 1 &&
+        rect.right <= right + 1 && rect.bottom <= bottom + 1;
+    }),
+  ).toBe(true);
+  await close.click();
+  await expect(composer).not.toHaveAttribute("active", "");
+});
+
+test("mobile composer limits visible suggestions to three while keeping more navigable", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("Mobile Chrome"), "Phone layout contract");
+  await ensureSample(page);
+  const composer = page.locator("#occurrence-composer");
+  await composer.getByRole("button", { name: "Open occurrence composer" }).click();
+  const list = composer.getByRole("listbox");
+  await expect(list).toBeVisible();
+  await expect.poll(() => list.getByRole("option").count()).toBeGreaterThan(3);
+  const visibleRows = () =>
+    list.evaluate((element) => {
+      const clip = element.getBoundingClientRect();
+      return Array.from(element.querySelectorAll('[role="option"]')).filter((option) => {
+        const rect = option.getBoundingClientRect();
+        return Math.min(clip.bottom, rect.bottom) - Math.max(clip.top, rect.top) > 2;
+      }).length;
+    });
+  await expect.poll(visibleRows).toBeLessThanOrEqual(3);
+  expect(await visibleRows()).toBeGreaterThan(0);
+  expect(await list.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+});
