@@ -988,3 +988,15 @@ test("a group with one member in view is not a cluster, and ungrouped density st
   assert.deepEqual(plan.clusters[0].itemIds, ["d1", "d2", "d3", "d4"]);
   assert.equal(plan.clusters[0].authored, false);
 });
+
+test("explicitly expanded cluster members stay on the timeline in separate collision lanes", () => {
+  const members = ["a", "b", "c"].map((id) => ({ id, start: 100, group: "group" }));
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: members,
+    unclusteredIds: new Set(members.map((member) => member.id)),
+  });
+  assert.equal(plan.clusters.length, 0);
+  assert.equal(new Set(plan.placements.map((placement) => placement.lane)).size, members.length);
+  assert.ok(plan.placements.every((placement) => placement.position === plan.placements[0].position));
+});
