@@ -1,3 +1,4 @@
+import { authoredStructureErrors } from "./event-composition.ts";
 import type { ProjectMigration, ProjectSnapshot } from "./project-repository.ts";
 import {
   CURRENT_PROJECT_SCHEMA_VERSION,
@@ -611,6 +612,24 @@ export function validateProjectInterchange(
 
   try {
     const snapshot = deserializeProjectSnapshot(JSON.stringify(envelope), migrations);
+    const structure = authoredStructureErrors(snapshot.project.occurrences ?? []);
+    if (structure.length) {
+      return {
+        valid: false,
+        diagnostics: [
+          ...diagnostics,
+          ...structure.map((error) => ({
+            severity: "error" as const,
+            code: "invalid-structure",
+            path: "/project/occurrences",
+            recordId: error.id,
+            message: error.message,
+            remediation:
+              "Fix attributes.partOf and attributes.cluster: one level of parent, one or the other, two or more members per cluster, at most one clusterLead.",
+          })),
+        ],
+      };
+    }
     return {
       valid: true,
       diagnostics,
