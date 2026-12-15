@@ -4029,6 +4029,24 @@ function pileInstances(count, longitude, latitude) {
   );
 }
 
+test("accessible snapshot resolves screen placement once per datum pass, not per instance", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18.0686,
+    latitude: 59.3293,
+    zoom: 7.5,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(
+    createWorldProjection({ instances: pileInstances(12, 18.0686, 59.3293), edges: [] }),
+  );
+  calls.viewportQueries.length = 0;
+  assert.equal(surface.getAccessibleSnapshot().entities.length, 12);
+  assert.equal(calls.viewportQueries.length, 2);
+  surface.destroy();
+});
+
 function markerPixels(calls, view) {
   const layer = calls.setProps
     .findLast((props) => Array.isArray(props.layers))

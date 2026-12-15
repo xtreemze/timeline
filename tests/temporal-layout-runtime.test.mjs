@@ -135,7 +135,7 @@ test("unclustered cards never share a lane while their cards overlap", () => {
       { id: "e", start: 18 * day },
       { id: "f", start: 18 * day },
       { id: "g", start: 10 * day, end: 110 * day },
-      { id: "h", start: 1 * day, end: 101 * day },
+      { id: "h", start: day, end: 101 * day },
     ],
     measurements: Object.fromEntries(
       ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => [

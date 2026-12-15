@@ -5909,6 +5909,7 @@ export class DeckWorldSurface implements WorldSurface {
   #instanceIndex(): WorldInstanceIndex {
     const positions = new Map<WorldInstanceId, WorldRenderPosition>();
     const entityIds = new Map<WorldInstanceId, EntityId>();
+    const adjustPosition = this.#spreadAdjuster();
     for (const instance of this.#projection.instances) {
       const basePosition = anchorPosition(
         instance,
@@ -5916,7 +5917,7 @@ export class DeckWorldSurface implements WorldSurface {
         this.#floatMetersForInstance(instance),
       );
       if (!basePosition) continue;
-      const position = this.#spreadAdjuster()(instance, basePosition);
+      const position = adjustPosition(instance, basePosition);
       positions.set(instance.id, position);
       entityIds.set(instance.id, instance.canonicalId);
     }
