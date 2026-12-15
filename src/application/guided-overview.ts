@@ -46,6 +46,8 @@ export interface GuideChapter {
 export interface GuideWaypoint {
   readonly chapterId: string;
   readonly eventId: string;
+  /** Precision-aware extent of this event, independent of the chapter. */
+  readonly extent: { readonly from: number; readonly to: number };
   /** 0-based index of the waypoint inside the whole path. */
   readonly index: number;
 }
@@ -160,7 +162,14 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
   for (const chapter of chapters) {
     for (const eventId of chapter.leadIds) {
       if (path[path.length - 1]?.eventId === eventId) continue;
-      path.push({ chapterId: chapter.id, eventId, index: path.length });
+      const event = dated.get(eventId);
+      if (!event) continue;
+      path.push({
+        chapterId: chapter.id,
+        eventId,
+        extent: { from: event.from, to: event.to },
+        index: path.length,
+      });
     }
   }
   return {

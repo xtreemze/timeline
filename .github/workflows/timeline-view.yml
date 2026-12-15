@@ -86,6 +86,9 @@ on:
       - 'tests/browser/timeline-geometric-continuity.spec.ts'
       - 'tests/browser/world-interaction-coverage.spec.ts'
       - 'tests/browser/contextual-authoring.spec.ts'
+      - 'tests/browser/guided-overview.spec.ts'
+      - 'tests/guided-overview.test.mjs'
+      - 'tests/playwright-certification-config.test.mjs'
       - 'tests/browser/project-import-review.spec.ts'
       - 'tests/browser/world-app-visibility.spec.ts'
       - 'tests/browser/world-webgpu.spec.ts'
@@ -400,6 +403,21 @@ jobs:
         run: pnpm build:project-site
       - name: Certify built Pages runtime
         run: pnpm exec playwright test --config=playwright.pages.config.ts
+
+  guided-overview-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Certify guided chronology and regional world framing
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/guided-overview.spec.ts --project="Mobile Chrome"
 
   application-shell-browser:
     runs-on: ubuntu-latest

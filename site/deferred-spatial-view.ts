@@ -1,8 +1,10 @@
+import type { WorldFocusFraming } from "../src/layout/world-surface.ts";
+
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
-  setFocus(id: string | number | null): void;
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
   fitContext?(): boolean;
@@ -57,6 +59,7 @@ export function createDeferredSpatialViewFactory(
       let viewport: unknown;
       let hasFocus = false;
       let focus: string | number | null = null;
+      let focusFraming: WorldFocusFraming | undefined;
       let hasPresentationMode = false;
       let presentationMode = false;
       let refreshPending = false;
@@ -71,7 +74,7 @@ export function createDeferredSpatialViewFactory(
         delegate = next;
         if (hasModel) delegate.setModel(model);
         if (hasWindow) delegate.setWindow(viewport);
-        if (hasFocus) delegate.setFocus(focus);
+        if (hasFocus) delegate.setFocus(focus, focusFraming);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
       }
@@ -107,10 +110,11 @@ export function createDeferredSpatialViewFactory(
         previewWindow(next: unknown): void {
           delegate?.previewWindow?.(next);
         },
-        setFocus(next: string | number | null): void {
+        setFocus(next: string | number | null, framing?: WorldFocusFraming): void {
           hasFocus = true;
           focus = next;
-          delegate?.setFocus(next);
+          focusFraming = framing;
+          delegate?.setFocus(next, framing);
         },
         setPresentationMode(active: boolean): void {
           hasPresentationMode = true;

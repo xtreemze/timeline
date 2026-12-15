@@ -31,7 +31,7 @@ export class GuidedOverviewElement extends LitElement {
     labels: { attribute: false },
     currentIndex: { type: Number, attribute: "current-index", reflect: true },
     heading: {},
-    chaptersOpen: { state: true },
+    chaptersOpen: { type: Boolean, attribute: "chapters-open", reflect: true },
   };
 
   declare plan: GuidedOverview | null;
@@ -51,7 +51,9 @@ export class GuidedOverviewElement extends LitElement {
 
   static override styles = css`
     :host {
-      display: block;
+      display: flex;
+      flex-direction: column;
+      min-block-size: 0;
       color: var(--ink);
       background: var(--panel);
       border: 1px solid var(--line);
@@ -59,12 +61,12 @@ export class GuidedOverviewElement extends LitElement {
       font: 400 0.875rem/1.35 system-ui, sans-serif;
       container-type: inline-size;
     }
-    header, footer { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; }
+    header, footer { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; flex-shrink: 0; }
     header { justify-content: space-between; border-bottom: 1px solid var(--line); }
     h2 { margin: 0; font-size: 1rem; }
     .totals { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
     ol[hidden] { display: none; }
-    ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.75rem 1rem; list-style: none; }
+    ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.5rem; list-style: none; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
     @container (min-width: 40rem) { ol { grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); } }
     button {
       min-block-size: 44px; min-inline-size: 44px; padding: 0.4rem 0.75rem;
@@ -80,11 +82,15 @@ export class GuidedOverviewElement extends LitElement {
     .summary { color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .axis { position: relative; block-size: 6px; background: var(--line); border-radius: 3px; }
     .axis i { position: absolute; inset-block: 0; background: var(--story); border-radius: 3px; min-inline-size: 3px; }
-    footer { border-top: 1px solid var(--line); flex-wrap: wrap; }
-    footer .toggle { flex: 0 0 auto; }
+    footer { flex-wrap: wrap; }
+    ol:not([hidden]) + footer { border-top: 1px solid var(--line); }
+    footer button { flex: 0 0 auto; padding: 0.25rem; display: grid; place-items: center; }
     .step-text { flex: 1 1 100%; order: -1; min-inline-size: 0; }
-    footer .toggle { margin-inline-end: auto; }
-    header .compact-hide { display: none; }
+    .position { margin-inline-start: auto; }
+    @container (min-width: 32rem) {
+      footer { flex-wrap: nowrap; }
+      .step-text { flex: 1 1 auto; order: 0; }
+    }
     .step-text strong, .step-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
     .step-text span { color: var(--muted); }
     .position { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -126,17 +132,14 @@ export class GuidedOverviewElement extends LitElement {
       ? plan.chapters.find((c) => c.id === current.chapterId)
       : undefined;
     return html`
-      <header>
+      ${this.chaptersOpen ? html`<header>
         <div>
-          <h2 class=${this.chaptersOpen ? "" : "compact-hide"}>${this.heading}</h2>
-          <p class=${this.chaptersOpen ? "totals" : "totals compact-hide"}>
+          <h2>${this.heading}</h2>
+          <p class="totals">
             ${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}
           </p>
         </div>
-        <button type="button" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}>
-          Explore freely
-        </button>
-      </header>
+      </header>` : nothing}
       <ol aria-label="Chapters, in reading order" ?hidden=${!this.chaptersOpen}>
         ${plan.chapters.map(
           (chapter) => html`<li>
@@ -161,18 +164,19 @@ export class GuidedOverviewElement extends LitElement {
         )}
       </ol>
       <footer aria-label="Guided path">
-        <button class="toggle" type="button" aria-expanded=${String(this.chaptersOpen)} @click=${this.toggleChapters}>Chapters</button>
+        <button class="toggle" type="button" aria-label="Chapters" title="Chapters" aria-expanded=${String(this.chaptersOpen)} @click=${this.toggleChapters}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
         <button type="button" aria-label="Previous step" ?disabled=${current ? current.index === 0 : true} @click=${() => this.step(-1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
         <div class="step-text" aria-live="polite">
           ${
             current
               ? html`<strong>${label?.title ?? current.eventId}</strong
                 ><span>${chapterOfCurrent?.title}${label?.when ? ` · ${label.when}` : ""}</span>`
-              : html`<strong>Start the guided path</strong><span>Steps through the key events, start to end.</span>`
+              : html`<strong>Start the guided path</strong>`
           }
         </div>
         <span class="position">${current ? current.index + 1 : 0} / ${plan.path.length}</span>
         <button type="button" aria-label=${current ? "Next step" : "Start"} ?disabled=${current ? current.index >= plan.path.length - 1 : false} @click=${() => this.step(1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+        <button type="button" aria-label="Close guide" title="Close guide" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </footer>
     `;
   }
