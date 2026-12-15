@@ -160,7 +160,7 @@ test("snapshot exposes every normalized candidate and stable rejection reasons",
 
 test("View is permanent direct footer chrome rather than a utility overlay", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
-  const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../site/lum/index.html", import.meta.url), "utf8");
 
   assert.doesNotMatch(app, /positionViewControls|planWorkspacePlacement|viewControlsToggle/);
   assert.doesNotMatch(
