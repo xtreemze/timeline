@@ -116,6 +116,6 @@ export function worldNodeMarker(style: WorldNodeStyle): WorldNodeMarker {
     mask: false,
     size,
   });
-  markers.set(key, marker);
+  cacheMarker(key, marker);
   return marker;
 }
