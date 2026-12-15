@@ -12,6 +12,7 @@ const CATALOGUED = {
   "edit-request-sheet": "edit-request-sheet",
   "embed-timeline": "embed-timeline",
   "embed-graph": "embed-graph",
+  "guided-overview": "guided-overview",
 };
 
 test("every catalogued reusable component has a story", async () => {

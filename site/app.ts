@@ -108,6 +108,16 @@ import {
 } from "./ui/investigation-workspace.ts";
 // Import ESM modules
 import "./components/timeline-element.ts";
+import {
+  GuidedOverviewElement,
+  type GuideFocusDetail,
+} from "./components/reusable/guided-overview.ts";
+import {
+  guideInputSignature,
+  planGuidedOverview,
+  type GuidedOverview,
+} from "../src/application/guided-overview.ts";
+import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
@@ -2947,7 +2957,8 @@ function renderStoryStrip(): void {
     { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
     { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
   ];
-  els.storyStrip.replaceChildren(...groups.filter((group) => group.stories.length).map((group) => {
+  const guide = guideChip();
+  els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...groups.filter((group) => group.stories.length).map((group) => {
     const row = document.createElement("div");
     row.className = "story-strip-group";
     row.setAttribute("role", "group");
@@ -2968,7 +2979,129 @@ function renderStoryStrip(): void {
   }));
 }
 
+// Guided overview: a project-level tour. It reads stories as chapters (see
+// src/application/guided-overview.ts) and drives the same focus the timeline already has.
+if (!customElements.get("lum-guide"))
+  customElements.define("lum-guide", class extends GuidedOverviewElement {});
+const guideUi = {
+  open: false,
+  signature: "",
+  plan: null as GuidedOverview | null,
+  autoOffered: false,
+  currentEventId: null as string | null,
+};
+
+function guideInput() {
+  return {
+    occurrences: state.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      time: item.time,
+      sourceIds: item.evidenceIds,
+      attributes: (item.extensions?.eventComposition as Record<string, unknown> | undefined) ?? {},
+    })),
+    stories: state.stories.map((story) => ({
+      id: story.id,
+      title: story.title,
+      description: story.description,
+      occurrenceIds: story.itemIds,
+      attributes: story.extensions ?? {},
+    })),
+  };
+}
+
+function syncGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (!panel) return;
+  const input = guideInput();
+  const signature = guideInputSignature(input);
+  if (signature !== guideUi.signature) {
+    guideUi.signature = signature;
+    guideUi.plan = planGuidedOverview(input);
+    panel.labels = Object.fromEntries(
+      guideUi.plan.path.map((waypoint) => {
+        const item = getItem(waypoint.eventId);
+        return [
+          waypoint.eventId,
+          { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) },
+        ];
+      }),
+    );
+    // A changed plan keeps the reader's place only if that waypoint is still the same step.
+    const kept = panel.currentIndex === null ? null : guideUi.plan.path[panel.currentIndex];
+    if (!kept || kept.eventId !== guideUi.currentEventId) panel.currentIndex = null;
+    panel.plan = guideUi.plan;
+  }
+  const available = (guideUi.plan?.chapters.length ?? 0) > 0;
+  if (!available || ui.activeStoryId) guideUi.open = false;
+  // A project that curates its own chapters opens on the guide once; others keep the chip.
+  if (available && !ui.activeStoryId && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
+    guideUi.autoOffered = true;
+    guideUi.open = true;
+  }
+  panel.hidden = !guideUi.open;
+  document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
+  placeGuideSheet(panel);
+}
+
+// The sheet sits at the bottom unless that would cover the focused event card.
+function placeGuideSheet(panel: HTMLElement): void {
+  if (!guideUi.open) return;
+  const card = guideUi.currentEventId
+    ? els.timelineViewRoot.querySelector(`[data-id="${CSS.escape(guideUi.currentEventId)}"]`)
+    : null;
+  const rect = card?.getBoundingClientRect();
+  const dock = document.querySelector(".app-tool-dock")?.getBoundingClientRect();
+  panel.dataset.placement = guideSheetPlacement({
+    viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+    sheetHeight: panel.getBoundingClientRect().height,
+    dockHeight: dock?.height ?? 68,
+    protectedRects:
+      rect && rect.width > 0
+        ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }]
+        : [],
+  });
+}
+window.addEventListener("resize", () => {
+  const panel = document.querySelector<HTMLElement>("#guide-panel");
+  if (panel) placeGuideSheet(panel);
+});
+
+// The guide opens from the first chip of the story strip, so the crowded dock gains no button.
+function guideChip(): HTMLButtonElement | null {
+  if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "guide-toggle";
+  button.className = "story-strip-chip story-strip-guide";
+  button.textContent = "Guide";
+  button.title = "Guided overview";
+  button.setAttribute("aria-controls", "guide-panel");
+  button.setAttribute("aria-expanded", String(guideUi.open));
+  button.addEventListener("click", () => {
+    guideUi.open = !guideUi.open;
+    syncGuide();
+  });
+  return button;
+}
+
+document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
+  guideUi.open = false;
+  syncGuide();
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
+  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
+  const panel = event.currentTarget as GuidedOverviewElement;
+  const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
+  panel.currentIndex = index;
+  guideUi.currentEventId = eventId;
+  timelineView?.focusItem(eventId, { direction });
+  // The card is placed after the focus transition has started.
+  requestAnimationFrame(() => requestAnimationFrame(() => placeGuideSheet(panel)));
+});
+
 function renderTimeline() {
+  syncGuide();
   renderBrowserStories();
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
