@@ -34,6 +34,21 @@ for (const colorScheme of ["light", "dark"] as const) {
         .locator(".timeline-event-terminal[data-id='e1']")
         .first()
         .evaluate((button: HTMLButtonElement) => button.click());
+      await expect(page.getByRole("button", { name: "Suggest change" })).toBeVisible();
+      // Every reader footer control stays on screen on this device.
+      const footer = await page
+        .locator(".occurrence-reader-footer > button")
+        .evaluateAll((buttons) =>
+          buttons.map((button) => {
+            const box = button.getBoundingClientRect();
+            return { id: button.id, left: box.left, right: box.right };
+          }),
+        );
+      const viewport = page.viewportSize()?.width ?? 0;
+      for (const control of footer) {
+        expect(control.left, control.id).toBeGreaterThanOrEqual(0);
+        expect(control.right, control.id).toBeLessThanOrEqual(viewport);
+      }
       await page.getByRole("button", { name: "Suggest change" }).click();
 
       const sheet = page.locator("#edit-request-sheet");

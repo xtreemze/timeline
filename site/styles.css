@@ -4502,7 +4502,8 @@ body {
 }
 
 .occurrence-reader-footer {
-  flex-wrap: nowrap;
+  /* Prev, position, next, copy link, suggest and edit no longer fit on one line. */
+  flex-wrap: wrap;
 }
 
 .occurrence-reader-footer > * {
