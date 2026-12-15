@@ -5909,3 +5909,12 @@ luum-occurrence-deck {
   font-size: 0.75rem;
   opacity: 0.8;
 }
+.timeline-cluster-members-heading {
+  margin: 6px 10px 0;
+  color: var(--ink);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}

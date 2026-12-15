@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.1 (2026-12-14)
+
+- Faster map: production D3 force setup certified and accelerated, passive force suspended while the camera moves, dense DAG layouts bounded (#1186, #1191, #1189).
+- Reader keeps recorded hours and minutes (#1245); landscape keyboard navigation follows timeline zoom (#1244); composer chips sit on the input line (#1229).
+- Investigation assurance, evidence review gates and the legal case evaluation profile (#1233, #1235, #1227).
+
 ## 0.5.0 (2026-12-14)
 
 Reading and navigating

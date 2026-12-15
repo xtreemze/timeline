@@ -41,10 +41,7 @@ import { projectTimelineOccurrences } from "../src/projection/timeline-projectio
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import { buildEditRequest } from "../src/application/edit-request.ts";
-import type {
-  EditRequestDraft,
-  ReusableEditRequestSheetElement as EditRequestSheetHost,
-} from "./components/reusable/edit-request-sheet.ts";
+import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -105,13 +102,20 @@ import {
 } from "./components/reusable/guided-overview.ts";
 import {
   guideInputSignature,
-  guideSheetPlacement,
   planGuidedOverview,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
+import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
+import {
+  formatResourceLink,
+  parseResourceLink,
+  projectKeyOf,
+  type ResourceKind,
+  resolveResourceLink,
+} from "../src/application/resource-link.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
@@ -493,6 +497,7 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  occurrenceReaderLink: requiredElement<HTMLButtonElement>("#occurrence-reader-link"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
@@ -1288,9 +1293,23 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
-function eventCompositionForItem(item) {
+/** Ids of events that have parts, so a parent leads the group of its parts. */
+function authoredParentIds(items) {
+  return new Set(
+    items.map((item) => item.extensions?.eventComposition?.partOf).filter((id) => typeof id === "string" && id),
+  );
+}
+
+function eventCompositionForItem(item, authoredParents = new Set()) {
   const composition = item.extensions?.eventComposition;
-  if (!composition) return {};
+  const group = composition?.cluster
+    ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
+    : composition?.partOf
+      ? { group: `part:${composition.partOf}` }
+      : authoredParents.has(item.id)
+        ? { group: `part:${item.id}`, lead: true }
+        : {};
+  if (!composition) return group;
   const moments = (Array.isArray(composition.moments) ? composition.moments : [])
     .map((moment) => ({
       id: String(moment.id),
@@ -1299,9 +1318,9 @@ function eventCompositionForItem(item) {
     }))
     .filter((moment) => moment.id && Number.isFinite(moment.start));
   return {
-    ...(Number.isFinite(composition.significance)
-      ? { significance: composition.significance }
-      : {}),
+    ...group,
+    ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
+    ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
     ...(moments.length > 0 ? { moments } : {}),
   };
 }
@@ -3114,6 +3133,7 @@ function renderTimeline() {
     ),
   ].filter(Number.isFinite);
 
+  const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
       [
@@ -3133,7 +3153,10 @@ function renderTimeline() {
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
             precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
-            ...eventCompositionForItem(item),
+            ...eventCompositionForItem(item, authoredParents),
+            ...(Array.isArray(item.extensions?.lumProject?.participantEntityIds)
+              ? { participantIds: item.extensions.lumProject.participantEntityIds.map(String) }
+              : {}),
             kind: item.kind,
             title: item.title,
             description: item.description,
@@ -7149,6 +7172,73 @@ els.occurrenceReaderBody.addEventListener("click", (event) => {
   const expanded = figure?.classList.toggle("is-expanded") ?? false;
   toggle.setAttribute("aria-pressed", String(expanded));
 });
+// Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
+function resourceProjectKey(): string | null {
+  return projectKeyOf(state);
+}
+
+const NO_IDENTITY_MESSAGE =
+  "This project has no saved identity yet, so it cannot make or open links. Save it as a Lūm project first.";
+
+/** Explicit migration: a project made before stable identities gets one the first time a link is made. */
+function ensureProjectIdentity(): string {
+  const existing = resourceProjectKey();
+  if (existing !== null) return existing;
+  const key = `project-${crypto.randomUUID()}`;
+  const extensions = { ...(state.extensions ?? {}) } as Record<string, unknown>;
+  extensions["lumProject"] = { ...((extensions["lumProject"] as object | undefined) ?? {}), projectKey: key };
+  state.extensions = extensions;
+  persist();
+  return key;
+}
+
+function copyResourceLink(kind: ResourceKind, id: string): void {
+  const project = ensureProjectIdentity();
+  const link = formatResourceLink({ project, kind, id }, "https", window.location.href);
+  const clipboard = navigator.clipboard;
+  if (!clipboard) {
+    showStatus(link);
+    return;
+  }
+  void clipboard.writeText(link).then(
+    () => showStatus("Link copied"),
+    () => showStatus(link),
+  );
+}
+
+els.occurrenceReaderLink.addEventListener("click", () => {
+  if (readerItemId) copyResourceLink("occurrence", readerItemId);
+});
+
+/** Returns a message when the link cannot be opened here; null when it was opened. */
+function openResourceLink(text: string): string | null {
+  const ref = parseResourceLink(text);
+  if (!ref) return "That is not a Lūm link.";
+  const resolution = resolveResourceLink(ref, resourceProjectKey(), state);
+  if (resolution.status === "project-mismatch") {
+    return `This link is for the project "${ref.project}". Open that project first (this one is "${resolution.openProject}").`;
+  }
+  if (resolution.status === "no-project-identity") return NO_IDENTITY_MESSAGE;
+  if (resolution.status === "missing-resource") return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
+  if (ref.kind === "source" || ref.kind === "story") {
+    return `This project has the ${ref.kind} "${resolution.label}", but opening a ${ref.kind} from a link is not supported yet.`;
+  }
+  if (ref.kind === "occurrence") {
+    applicationSelection.select(selectionForTimelineFocus(ref.id, state.relationships), "app");
+    openOccurrenceReader(ref.id);
+  } else if (ref.kind === "entity" || ref.kind === "place" || ref.kind === "relationship") {
+    applicationSelection.select({ kind: ref.kind, id: ref.id } as never, "app");
+  }
+  return null;
+}
+
+function openResourceLinkFromAddress(): void {
+  if (!window.location.hash.startsWith("#/r/")) return;
+  const problem = openResourceLink(window.location.href);
+  if (problem) showStatus(problem);
+}
+window.addEventListener("hashchange", openResourceLinkFromAddress);
+
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
   closeOccurrenceReader();
@@ -7167,8 +7257,7 @@ const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 function toBase64(buffer: ArrayBuffer): string {
   let binary = "";
   const bytes = new Uint8Array(buffer);
-  for (let at = 0; at < bytes.length; at += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
 }
 
@@ -7206,11 +7295,7 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
     sha256: hashes[index],
   }));
   const built = buildEditRequest({
-    projectKey:
-      String(state.title || "project")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "") || "project",
+    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
     intent: draft.intent,
     targets: editRequestTargets,
     note: draft.note,
@@ -7235,15 +7320,9 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   const warnings = [...built.warnings];
   let files: unknown[] = [];
   if (total > MAX_BUNDLE_BYTES) {
-    warnings.push(
-      "Evidence is over 15 MB, so the download lists it by hash. Send the files with it.",
-    );
+    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
   } else {
-    files = buffers.map((buffer, index) => ({
-      label: `E${index + 1}`,
-      name: evidence[index].name,
-      base64: toBase64(buffer),
-    }));
+    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
   }
   sheet.errors = [];
   sheet.warnings = warnings;
@@ -7256,20 +7335,16 @@ els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMod
 
 // While the details panel is open, left/right arrows move between events
 // (taking precedence over timeline panning); form fields keep their arrows.
-window.addEventListener(
-  "keydown",
-  (event) => {
-    if (els.occurrenceReader.hidden) return;
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
-  },
-  true,
-);
+window.addEventListener("keydown", (event) => {
+  if (els.occurrenceReader.hidden) return;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const target = event.target as HTMLElement | null;
+  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+}, true);
 
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;
@@ -8346,6 +8421,7 @@ setActivePanel("items", { open: false });
 syncApplicationSurfaces();
 renderAll();
 applyInstalledAppShortcut();
+openResourceLinkFromAddress();
 void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";

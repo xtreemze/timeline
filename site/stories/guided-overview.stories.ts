@@ -1,5 +1,4 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
-import { html } from "lit";
 
 import { planGuidedOverview } from "../../src/application/guided-overview.ts";
 import { GuidedOverviewElement } from "../components/reusable/guided-overview.ts";
@@ -47,8 +46,14 @@ const labels = Object.fromEntries(
 const meta: Meta = {
   title: "Components/Guided overview",
   args: { currentIndex: null, heading: "Overview" },
-  render: ({ currentIndex, heading }) =>
-    html`<story-guided-overview .plan=${plan} .labels=${labels} .heading=${heading} .currentIndex=${currentIndex}></story-guided-overview>`,
+  render: ({ currentIndex, heading }) => {
+    const element = document.createElement("story-guided-overview") as GuidedOverviewElement;
+    element.plan = plan;
+    element.labels = labels;
+    element.heading = heading;
+    element.currentIndex = currentIndex;
+    return element;
+  },
 };
 export default meta;
 

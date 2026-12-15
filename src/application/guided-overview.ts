@@ -7,11 +7,10 @@
  *  - guideNeighbour: the previous or next waypoint on that path, crossing chapter boundaries.
  *
  * Curation lives in the story's `attributes.guide`: `order`, `summary`, `leadIds`, `leads`,
- * `skip`. Without it the plan is computed from dates and `eventSignificance`, so any project
+ * `skip`. Without it the plan is computed from dates and `eventSignificance`, so every project
  * gets a sensible tour. Chart stories (`attributes.graph`) are structure, not chapters.
  */
 
-import { planWorkspacePlacement, type LayoutRect } from "../layout/workspace-layout.ts";
 import { eventSignificance } from "./event-composition.ts";
 import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
@@ -83,7 +82,7 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
   const width = Math.max(1, to - from);
   const fallbackLeads = input.defaultLeads ?? DEFAULT_LEADS;
 
-  // Once an editor curates any chapter, the tour is exactly the curated chapters.
+  // Once an editor curates one chapter, the tour is exactly the curated chapters.
   const curatedOnly = input.stories.some((story) => {
     const guide = rec(rec(story.attributes)["guide"]);
     return Object.keys(guide).length > 0 && guide["skip"] !== true;
@@ -214,49 +213,4 @@ export function guideInputSignature(
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
   return `${canonical.length}:${hash.toString(16)}`;
-}
-
-export interface GuideSheetPlacementInput {
-  readonly viewport: LayoutRect;
-  readonly sheetHeight: number;
-  readonly dockHeight: number;
-  /** Rectangles the sheet must not cover, such as the focused event card. */
-  readonly protectedRects: readonly LayoutRect[];
-}
-
-/** Bottom sheet by default; top when the bottom would cover something protected. */
-export function guideSheetPlacement(input: GuideSheetPlacementInput): "bottom" | "top" {
-  const { viewport, sheetHeight, dockHeight } = input;
-  const margin = 8;
-  const snapshot = planWorkspacePlacement({
-    viewport,
-    protectedRegions: input.protectedRects.map((rect, index) => ({
-      id: `protected-${index}`,
-      rect,
-    })),
-    candidates: [
-      {
-        id: "bottom",
-        rect: {
-          x: viewport.x + margin,
-          y: viewport.y + viewport.height - dockHeight - sheetHeight - margin,
-          width: viewport.width - 2 * margin,
-          height: sheetHeight,
-        },
-      },
-      {
-        id: "top",
-        rect: {
-          x: viewport.x + margin,
-          y: viewport.y + margin,
-          width: viewport.width - 2 * margin,
-          height: sheetHeight,
-        },
-      },
-    ],
-  });
-  const bottom = snapshot.candidates.find((c) => c.id === "bottom");
-  if (bottom && bottom.violations.length === 0) return "bottom";
-  const top = snapshot.candidates.find((c) => c.id === "top");
-  return top && top.violations.length === 0 ? "top" : "bottom";
 }

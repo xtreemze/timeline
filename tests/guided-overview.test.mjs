@@ -3,9 +3,9 @@ import { test } from "vite-plus/test";
 import {
   guideInputSignature,
   guideNeighbour,
-  guideSheetPlacement,
   planGuidedOverview,
 } from "../src/application/guided-overview.ts";
+import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 
 const at = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
 const occ = (id, date, extra = {}) => ({
