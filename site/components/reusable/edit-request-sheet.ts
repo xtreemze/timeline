@@ -69,7 +69,8 @@ export class ReusableEditRequestSheetElement extends LitElement {
     header { display:flex; align-items:center; justify-content:space-between; gap:.5rem }
     h2 { margin:0; font-size:1.05rem }
     .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none }
-    .chips li { padding:.2rem .55rem; border:1px solid var(--line,GrayText); border-radius:99rem; font-size:.8rem; color:var(--muted,GrayText) }
+    .chips li { display:inline-flex; align-items:center; gap:.25rem; padding:.2rem .2rem .2rem .55rem; border:1px solid var(--line,GrayText); border-radius:99rem; font-size:.8rem; color:var(--muted,GrayText) }
+    .chips .chip-remove { min-block-size:44px; min-inline-size:44px; padding:0; border:0; background:transparent; color:var(--muted,GrayText) }
     label { display:grid; gap:.25rem; font-size:.85rem; color:var(--muted,GrayText) }
     select, textarea, input[type=file] {
       font:inherit; color:var(--ink,CanvasText); background:var(--paper,Canvas);
@@ -114,6 +115,12 @@ export class ReusableEditRequestSheetElement extends LitElement {
   close(): void {
     this.open = false;
     this.dispatchEvent(new CustomEvent("sheet-close", { bubbles: true, composed: true }));
+  }
+
+  private removeTarget(index: number): void {
+    this.dispatchEvent(
+      new CustomEvent("target-remove", { detail: { index }, bubbles: true, composed: true }),
+    );
   }
 
   private field<T extends HTMLElement>(name: string): T | null {
@@ -164,8 +171,11 @@ export class ReusableEditRequestSheetElement extends LitElement {
         </header>
         ${
           this.targets.length
-            ? html`<ul class="chips" aria-label="About">${this.targets.map((target) => html`<li>${target}</li>`)}</ul>`
-            : nothing
+            ? html`<ul class="chips" aria-label="About">${this.targets.map(
+                (target, index) =>
+                  html`<li>${target}<button type="button" class="chip-remove" aria-label=${`Remove ${target}`} @click=${() => this.removeTarget(index)}>✕</button></li>`,
+              )}</ul>`
+            : html`<p class="warn">Nothing selected, so the request is about the whole project. Select events, nodes or edges, then open this again to add them.</p>`
         }
         <label>Kind of change
           <select name="intent">${this.intents.map((intent) => html`<option value=${intent}>${intent}</option>`)}</select>

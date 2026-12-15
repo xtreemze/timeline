@@ -41,8 +41,18 @@ import {
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
-import { buildEditRequest } from "../src/application/edit-request.ts";
-import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
+import {
+  addEditTarget,
+  buildEditRequest,
+  type EditTarget,
+  editTargetFromSelection,
+  pruneEditTargets,
+  removeEditTarget,
+} from "../src/application/edit-request.ts";
+import type {
+  EditRequestDraft,
+  ReusableEditRequestSheetElement as EditRequestSheetHost,
+} from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -67,6 +77,7 @@ import {
 import { proposeInvestigationAction } from "./occurrence-composer-preview.ts";
 import {
   shouldOpenComposerForSelection,
+  itemScopeForRelationship,
   timelineItemIdForRelationshipSelection,
 } from "./occurrence-composer-selection.ts";
 import {
@@ -488,6 +499,7 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  suggestChangeToggle: requiredElement<HTMLButtonElement>("#suggest-change-toggle"),
   occurrenceReaderLink: requiredElement<HTMLButtonElement>("#occurrence-reader-link"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
@@ -2208,6 +2220,7 @@ function syncOccurrenceComposerSelection(selection = applicationSelection.curren
   const selectionContext = {
     selectedOccurrenceId: String(relationship.id),
     ...(selectedItemId ? { selectedItemId } : {}),
+    itemScope: itemScopeForRelationship(relationship, state.items, selection.itemId),
     title: selectedItem?.title ?? null,
     description: selectedItem?.description ?? relationship.role ?? null,
     media:
@@ -7205,13 +7218,14 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
 });
 // Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
 // instead of a direct edit (docs/EDIT-REQUESTS.md).
-let editRequestTargets: { kind: "occurrence"; id: string }[] = [];
+let editRequestTargets: readonly EditTarget[] = [];
 const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 
 function toBase64(buffer: ArrayBuffer): string {
   let binary = "";
   const bytes = new Uint8Array(buffer);
-  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
 }
 
@@ -7220,16 +7234,85 @@ async function hashFile(buffer: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-els.occurrenceReaderSuggest.addEventListener("click", () => {
-  if (!readerItemId) return;
-  editRequestTargets = [{ kind: "occurrence", id: readerItemId }];
+function editTargetLabel(target: EditTarget): string {
+  const ref = target.kind === "moment" ? `${target.id}#${target.momentId ?? ""}` : target.id;
+  const scope = target.kind === "relationship" && target.itemId ? ` @${target.itemId}` : "";
+  const name =
+    target.kind === "entity"
+      ? state.entities.find((entity) => String(entity.id) === target.id)?.name
+      : target.kind === "occurrence"
+        ? getItem(target.id)?.title
+        : "";
+  return name ? `${target.kind} ${ref} · ${name}` : `${target.kind} ${ref}${scope}`;
+}
+
+function editRequestProjectKey(): string {
+  return (
+    String(state.title || "project")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "project"
+  );
+}
+
+function editRequestProjectView() {
+  return {
+    occurrences: state.items,
+    entities: state.entities,
+    relationships: state.relationships,
+    places: state.places,
+    sources: state.evidence,
+    stories: state.stories,
+  };
+}
+
+// Targets belong to the project they were picked in. A different project, or a record that
+// is gone, never leaves a stale target in the next request.
+let editRequestBasketProject = "";
+
+function openEditRequestSheet(extra: EditTarget | null = null): void {
+  const projectKey = resourceProjectKey() ?? editRequestProjectKey();
+  if (projectKey !== editRequestBasketProject) {
+    editRequestTargets = [];
+    editRequestBasketProject = projectKey;
+  }
+  // Targets collect across selections (timeline, map nodes and edges), so an editor can
+  // pick events that are not neighbours and send one request about all of them.
+  editRequestTargets = addEditTarget(
+    addEditTarget(editRequestTargets, extra),
+    editTargetFromSelection(applicationSelection.current),
+  );
+  const pruned = pruneEditTargets(editRequestTargets, editRequestProjectView());
+  editRequestTargets = pruned.kept;
   const sheet = els.editRequestSheet;
-  sheet.targets = editRequestTargets.map((target) => `${target.kind} ${target.id}`);
+  sheet.targets = editRequestTargets.map(editTargetLabel);
   sheet.result = "";
   sheet.bundleJson = "";
   sheet.errors = [];
-  sheet.warnings = [];
+  sheet.warnings = pruned.dropped
+    ? [
+        `${pruned.dropped} selected item${pruned.dropped === 1 ? " is" : "s are"} no longer in the project and was removed.`,
+      ]
+    : [];
   sheet.open = true;
+}
+
+// A prepared request is finished: the next one starts with nothing selected.
+els.editRequestSheet.addEventListener("sheet-close", () => {
+  if (els.editRequestSheet.result) editRequestTargets = [];
+});
+
+els.occurrenceReaderSuggest.addEventListener("click", () => {
+  if (!readerItemId) return;
+  openEditRequestSheet({ kind: "occurrence", id: readerItemId });
+});
+els.suggestChangeToggle.addEventListener("click", () => openEditRequestSheet());
+els.editRequestSheet.addEventListener("target-remove", (event) => {
+  editRequestTargets = removeEditTarget(
+    editRequestTargets,
+    (event as CustomEvent<{ index: number }>).detail.index,
+  );
+  els.editRequestSheet.targets = editRequestTargets.map(editTargetLabel);
 });
 
 els.editRequestSheet.addEventListener("bundle-download", (event) => {
@@ -7256,20 +7339,13 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   );
   const evidence = attachments.map((attachment) => attachment.evidence);
   const built = buildEditRequest({
-    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
+    projectKey: editRequestProjectKey(),
     intent: draft.intent,
     targets: editRequestTargets,
     note: draft.note,
     suggestions: draft.suggestions,
     evidence,
-    project: {
-      occurrences: state.items,
-      entities: state.entities,
-      relationships: state.relationships,
-      places: state.places,
-      sources: state.evidence,
-      stories: state.stories,
-    },
+    project: editRequestProjectView(),
   });
   if (!built.ok) {
     sheet.errors = built.errors;
@@ -7281,7 +7357,9 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   const warnings = [...built.warnings];
   let files: unknown[] = [];
   if (total > MAX_BUNDLE_BYTES) {
-    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
+    warnings.push(
+      "Evidence is over 15 MB, so the download lists it by hash. Send the files with it.",
+    );
   } else {
     files = attachments.map(({ buffer, evidence }, index) => ({
       label: `E${index + 1}`,
@@ -7300,16 +7378,20 @@ els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMod
 
 // While the details panel is open, left/right arrows move between events
 // (taking precedence over timeline panning); form fields keep their arrows.
-window.addEventListener("keydown", (event) => {
-  if (els.occurrenceReader.hidden) return;
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
-}, true);
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (els.occurrenceReader.hidden) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+  },
+  true,
+);
 
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;
