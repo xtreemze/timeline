@@ -355,6 +355,31 @@ test("legacy canonical bridge merges multiple stories without duplicating shared
     project.occurrences.map((occurrence) => occurrence.id),
     ["occ-a", "occ-b"],
   );
+
+  const duplicate = structuredClone(timeline);
+  duplicate.stories[1].id = "story-a";
+  // With no second relationship to trigger the dropped-relationship guard,
+  // the old bridge compiled the first story twice and silently lost occ-b.
+  duplicate.relationships.pop();
+  assert.throws(
+    () =>
+      adapter.timelineToLumInterchange(duplicate, {
+        projectKey: "duplicate-story",
+        savedAt: "2026-09-28T10:31:00.000Z",
+      }),
+    /duplicate legacy story ID/i,
+  );
+
+  const malformed = structuredClone(timeline);
+  malformed.stories[1].itemIds = ["occ-b", 42];
+  assert.throws(
+    () =>
+      adapter.timelineToLumInterchange(malformed, {
+        projectKey: "malformed-story",
+        savedAt: "2026-09-28T10:31:00.000Z",
+      }),
+    /legacy story.*itemIds/i,
+  );
 });
 
 test("legacy canonical bridge fails closed instead of inventing actors for generic chronology", () => {
@@ -452,8 +477,22 @@ function canonicalEnvelopeFixture() {
     project: {
       schemaVersion: 3,
       entities: [
-        { id: "ent-a", type: "person", name: "Ana", alternateNames: [], sourceIds: [], attributes: {} },
-        { id: "ent-b", type: "organization", name: "Agency", alternateNames: [], sourceIds: [], attributes: {} },
+        {
+          id: "ent-a",
+          type: "person",
+          name: "Ana",
+          alternateNames: [],
+          sourceIds: [],
+          attributes: {},
+        },
+        {
+          id: "ent-b",
+          type: "organization",
+          name: "Agency",
+          alternateNames: [],
+          sourceIds: [],
+          attributes: {},
+        },
       ],
       relationships: [
         {
@@ -486,7 +525,13 @@ function canonicalEnvelopeFixture() {
       ],
       places: [],
       sources: [
-        { id: "src-letter", title: "Letter", kind: "official-record", sourceName: "Agency", attributes: {} },
+        {
+          id: "src-letter",
+          title: "Letter",
+          kind: "official-record",
+          sourceName: "Agency",
+          attributes: {},
+        },
       ],
       categories: [{ id: "notice", name: "Notices", color: "#2563EB", attributes: {} }],
       stories: [
@@ -576,7 +621,13 @@ test("opening a canonical envelope keeps participant-only entities out of the re
 
 test("assessments on an occurrence survive import onto the timeline item", () => {
   const assessments = [
-    { id: "h1", kind: "hypothesis", name: "Debt motive", text: "Possible debt dispute.", sourceIds: ["src-letter"] },
+    {
+      id: "h1",
+      kind: "hypothesis",
+      name: "Debt motive",
+      text: "Possible debt dispute.",
+      sourceIds: ["src-letter"],
+    },
   ];
   const envelope = canonicalEnvelopeFixture();
   envelope.project.occurrences[0].attributes.assessments = assessments;
