@@ -441,6 +441,43 @@ function parseProperties(value: string): Readonly<Record<string, string>> {
   );
 }
 
+// Preserve UTF-16 offsets while hiding literal text from grammar searches.
+function structuralComposerText(input: string, hideGroupContents = false): string {
+  let quoted = false;
+  let escaped = false;
+  let groupClose = "";
+  let result = "";
+  for (let index = 0; index < input.length; index += 1) {
+    const character = input.charAt(index);
+    if (quoted) {
+      result += "\0";
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === '"') quoted = false;
+      continue;
+    }
+    if (character === '"') {
+      quoted = true;
+      result += "\0";
+    } else if (groupClose) {
+      if (character === groupClose) {
+        groupClose = "";
+        result += character;
+      } else result += "\0";
+    } else {
+      result += character;
+      if (hideGroupContents && character === "(") groupClose = ")";
+      else if (hideGroupContents && character === "[") groupClose = "]";
+    }
+  }
+  return result;
+}
+
+// Fold only grammar keywords; Unicode case folding can change string offsets.
+function structuralComposerClauses(input: string): string {
+  return structuralComposerText(input, true).replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 function parseEntityAtStart(input: string): {
   readonly entity: ComposerEntityReference | null;
   readonly rest: string;
@@ -474,14 +511,14 @@ function parseEntityAtStart(input: string): {
   } else {
     const match = source.match(/^([^\s()[\]]+)/);
     if (!match) return { entity: null, rest: source };
-    name = match[1];
+    name = match[0];
     offset = match[0].length;
   }
 
   let rest = source.slice(offset).trimStart();
   let properties: Readonly<Record<string, string>> = Object.freeze({});
   if (rest.startsWith("(")) {
-    const close = rest.indexOf(")");
+    const close = structuralComposerText(rest).indexOf(")");
     if (close < 0) return { entity: null, rest: source };
     properties = Object.freeze(
       Object.fromEntries(
@@ -513,7 +550,7 @@ function stripOptions(input: string): {
       malformed: false,
     };
   }
-  const open = trimmed.lastIndexOf("[");
+  const open = structuralComposerText(trimmed, true).lastIndexOf("[");
   if (open < 0) {
     return {
       source: trimmed,
@@ -539,15 +576,16 @@ function stripTime(input: string): {
   readonly source: string;
   readonly time: ComposerTimeReference | null;
 } {
-  const range = input.match(/\s+from\s+(\S+)\s+to\s+(\S+)\s*$/i);
-  if (range) {
+  const structural = structuralComposerText(input, true);
+  const range = structural.match(/\s+from\s+([^\s\0]+)\s+to\s+([^\s\0]+)\s*$/i);
+  if (range?.[1] && range[2]) {
     return {
       source: input.slice(0, range.index).trimEnd(),
       time: Object.freeze({ kind: "range", start: range[1], end: range[2] }),
     };
   }
-  const instant = input.match(/\s+on\s+(\S+)\s*$/i);
-  if (instant) {
+  const instant = structural.match(/\s+on\s+([^\s\0]+)\s*$/i);
+  if (instant?.[1]) {
     return {
       source: input.slice(0, instant.index).trimEnd(),
       time: Object.freeze({ kind: "instant", start: instant[1] }),
@@ -560,7 +598,7 @@ function stripPlace(input: string): {
   readonly source: string;
   readonly place: ComposerPlaceReference | null;
 } {
-  const marker = input.toLocaleLowerCase().lastIndexOf(" at ");
+  const marker = structuralComposerClauses(input).lastIndexOf(" at ");
   if (marker < 0) return { source: input, place: null };
   const rawPlace = input.slice(marker + 4).trim();
   if (!rawPlace) return { source: input, place: null };
@@ -609,7 +647,7 @@ export function parseOccurrenceSentence(input: string): OccurrenceSentenceDraft 
     });
   }
 
-  const predicate = predicateMatch[1];
+  const predicate = predicateMatch[0];
   const afterPredicate = subjectPass.rest.slice(predicateMatch[0].length).trimStart();
   const objectPass = parseEntityAtStart(afterPredicate);
   if (!objectPass.entity) {
@@ -666,7 +704,7 @@ function uniqueSuggestions(
 
 function skipSpaces(input: string, offset: number): number {
   let cursor = Math.max(0, Math.min(input.length, offset));
-  while (cursor < input.length && /\s/.test(input[cursor])) cursor += 1;
+  while (cursor < input.length && /\s/.test(input.charAt(cursor))) cursor += 1;
   return cursor;
 }
 
@@ -694,14 +732,14 @@ function readEntitySpan(
       nameEnd += 1;
     }
   } else {
-    while (nameEnd < input.length && !/[\s()[\]]/.test(input[nameEnd])) nameEnd += 1;
+    while (nameEnd < input.length && !/[\s()[\]]/.test(input.charAt(nameEnd))) nameEnd += 1;
   }
   if (nameEnd <= start) return null;
 
   let end = nameEnd;
   const propertyStart = skipSpaces(input, nameEnd);
   if (input[propertyStart] === "(") {
-    const close = input.indexOf(")", propertyStart + 1);
+    const close = structuralComposerText(input).indexOf(")", propertyStart + 1);
     end = close >= 0 ? close + 1 : input.length;
   }
   if (input[end] === "?" && !questionMarkIsEscaped(input, end)) end += 1;
@@ -720,13 +758,13 @@ function readTokenSpan(
   const start = skipSpaces(input, offset);
   if (start >= input.length) return null;
   let end = start;
-  while (end < input.length && !/[\s()[\]]/.test(input[end])) end += 1;
+  while (end < input.length && !/[\s()[\]]/.test(input.charAt(end))) end += 1;
   return end > start ? { start, end, text: input.slice(start, end) } : null;
 }
 
 function trimRangeEnd(input: string, start: number, end: number): number {
   let cursor = Math.max(start, Math.min(input.length, end));
-  while (cursor > start && /\s/.test(input[cursor - 1])) cursor -= 1;
+  while (cursor > start && /\s/.test(input.charAt(cursor - 1))) cursor -= 1;
   return cursor;
 }
 
@@ -790,7 +828,7 @@ export function composerCursorSection(input: string, cursorOffset: number): Comp
     });
   }
 
-  const lower = input.toLocaleLowerCase();
+  const lower = structuralComposerClauses(input);
   const optionsStart = lower.indexOf("[", object.end);
   const onMarker = lower.indexOf(" on ", object.end);
   const fromMarker = lower.indexOf(" from ", object.end);
@@ -824,7 +862,7 @@ export function composerCursorSection(input: string, cursorOffset: number): Comp
   }
 
   if (optionsStart >= 0) {
-    const optionsEnd = input.indexOf("]", optionsStart + 1);
+    const optionsEnd = structuralComposerText(input).indexOf("]", optionsStart + 1);
     const end = optionsEnd >= 0 ? optionsEnd + 1 : input.length;
     // A caret resting after "]" at the end of input is still filling the list while its
     // last value is empty ("key: ]" or "a|]"); a completed list leaves the caret in the tail.
@@ -850,8 +888,8 @@ function trimmedValueRange(
 ): Readonly<{ start: number; end: number }> {
   let valueStart = Math.max(0, Math.min(input.length, start));
   let valueEnd = Math.max(valueStart, Math.min(input.length, end));
-  while (valueStart < valueEnd && /\s/.test(input[valueStart])) valueStart += 1;
-  while (valueEnd > valueStart && /\s/.test(input[valueEnd - 1])) valueEnd -= 1;
+  while (valueStart < valueEnd && /\s/.test(input.charAt(valueStart))) valueStart += 1;
+  while (valueEnd > valueStart && /\s/.test(input.charAt(valueEnd - 1))) valueEnd -= 1;
   return Object.freeze({ start: valueStart, end: valueEnd });
 }
 
@@ -950,7 +988,7 @@ export function composerEditableSections(input: string): readonly ComposerEditab
     }),
   );
 
-  const lower = input.toLocaleLowerCase();
+  const lower = structuralComposerClauses(input);
   const optionsStart = lower.indexOf("[", object.end);
   const onMarker = lower.indexOf(" on ", object.end);
   const fromMarker = lower.indexOf(" from ", object.end);
@@ -996,7 +1034,7 @@ export function composerEditableSections(input: string): readonly ComposerEditab
   }
 
   if (optionsStart >= 0) {
-    const optionsClose = input.indexOf("]", optionsStart + 1);
+    const optionsClose = structuralComposerText(input).indexOf("]", optionsStart + 1);
     const bodyEnd = optionsClose >= 0 ? optionsClose : input.length;
     const body = input.slice(optionsStart + 1, bodyEnd);
     const optionEntries = composerPropertyEntries(body);
@@ -1130,16 +1168,17 @@ function editDistance(left: string, right: string): number {
   const previous = Array.from({ length: right.length + 1 }, (_, index) => index);
   for (let row = 1; row <= left.length; row += 1) {
     const current = [row];
+    // Both rows are dense: the current prefix and all previous columns exist.
     for (let column = 1; column <= right.length; column += 1) {
       current[column] = Math.min(
-        current[column - 1] + 1,
-        previous[column] + 1,
-        previous[column - 1] + (left[row - 1] === right[column - 1] ? 0 : 1),
+        current[column - 1]! + 1,
+        previous[column]! + 1,
+        previous[column - 1]! + (left[row - 1] === right[column - 1] ? 0 : 1),
       );
     }
     previous.splice(0, previous.length, ...current);
   }
-  return previous[right.length];
+  return previous[right.length]!;
 }
 
 function entityReferenceNeedsCanonicalId(
@@ -1332,8 +1371,9 @@ export function occurrenceComposerSuggestions(
     (section) => cursorOffset >= section.start && cursorOffset <= section.end,
   );
 
-  if (/\([^)]*$/.test(prefix)) {
-    const iconValueActive = /(?:^|[,(])\s*icon\s*:\s*[^,)]*$/i.test(prefix);
+  const structuralPrefix = structuralComposerText(prefix);
+  if (/\([^)]*$/.test(structuralPrefix)) {
+    const iconValueActive = /(?:^|[,(])\s*icon\s*:\s*[^,)]*$/i.test(structuralPrefix);
     const properties = iconValueActive
       ? ENTITY_ICON_PROPERTY_SUGGESTIONS
       : ENTITY_PROPERTY_SUGGESTIONS;
@@ -1351,10 +1391,11 @@ export function occurrenceComposerSuggestions(
   }
 
   // "[categories: ]" with the caret after "]" is still an open list; read it without the "]".
-  const openTrailingOption = cursorOffset === input.length && /\[[^\]]*(?::|\|)\s*\]$/.test(prefix);
+  const openTrailingOption =
+    cursorOffset === input.length && /\[[^\]]*(?::|\|)\s*\]$/.test(structuralPrefix);
   const optionPrefix = openTrailingOption ? prefix.slice(0, -1) : prefix;
-  if (/\[[^\]]*$/.test(optionPrefix)) {
-    const optionStart = optionPrefix.lastIndexOf("[");
+  if (/\[[^\]]*$/.test(structuralComposerText(optionPrefix))) {
+    const optionStart = structuralComposerText(optionPrefix).lastIndexOf("[");
     const optionText = optionPrefix.slice(optionStart + 1);
     const categoryMatch = optionText.match(/(?:^|,)\s*categor(?:y|ies)\s*:\s*([^,\]]*)$/i);
     const tagMatch = optionText.match(/(?:^|,)\s*tags\s*:\s*([^,\]]*)$/i);
@@ -1632,8 +1673,8 @@ function composerOptionSentence(
   tags: readonly string[],
   options: { readonly includeEmptyTags?: boolean } = {},
 ): { readonly value: string; readonly categoryEnd: number; readonly tagEnd: number } {
-  const open = input.lastIndexOf("[");
-  const close = open >= 0 ? input.indexOf("]", open + 1) : -1;
+  const open = structuralComposerText(input, true).lastIndexOf("[");
+  const close = open >= 0 ? structuralComposerText(input).indexOf("]", open + 1) : -1;
   const base = (open >= 0 ? input.slice(0, open) : input).trimEnd();
   const parts: string[] = [];
   let categoryEnd = -1;
@@ -1657,7 +1698,7 @@ function composerOptionSentence(
 
   const block = `[${parts.join(", ")}]`;
   const value = `${base}${base ? " " : ""}${block}`;
-  const blockStart = value.lastIndexOf("[") + 1;
+  const blockStart = base.length + (base ? 2 : 1);
   const categoryPart = parts.find((part) => /^categor(?:y|ies):/i.test(part));
   const tagPart = parts.find((part) => /^tags:/i.test(part));
   if (categoryPart) {
@@ -1748,22 +1789,23 @@ export function replaceComposerTail(
   if (!insertText) return input;
   const trimmed = input.trimEnd();
 
-  const openEntityProperties = trimmed.lastIndexOf("(");
-  const closeEntityProperties = trimmed.lastIndexOf(")");
+  const structural = structuralComposerText(trimmed);
+  const openEntityProperties = structural.lastIndexOf("(");
+  const closeEntityProperties = structural.lastIndexOf(")");
   if (openEntityProperties > closeEntityProperties) {
     const prefix = trimmed.slice(0, openEntityProperties + 1);
     const current = trimmed.slice(openEntityProperties + 1);
-    const comma = current.lastIndexOf(",");
+    const comma = structuralComposerText(current).lastIndexOf(",");
     const retained = comma >= 0 ? current.slice(0, comma + 1) : "";
     return `${prefix}${retained}${retained ? " " : ""}${insertText}`;
   }
 
-  const openOptions = trimmed.lastIndexOf("[");
-  const closeOptions = trimmed.lastIndexOf("]");
+  const openOptions = structuralComposerText(trimmed, true).lastIndexOf("[");
+  const closeOptions = structural.lastIndexOf("]");
   if (openOptions > closeOptions) {
     const prefix = trimmed.slice(0, openOptions + 1);
     const current = trimmed.slice(openOptions + 1);
-    const comma = current.lastIndexOf(",");
+    const comma = structuralComposerText(current).lastIndexOf(",");
     const retained = comma >= 0 ? current.slice(0, comma + 1) : "";
     return `${prefix}${retained}${retained ? " " : ""}${insertText}`;
   }

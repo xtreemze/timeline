@@ -126,6 +126,22 @@ test("quoted grammar words remain entity and place text instead of structural cl
   assert.deepEqual(parsed.time, { kind: "instant", start: "2026-09-28" });
 });
 
+test("quoted clause markers and brackets preserve literal text and editable spans", () => {
+  const sentence =
+    'Alice(note: "A, B)") reads "Status on Today" at "Office at West" [tags: "a[b]c"]';
+  const parsed = parseOccurrenceSentence(sentence);
+  assert.equal(parsed.stage, "complete");
+  assert.equal(parsed.subject?.properties.note, "A, B)");
+  assert.equal(parsed.object?.name, "Status on Today");
+  assert.equal(parsed.place?.name, "Office at West");
+  assert.equal(parsed.time, null);
+  assert.deepEqual(parsed.options.tags, ["a[b]c"]);
+  const sections = composerEditableSections(sentence);
+  assert.equal(sections.find((section) => section.kind === "object")?.text, "Status on Today");
+  assert.equal(sections.find((section) => section.kind === "place")?.text, "Office at West");
+  assert.equal(sections.find((section) => section.kind === "tag")?.text, "a[b]c");
+});
+
 test("quoted option delimiters and tags round-trip without semantic loss", () => {
   const sentence = formatOccurrenceComposition({
     subjectId: "alice",
