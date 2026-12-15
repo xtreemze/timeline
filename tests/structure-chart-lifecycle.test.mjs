@@ -83,3 +83,82 @@ test("a chart reflects canonical selection without focusing or rebuilding topolo
     vi.unstubAllGlobals();
   }
 });
+
+test("structure projection inherits map category and tag colors without overwriting authored styles", async () => {
+  const { root } = chartRoot();
+  const setProjection = vi.fn();
+  const transitionProjection = vi.fn();
+  const surface = {
+    setProjection,
+    transitionProjection,
+    updateTemporalEdges: vi.fn(),
+    setSelection: vi.fn(),
+    getMode: () => "test",
+    destroy: vi.fn(),
+  };
+  const view = TemporalGraphView.create(root, { create: () => surface });
+  const graphData = {
+    nodes: [
+      { id: "a", properties: { attributes: { style: { fillColor: "#112233" } } } },
+      { id: "b" },
+      { id: "c" },
+    ],
+    edges: [
+      { id: "r", start: "a", end: "b", label: "owns", temporalState: "active" },
+      { id: "s", start: "b", end: "c", label: "owns", temporalState: "active" },
+    ],
+  };
+  vi.stubGlobal("TimelineGraph", {
+    graphForWindow: () => graphData,
+    neighborhoodGraph: () => ({ nodes: [], edges: [] }),
+  });
+  const model = {
+    entities: graphData.nodes,
+    relationships: [
+      { id: "r", itemIds: ["e"] },
+      { id: "s", itemIds: ["f"] },
+    ],
+    items: [
+      { id: "e", categoryId: "red", tags: [{ hue: 145 }] },
+      { id: "f", categoryId: "blue" },
+    ],
+    categories: [
+      { id: "red", color: "#b42318" },
+      { id: "blue", color: "#2459aa" },
+    ],
+  };
+  try {
+    view.setStoryGraph({
+      layout: "generations",
+      entityIds: ["a", "b", "c"],
+      descent: ["owns"],
+      descentInverse: [],
+      peer: [],
+    });
+    view.setModel(model);
+    const [projection] = setProjection.mock.lastCall;
+    const a = projection.nodes.find((node) => node.id === "a");
+    const b = projection.nodes.find((node) => node.id === "b");
+    const c = projection.nodes.find((node) => node.id === "c");
+    const { occurrenceNodeSemanticStyle } = await import(
+      "../src/presentation/occurrence-semantic-color.ts"
+    );
+    const inherited = occurrenceNodeSemanticStyle(["#b42318"], [145]);
+    const blue = occurrenceNodeSemanticStyle(["#2459aa"], []);
+    assert.deepEqual(a.attributes.style, {
+      fillColor: "#112233",
+      borderColor: inherited.borderColor,
+    });
+    assert.equal(b.attributes?.style, undefined, "conflicting hues fall back to the entity type");
+    assert.deepEqual(c.attributes.style, blue);
+    assert.equal(projection.edges[0].attributes.style.categoryColor, "#b42318");
+    view.setModel({ ...model, categories: [{ id: "red", color: "#a56522" }, model.categories[1]] });
+    assert.equal(
+      transitionProjection.mock.lastCall[0].edges[0].attributes.style.categoryColor,
+      "#a56522",
+    );
+  } finally {
+    view.destroy();
+    vi.unstubAllGlobals();
+  }
+});

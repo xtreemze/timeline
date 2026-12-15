@@ -210,3 +210,85 @@ test("flat plan expands a compound item that has room and lists its moment posit
   const narrow = planItemDisplay(items, { start: t0, end: t0 + 400 * DAY, widthPx: 400, minCardPx: 100 });
   assert.equal(narrow.expanded.has("k"), false);
 });
+
+import { splitClusterMembers } from "../src/application/event-composition.ts";
+
+test("cluster members split into those that relate to the leader and the rest", () => {
+  const leader = { id: "l", placeKey: "mill", participantIds: ["ana", "bo"] };
+  const split = splitClusterMembers(leader, [
+    { id: "samePlace", placeKey: "mill", participantIds: [] },
+    { id: "sharedPerson", placeKey: "town", participantIds: ["bo"] },
+    { id: "unrelated", placeKey: "town", participantIds: ["cy"] },
+    { id: "noInfo" },
+  ]);
+  assert.deepEqual(split.related.map((m) => m.id), ["samePlace", "sharedPerson"]);
+  assert.deepEqual(split.other.map((m) => m.id), ["unrelated", "noInfo"]);
+});
+
+test("members keep their significance order inside each group, and no leader info means all are other", () => {
+  const split = splitClusterMembers({ id: "l" }, [{ id: "a", placeKey: "x" }, { id: "b" }]);
+  assert.deepEqual(split.related, []);
+  assert.deepEqual(split.other.map((m) => m.id), ["a", "b"]);
+});
+
+const authored = (id, attrs, time = at("2020-03-05"), extra = {}) => occ(id, time, { attributes: attrs, ...extra });
+
+test("authored structure is checked: parents exist, depth is one, groups have members and one lead", () => {
+  const findings = auditEventComposition([
+    authored("p", {}),
+    authored("c1", { partOf: "p" }),
+    authored("c2", { partOf: "ghost" }),
+    authored("c3", { partOf: "c1" }),
+    authored("self", { partOf: "self" }),
+    authored("g1", { cluster: "grp", clusterLead: true }),
+    authored("g2", { cluster: "grp", clusterLead: true }),
+    authored("alone", { cluster: "solo" }),
+    authored("both", { cluster: "grp", partOf: "p" }),
+  ]).filter((f) => f.kind === "invalid-structure");
+  const byId = Object.fromEntries(findings.map((f) => [f.id, f.message]));
+  assert.match(byId.c2, /ghost/);
+  assert.match(byId.c3, /one level/);
+  assert.match(byId.self, /itself/);
+  assert.match(byId.g1 + byId.g2, /two leads|more than one lead/i);
+  assert.match(byId.alone, /one member/);
+  assert.match(byId.both, /both/);
+  assert.equal(byId.c1, undefined);
+  assert.equal(byId.p, undefined);
+});
+
+test("a crowded stretch with no authored structure is flagged for an agent with a suggestion", () => {
+  const crowd = Array.from({ length: 7 }, (_, i) => occ(`e${i}`, at(`2020-04-0${i + 1}`), { placeId: `p${i}`, people: [`x${i}`] }));
+  const findings = auditEventComposition(crowd).filter((f) => f.kind === "crowded-region");
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].related.length, 7);
+  assert.match(findings[0].suggestion, /cluster|partOf|significance/);
+});
+
+test("authored structure or ratings silence the crowded-region flag, and a sparse spread is fine", () => {
+  const rated = Array.from({ length: 7 }, (_, i) =>
+    occ(`e${i}`, at(`2020-04-0${i + 1}`), { placeId: `p${i}`, people: [`x${i}`], attributes: { significance: 2 } }),
+  );
+  assert.deepEqual(auditEventComposition(rated).filter((f) => f.kind === "crowded-region"), []);
+  const sparse = Array.from({ length: 7 }, (_, i) => occ(`e${i}`, at(`2020-0${i + 1}-01`), { placeId: `p${i}`, people: [`x${i}`] }));
+  assert.deepEqual(auditEventComposition(sparse).filter((f) => f.kind === "crowded-region"), []);
+});
+
+test("events that are already structured are not flagged as same-day clusters or nested events", () => {
+  const parent = occ("k", span("2020-03-01", "2020-03-04"), { placeId: "p1" });
+  const child = occ("c", at("2020-03-02"), { placeId: "p1", attributes: { partOf: "k" } });
+  assert.deepEqual(auditEventComposition([parent, child]).filter((f) => f.kind === "nested-event"), []);
+  const a = occ("a", at("2020-03-01"), { placeId: "p1", attributes: { cluster: "g" } });
+  const b = occ("b", at("2020-03-01"), { placeId: "p1", attributes: { cluster: "g" } });
+  assert.deepEqual(auditEventComposition([a, b]).filter((f) => f.kind === "same-day-cluster"), []);
+});
+
+test("auditing 50,000 authored occurrences stays linear", () => {
+  const items = Array.from({ length: 50_000 }, (_, i) =>
+    occ(`e${i}`, at("2020-01-01"), { attributes: { cluster: i % 2 ? "big" : "other" } }),
+  );
+  const started = performance.now();
+  const findings = auditEventComposition(items);
+  const elapsed = performance.now() - started;
+  assert.ok(Array.isArray(findings));
+  assert.ok(elapsed < 3000, `authored structure audit took ${Math.round(elapsed)} ms for 50k occurrences`);
+});

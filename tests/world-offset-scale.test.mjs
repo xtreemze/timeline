@@ -52,7 +52,8 @@ test("offset scale draws the force layout at a fixed, looser spacing than the ma
     const collisionRadiusPx = (collisionRadiusMeters * scale) / metersPerPixel;
     radii.push(collisionRadiusPx);
     assert.ok(
-      Math.abs(collisionRadiusPx - WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_NODE_SPACING_SCALE) <= 1e-9,
+      Math.abs(collisionRadiusPx - WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_NODE_SPACING_SCALE) <=
+        1e-9,
       "physical collision radius must project to the marker radius times the drawn spacing",
     );
   }
@@ -60,7 +61,9 @@ test("offset scale draws the force layout at a fixed, looser spacing than the ma
   for (let index = 1; index < radii.length; index += 1) {
     assert.ok(Math.abs(radii[index] - radii[0]) <= 1e-9);
   }
-  assert.equal(worldFloatingGraphRadiusPx(20), WORLD_LOCAL_GRAPH_RADIUS_PX);
+  // Contract change: zoom may widen the local graph slightly, never shrink it, and is bounded.
+  assert.equal(worldFloatingGraphRadiusPx(3), WORLD_LOCAL_GRAPH_RADIUS_PX);
+  assert.equal(worldFloatingGraphRadiusPx(20), WORLD_LOCAL_GRAPH_RADIUS_PX * 2);
 });
 
 test("entity altitude separation tapers continuously as detail zoom increases", () => {
@@ -172,4 +175,10 @@ test("floating render positions invert back to the stored altitude and offset", 
     assert.ok(Math.abs(local.visualAltitudeMeters - 400) < 1e-6, `altitude at ${scale}/${float}`);
     assert.ok(Math.abs(local.eastMeters - 300) < 1e-6);
   }
+});
+
+test("zoom gives the local graph bounded extra room", () => {
+  assert.equal(worldFloatingGraphRadiusPx(3), WORLD_LOCAL_GRAPH_RADIUS_PX);
+  assert.ok(worldFloatingGraphRadiusPx(8) > worldFloatingGraphRadiusPx(4));
+  assert.ok(worldFloatingGraphRadiusPx(30) <= WORLD_LOCAL_GRAPH_RADIUS_PX * 2);
 });

@@ -16,14 +16,11 @@ import type {
   CanonicalTemporalExtent,
 } from "../../src/domain/relationship.ts";
 import {
+  addSemanticStyleConsensus,
   mergeOccurrenceNodeSemanticStyle,
   type OccurrenceNodeSemanticStyle,
-  occurrenceNodeSemanticStyle,
+  relationshipOccurrenceSemanticStyles,
 } from "../../src/presentation/occurrence-semantic-color.ts";
-import {
-  canonicalSemanticHueColor,
-  normalizeSemanticColorSource,
-} from "../../src/presentation/semantic-color.ts";
 import {
   type CanonicalProjectedOccurrence,
   projectCanonicalOccurrences,
@@ -156,48 +153,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 function stringList(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(value.map(text).filter(Boolean));
-}
-
-function itemNodeSemanticStyle(
-  item: InputItem,
-  categoryColors: ReadonlyMap<string, string>,
-): OccurrenceNodeSemanticStyle | null {
-  const categoryIds = [text(item.categoryId), ...stringList(item.categoryIds)].filter(
-    (id, index, values) => Boolean(id) && values.indexOf(id) === index,
-  );
-  const categorySemanticColors = categoryIds
-    .map((id) => categoryColors.get(id) ?? "")
-    .filter(Boolean);
-  const tagSemanticColors = (Array.isArray(item.tags) ? item.tags : [])
-    .map((tag) => {
-      if (!isRecord(tag)) return null;
-      const color = normalizeSemanticColorSource(tag["color"]);
-      if (color !== null) return color;
-      const hue = Number(tag["hue"]);
-      return Number.isFinite(hue) ? hue : null;
-    })
-    .filter((value) => value !== null);
-  return occurrenceNodeSemanticStyle(categorySemanticColors, tagSemanticColors);
-}
-
-function addSemanticStyleConsensus(
-  target: Map<EntityId, OccurrenceNodeSemanticStyle | null>,
-  entity: EntityId,
-  incoming: OccurrenceNodeSemanticStyle,
-): void {
-  if (!target.has(entity)) {
-    target.set(entity, incoming);
-    return;
-  }
-  const current = target.get(entity);
-  if (
-    current &&
-    current.fillColor === incoming.fillColor &&
-    current.borderColor === incoming.borderColor
-  ) {
-    return;
-  }
-  target.set(entity, null);
 }
 
 function canonicalGeometry(value: unknown): CanonicalSpatialGeometry | null {
@@ -486,71 +441,12 @@ export class WorldProjectionView {
     );
     this.#placeIds = new Set(places.map((place) => String(place.id)));
 
-    const categories = Array.isArray(model.categories) ? model.categories : [];
-    const items = Array.isArray(model.items) ? model.items : [];
-    const categoryColors = new Map(
-      categories
-        .map((category) => {
-          const id = text(category.id);
-          const source = normalizeSemanticColorSource(category.color);
-          const hue = Number(category.hue);
-          const color =
-            source !== null
-              ? typeof source === "number"
-                ? canonicalSemanticHueColor(source)
-                : source
-              : Number.isFinite(hue)
-                ? canonicalSemanticHueColor(hue)
-                : "";
-          return [id, color] as const;
-        })
-        .filter(([id, color]) => Boolean(id && color)),
-    );
-    const itemCategoryColors = new Map(
-      items
-        .map((item) => {
-          const id = text(item.id);
-          const categoryId = text(item.categoryId) || stringList(item.categoryIds)[0] || "";
-          const categoryColor = categoryColors.get(categoryId) ?? "";
-          return [id, categoryColor] as const;
-        })
-        .filter(([id, color]) => Boolean(id && color)),
-    );
-    const itemNodeSemanticStyles = new Map(
-      items
-        .map((item) => {
-          const id = text(item.id);
-          const style = itemNodeSemanticStyle(item, categoryColors);
-          return style && id ? ([id, style] as const) : null;
-        })
-        .filter((entry): entry is readonly [string, OccurrenceNodeSemanticStyle] => entry !== null),
-    );
-    const categoryColorByRelationshipId = new Map<string, string>();
-    const nodeSemanticStyleByRelationshipId = new Map<
-      RelationshipId,
-      OccurrenceNodeSemanticStyle
-    >();
-    for (const relationship of Array.isArray(model.relationships) ? model.relationships : []) {
-      const id = text(relationship.id);
-      if (!id || !Array.isArray(relationship.itemIds)) continue;
-      for (const itemIdValue of relationship.itemIds) {
-        const itemId = text(itemIdValue);
-        const categoryColor = itemCategoryColors.get(itemId);
-        if (categoryColor && !categoryColorByRelationshipId.has(id)) {
-          categoryColorByRelationshipId.set(id, categoryColor);
-        }
-        const semanticStyle = itemNodeSemanticStyles.get(itemId);
-        if (semanticStyle && !nodeSemanticStyleByRelationshipId.has(relationshipId(id))) {
-          nodeSemanticStyleByRelationshipId.set(relationshipId(id), semanticStyle);
-        }
-        if (
-          categoryColorByRelationshipId.has(id) &&
-          nodeSemanticStyleByRelationshipId.has(relationshipId(id))
-        ) {
-          break;
-        }
-      }
-    }
+    const { categoryColorByRelationshipId, nodeSemanticStyleByRelationshipId } =
+      relationshipOccurrenceSemanticStyles(
+        Array.isArray(model.categories) ? model.categories : [],
+        Array.isArray(model.items) ? model.items : [],
+        Array.isArray(model.relationships) ? model.relationships : [],
+      );
     this.#nodeSemanticStyleByRelationshipId = nodeSemanticStyleByRelationshipId;
 
     const relationshipIdsByItem = new Map<string, RelationshipId[]>();

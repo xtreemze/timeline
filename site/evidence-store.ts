@@ -126,9 +126,7 @@ export function normalizeForensic(raw: unknown): Forensic | null {
   const obj = objectRecord(raw);
   if (!obj) return null;
 
-  const recordClass = RECORD_CLASSES.includes(obj.recordClass as string)
-    ? (obj.recordClass as string)
-    : "";
+  const recordClass = RECORD_CLASSES.find((candidate) => candidate === obj.recordClass) ?? "";
   const sourceFilename = text(obj.sourceFilename, 260);
   const sourceLocator = text(obj.sourceLocator, 2000);
   const exhibitNumber = text(obj.exhibitNumber, 160);
@@ -300,7 +298,7 @@ export function normalizeRecord(raw: unknown, index: number = 0): EvidenceRecord
   if (!raw || typeof raw !== "object") return null;
   const obj = objectRecord(raw);
   if (!obj) return null;
-  const type = TYPES.includes(obj.type as string) ? (obj.type as string) : "note";
+  const type = TYPES.find((candidate) => candidate === obj.type) ?? "note";
   const id = text(obj.id, 120) || `evidence-${index + 1}`;
   const title = text(obj.title, 180);
   if (!title) return null;

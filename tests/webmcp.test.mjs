@@ -152,6 +152,7 @@ test("WebMCP registers current document.modelContext tools with mutation annotat
     "timeline.query_timeline",
     "timeline.query_facts_for_source",
     "timeline.query_audit",
+    "timeline.query_review_story_draft",
     "timeline.query_overview",
     "timeline.query_subgraph",
     "timeline.query_batch",

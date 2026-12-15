@@ -260,9 +260,13 @@ test("TimelineSurface publishes activation from the logical viewport, never from
   assert.match(emit, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
   assert.doesNotMatch(emit, /OccurrenceIds\([^)]*(renderWindow|retention)/);
   assert.match(app, /createSettledTemporalWindowSink/);
+  const listener =
+    /addEventListener\("timelineviewportchange", \(event\) => \{([\s\S]*?)\n\}\);/.exec(app)?.[1] ??
+    "";
+  assert.match(listener, /const viewport = event\.detail\?\.viewport \|\| null;/);
   assert.match(
-    app,
-    /timelineviewportchange[\s\S]{0,260}settledSpatialWindow\.push\([\s\S]*event\.detail\?\.viewport \|\| null[\s\S]*Boolean\(event\.detail\?\.committed\)/,
+    listener,
+    /settledSpatialWindow\.push\(viewport, Boolean\(event\.detail\?\.committed\)\);/,
   );
 });
 
@@ -279,10 +283,18 @@ test("application composition supplies the same canonical occurrence model to Ti
   );
   assert.ok(renderGraphEditorStart >= 0 && renderGraphEditorEnd > renderGraphEditorStart);
   const renderGraphEditor = app.slice(renderGraphEditorStart, renderGraphEditorEnd);
+  const spatialModel =
+    /const spatialModel = \{([\s\S]*?)\n  \};/.exec(renderGraphEditor)?.[1] ?? "";
+  assert.match(
+    spatialModel,
+    /occurrences:\s*canonicalProjectionOccurrences\(\)/,
+    "every spatial model refresh must include standalone canonical occurrences used by Timeline activation",
+  );
+  assert.match(renderGraphEditor, /temporalGraphView\?\.setModel\(spatialModel\);/);
   assert.match(
     renderGraphEditor,
-    /temporalGraphView\?\.setModel\(\{[\s\S]*occurrences:\s*canonicalProjectionOccurrences\(\)/,
-    "every World model refresh must include standalone canonical occurrences used by Timeline activation",
+    /storyChartModel = spatialModel;\s*syncStoryChart\(\);/,
+    "structure and geographic views consume the same canonical model",
   );
 });
 

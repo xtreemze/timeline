@@ -173,7 +173,7 @@ test.describe("Timeline interaction contracts", () => {
       if (!box) throw new Error("Timeline surface has no layout box.");
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 
-      const alongAxis = orientation === "landscape" ? [96, 0] : [0, 96];
+      const alongAxis: [number, number] = orientation === "landscape" ? [96, 0] : [0, 96];
       await page.mouse.wheel(alongAxis[0], alongAxis[1]);
       await waitForViewportEvents(page);
       await settleTimeline(page);
@@ -190,7 +190,7 @@ test.describe("Timeline interaction contracts", () => {
       if (!zoomBaseline) throw new Error("Timeline has no zoom baseline viewport event.");
       await clearViewportEvents(page);
 
-      const perpendicular = orientation === "landscape" ? [0, 96] : [96, 0];
+      const perpendicular: [number, number] = orientation === "landscape" ? [0, 96] : [96, 0];
       await page.mouse.wheel(perpendicular[0], perpendicular[1]);
       await waitForViewportEvents(page);
       await settleTimeline(page);

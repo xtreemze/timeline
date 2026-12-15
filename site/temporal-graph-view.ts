@@ -4,7 +4,15 @@
  */
 
 import type { ApplicationSelection } from "../src/application/selection.ts";
-import { entityId, relationshipId } from "../src/domain/ids.ts";
+import { entityId, relationshipId, type EntityId } from "../src/domain/ids.ts";
+import {
+  addSemanticStyleConsensus,
+  type OccurrenceNodeSemanticStyle,
+  type OccurrenceSemanticCategory,
+  relationshipOccurrenceSemanticStyles,
+  withOccurrenceEdgeColor,
+  withOccurrenceNodeStyle,
+} from "../src/presentation/occurrence-semantic-color.ts";
 import type {
   CanonicalSelection,
   GraphEdgeProjection,
@@ -40,6 +48,7 @@ interface Edge {
   label?: string;
   temporalState?: GraphTemporalState;
   properties?: Record<string, unknown>;
+  oriented?: boolean;
 }
 
 interface GraphData {
@@ -52,6 +61,7 @@ interface Model {
   relationships: any[];
   items: any[];
   stories: any[];
+  categories: readonly OccurrenceSemanticCategory[];
 }
 
 interface SimulationState {
@@ -99,14 +109,36 @@ function formatWindow(viewport: Viewport | null): string {
   return `${formatter.format(new Date(viewport.start))} – ${formatter.format(new Date(viewport.end))}`;
 }
 
-function graphProjection(data: GraphData): GraphProjection {
+function graphProjection(data: GraphData, structureModel?: Model): GraphProjection {
+  const semantics =
+    structureModel &&
+    relationshipOccurrenceSemanticStyles(
+      structureModel.categories,
+      structureModel.items,
+      structureModel.relationships,
+    );
+  const styles = new Map<EntityId, OccurrenceNodeSemanticStyle | null>();
+  if (semantics) {
+    for (const edge of data.edges) {
+      if (edge.temporalState === "inactive") continue;
+      const inherited = semantics.nodeSemanticStyleByRelationshipId.get(
+        relationshipId(String(edge.id)),
+      );
+      if (!inherited) continue;
+      addSemanticStyleConsensus(styles, entityId(String(edge.start)), inherited);
+      addSemanticStyleConsensus(styles, entityId(String(edge.end)), inherited);
+    }
+  }
   return {
     nodes: data.nodes.map((node) => ({
       id: entityId(String(node.id)),
       label: node.label || String(node.id),
       kind:
         typeof node.properties?.timelineType === "string" ? node.properties.timelineType : "entity",
-      attributes: node.properties?.attributes,
+      attributes: withOccurrenceNodeStyle(
+        node.properties?.attributes,
+        styles.get(entityId(String(node.id))),
+      ),
     })),
     edges: data.edges.map((edge) => ({
       id: relationshipId(String(edge.id)),
@@ -114,28 +146,26 @@ function graphProjection(data: GraphData): GraphProjection {
       targetId: entityId(String(edge.end)),
       label: edge.label || String(edge.id),
       temporalState: edge.temporalState,
-      attributes: edge.properties?.attributes,
+      attributes: withOccurrenceEdgeColor(
+        edge.properties?.attributes,
+        semantics?.categoryColorByRelationshipId.get(String(edge.id)),
+      ),
     })),
   };
 }
 
-function topologySignature(data: GraphData): string {
+function topologySignature(data: GraphProjection): string {
   return JSON.stringify({
     nodes: data.nodes
-      .map((node) => [
-        String(node.id),
-        node.label,
-        node.properties?.timelineType,
-        node.properties?.attributes,
-      ])
+      .map((node) => [String(node.id), node.label, node.kind, node.attributes])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     edges: data.edges
       .map((edge): [string, string, string, string | undefined, unknown] => [
         String(edge.id),
-        String(edge.start),
-        String(edge.end),
+        String(edge.sourceId),
+        String(edge.targetId),
         edge.label,
-        edge.properties?.attributes,
+        edge.attributes,
       ])
       .sort((a, b) => a[0].localeCompare(b[0])),
   });
@@ -173,7 +203,7 @@ class TemporalGraphViewController {
       root.closest(".graph-lens")?.querySelector("[data-graph-status]") ||
       null;
     this.windowLabel = root.querySelector("[data-graph-window]");
-    this.model = { entities: [], relationships: [], items: [], stories: [] };
+    this.model = { entities: [], relationships: [], items: [], stories: [], categories: [] };
     this.viewport = null;
     this.focusedId = null;
     this.signature = "";
@@ -312,6 +342,7 @@ class TemporalGraphViewController {
       relationships: Array.isArray(model?.relationships) ? model.relationships : [],
       items: Array.isArray(model?.items) ? model.items : [],
       stories: Array.isArray(model?.stories) ? model.stories : [],
+      categories: Array.isArray(model?.categories) ? model.categories : [],
     };
     this.render();
   }
@@ -484,17 +515,13 @@ class TemporalGraphViewController {
 
   private render(): void {
     const data = this.currentGraphData();
-    const projection = graphProjection(data);
+    const projection = graphProjection(
+      data,
+      this.storyGraph && !this.focusedId ? this.model : undefined,
+    );
     if (this.storyGraph && !this.focusedId) {
-      const placed = storyGraphPositions(this.storyGraph, {
-        nodes: data.nodes.map((node) => ({ id: String(node.id) })),
-        edges: data.edges.map((edge) => ({
-          id: String(edge.id),
-          start: String(edge.start),
-          end: String(edge.end),
-          label: edge.label,
-        })),
-      });
+      // Keep orientation metadata from the scoped graph; inverse relations have already been oriented.
+      const placed = storyGraphPositions(this.storyGraph, data);
       (projection as { positions?: GraphProjection["positions"] }).positions = new Map(
         [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
       );
@@ -534,7 +561,7 @@ class TemporalGraphViewController {
     if (this.windowLabel) this.windowLabel.textContent = formatWindow(this.viewport);
 
     const graphIsEmpty = data.nodes.length === 0 && data.edges.length === 0;
-    const nextSignature = `${topologySignature(data)}|${
+    const nextSignature = `${topologySignature(projection)}|${
       projection.positions
         ? [...projection.positions]
             .map(([id, point]) => `${id}:${point.x},${point.y}`)
