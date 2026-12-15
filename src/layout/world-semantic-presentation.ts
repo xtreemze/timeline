@@ -662,3 +662,38 @@ export function worldEntityFloatPx(zoom: number): number {
     2 ** (-(zoom - WORLD_ENTITY_FLOAT_DETAIL_ZOOM) / WORLD_ENTITY_FLOAT_HALF_LIFE_ZOOM);
   return Math.max(WORLD_ENTITY_FLOAT_MIN_PX, decayed);
 }
+
+/** Direction chevron for a Cartesian hierarchy. Same screen-space size and
+ * proportions as the geographic path; no longitude wrapping or latitude scaling. */
+export function planarEdgeArrowhead(
+  source: WorldRenderPosition,
+  target: WorldRenderPosition,
+  zoom: number,
+  targetRadiusPx: number,
+): readonly [WorldRenderPosition, WorldRenderPosition, WorldRenderPosition] | null {
+  const dx = target[0] - source[0];
+  const dy = target[1] - source[1];
+  const length = Math.hypot(dx, dy);
+  const scale = 2 ** zoom;
+  if (!(length > 0) || !(scale > 0)) return null;
+  const head = Math.min(WORLD_EDGE_ARROW_LENGTH_PX / scale, length * 0.4);
+  const fraction = Math.max(
+    0.2,
+    Math.min(ARROW_APEX_FRACTION, 1 - Math.min(targetRadiusPx / scale / length, 0.45)),
+  );
+  const apex: WorldRenderPosition = [
+    source[0] + dx * fraction,
+    source[1] + dy * fraction,
+    source[2],
+  ];
+  const ux = dx / length;
+  const uy = dy / length;
+  const halfWidth = head * ARROW_HALF_WIDTH_RATIO;
+  const bx = apex[0] - ux * head;
+  const by = apex[1] - uy * head;
+  return [
+    [bx - uy * halfWidth, by + ux * halfWidth, source[2]],
+    apex,
+    [bx + uy * halfWidth, by - ux * halfWidth, source[2]],
+  ];
+}

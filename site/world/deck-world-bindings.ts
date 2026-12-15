@@ -14,6 +14,7 @@ import {
   _GlobeView as GlobeView,
   MapController,
   MapView,
+  OrthographicView,
 } from "@deck.gl/core";
 import { CollisionFilterExtension } from "@deck.gl/extensions";
 import {
@@ -280,6 +281,9 @@ function createRealDeckWorldBindings(webgpuAdapter?: WebGpuAdapter): DeckWorldBi
     },
     mapView(props) {
       return new MapView(props as ConstructorParameters<typeof MapView>[0]);
+    },
+    orthographicView(props) {
+      return new OrthographicView(props as ConstructorParameters<typeof OrthographicView>[0]);
     },
     scatterplotLayer(props) {
       return new ScatterplotLayer(props as ConstructorParameters<typeof ScatterplotLayer>[0]);

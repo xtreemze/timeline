@@ -16,6 +16,9 @@ export interface WorldCameraState {
   readonly pitch: number;
 }
 
+/** Regional framing is reserved for automatic narrative navigation. */
+export type WorldFocusFraming = "regional" | "detail";
+
 export interface ScreenPoint {
   readonly x: number;
   readonly y: number;
@@ -121,9 +124,9 @@ export interface WorldSurface {
   getCamera(): WorldCameraState;
   setCamera(camera: WorldCameraState): void;
 
-  focusEntity(id: EntityId): void;
-  focusOccurrence(id: CanonicalOccurrenceId): void;
-  focusPlace(id: PlaceId): void;
+  focusEntity(id: EntityId, framing?: WorldFocusFraming): void;
+  focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void;
+  focusPlace(id: PlaceId, framing?: WorldFocusFraming): void;
   /** Reframe the current projection without changing canonical selection. */
   fitToContent?(): void;
   /** Reframe then move one camera step closer to the current projection. */

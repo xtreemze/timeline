@@ -1,0 +1,259 @@
+import { expect, test } from "@playwright/test";
+
+// Synthetic structures; the chart renderer must not survive its closed display session.
+const project = {
+  version: 4,
+  title: "Structure lifecycle fixture",
+  categories: [{ id: "general", name: "General", color: "#2563EB" }],
+  entities: ["a", "b", "c", "d"].map((id) => ({ id, type: "organization", name: `Company ${id}` })),
+  relationships: [
+    { id: "ra", subjectId: "a", predicate: "owns", objectId: "b", itemIds: ["ea"] },
+    { id: "rb", subjectId: "c", predicate: "owns", objectId: "d", itemIds: ["eb"] },
+  ],
+  items: [
+    { id: "ea", kind: "event", start: "2010-01-01", title: "A formed", categoryId: "general" },
+    { id: "eb", kind: "event", start: "2020-01-01", title: "B formed", categoryId: "general" },
+  ],
+  stories: [
+    {
+      id: "sa",
+      title: "Structure A",
+      itemIds: ["ea"],
+      extensions: { graph: { layout: "generations", entityIds: ["a", "b"], descent: ["owns"] } },
+    },
+    {
+      id: "sb",
+      title: "Structure B",
+      itemIds: ["eb"],
+      extensions: { graph: { layout: "generations", entityIds: ["c", "d"], descent: ["owns"] } },
+    },
+  ],
+};
+
+test("closing and switching structural charts releases the old interactive canvas", async ({
+  page,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const chart = page.locator("#story-chart");
+  for (const name of ["Structure A", "Structure B", "Structure A"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(chart).toBeVisible();
+    await expect(chart.locator("canvas").first()).toBeVisible();
+    await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+      "data-world-spatial-mode",
+      "structure",
+    );
+    await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+      "data-world-renderer",
+      "webgl",
+    );
+    await expect(page.locator("#timeline-surface")).toBeVisible();
+    await page.locator("#story-exit").click();
+    await expect(chart).toBeHidden();
+    await expect(chart.locator("canvas")).toHaveCount(0);
+  }
+});
+
+test("structures are distinct from narrative stories and keep the interactive timeline", async ({
+  page,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  const mixed = {
+    ...project,
+    items: [
+      ...project.items,
+      {
+        id: "ec",
+        kind: "event",
+        start: "2030-01-01",
+        title: "A restructured",
+        categoryId: "general",
+      },
+    ],
+    relationships: project.relationships.map((relationship) =>
+      relationship.id === "ra" ? { ...relationship, itemIds: ["ea", "ec"] } : relationship,
+    ),
+    stories: [
+      ...project.stories,
+      { id: "narrative", title: "Narrative journey", itemIds: ["ea", "eb"] },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "mixed.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("3 shown");
+  const stage = page.locator("#presentation-stage");
+  await expect(stage).toHaveAttribute("data-display-mode", "explore");
+  await page
+    .getByRole("group", { name: "Structures", exact: true })
+    .getByRole("button", { name: "Structure A" })
+    .click();
+  await expect(stage).toHaveAttribute("data-display-mode", "structures");
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await expect(page.locator("#story-prev")).toBeHidden();
+  await expect(page.locator("#story-next")).toBeHidden();
+  await expect(page.locator("#story-chart canvas").first()).toBeVisible();
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await page.locator("#story-exit").click();
+  await expect(stage).toHaveAttribute("data-display-mode", "explore");
+  await page
+    .getByRole("group", { name: "Stories", exact: true })
+    .getByRole("button", { name: "Narrative journey" })
+    .click();
+  await expect(stage).toHaveAttribute("data-display-mode", "stories");
+  await expect(page.locator("#story-chart")).toBeHidden();
+  await expect(page.locator("#story-next")).toBeVisible();
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+});
+
+test("deck structure picks and drags nodes after switching, then returns camera ownership", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page
+    .locator("#import-json")
+    .setInputFiles({
+      name: "structures.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(project)),
+    });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(page.locator("#story-chart .story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer",
+    "webgl",
+  );
+  await page.locator("#story-exit").click();
+  await page.getByRole("button", { name: "Structure B", exact: true }).click();
+  const chart = page.locator("#story-chart");
+  const surface = chart.locator(".story-chart-canvas");
+  await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) => {
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      );
+    }),
+  );
+  // Two nodes in the fixture share x=0, with y=0 and y=160. Use the actual
+  // Cartesian viewport and canvas bounds, never a renderer-specific test hook.
+  const point = async (x: number, y: number) => {
+    const bounds = await surface.boundingBox();
+    const serialized = await surface.getAttribute("data-structure-camera");
+    if (!bounds || !serialized) throw new Error("Missing structure surface or camera");
+    const camera = JSON.parse(serialized);
+    return {
+      x: bounds.x + bounds.width / 2 + (x - camera.target[0]) * 2 ** camera.zoom,
+      y: bounds.y + bounds.height / 2 + (y - camera.target[1]) * 2 ** camera.zoom,
+    };
+  };
+  // Wait for the asynchronously uploaded marker texture to appear; picking an
+  // actual drawn node must publish its canonical entity selection.
+  const root = await point(0, 0);
+  await expect(async () => {
+    if (isMobile) await page.touchscreen.tap(root.x, root.y);
+    else await page.mouse.click(root.x, root.y);
+    await expect(chart).toHaveAttribute(
+      "data-test-selection",
+      JSON.stringify({ kind: "entity", id: "c" }),
+      { timeout: 500 },
+    );
+  }).toPass();
+  const before = await surface.getAttribute("data-structure-camera");
+  if (!before) throw new Error("Missing structure camera");
+  const cdp = isMobile ? await page.context().newCDPSession(page) : null;
+  if (cdp)
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: root.x, y: root.y }],
+    });
+  else {
+    await page.mouse.move(root.x, root.y);
+    await page.mouse.down();
+  }
+  await expect(surface).toHaveAttribute("data-world-touch-drag", "active");
+  const destination = { x: root.x + 48, y: root.y + 10 };
+  if (cdp) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [destination] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(destination.x, destination.y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(surface).not.toHaveAttribute("data-world-touch-drag", "active");
+  await expect(surface).toHaveAttribute("data-structure-camera", before);
+  // Hit where the node was moved, rather than its original generation slot.
+  await chart.evaluate((root) => root.removeAttribute("data-test-selection"));
+  if (isMobile) await page.touchscreen.tap(destination.x, destination.y);
+  else await page.mouse.click(destination.x, destination.y);
+  await expect(chart).toHaveAttribute(
+    "data-test-selection",
+    JSON.stringify({ kind: "entity", id: "c" }),
+  );
+  // The actual relationship path follows the dragged endpoint. Pick its middle.
+  const child = await point(0, 160);
+  const middle = { x: (destination.x + child.x) / 2, y: (destination.y + child.y) / 2 };
+  if (isMobile) await page.touchscreen.tap(middle.x, middle.y);
+  else await page.mouse.click(middle.x, middle.y);
+  await expect(chart).toHaveAttribute(
+    "data-test-selection",
+    JSON.stringify({ kind: "relationship", id: "rb" }),
+  );
+  // A fresh empty-space gesture must restore the native orthographic controller.
+  const center = await point(0, 80);
+  const background = { x: center.x + 95, y: center.y };
+  const panEnd = { x: background.x + 50, y: background.y };
+  // Selecting a relationship opens the occurrence composer. Use unobscured
+  // canvas space, and verify that the gesture actually targets the graph.
+  for (const p of [background, panEnd]) {
+    expect(await surface.evaluate((element, p) =>
+      element.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true);
+  }
+  if (cdp) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [background] });
+    for (let step = 1; step <= 5; step++) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{
+          x: background.x + ((panEnd.x - background.x) * step) / 5,
+          y: background.y,
+        }],
+      });
+      await page.waitForTimeout(30);
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+  } else {
+    await page.mouse.move(background.x, background.y);
+    await page.mouse.down();
+    await page.mouse.move(panEnd.x, panEnd.y, { steps: 5 });
+    await page.mouse.up();
+  }
+  await expect(surface).not.toHaveAttribute("data-structure-camera", before);
+  await page.screenshot({ path: testInfo.outputPath("structure-interaction.png") });
+  await page.locator("#story-exit").click();
+  await expect(chart.locator("canvas")).toHaveCount(0);
+});
