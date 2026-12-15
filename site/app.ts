@@ -2101,10 +2101,7 @@ async function hydrateOccurrenceComposerEvidenceMedia(
         }
       }),
     )
-  ).filter(
-    (frame): frame is NonNullable<OccurrenceComposerSelectionContext["media"]>[number] =>
-      frame !== null,
-  );
+  ).filter((frame) => frame !== null);
   if (!frames.length || version !== occurrenceComposerMediaHydrationVersion) return;
   els.occurrenceComposer.setSelectionMedia(baseContext, [...(baseContext.media || []), ...frames]);
 }
@@ -3006,6 +3003,11 @@ function renderTimeline() {
       [
         ...visible.map((item) => {
           const category = getCategory(item.categoryId);
+          const lumProject = item.extensions?.lumProject;
+          const participantIds =
+            lumProject && typeof lumProject === "object" && "participantEntityIds" in lumProject
+              ? lumProject.participantEntityIds
+              : undefined;
           const primaryRelationship = state.relationships.find((candidate) =>
             (candidate.itemIds || []).some((id) => String(id) === String(item.id)),
           );
@@ -3019,10 +3021,10 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
-            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
+            precisionReasons: [...(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])],
             ...eventCompositionForItem(item, authoredParents),
-            ...(Array.isArray(item.extensions?.lumProject?.participantEntityIds)
-              ? { participantIds: item.extensions.lumProject.participantEntityIds.map(String) }
+            ...(Array.isArray(participantIds)
+              ? { participantIds: participantIds.map(String) }
               : {}),
             kind: item.kind,
             title: item.title,
@@ -7153,14 +7155,21 @@ els.editRequestSheet.addEventListener("bundle-download", (event) => {
 els.editRequestSheet.addEventListener("request-build", async (event) => {
   const draft = (event as CustomEvent<EditRequestDraft>).detail;
   const sheet = els.editRequestSheet;
-  const buffers = await Promise.all(draft.files.map((file) => file.arrayBuffer()));
-  const hashes = await Promise.all(buffers.map(hashFile));
-  const evidence = draft.files.map((file, index) => ({
-    name: file.name,
-    mime: file.type || "application/octet-stream",
-    bytes: file.size,
-    sha256: hashes[index],
-  }));
+  const attachments = await Promise.all(
+    draft.files.map(async (file) => {
+      const buffer = await file.arrayBuffer();
+      return {
+        buffer,
+        evidence: {
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+          bytes: file.size,
+          sha256: await hashFile(buffer),
+        },
+      };
+    }),
+  );
+  const evidence = attachments.map((attachment) => attachment.evidence);
   const built = buildEditRequest({
     projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
     intent: draft.intent,
@@ -7173,7 +7182,7 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
       entities: state.entities,
       relationships: state.relationships,
       places: state.places,
-      sources: state.sources,
+      sources: state.evidence,
       stories: state.stories,
     },
   });
@@ -7189,7 +7198,11 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   if (total > MAX_BUNDLE_BYTES) {
     warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
   } else {
-    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
+    files = attachments.map(({ buffer, evidence }, index) => ({
+      label: `E${index + 1}`,
+      name: evidence.name,
+      base64: toBase64(buffer),
+    }));
   }
   sheet.errors = [];
   sheet.warnings = warnings;
@@ -8206,7 +8219,7 @@ els.exportInterchange.addEventListener("click", () => {
     showStatus("Interchange adapter is unavailable.");
     return;
   }
-  const exported = adapter.exportData(state);
+  const exported = adapter.exportData({ ...state });
   download(
     `${JSON.stringify(exported, null, 2)}\n`,
     `${slug(state.title)}.interchange.json`,
