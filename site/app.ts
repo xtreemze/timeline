@@ -2590,6 +2590,7 @@ function commitOccurrenceComposer(detail: OccurrenceCommitDetail): void {
           sourceIds: detail.metadata.sourceIds,
           confidence: detail.metadata.confidence,
           attributes: detail.metadata.attributes,
+          editedAt: new Date().toISOString(),
         },
         occurrenceAuthoringDependencies(),
       );
