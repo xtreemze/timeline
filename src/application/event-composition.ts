@@ -120,7 +120,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
         recordKind: "occurrence",
         id: ids[0] as string,
         related: ids,
-        message: `${ids.length} cards on ${day} share a place or a person; probably one event. Merge them, or make one the parent and the others its moments.`,
+        message: `${ids.length} cards on ${day} share a place or a person; review whether they represent one episode. Merge only if independently supported as the same event; otherwise preserve distinct material actions and dates.`,
       });
     }
   }
@@ -142,7 +142,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
           recordKind: "occurrence",
           id: str(child["id"]),
           related: [str(parent["id"]), str(child["id"])],
-          message: `${str(child["id"])} lies inside ${str(parent["id"])} and shares its place or a person; make it a moment of that event.`,
+          message: `${str(child["id"])} lies inside ${str(parent["id"])} and shares its place or a person; review whether it is genuinely a moment of that event, rather than a separate material action.`,
         });
       }
     }
@@ -175,7 +175,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
   return findings;
 }
 
-/** Events needed within one window to call a stretch crowded. */
+/** Events needed within one time span to call a stretch crowded. */
 export const CROWDED_COUNT = 6;
 export const CROWDED_WINDOW_MS = 7 * 86_400_000;
 
@@ -269,8 +269,8 @@ export function eventSignificance(occurrence: unknown): number {
 export function planEventDisplay(occurrences: readonly unknown[], viewport: DisplayViewport): DisplayPlan {
   const minCard = viewport.minCardPx ?? 120;
   const minMoment = viewport.minMomentPx ?? 30;
-  const window = Math.max(1, viewport.end - viewport.start);
-  const pxPerMs = viewport.widthPx / window;
+  const visibleDuration = Math.max(1, viewport.end - viewport.start);
+  const pxPerMs = viewport.widthPx / visibleDuration;
   const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
   const visible = (occurrences as readonly Rec[])
     .map((occurrence) => ({ occurrence, span: bounds(occurrence["time"]) }))
@@ -294,7 +294,19 @@ export function planEventDisplay(occurrences: readonly unknown[], viewport: Disp
       const id = str(occurrence["id"]);
       const moments = momentsOf(occurrence).flatMap((moment) => {
         const at = bounds(moment["time"]);
-        return at ? [{ ...(moment as unknown as EventMoment), start: at.from, end: at.to }] : [];
+        return at
+          ? [{
+              ...moment,
+              id: str(moment["id"]),
+              name: str(moment["name"]),
+              time: moment["time"],
+              ...(Array.isArray(moment["sourceIds"])
+                ? { sourceIds: moment["sourceIds"].filter((source): source is string => typeof source === "string") }
+                : {}),
+              start: at.from,
+              end: at.to,
+            }]
+          : [];
       });
       const widthOfEvent = (span.to - span.from) * pxPerMs;
       const expanded =

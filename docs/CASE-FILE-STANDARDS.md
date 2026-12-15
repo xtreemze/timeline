@@ -110,6 +110,27 @@ Run on every change that adds or edits facts, and at each milestone.
 
 **Editors without tooling.** An editor views, explores and, to change something, writes a prompt and attaches the evidence it refers to. An agent makes the edit, builds the file and reports the audit difference. The prompt, the evidence and the audit difference are kept with the change (PROV-O: the prompt is the activity, the editor the agent, the new version derived from the old).
 
+### Reusable authoring acceptance gate (LLM or human)
+
+For every new project or candidate edit, run the real whole-project checker and the read-only quality audit on the same saved file:
+
+```sh
+node scripts/lum.mjs check candidate.lum
+node scripts/lum-query.mjs audit candidate.lum
+```
+
+For a revision, run the audit on both baseline and candidate. Inspect individual IDs, not just totals (counts can stay constant while different defects appear). The default query limits the returned finding list; filter by diagnostic kind when it is truncated. Review the following groups in order:
+
+| Gate | Diagnostics and method | Acceptance |
+| --- | --- | --- |
+| Identity and topology | `orphan-entity`, `participant-only-entity`, `orphan-edge`, `missing-reference`, `near-duplicate`, `duplicate-action` | Zero dangling endpoints or fabricated actors. One durable entity per identity; reconcile duplicate facts with all independent sources. A strict relational case may require every graph node to have a valid edge. The generic model allows genuine unary occurrences when there is no supported second actor; contextual names alone must not become graph nodes. |
+| Action semantics and time | `name-action`, `name-ambiguous`, `predicate-form`, `research-action`, `edge-time-missing`, `edge-time-mismatch`, `edge-link-mismatch`, `date-order`, `weak-precision` | Each action has its own source-supported time and precision. No date inheritance from an incident merely because a later identification, report or investigation mentions it. A material but unknown time remains unknown; an untimed structural relationship is valid and must not be forced onto a timeline card. Reciprocal group references should agree. |
+| Composition | `same-day-cluster`, `nested-event`, `invalid-moment`, `invalid-structure`, `crowded-region` | Same time, place or participant makes a review candidate, not an automatic merge. Combine only the same source-supported episode. Preserve different action dates, source IDs, classifications and meaningful independent decisions. A moment has a distinct ID, meaningful name and supported time within its parent; do not make a moment from a later undated research step. |
+| Stories, guide and organizations | `invalid-story`, `story-graph-isolate`, `invalid-guide`, `guide-priority`, `significance-coverage` | Every reference resolves. Generation charts contain only actual in-scope relationships with explicitly declared descent, inverse or peer predicates; do not invent kinship or ownership to fill a chart. Chart stories are not chronology chapters. Guide leads are distinct dated members of their chapter; review omitted higher-rated events against the reading purpose rather than blindly replacing a curated lead. |
+| Evidence | `unsourced`, `source-incomplete`, `uncorroborated`, `invalid-assessment`, `unattributed-finding`, `unsupported-assessment` | Preserve source references, disagreements, unresolved identities and uncertainty. Distinguish event, report, investigation, decision and source publication dates. Never infer guilt or actor identity to remove an orphan. |
+
+**Source review remains mandatory.** Structural checks cannot determine whether a date is true, whether two similarly timed cards describe the same episode, whether a source actually supports an action, or whether the most significant narrative is correct. The research-action and relative guide-priority findings are advisory: a genuine documented material act of identification, or a justified lower-rated lead, may be retained with the review rationale. A chart's aggregate connectivity is not proof of connectivity during every temporal projection. Keep the original file and report changes and unresolved findings before replacement.
+
 ## 7. Names, predicates and icons
 
 ### Names (nodes)
@@ -147,4 +168,4 @@ Run on every change that adds or edits facts, and at each milestone.
 | `source-incomplete` | info | A source states no date or no origin. |
 | `place-spec` | warning | A place with coordinates states no coordinate reference system, or a point states no uncertainty. |
 
-Together with the rules in EVENT-COMPOSITION.md and AGENT-QUERY.md these make 21 kinds. Heuristics (verb detection, single-word names) are conservative and silenced by recording the reason, never by deleting the finding. Anything the audit cannot check, such as whether an inference is sound, stays with the reviewer in section 6.
+The shared audit also includes the authoring acceptance-gate diagnostics above. Heuristics (verb detection, single-word names) are conservative and silenced by recording the reason, never by deleting the finding. Anything the audit cannot check, such as whether an inference is sound, stays with the reviewer in section 6.
