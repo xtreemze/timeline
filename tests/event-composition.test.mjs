@@ -5,6 +5,8 @@ import {
   auditEventComposition,
   eventSignificance,
   planEventDisplay,
+  projectEventMoments,
+  groupMomentLabels,
 } from "../src/application/event-composition.ts";
 
 const at = (value, precision = "day") => ({ type: "instant", start: { value, precision }, end: null });
@@ -126,15 +128,10 @@ const events = (n) =>
     }),
   );
 
-test("zoomed out, only the most significant events that fit are shown", () => {
+test("zoomed out all rated events stay available to the cluster layout", () => {
   const plan = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100 });
-  // 400px / 100px = 4 card slots, each standing for 3 events once clusters absorb density.
-  assert.equal(plan.entries.length, 12);
-  assert.ok(plan.entries.every((entry) => entry.significance >= 4));
-  assert.equal(plan.hiddenCount, 88);
-  const strict = planEventDisplay(events(100), { start: t0, end: t0 + 100 * DAY, widthPx: 400, minCardPx: 100, clusterReach: 1 });
-  assert.equal(strict.entries.length, 4);
-  assert.ok(strict.entries.every((entry) => entry.significance === 5));
+  assert.equal(plan.entries.length, 100);
+  assert.equal(plan.hiddenCount, 0);
 });
 
 test("zoomed in, everything in the window shows and out-of-window events do not count", () => {
@@ -186,12 +183,13 @@ test("flat items without any rating are all kept: nothing says which matter", ()
   assert.equal(plan.visibleIds.size, 50);
 });
 
-test("flat items thin to the most significant once any item is rated", () => {
+test("flat items never disappear due to significance at either zoom level", () => {
   const items = Array.from({ length: 50 }, (_, i) => flat(`i${i}`, i, i % 10 === 0 ? { significance: 5 } : { significance: 1 }));
-  const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx: 400, minCardPx: 100 });
-  assert.equal(plan.visibleIds.size, 12);
-  for (let i = 0; i < 50; i += 10) assert.ok(plan.visibleIds.has(`i${i}`), "every defining event stays");
-  assert.equal(plan.hiddenCount, 38);
+  for (const widthPx of [400, 2000]) {
+    const plan = planItemDisplay(items, { start: t0, end: t0 + 50 * DAY, widthPx });
+    assert.equal(plan.visibleIds.size, 50);
+    assert.equal(plan.hiddenCount, 0);
+  }
 });
 
 test("flat plan expands a compound item that has room and lists its moment positions", () => {
@@ -378,4 +376,32 @@ test("duplicate review preserves distinct participation capacities and does not 
     ],
   });
   assert.deepEqual(result.filter(f => f.kind === "duplicate-action").map(f => f.id), ["copy"]);
+});
+
+test("dated linked actions retain their own identity, time and precision inside a compound event", () => {
+  const parent = span("2026-03-01", "2026-03-04");
+  const moments = projectEventMoments(parent, [
+    { id: "same", name: "Authored moment", time: at("2026-03-02") },
+  ], [
+    { id: "same", name: "Ana submitted report", time: at("2026-03-02T09:30", "minute") },
+    { id: "other", name: "Ben received report", time: at("2026-03-02T09:30", "minute") },
+    { id: "unknown", name: "Undated", time: null },
+    { id: "later", name: "Later review", time: at("2026-04-01") },
+  ]);
+  assert.deepEqual(moments.map(({ id, dateLabel }) => [id, dateLabel]), [
+    ["same", "2026-03-02"], ["relationship:other", "2026-03-02T09:30"], ["relationship:same", "2026-03-02T09:30"],
+  ]);
+  assert.equal(moments[1].start, moments[2].start);
+  assert.equal(moments[1].start, Date.UTC(2026, 2, 2, 9, 30));
+});
+
+test("tick label groups separate as zoom increases without moving actual tick coordinates", () => {
+  const moments = [
+    { id: "a", name: "A", start: 10 },
+    { id: "b", name: "B", start: 12 },
+    { id: "c", name: "C", start: 12 },
+    { id: "d", name: "D", start: 30 },
+  ];
+  assert.deepEqual(groupMomentLabels(moments, t => t, 10).map(g => g.map(m => m.id)), [["a", "b", "c"], ["d"]]);
+  assert.deepEqual(groupMomentLabels(moments, t => t * 10, 10).map(g => g.map(m => m.id)), [["a"], ["b", "c"], ["d"]]);
 });
