@@ -2,129 +2,6 @@ name: Timeline view
 
 on:
   pull_request:
-    paths:
-      - 'tests/project-transaction.test.mjs'
-      - '.mcp.json'
-      - 'mcp.json'
-      - 'plugin.json'
-      - 'tests/local-llm-agent.test.mjs'
-      - 'tests/mcp-relay.test.mjs'
-      - 'tests/mcp-plugin-config.test.mjs'
-      - 'mcp/**'
-      - 'mcp.public.template.json'
-      - 'skills/document-to-lum-story/**'
-      - 'tests/public-mcp.test.mjs'
-      - 'docs/PUBLIC-MCP-STORY-GENERATION.md'
-      - 'site/**/*.ts'
-      - 'site/**/*.css'
-      - 'src/**/*.ts'
-      - 'biome.json'
-      - 'biome.strict.json'
-      - 'jsconfig.json'
-      - 'config/architecture-lint-baseline.json'
-      - 'scripts/lint-architecture.mjs'
-      - 'scripts/check-quality-changed.mjs'
-      - 'scripts/check-test-accompaniment.mjs'
-      - 'tests/architecture-lint-policy.test.mjs'
-      - 'tests/quality-tooling-policy.test.mjs'
-      - 'tests/tdd-policy.test.mjs'
-      - 'site/index.html'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'tests/project-site-kit.test.mjs'
-      - 'tests/embed-release-contract.test.mjs'
-      - '.github/workflows/release-embed.yml'
-      - 'src/orb-graph-entry.js'
-      - 'src/leaflet-entry.js'
-      - 'src/domain/**'
-      - 'src/application/**'
-      - 'src/projection/**'
-      - 'src/layout/**'
-      - 'src/interaction/**'
-      - 'tsconfig.architecture.json'
-      - 'tsconfig.migrated.json'
-      - 'site/webmcp.js'
-      - 'site/memgraph-interchange.js'
-      - 'tests/webmcp.test.mjs'
-      - 'tests/webmcp-lifecycle-runtime.test.mjs'
-      - 'site/timeline-view.js'
-      - 'site/presentation-layout.js'
-      - 'site/timeline-clustering.js'
-      - 'site/timeline-motion.js'
-      - 'site/timeline-navigation.js'
-      - 'site/timeline-graph.js'
-      - 'site/temporal-graph-view.js'
-      - 'site/timeline-view.css'
-      - 'site/time-scale.js'
-      - 'site/interchange-adapter.js'
-      - 'site/date-range-picker.js'
-      - 'site/event-presentation.js'
-      - 'site/evidence-store.js'
-      - 'site/case-reasoning.js'
-      - 'site/sample-case.js'
-      - 'site/temporal-standards.js'
-      - 'site/timeline-migration.js'
-      - 'site/spatial.js'
-      - 'site/location-map.js'
-      - 'tests/temporal-spatial.test.mjs'
-      - 'tests/location-map-camera.test.mjs'
-      - 'tests/interchange-adapter.test.mjs'
-      - 'tests/event-focus-form.test.mjs'
-      - 'tests/evidence-store.test.mjs'
-      - 'tests/evidence-inference-runtime.test.mjs'
-      - 'tests/case-reasoning.test.mjs'
-      - 'tests/sample-case.test.mjs'
-      - 'schemas/interchange-v1.schema.json'
-      - 'tests/timeline-view-geometry.test.mjs'
-      - 'tests/timeline-interaction.test.mjs'
-      - 'tests/timeline-recovered-affordances-runtime.test.mjs'
-      - 'tests/retained-structural-composition-runtime.test.mjs'
-      - 'tests/browser/retained-structural-composition.spec.ts'
-      - 'tests/browser/semantic-chronology.spec.ts'
-      - 'tests/browser/focus-sidebar.spec.ts'
-      - 'tests/browser/investigation-workspace.spec.ts'
-      - 'tests/playwright/**'
-      - 'playwright.config.ts'
-      - 'tests/playwright-certification-config.test.mjs'
-      - 'playwright.pages.config.ts'
-      - 'vite.config.ts'
-      - 'tests/retained-timeline-metrics-runtime.test.mjs'
-      - 'tests/browser/retained-performance.spec.ts'
-      - 'tests/browser/timeline-geometric-continuity.spec.ts'
-      - 'tests/browser/world-interaction-coverage.spec.ts'
-      - 'tests/browser/contextual-authoring.spec.ts'
-      - 'tests/browser/project-import-review.spec.ts'
-      - 'tests/browser/world-app-visibility.spec.ts'
-      - 'tests/browser/world-webgpu.spec.ts'
-      - 'tests/browser/world-performance-certification.spec.ts'
-      - 'tests/browser/project-repository-indexeddb.spec.ts'
-      - 'tests/browser/fixtures/world-performance-baseline.json'
-      - 'site/world-perf-harness.html'
-      - 'site/world-fixture-generator.mjs'
-      - 'site/world-test-helpers.mjs'
-      - 'src/performance/retained-timeline-metrics.ts'
-      - 'benchmarks/retained-timeline.mjs'
-      - 'benchmarks/graph-data.mjs'
-      - 'benchmarks/world-force.mjs'
-      - 'AGENTS.md'
-      - 'docs/CONTRIBUTOR-ARCHITECTURE.md'
-      - 'docs/RETAINED-TIMELINE-PERFORMANCE.md'
-      - 'tests/temporal-layout-runtime.test.mjs'
-      - 'tests/timeline-touch-runtime-contracts.test.mjs'
-      - 'tests/timeline-temporal-context-runtime.test.mjs'
-      - 'tests/semantic-hierarchy-runtime.test.mjs'
-      - 'tests/retained-temporal-context-runtime.test.mjs'
-      - 'tests/timeline-runtime-contracts.test.mjs'
-      - 'tests/timeline-motion-popover-regression.test.mjs'
-      - 'tests/timeline-navigation.test.mjs'
-      - 'tests/temporal-graph-view.test.mjs'
-      - 'tests/temporal-graph-runtime-contracts.test.mjs'
-      - 'tests/timeline-projection-runtime.test.mjs'
-      - 'tests/graph-editor.test.mjs'
-      - 'tests/graph-surface-contracts.test.mjs'
-      - 'tests/graph-simulation-coordinator.test.mjs'
-      - '.github/workflows/timeline-view.yml'
-      - '.github/workflows/pages.yml'
   push:
     branches: [main]
     paths:
@@ -250,7 +127,6 @@ permissions:
 
 jobs:
   syntax:
-    continue-on-error: true
     runs-on: ubuntu-latest
     env:
       QUALITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -262,83 +138,25 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm check:quality
-      - name: Enforce test accompaniment
-        run: pnpm check:tdd
-      - continue-on-error: true
-        run: pnpm types:migrated
-      - continue-on-error: true
-        run: pnpm types:architecture
-      - continue-on-error: true
-        run: pnpm build
-      - continue-on-error: true
-        run: test -s dist/index.html && test -d dist/assets
-      - continue-on-error: true
-        run: test "$(find dist/assets -type f -name '*.js' | wc -l)" -gt 0
-      - continue-on-error: true
-        run: "! grep -Eq '(orb-graph|leaflet|evidence-extraction)\\.bundle\\.js' dist/index.html"
-      - continue-on-error: true
-        run: node --check src/orb-graph-entry.js
-      - continue-on-error: true
-        run: node --check src/evidence-extraction-entry.js
-      - continue-on-error: true
-        run: pnpm test:architecture
-      - continue-on-error: true
-        run: pnpm test:browser-certification-config
-      - continue-on-error: true
-        run: pnpm test:runtime-contracts
-      - continue-on-error: true
-        run: pnpm test:recovered-affordances-runtime
-      - continue-on-error: true
-        run: pnpm test:evidence-inference-runtime
-      - continue-on-error: true
-        run: pnpm test:temporal-layout-runtime
-      - continue-on-error: true
-        run: pnpm test:structural-composition-runtime
-      - continue-on-error: true
-        run: pnpm test:retained-timeline-metrics
-      - continue-on-error: true
-        run: pnpm benchmark:retained-timeline
-      - continue-on-error: true
-        run: pnpm benchmark:graph-data
-      - name: Benchmark world-force scaling
-        continue-on-error: true
-        run: pnpm benchmark:world-force
-        timeout-minutes: 5
-      - name: Certify world DAG layout quality
-        continue-on-error: true
-        run: pnpm benchmark:world-dag -- --check
-        timeout-minutes: 2
-      - name: Certify dense world-force scaling
-        continue-on-error: true
-        run: pnpm benchmark:world-force:dense
-        timeout-minutes: 2
-      - continue-on-error: true
-        run: pnpm test:touch-runtime-contracts
-      - continue-on-error: true
-        run: pnpm test:temporal-context-runtime
-      - continue-on-error: true
-        run: pnpm test:semantic-hierarchy-runtime
-      - continue-on-error: true
-        run: pnpm test:retained-context-runtime
-      - continue-on-error: true
-        run: pnpm test:graph-runtime-contracts
-      - continue-on-error: true
-        run: pnpm test:graph-surface-contracts
-      - continue-on-error: true
-        run: pnpm test:graph-simulation-coordinator
-      - continue-on-error: true
-        run: pnpm test
-      - continue-on-error: true
-        run: pnpm test:webmcp-lifecycle-runtime
-      - continue-on-error: true
-        run: pnpm test:timeline-projection-runtime
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:quality
 
-  structural-composition-browser:
-    continue-on-error: true
+  test-accompaniment:
+    runs-on: ubuntu-latest
+    env:
+      QUALITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check:tdd
+
+  types:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -346,15 +164,208 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm types:migrated
+
+  architecture-types:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm types:architecture
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  architecture-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:architecture
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: test -s dist/index.html && test -d dist/assets
+      - run: test "$(find dist/assets -type f -name '*.js' | wc -l)" -gt 0
+      - run: "! grep -Eq '(orb-graph|leaflet|evidence-extraction)\\.bundle\\.js' dist/index.html"
+
+  reference-world-force:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:reference-world-force-simulation
+
+  runtime-contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: node --check src/orb-graph-entry.js
+      - run: node --check src/evidence-extraction-entry.js
+      - run: pnpm test:browser-certification-config
+      - run: pnpm test:runtime-contracts
+      - run: pnpm test:recovered-affordances-runtime
+      - run: pnpm test:evidence-inference-runtime
+      - run: pnpm test:temporal-layout-runtime
+      - run: pnpm test:structural-composition-runtime
+      - run: pnpm test:retained-timeline-metrics
+      - run: pnpm benchmark:retained-timeline
+      - run: pnpm benchmark:graph-data
+      - run: pnpm test:touch-runtime-contracts
+      - run: pnpm test:temporal-context-runtime
+      - run: pnpm test:semantic-hierarchy-runtime
+      - run: pnpm test:retained-context-runtime
+      - run: pnpm test:graph-runtime-contracts
+      - run: pnpm test:graph-surface-contracts
+      - run: pnpm test:graph-simulation-coordinator
+      - run: pnpm test:webmcp-lifecycle-runtime
+      - run: pnpm test:timeline-projection-runtime
+
+  world-force-performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Run world-force-performance benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm benchmark:world-force | tee /tmp/world-force-performance.log
+        timeout-minutes: 5
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-force-performance
+          path: /tmp/world-force-performance.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  world-dag-performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Run world-dag-performance benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm benchmark:world-dag -- --check | tee /tmp/world-dag-performance.log
+        timeout-minutes: 2
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-dag-performance
+          path: /tmp/world-dag-performance.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  dense-world-force-performance:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Run dense-world-force-performance benchmark
+        shell: bash
+        run: |
+          set -o pipefail
+          pnpm benchmark:world-force:dense | tee /tmp/dense-world-force-performance.log
+        timeout-minutes: 2
+      - name: Upload benchmark evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dense-world-force-performance
+          path: /tmp/dense-world-force-performance.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  production-d3-performance:
+    name: Production D3 force performance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Benchmark production D3 world-force backend
+        run: |
+          set -o pipefail
+          pnpm benchmark:world-force:d3 -- --check | tee /tmp/production-d3-world-force.json
+        timeout-minutes: 5
+      - name: Upload production D3 performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-d3-world-force
+          path: /tmp/production-d3-world-force.json
+          if-no-files-found: error
+          retention-days: 14
+
+  structural-composition-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Verify browser discovery and project matrix
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts --list | tee /tmp/playwright-list.txt
           grep -F 'retained-structural-composition.spec.ts' /tmp/playwright-list.txt
+          grep -F 'structure-chart-lifecycle.spec.ts' /tmp/playwright-list.txt
           grep -F 'semantic-chronology.spec.ts' /tmp/playwright-list.txt
           grep -F 'focus-sidebar.spec.ts' /tmp/playwright-list.txt
           grep -F 'playwright/layout.spec.ts' /tmp/playwright-list.txt
@@ -366,12 +377,11 @@ jobs:
           grep -F '[Mobile Chrome Landscape]' /tmp/playwright-list.txt
           grep -F '[Tablet Touch]' /tmp/playwright-list.txt
           grep -F '[Reduced Motion]' /tmp/playwright-list.txt
-      - continue-on-error: true
-        run: pnpm test:structural-composition-browser
-      - continue-on-error: true
-        run: pnpm test:semantic-chronology-browser
+      - run: pnpm test:structural-composition-browser
+      - name: Certify structural chart switching, picking and touch ownership
+        run: pnpm exec playwright test --config=playwright.config.ts tests/browser/structure-chart-lifecycle.spec.ts --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape"
+      - run: pnpm test:semantic-chronology-browser
       - name: Verify focused sidebar geometry
-        continue-on-error: true
         run: pnpm exec playwright test --config=playwright.config.ts tests/browser/focus-sidebar.spec.ts --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape"
 
   pages-runtime-browser:
@@ -394,7 +404,6 @@ jobs:
         run: pnpm exec playwright test --config=playwright.pages.config.ts
 
   application-shell-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -402,10 +411,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Certify bundled sample renders on narrow mobile
         run: >-
           pnpm exec playwright test --config=playwright.config.ts
@@ -413,20 +420,16 @@ jobs:
           --project="Mobile Chrome"
           --grep="fresh bundled sample initializes the timeline controller"
       - name: Verify application shell browser test discovery
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts tests/playwright/layout.spec.ts tests/playwright/mobile-screen.spec.ts tests/browser/investigation-workspace.spec.ts --list | tee /tmp/application-shell-playwright-list.txt
           grep -F 'layout.spec.ts' /tmp/application-shell-playwright-list.txt
           grep -F 'mobile-screen.spec.ts' /tmp/application-shell-playwright-list.txt
           grep -F 'investigation-workspace.spec.ts' /tmp/application-shell-playwright-list.txt
       - name: Certify investigation methodology workspace on narrow mobile
-        continue-on-error: true
         run: pnpm exec playwright test --config=playwright.config.ts tests/browser/investigation-workspace.spec.ts --project="Mobile Chrome"
       - name: Run application shell browser tests
-        continue-on-error: true
         run: pnpm exec playwright test --config=playwright.config.ts tests/playwright/layout.spec.ts --project="Mobile Chrome" --project="Mobile Chrome Landscape" --project="Tablet Touch"
       - name: Run narrow mobile screen contracts
-        continue-on-error: true
         run: pnpm exec playwright test --config=playwright.config.ts tests/playwright/mobile-screen.spec.ts --project="Mobile Chrome"
 
 
@@ -444,7 +447,6 @@ jobs:
         run: pnpm test:reusable-components-browser
 
   interaction-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -452,12 +454,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Run interaction browser tests
-        continue-on-error: true
         run: pnpm exec playwright test --config=playwright.config.ts tests/playwright/interaction.spec.ts
 
   contextual-authoring-browser:
@@ -507,7 +506,6 @@ jobs:
         run: pnpm test:project-import-review-browser
 
   retained-performance-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -515,20 +513,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Verify retained performance browser discovery
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts tests/browser/retained-performance.spec.ts --list | tee /tmp/retained-performance-list.txt
           grep -F 'retained-performance.spec.ts' /tmp/retained-performance-list.txt
-      - continue-on-error: true
-        run: pnpm test:retained-performance-browser
+      - run: pnpm test:retained-performance-browser
 
   project-persistence-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -542,7 +535,6 @@ jobs:
         run: pnpm test:project-persistence-browser
 
   timeline-continuity-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -550,12 +542,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Verify timeline continuity browser discovery
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts tests/browser/timeline-geometric-continuity.spec.ts --list | tee /tmp/timeline-continuity-list.txt
           grep -F 'timeline-geometric-continuity.spec.ts' /tmp/timeline-continuity-list.txt
@@ -564,11 +553,9 @@ jobs:
           grep -F '[Mobile Chrome Landscape]' /tmp/timeline-continuity-list.txt
           grep -F '[Tablet Touch]' /tmp/timeline-continuity-list.txt
           grep -F '[Reduced Motion]' /tmp/timeline-continuity-list.txt
-      - continue-on-error: true
-        run: pnpm test:timeline-continuity-browser
+      - run: pnpm test:timeline-continuity-browser
 
   world-surface-certification-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -576,12 +563,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
       - name: Verify the production app shows and drives the WorldSurface
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-app-visibility.spec.ts \
@@ -589,13 +573,11 @@ jobs:
             --project="Mobile Chrome" \
             --project="Tablet Touch"
       - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-webgpu.spec.ts \
             --project="Desktop Chrome"
       - name: Run WorldSurface interaction certification
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-interaction-coverage.spec.ts \
@@ -606,7 +588,6 @@ jobs:
             --project="Reduced Motion" \
             --reporter=json > /tmp/world-interaction-report.json
       - name: Verify WorldSurface interaction certification executed
-        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
@@ -686,7 +667,6 @@ jobs:
           NODE
       - name: Upload WorldSurface interaction evidence
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: world-surface-interaction-report
@@ -694,13 +674,11 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Run WorldSurface scale certification
-        continue-on-error: true
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-performance-certification.spec.ts \
             --project="Desktop Chrome"
       - name: Verify WorldSurface scale certification executed
-        continue-on-error: true
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
@@ -715,7 +693,6 @@ jobs:
           NODE
       - name: Upload WorldSurface performance evidence
         if: always()
-        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: world-surface-performance-report
@@ -724,7 +701,6 @@ jobs:
           retention-days: 14
 
   graph-touch-browser:
-    continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -732,9 +708,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - continue-on-error: true
-        run: pnpm install --frozen-lockfile
-      - continue-on-error: true
-        run: pnpm exec playwright install --with-deps chromium
-      - continue-on-error: true
-        run: pnpm test:graph-touch-browser
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:graph-touch-browser

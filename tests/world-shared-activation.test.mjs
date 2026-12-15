@@ -260,9 +260,13 @@ test("TimelineSurface publishes activation from the logical viewport, never from
   assert.match(emit, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
   assert.doesNotMatch(emit, /OccurrenceIds\([^)]*(renderWindow|retention)/);
   assert.match(app, /createSettledTemporalWindowSink/);
+  const listener =
+    /addEventListener\("timelineviewportchange", \(event\) => \{([\s\S]*?)\n\}\);/.exec(app)?.[1] ??
+    "";
+  assert.match(listener, /const viewport = event\.detail\?\.viewport \|\| null;/);
   assert.match(
-    app,
-    /timelineviewportchange[\s\S]{0,260}settledSpatialWindow\.push\([\s\S]*event\.detail\?\.viewport \|\| null[\s\S]*Boolean\(event\.detail\?\.committed\)/,
+    listener,
+    /settledSpatialWindow\.push\(viewport, Boolean\(event\.detail\?\.committed\)\);/,
   );
 });
 
@@ -279,10 +283,18 @@ test("application composition supplies the same canonical occurrence model to Ti
   );
   assert.ok(renderGraphEditorStart >= 0 && renderGraphEditorEnd > renderGraphEditorStart);
   const renderGraphEditor = app.slice(renderGraphEditorStart, renderGraphEditorEnd);
+  const spatialModel =
+    /const spatialModel = \{([\s\S]*?)\n  \};/.exec(renderGraphEditor)?.[1] ?? "";
+  assert.match(
+    spatialModel,
+    /occurrences:\s*canonicalProjectionOccurrences\(\)/,
+    "every spatial model refresh must include standalone canonical occurrences used by Timeline activation",
+  );
+  assert.match(renderGraphEditor, /temporalGraphView\?\.setModel\(spatialModel\);/);
   assert.match(
     renderGraphEditor,
-    /temporalGraphView\?\.setModel\(\{[\s\S]*occurrences:\s*canonicalProjectionOccurrences\(\)/,
-    "every World model refresh must include standalone canonical occurrences used by Timeline activation",
+    /storyChartModel = spatialModel;\s*syncStoryChart\(\);/,
+    "structure and geographic views consume the same canonical model",
   );
 });
 
@@ -349,5 +361,25 @@ test("picking something the model does not know leaves the window's activation a
   view.setModel(model);
   view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
   view.setPicked(["not-in-the-model"]);
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+});
+
+test("refreshing the model removes deleted picked events and resumes window activation", () => {
+  const { view, getProjection } = harness();
+  view.setModel(model);
+  view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
+  view.setPicked(["later"]);
+  assert.deepEqual(edgeIds(getProjection()), ["later"]);
+  view.setModel({ ...model, relationships: model.relationships.filter((r) => r.id !== "later") });
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+});
+
+test("focusing a standalone occurrence without relationships replaces the active window", () => {
+  const { view, getProjection } = harness();
+  view.setModel({ ...model, occurrences: [{ id: "solo", title: "Solo", time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } }, participantContexts: [{ entityId: "alice" }], relationshipIds: [], confidence: 1, attributes: {} }] });
+  view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
+  view.setFocus("solo");
+  assert.deepEqual(edgeIds(getProjection()), []);
+  view.setFocus(null);
   assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
 });

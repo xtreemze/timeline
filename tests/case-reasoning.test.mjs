@@ -166,12 +166,12 @@ test("exposes the September 2026 standards baseline with explicit editions", () 
 
 test("browser runtime loads and persists canonical case reasoning", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
-  const interchangeIndex = html.indexOf("./interchange-adapter-shim.ts");
-  const reasoningIndex = html.indexOf("./case-reasoning-shim.ts");
-  const appIndex = html.indexOf("./app.ts");
+  const interchangeIndex = html.indexOf('src="/interchange-adapter-shim.ts"');
+  const reasoningIndex = html.indexOf('src="/case-reasoning-shim.ts"');
+  const appIndex = html.indexOf('src="/app.ts"');
   assert.ok(interchangeIndex >= 0, "interchange adapter shim must be loaded");
   assert.ok(reasoningIndex > interchangeIndex, "case reasoning must load after interchange");
   assert.ok(appIndex > reasoningIndex, "app must load after case reasoning");
@@ -758,6 +758,7 @@ test("deferred and abandoned enquiries do not satisfy disconfirmation coverage",
   });
   assert.deepEqual(review.deferredEnquiryIds, ["abandoned", "deferred"]);
   assert.deepEqual(review.alternativeGroupsWithoutDisconfirmingTest, ["group"]);
+  assert.deepEqual(review.disconfirmingCoverage[0].enquiryIds, ["active"]);
   assert.deepEqual(review.disconfirmingCoverage[0].coveredHypothesisIds, ["h1"]);
   assert.deepEqual(review.disconfirmingCoverage[0].missingHypothesisIds, ["h2", "h3"]);
 });

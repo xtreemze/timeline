@@ -1,3 +1,4 @@
+import { applyReviewedEdit } from "./edit-invalidation.ts";
 import { suggestSemanticIcon } from "../presentation/semantic-icon-inference.ts";
 import {
   defaultSemanticIconForEntityType,
@@ -134,6 +135,9 @@ export interface OccurrenceUpdateRequest<TExtent = unknown> {
   readonly sourceIds?: readonly string[];
   readonly confidence?: number | null;
   readonly attributes?: Readonly<Record<string, unknown>>;
+  /** Edit time and project revision, recorded on the edit history entry when support is isolated. */
+  readonly editedAt?: string;
+  readonly revision?: number;
 }
 
 export interface OccurrenceAuthoringDependencies<
@@ -685,18 +689,47 @@ export function updateOccurrence<TExtent, TState extends OccurrenceAuthoringStat
     );
   }
 
+  let committed: AuthoringRelationship<TExtent> = next;
   if (semanticReviewReasons.length > 0) {
-    next.confidence = null;
-    next.attributes = {
-      ...(next.attributes ?? {}),
-      semanticReview: {
-        required: true,
-        reasons: [...semanticReviewReasons],
+    // Support written for the old assertion leaves the current one unless the edit itself
+    // supplies it; the previous assertion and its support stay in attributes.editHistory.
+    const confirm: string[] = [];
+    // Only a value that differs from the old support counts as a deliberate re-verification;
+    // a form that resubmits the unchanged old values does not.
+    const sameIds = (left: readonly string[] | undefined, right: readonly string[] | undefined) =>
+      [...new Set(left ?? [])].sort().join("\u0000") === [...new Set(right ?? [])].sort().join("\u0000");
+    if (request.sourceIds !== undefined && !sameIds(request.sourceIds, existing.sourceIds)) {
+      confirm.push("sourceIds");
+    }
+    if (
+      request.confidence !== undefined &&
+      normalizeConfidence(request.confidence) !== (existing.confidence ?? null)
+    ) {
+      confirm.push("confidence");
+    }
+    const edit = applyReviewedEdit(
+      existing,
+      next,
+      {
+        ...(request.editedAt === undefined ? {} : { at: request.editedAt }),
+        ...(request.revision === undefined ? {} : { revision: request.revision }),
+        confirm,
+      },
+    );
+    const priorHistory = Array.isArray(existing.attributes?.["editHistory"])
+      ? (existing.attributes?.["editHistory"] as unknown[])
+      : [];
+    committed = {
+      ...edit.relationship,
+      attributes: {
+        ...edit.relationship.attributes,
+        semanticReview: { required: true, reasons: [...semanticReviewReasons] },
+        editHistory: [...priorHistory, ...edit.history],
       },
     };
   }
 
-  draft.relationships[existingIndex] = next;
+  draft.relationships[existingIndex] = committed;
   const requestedItemId = request.itemId?.trim() || "";
   if (requestedItemId && !linkedItemIds.includes(requestedItemId)) {
     throw new Error(

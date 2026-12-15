@@ -341,21 +341,22 @@ test("updateOccurrence flags material predicate edits for semantic-support revie
   const relationship = result.state.relationships[0];
   assert.equal(relationship.id, "rel-1");
   assert.equal(relationship.predicate, "warns");
-  assert.equal(relationship.role, originalRelationship.role);
-  assert.equal(relationship.occurrenceType, originalRelationship.occurrenceType);
+  assert.equal(relationship.role, undefined, "predicate-bound role leaves with the old predicate");
+  assert.equal(relationship.occurrenceType, undefined);
   assert.deepEqual(relationship.subjectContext, originalRelationship.subjectContext);
   assert.deepEqual(relationship.objectContext, originalRelationship.objectContext);
-  assert.deepEqual(relationship.semanticMappings, originalRelationship.semanticMappings);
+  assert.equal(relationship.semanticMappings, undefined);
   assert.equal(relationship.initialState, originalRelationship.initialState);
-  assert.deepEqual(relationship.sourceIds, originalRelationship.sourceIds);
+  assert.deepEqual(relationship.sourceIds, [], "old support is not carried as current support");
   assert.equal(relationship.confidence, null, "material fact edits invalidate prior confidence");
-  assert.deepEqual(relationship.attributes, {
-    ...originalRelationship.attributes,
-    semanticReview: {
-      required: true,
-      reasons: ["predicate-changed"],
-    },
-  });
+  const { semanticReview, editHistory, ...otherAttributes } = relationship.attributes;
+  assert.deepEqual(otherAttributes, originalRelationship.attributes);
+  assert.deepEqual(semanticReview, { required: true, reasons: ["predicate-changed"] });
+  assert.equal(editHistory.length, 1);
+  assert.equal(editHistory[0].previous.predicate, "meets");
+  assert.deepEqual(editHistory[0].previous.sourceIds, originalRelationship.sourceIds);
+  assert.equal(editHistory[0].previous.confidence, originalRelationship.confidence);
+  assert.deepEqual(editHistory[0].dimensions, ["predicate"]);
   assert.equal(result.semanticReviewRequired, true);
   assert.deepEqual(result.semanticReviewReasons, ["predicate-changed"]);
   assert.deepEqual(
@@ -561,4 +562,32 @@ test("updateOccurrence refuses to make a linked chronology occurrence timeless i
     () => updateOccurrence(editableState(), editRequest({ time: null }), dependencies()),
     /linked chronology item requires time/i,
   );
+});
+
+test("updateOccurrence keeps support only when the edit supplies different support", () => {
+  const same = updateOccurrence(
+    editableState(),
+    editRequest({ sourceIds: ["source-a"], confidence: 0.72, editedAt: "2026-12-14T21:00:00Z" }),
+    dependencies(),
+  );
+  assert.deepEqual(same.state.relationships[0].sourceIds, [], "resubmitting old values is not re-verification");
+  assert.equal(same.state.relationships[0].attributes.editHistory[0].at, "2026-12-14T21:00:00Z");
+  const verified = updateOccurrence(
+    editableState(),
+    editRequest({ sourceIds: ["source-new"] }),
+    dependencies(),
+  );
+  assert.deepEqual(verified.state.relationships[0].sourceIds, ["source-new"]);
+  assert.equal(verified.state.relationships[0].confidence, null);
+  assert.equal(verified.state.relationships[0].attributes.editHistory[0].previous.sourceIds[0], "source-a");
+});
+
+test("a second material edit appends to the edit history instead of replacing it", () => {
+  const first = updateOccurrence(editableState(), editRequest(), dependencies());
+  const second = updateOccurrence(
+    first.state,
+    editRequest({ predicate: "meets" }),
+    dependencies(),
+  );
+  assert.equal(second.state.relationships[0].attributes.editHistory.length, 2);
 });

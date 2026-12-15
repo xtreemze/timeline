@@ -41,10 +41,12 @@ const DOUBLE_TAP_MAX_DELAY_MS = 320;
 const DOUBLE_TAP_MAX_DISTANCE_PX = 28;
 const KEYBOARD_PAN_PX = 36;
 
-const POINTER_CANCEL_EVENT = "pointercancel";
-const LOST_POINTER_CAPTURE_EVENT = "lostpointercapture";
 
-type PointerPoint = Readonly<{ x: number; y: number }>;
+interface MutablePointerPoint {
+  x: number;
+  y: number;
+}
+type PointerPoint = Readonly<MutablePointerPoint>;
 
 function occurrenceDeckFramesEqual(
   previous: readonly OccurrenceDeckFrame[],
@@ -84,7 +86,7 @@ export class LuumOccurrenceDeckElement extends LitElement {
   private imageZoomValue = IMAGE_RESET_ZOOM;
   private imagePanX = 0;
   private imagePanY = 0;
-  private readonly activePointers = new Map<number, PointerPoint>();
+  private readonly activePointers = new Map<number, MutablePointerPoint>();
   private gestureOrigin: Readonly<{
     x: number;
     y: number;
@@ -93,7 +95,7 @@ export class LuumOccurrenceDeckElement extends LitElement {
   }> | null = null;
   private gestureWasPinch = false;
   private pinchDistance = 0;
-  private pinchCenter: PointerPoint | null = null;
+  private pinchCenter: MutablePointerPoint | null = null;
   private lastTouchTap: Readonly<{ x: number; y: number; at: number }> | null = null;
   private readonly imageViewportRef = createRef<HTMLElement>();
   private readonly imageRef = createRef<HTMLImageElement>();

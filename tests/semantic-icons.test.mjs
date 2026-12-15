@@ -74,13 +74,13 @@ test("place icon inference is deterministic and conservative", () => {
 
 test("legacy and type aliases resolve to canonical semantic icons", () => {
   assert.equal(normalizeSemanticIconName("user"), "person");
-  assert.equal(normalizeSemanticIconName("building"), "group");
+  assert.equal(normalizeSemanticIconName("building"), "organization");
   assert.equal(normalizeSemanticIconName("document"), "evidence");
   assert.equal(normalizeSemanticIconName("Wolf"), "wolf");
   assert.equal(normalizeSemanticIconName("not-a-real-icon"), null);
 
   assert.equal(defaultSemanticIconForEntityType("human"), "person");
-  assert.equal(defaultSemanticIconForEntityType("organization"), "group");
+  assert.equal(defaultSemanticIconForEntityType("organization"), "organization");
   assert.equal(defaultSemanticIconForEntityType("pdf"), "evidence");
   assert.equal(defaultSemanticIconForEntityType("object"), "object");
   assert.equal(defaultSemanticIconForEntityType("spaceship"), null);

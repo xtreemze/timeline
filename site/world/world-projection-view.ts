@@ -16,14 +16,11 @@ import type {
   CanonicalTemporalExtent,
 } from "../../src/domain/relationship.ts";
 import {
+  addSemanticStyleConsensus,
   mergeOccurrenceNodeSemanticStyle,
   type OccurrenceNodeSemanticStyle,
-  occurrenceNodeSemanticStyle,
+  relationshipOccurrenceSemanticStyles,
 } from "../../src/presentation/occurrence-semantic-color.ts";
-import {
-  canonicalSemanticHueColor,
-  normalizeSemanticColorSource,
-} from "../../src/presentation/semantic-color.ts";
 import {
   type CanonicalProjectedOccurrence,
   projectCanonicalOccurrences,
@@ -41,6 +38,7 @@ import {
   projectCanonicalWorldOccurrences,
   type WorldEntityPresentation,
 } from "../../src/projection/world-occurrence-projection.ts";
+import type { WorldFocusFraming } from "../../src/layout/world-surface.ts";
 import type { WorldProjection } from "../../src/projection/world-projection.ts";
 import { TimelineTemporal } from "../temporal-standards.ts";
 
@@ -49,9 +47,9 @@ export interface WorldProjectionRuntime {
   previewProjection?(projection: WorldProjection): void;
   setTemporalWindow(window: WorldViewViewport): void;
   setContextRelationships?(ids: readonly RelationshipId[]): void;
-  focusEntity(id: EntityId): void;
-  focusOccurrence(id: CanonicalOccurrenceId): void;
-  focusPlace(id: PlaceId): void;
+  focusEntity(id: EntityId, framing?: WorldFocusFraming): void;
+  focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void;
+  focusPlace(id: PlaceId, framing?: WorldFocusFraming): void;
   fitToContent(): boolean;
   zoomToContent(): boolean;
   refresh(): void;
@@ -155,48 +153,6 @@ function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
 function stringList(value: unknown): readonly string[] {
   if (!Array.isArray(value)) return Object.freeze([]);
   return Object.freeze(value.map(text).filter(Boolean));
-}
-
-function itemNodeSemanticStyle(
-  item: InputItem,
-  categoryColors: ReadonlyMap<string, string>,
-): OccurrenceNodeSemanticStyle | null {
-  const categoryIds = [text(item.categoryId), ...stringList(item.categoryIds)].filter(
-    (id, index, values) => Boolean(id) && values.indexOf(id) === index,
-  );
-  const categorySemanticColors = categoryIds
-    .map((id) => categoryColors.get(id) ?? "")
-    .filter(Boolean);
-  const tagSemanticColors = (Array.isArray(item.tags) ? item.tags : [])
-    .map((tag) => {
-      if (!isRecord(tag)) return null;
-      const color = normalizeSemanticColorSource(tag["color"]);
-      if (color !== null) return color;
-      const hue = Number(tag["hue"]);
-      return Number.isFinite(hue) ? hue : null;
-    })
-    .filter((value) => value !== null);
-  return occurrenceNodeSemanticStyle(categorySemanticColors, tagSemanticColors);
-}
-
-function addSemanticStyleConsensus(
-  target: Map<EntityId, OccurrenceNodeSemanticStyle | null>,
-  entity: EntityId,
-  incoming: OccurrenceNodeSemanticStyle,
-): void {
-  if (!target.has(entity)) {
-    target.set(entity, incoming);
-    return;
-  }
-  const current = target.get(entity);
-  if (
-    current &&
-    current.fillColor === incoming.fillColor &&
-    current.borderColor === incoming.borderColor
-  ) {
-    return;
-  }
-  target.set(entity, null);
 }
 
 function canonicalGeometry(value: unknown): CanonicalSpatialGeometry | null {
@@ -447,6 +403,7 @@ export class WorldProjectionView {
   #sharedActiveIds: readonly string[] | null = null;
   #previewActiveIds: readonly string[] | null = null;
   #focusId: string | null = null;
+  #focusFraming: WorldFocusFraming | undefined;
   #pickedIds: readonly CanonicalOccurrenceId[] = Object.freeze([]);
   #presentationMode = false;
   #entityIds = new Set<string>();
@@ -485,71 +442,12 @@ export class WorldProjectionView {
     );
     this.#placeIds = new Set(places.map((place) => String(place.id)));
 
-    const categories = Array.isArray(model.categories) ? model.categories : [];
-    const items = Array.isArray(model.items) ? model.items : [];
-    const categoryColors = new Map(
-      categories
-        .map((category) => {
-          const id = text(category.id);
-          const source = normalizeSemanticColorSource(category.color);
-          const hue = Number(category.hue);
-          const color =
-            source !== null
-              ? typeof source === "number"
-                ? canonicalSemanticHueColor(source)
-                : source
-              : Number.isFinite(hue)
-                ? canonicalSemanticHueColor(hue)
-                : "";
-          return [id, color] as const;
-        })
-        .filter(([id, color]) => Boolean(id && color)),
-    );
-    const itemCategoryColors = new Map(
-      items
-        .map((item) => {
-          const id = text(item.id);
-          const categoryId = text(item.categoryId) || stringList(item.categoryIds)[0] || "";
-          const categoryColor = categoryColors.get(categoryId) ?? "";
-          return [id, categoryColor] as const;
-        })
-        .filter(([id, color]) => Boolean(id && color)),
-    );
-    const itemNodeSemanticStyles = new Map(
-      items
-        .map((item) => {
-          const id = text(item.id);
-          const style = itemNodeSemanticStyle(item, categoryColors);
-          return style && id ? ([id, style] as const) : null;
-        })
-        .filter((entry): entry is readonly [string, OccurrenceNodeSemanticStyle] => entry !== null),
-    );
-    const categoryColorByRelationshipId = new Map<string, string>();
-    const nodeSemanticStyleByRelationshipId = new Map<
-      RelationshipId,
-      OccurrenceNodeSemanticStyle
-    >();
-    for (const relationship of Array.isArray(model.relationships) ? model.relationships : []) {
-      const id = text(relationship.id);
-      if (!id || !Array.isArray(relationship.itemIds)) continue;
-      for (const itemIdValue of relationship.itemIds) {
-        const itemId = text(itemIdValue);
-        const categoryColor = itemCategoryColors.get(itemId);
-        if (categoryColor && !categoryColorByRelationshipId.has(id)) {
-          categoryColorByRelationshipId.set(id, categoryColor);
-        }
-        const semanticStyle = itemNodeSemanticStyles.get(itemId);
-        if (semanticStyle && !nodeSemanticStyleByRelationshipId.has(relationshipId(id))) {
-          nodeSemanticStyleByRelationshipId.set(relationshipId(id), semanticStyle);
-        }
-        if (
-          categoryColorByRelationshipId.has(id) &&
-          nodeSemanticStyleByRelationshipId.has(relationshipId(id))
-        ) {
-          break;
-        }
-      }
-    }
+    const { categoryColorByRelationshipId, nodeSemanticStyleByRelationshipId } =
+      relationshipOccurrenceSemanticStyles(
+        Array.isArray(model.categories) ? model.categories : [],
+        Array.isArray(model.items) ? model.items : [],
+        Array.isArray(model.relationships) ? model.relationships : [],
+      );
     this.#nodeSemanticStyleByRelationshipId = nodeSemanticStyleByRelationshipId;
 
     const relationshipIdsByItem = new Map<string, RelationshipId[]>();
@@ -595,6 +493,9 @@ export class WorldProjectionView {
     this.#occurrenceByStringId = new Map(
       this.#occurrences.map((occurrence) => [String(occurrence.id), occurrence] as const),
     );
+    this.#pickedIds = Object.freeze(this.#pickedIds.filter((id) =>
+      this.#occurrenceByStringId.has(String(id)) || this.#relationshipById.has(relationshipId(String(id))),
+    ));
     this.#spatialAnchors = new SpatialAnchorIndex(places, this.#relationships, this.#occurrences);
 
     const projected = projectCanonicalOccurrences(
@@ -692,13 +593,14 @@ export class WorldProjectionView {
     return true;
   }
 
-  setFocus(id: string | number | null): void {
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     const next = id === null || id === undefined ? null : String(id);
-    if (next === this.#focusId) return;
+    if (next === this.#focusId && framing === this.#focusFraming) return;
+    this.#focusFraming = framing;
     const previousContextual = Boolean(
-      this.#focusId && this.#relationshipIdsByItem.has(this.#focusId),
+      this.#focusId && (this.#relationshipIdsByItem.has(this.#focusId) || this.#occurrenceByStringId.has(this.#focusId)),
     );
-    const nextContextual = Boolean(next && this.#relationshipIdsByItem.has(next));
+    const nextContextual = Boolean(next && (this.#relationshipIdsByItem.has(next) || this.#occurrenceByStringId.has(next)));
     this.#focusId = next;
     if (previousContextual || nextContextual) this.#render();
     else this.#focusCurrent();
@@ -947,22 +849,22 @@ export class WorldProjectionView {
     if (!this.#focusId) return;
 
     if (this.#entityIds.has(this.#focusId)) {
-      this.#runtime.focusEntity(entityId(this.#focusId));
+      this.#runtime.focusEntity(entityId(this.#focusId), this.#focusFraming);
       return;
     }
     if (this.#placeIds.has(this.#focusId)) {
-      this.#runtime.focusPlace(placeId(this.#focusId));
+      this.#runtime.focusPlace(placeId(this.#focusId), this.#focusFraming);
       return;
     }
     const standalone = this.#occurrenceByStringId.get(this.#focusId);
     if (standalone) {
-      this.#runtime.focusOccurrence(standalone.id);
+      this.#runtime.focusOccurrence(standalone.id, this.#focusFraming);
       return;
     }
 
     const focusedRelationshipId = relationshipId(this.#focusId);
     if (this.#relationshipById.has(focusedRelationshipId)) {
-      this.#runtime.focusOccurrence(focusedRelationshipId);
+      this.#runtime.focusOccurrence(focusedRelationshipId, this.#focusFraming);
     }
   }
 }

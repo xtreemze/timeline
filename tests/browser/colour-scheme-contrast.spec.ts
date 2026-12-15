@@ -52,16 +52,17 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
       probe.fillStyle = css;
       probe.fillRect(0, 0, 1, 1);
       const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+      if (r === undefined || g === undefined || b === undefined) throw new Error("Missing RGB sample.");
       const alpha = /rgba?\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)\)/.exec(css);
       const a = alpha ? Number(alpha[1] ?? alpha[2]) : css === "transparent" ? 0 : 1;
       return [r, g, b, a];
     };
-    const luminance = ([r, g, b]: number[]) => {
-      const [lr, lg, lb] = [r, g, b].map((channel) => {
+    const luminance = ([r, g, b]: readonly [number, number, number, number]) => {
+      const linear = (channel: number) => {
         const value = channel / 255;
         return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
+      };
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
     };
     const backgroundOf = (element: Element): string => {
       for (let node: Element | null = element; node; node = node.parentElement) {
@@ -84,7 +85,8 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
         if (rect.width <= 1 || rect.height <= 1 || style.visibility === "hidden") continue;
         if (Number(style.opacity) === 0 || element.closest("[hidden], :disabled")) continue;
         const background = backgroundOf(element);
-        const [fg, bg] = [luminance(rgba(style.color)), luminance(rgba(background))];
+        const fg = luminance(rgba(style.color));
+        const bg = luminance(rgba(background));
         const ratio = (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
         const size = Number.parseFloat(style.fontSize);
         const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
@@ -110,6 +112,7 @@ const READING_CHROME = [
   "#reading-hint",
   "#occurrence-reader",
   ".app-tool-dock",
+  "#guide-panel",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {

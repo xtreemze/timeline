@@ -6,6 +6,17 @@ The continuum owns durable meaning. Documents below define domain semantics, evi
 
 ## Start with your task
 
+- [BRAND.md](BRAND.md) — product name, mark, palette, tagline, voice, and brand integration rules.
+- [LUM-TERMINOLOGY.md](LUM-TERMINOLOGY.md) — canonical product/domain vocabulary and compatibility naming policy.
+- [ARCHITECTURE-BOUNDARIES.md](ARCHITECTURE-BOUNDARIES.md) — ownership boundaries and dependency direction.
+- [CONTRIBUTOR-ARCHITECTURE.md](CONTRIBUTOR-ARCHITECTURE.md) — implementation and review contract for human and automated contributors.
+- [EVENT-COMPOSITION.md](EVENT-COMPOSITION.md) — what makes one event, moments inside compound events, significance and collapse.
+- [GUIDED-OVERVIEW.md](GUIDED-OVERVIEW.md) — chapters, lead events and the start-to-end path through a project.
+
+- [EVENT-ASSESSMENTS.md](EVENT-ASSESSMENTS.md) — keeping facts apart from hypotheses, investigations, findings and outcomes on one event.
+- [GRAPH-MODELING-RULES.md](GRAPH-MODELING-RULES.md) — normative entity/relationship/occurrence rules.
+- [SPATIOTEMPORAL-PROJECTION.md](SPATIOTEMPORAL-PROJECTION.md) — shared chronology/world activation and projection model.
+
 | Task | Read first |
 | --- | --- |
 | Model a chronology | [Canonical occurrences](CANONICAL-OCCURRENCES.md) · [Graph modeling](GRAPH-MODELING-RULES.md) |

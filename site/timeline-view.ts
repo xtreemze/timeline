@@ -61,7 +61,7 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
-import { planItemDisplay, type ItemDisplayPlan } from "../src/application/event-composition.ts";
+import { planItemDisplay, splitClusterMembers, type ItemDisplayPlan } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
@@ -155,6 +155,13 @@ interface TimelineItem {
   graphContext?: unknown;
   editable?: boolean;
   precisionReasons?: PrecisionReason[];
+  /** Entities taking part in an occurrence that has no relationship of its own. */
+  participantIds?: string[];
+  /** Authored group id from the project file; members collapse into one tile. */
+  group?: string;
+  /** Declared lead of its authored group (a compound event's parent, or clusterLead). */
+  lead?: boolean;
+  groupLabel?: string;
   /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
@@ -1046,6 +1053,7 @@ export class TimelineViewController {
       );
 
       cancelLongPress();
+      this.emptyPress = null;
       this.touchPointers.clear();
       this.pinch = null;
       this.touchTap = null;
@@ -1163,6 +1171,11 @@ export class TimelineViewController {
     });
 
     this.surface.addEventListener("pointermove", (event) => {
+      const empty = this.emptyPress;
+      if (empty?.pointerId === event.pointerId &&
+          Math.hypot(event.clientX - empty.x, event.clientY - empty.y) > TOUCH_TAP_MOVE_TOLERANCE_PX) {
+        this.emptyPress = null;
+      }
       const press = this.mousePress;
       if (press?.pointerId === event.pointerId && !this.pointerDrag) {
         if ((event.buttons & 1) !== 1) {
@@ -1262,6 +1275,7 @@ export class TimelineViewController {
       if (event.pointerType === "touch") this.touchPointers.delete(event.pointerId);
 
       if (wasPinching) {
+        this.emptyPress = null;
         this.touchTap = null;
         this.lastTouchTap = null;
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
@@ -1301,6 +1315,7 @@ export class TimelineViewController {
       }
 
       if (event.type === "pointercancel") {
+        this.emptyPress = null;
         this.touchTap = null;
         this.lastTouchTap = null;
         releasePointerCapture(event.pointerId);
@@ -2905,7 +2920,20 @@ export class TimelineViewController {
       ...(this.focusedId ? { selectedId: this.focusedId } : {}),
     });
     const shown = this.displayPlan.visibleIds;
-    occurrences.splice(0, occurrences.length, ...occurrences.filter((item) => shown.has(item.id)));
+    // A group with a selected member opens into its own cards; the reader is looking inside it.
+    const openGroups = new Set<string>();
+    for (const item of this.items) {
+      if (item.group && (item.id === this.focusedId || this.selectedItemIds.has(item.id))) {
+        openGroups.add(item.group);
+      }
+    }
+    const visibleOccurrences = occurrences
+      .filter((item) => shown.has(item.id))
+      .map((item) => (item.group && openGroups.has(item.group) ? { ...item, group: undefined } : item));
+    occurrences.splice(0, occurrences.length, ...visibleOccurrences);
+    const openedItemIds = new Set(
+      this.items.filter((item) => item.group && openGroups.has(item.group)).map((item) => item.id),
+    );
     if (this.displayPlan.hiddenCount > 0) {
       this.surface.dataset.hiddenEvents = String(this.displayPlan.hiddenCount);
     } else {
@@ -2932,7 +2960,10 @@ export class TimelineViewController {
       previous: {
         lanes: this.committedLayout.lanes,
         anchorRatios: this.committedLayout.anchorRatios,
-        clusters: this.committedLayout.clusters,
+        // The cluster of an opened group must not be kept alive by hysteresis.
+        clusters: this.committedLayout.clusters.filter(
+          (cluster) => !cluster.itemIds.some((id) => openedItemIds.has(id)),
+        ),
       },
     });
     this.pendingPlannerDurationMs += performance.now() - plannerStarted;
@@ -3325,6 +3356,9 @@ export class TimelineViewController {
     if (!cluster.itemIds.includes(selectedId)) return;
     this.closeClusterMembers();
     this.focusItem(selectedId, { moveViewport: false });
+    // The group of the chosen member opens into its own cards.
+    this.reconcileCommittedLayout();
+    this.render();
     this.root.dispatchEvent(
       new CustomEvent("timelineoccurrenceeditrequest", {
         bubbles: true,
@@ -3342,6 +3376,22 @@ export class TimelineViewController {
     return (cluster.rankedItemIds ?? cluster.itemIds)
       .map((id) => this.items.find((item) => item.id === id))
       .filter((item): item is TimelineItem => Boolean(item));
+  }
+
+  /** What a cluster member shares with others: its place and the entities in its relations. */
+  clusterFactsFor(item: TimelineItem): { id: string; placeKey: string; participantIds: string[] } {
+    const place = (item.location as { id?: unknown } | null)?.id;
+    const participantIds = new Set<string>(item.participantIds ?? []);
+    for (const relation of item.relations ?? []) {
+      const { subjectId, objectId } = relation as { subjectId?: unknown; objectId?: unknown };
+      if (subjectId) participantIds.add(String(subjectId));
+      if (objectId) participantIds.add(String(objectId));
+    }
+    return {
+      id: item.id,
+      placeKey: place ? String(place) : item.locationName || "",
+      participantIds: [...participantIds],
+    };
   }
 
   clusterTapAt = -Infinity;
@@ -3367,7 +3417,15 @@ export class TimelineViewController {
     tray.className = "timeline-cluster-members";
     tray.setAttribute("role", "group");
     tray.setAttribute("aria-label", `${items.length} nearby events, most significant first`);
-    for (const item of items) {
+    const [leader, ...rest] = items;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const split = leader
+      ? splitClusterMembers(
+          this.clusterFactsFor(leader),
+          rest.map((item) => this.clusterFactsFor(item)),
+        )
+      : { related: [], other: [] };
+    const addButton = (item: TimelineItem): void => {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.clusterMemberId = item.id;
@@ -3382,6 +3440,25 @@ export class TimelineViewController {
         this.activateCommittedCluster(cluster, item.id);
       });
       tray.append(button);
+    };
+    const addHeading = (text: string): void => {
+      const heading = document.createElement("p");
+      heading.className = "timeline-cluster-members-heading";
+      heading.textContent = text;
+      tray.append(heading);
+    };
+    const pick = (facts: { id: string }[]): TimelineItem[] =>
+      facts.map((fact) => byId.get(fact.id)).filter((item): item is TimelineItem => Boolean(item));
+    if (leader) addButton(leader);
+    const related = pick(split.related);
+    const other = pick(split.other);
+    if (related.length) {
+      addHeading("Related to the lead");
+      related.forEach(addButton);
+    }
+    if (other.length) {
+      if (related.length) addHeading("Nearby");
+      other.forEach(addButton);
     }
     document.body.append(tray);
     this.clusterMembersTray = tray;

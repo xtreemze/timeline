@@ -22,6 +22,7 @@ export interface GraphNodeProjection {
   readonly id: EntityId;
   readonly label: string;
   readonly kind?: string;
+  readonly attributes?: unknown;
 }
 
 export type GraphTemporalState = "timeless" | "unknown" | "changed" | "active" | "inactive";
@@ -32,6 +33,7 @@ export interface GraphEdgeProjection {
   readonly targetId: EntityId;
   readonly label: string;
   readonly temporalState?: GraphTemporalState;
+  readonly attributes?: unknown;
 }
 
 export interface GraphProjection {
@@ -69,6 +71,7 @@ export interface GraphSurface {
 
 export type GraphSurfaceEvent =
   | { kind: "selection-changed"; selection: CanonicalSelection }
+  | { kind: "selection-cleared" }
   | { kind: "interaction-start"; selection: CanonicalSelection; interaction: "long-press-drag" }
   | { kind: "simulation-state"; running: boolean; durationMs?: number; mode?: string };
 

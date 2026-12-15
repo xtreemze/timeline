@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "vite-plus/test";
+import { test, vi } from "vite-plus/test";
+
+vi.mock("../src/orb-graph-entry.js", () => ({ TimelineOrbGraph: {} }));
 import { selectPrimarySpatialViewFactory } from "../site/world/world-view-selection.ts";
 
 await import("../site/temporal-standards-shim.ts");
@@ -472,4 +474,39 @@ test("application spatial-view selection fails explicitly when no compatible sur
     () => selectPrimarySpatialViewFactory(null, null),
     /WorldView or legacy TemporalGraphView/,
   );
+});
+
+test("story chart keeps an inverse relation oriented from ancestor to descendant in its fixed layout", async () => {
+  const { create } = await import("../site/temporal-graph-view.ts");
+  let projection;
+  const canvas = {};
+  const root = {
+    querySelector(selector) {
+      return selector.includes("canvas") ? canvas : null;
+    },
+    closest: () => null,
+  };
+  const view = create(root, {
+    create: () => ({
+      setProjection(value) { projection = value; },
+      transitionProjection(value) { projection = value; },
+      updateTemporalEdges() {},
+    }),
+  });
+  view.setStoryGraph({
+    layout: "generations",
+    entityIds: ["parent", "child"],
+    descent: [],
+    descentInverse: ["reportsTo"],
+    peer: [],
+  });
+  view.setModel({
+    entities: [{ id: "parent", name: "Parent", type: "person" }, { id: "child", name: "Child", type: "person" }],
+    relationships: [{ id: "rel", subjectId: "child", objectId: "parent", predicate: "reportsTo" }],
+    items: [],
+    stories: [],
+  });
+  assert.equal(projection.edges[0].sourceId, "parent");
+  assert.equal(projection.edges[0].targetId, "child");
+  assert.ok(projection.positions.get("parent").y < projection.positions.get("child").y);
 });

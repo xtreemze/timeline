@@ -145,6 +145,32 @@ test("does not invent forensic metadata for ordinary evidence", () => {
   assert.equal("forensic" in record, false);
 });
 
+test("evidence type and forensic class allowlists retain their distinct fallback policies", () => {
+  for (const type of ["article", "audio", "document", "image", "note", "pdf", "video"]) {
+    assert.equal(evidence.normalizeRecord({ title: "Synthetic evidence", type }).type, type);
+  }
+  for (const recordClass of ["source", "acquired-copy", "derived-artifact"]) {
+    const record = evidence.normalizeRecord({
+      title: "Synthetic evidence",
+      forensic: { recordClass },
+    });
+    assert.equal(record.forensic.recordClass, recordClass);
+  }
+  const unknown = evidence.normalizeRecord({
+    title: "Synthetic evidence",
+    type: "unknown",
+    forensic: { recordClass: "unknown" },
+  });
+  assert.equal(unknown.type, "note");
+  assert.equal("forensic" in unknown, false);
+  const identified = evidence.normalizeRecord({
+    title: "Synthetic evidence",
+    forensic: { recordClass: "unknown", exhibitNumber: "EX-1" },
+  });
+  assert.equal(identified.forensic.recordClass, "");
+  assert.equal(identified.forensic.exhibitNumber, "EX-1");
+});
+
 test("normalizes append-only custody actions as separate records", () => {
   const actions = evidence.normalizeCustodyActions([
     {

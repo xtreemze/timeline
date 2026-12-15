@@ -17,6 +17,7 @@ import { applyProjectTransaction } from "../src/application/project-transaction.
 import { isLongPeriod } from "../src/application/long-period.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
+  type ApplicationSelection,
   createApplicationSelectionController,
   selectionForTimelineFocus,
 } from "../src/application/selection.ts";
@@ -41,8 +42,18 @@ import {
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
-import { buildEditRequest } from "../src/application/edit-request.ts";
-import type { EditRequestDraft, ReusableEditRequestSheetElement as EditRequestSheetHost } from "./components/reusable/edit-request-sheet.ts";
+import {
+  addEditTarget,
+  buildEditRequest,
+  type EditTarget,
+  editTargetFromSelection,
+  pruneEditTargets,
+  removeEditTarget,
+} from "../src/application/edit-request.ts";
+import type {
+  EditRequestDraft,
+  ReusableEditRequestSheetElement as EditRequestSheetHost,
+} from "./components/reusable/edit-request-sheet.ts";
 import {
   buildAssertionDraft,
   buildIdentityHypothesisDrafts,
@@ -67,6 +78,7 @@ import {
 import { proposeInvestigationAction } from "./occurrence-composer-preview.ts";
 import {
   shouldOpenComposerForSelection,
+  itemScopeForRelationship,
   timelineItemIdForRelationshipSelection,
 } from "./occurrence-composer-selection.ts";
 import {
@@ -97,9 +109,26 @@ import {
 } from "./ui/investigation-workspace.ts";
 // Import ESM modules
 import "./components/timeline-element.ts";
+import {
+  GuidedOverviewElement,
+  type GuideFocusDetail,
+} from "./components/reusable/guided-overview.ts";
+import {
+  guideInputSignature,
+  planGuidedOverview,
+  type GuidedOverview,
+} from "../src/application/guided-overview.ts";
+import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
+import {
+  formatResourceLink,
+  parseResourceLink,
+  projectKeyOf,
+  type ResourceKind,
+  resolveResourceLink,
+} from "../src/application/resource-link.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
@@ -481,6 +510,8 @@ const els = {
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
+  suggestChangeToggle: requiredElement<HTMLButtonElement>("#suggest-change-toggle"),
+  occurrenceReaderLink: requiredElement<HTMLButtonElement>("#occurrence-reader-link"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
@@ -502,6 +533,8 @@ const els = {
   browserClose: requiredElement<HTMLButtonElement>("#timeline-browser-close"),
   browserStoryList: requiredElement<HTMLElement>("#browser-story-list"),
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
+  browserStructureList: requiredElement<HTMLElement>("#browser-structure-list"),
+  browserStructureCount: requiredElement<HTMLElement>("#browser-structure-count"),
   projectImportReviewSheet: requiredElement<HTMLElement>("#project-import-review-sheet"),
   projectImportReviewStatus: requiredElement<HTMLElement>("#project-import-review-status"),
   projectImportReviewSummary: requiredElement<HTMLElement>("#project-import-review-summary"),
@@ -714,6 +747,8 @@ const els = {
   graphViewRoot: requiredElement<HTMLElement>("#temporal-graph-view"),
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
   storyChart: requiredElement<HTMLElement>("#story-chart"),
+  worldControls: requiredElement<HTMLElement>("[data-world-controls-slot]"),
+  structureControls: requiredElement<HTMLElement>("#structure-view-controls"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
   presentationFullscreenToggle: requiredElement<HTMLButtonElement>(
     "#presentation-fullscreen-toggle",
@@ -733,6 +768,7 @@ const els = {
   autoStatus: requiredElement<HTMLElement>("#timeline-auto-status"),
   storyFocus: requiredElement<HTMLElement>("#story-focus"),
   storyFocusTitle: requiredElement<HTMLElement>("#story-focus-title"),
+  storyFocusContext: requiredElement<HTMLElement>(".story-focus-context"),
   storyFocusDescription: requiredElement<HTMLElement>("#story-focus-description"),
   storyFocusPosition: requiredElement<HTMLElement>("#story-focus-position"),
   storyPrev: requiredElement<HTMLButtonElement>("#story-prev"),
@@ -746,7 +782,7 @@ const els = {
 
 function populateSemanticIconSuggestions() {
   els.semanticIconSuggestions.replaceChildren(
-    ...presentation.ICON_NAMES.map((icon) => {
+    ...presentation.AUTHORING_ICON_NAMES.map((icon) => {
       const option = document.createElement("option");
       option.value = icon;
       option.label = semanticIconLabel(icon);
@@ -821,25 +857,49 @@ type StoryChartView = {
   setModel(model: unknown): void;
   setWindow(viewport: unknown): void;
   refreshLayout(): void;
+  resetView(): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  setSelection(selection: ApplicationSelection | null): void;
+  destroy(): void;
 };
 let storyChartView: StoryChartView | null = null;
 let storyChartLoading = false;
+let storyChartId: string | null = null;
 let storyChartModel: unknown = null;
 let storyChartViewport: unknown = null;
 
 function syncStoryChart(): void {
-  const config = storyGraphConfig(getStory(ui.activeStoryId));
-  els.storyChart.hidden = !config;
-  if (!config) {
-    storyChartView?.setStoryGraph(null);
-    return;
+  const story = getStory(ui.activeStoryId);
+  const config = storyGraphConfig(story);
+  const chartId = config && story ? String(story.id) : null;
+  // Closing or switching charts ends the old interaction session. Never send a
+  // free-graph projection into a hidden chart renderer with a zero-size canvas.
+  if (storyChartView && storyChartId !== chartId) {
+    storyChartView.destroy();
+    storyChartView = null;
+    storyChartId = null;
   }
+  els.storyChart.hidden = !config;
+  els.graphViewRoot.inert = Boolean(config);
+  els.worldControls.hidden = Boolean(config);
+  els.structureControls.hidden = !config;
+  if (!config) return;
   if (!storyChartView) {
     if (storyChartLoading) return;
     storyChartLoading = true;
-    void import("./temporal-graph-view.ts")
-      .then(({ TemporalGraphView }) => {
-        storyChartView = TemporalGraphView.create(els.storyChart) as StoryChartView | null;
+    void Promise.all([
+      import("./temporal-graph-view.ts"),
+      import("./world/deck-structure-surface.ts"),
+      import("./world/deck-world-runtime.ts"),
+      import("./world/deck-world-bindings.ts"),
+    ])
+      .then(([{ TemporalGraphView }, { createDeckStructureSurfaceFactory }, { createDeckWorldRuntime }, { realDeckWorldBindings }]) => {
+        // The user may have closed or switched the chart while the chunk loaded.
+        const currentStory = getStory(ui.activeStoryId);
+        if (!storyGraphConfig(currentStory) || !currentStory) return;
+        storyChartView = TemporalGraphView.create(els.storyChart, createDeckStructureSurfaceFactory(createDeckWorldRuntime(realDeckWorldBindings))) as StoryChartView | null;
+        storyChartId = String(currentStory.id);
         syncStoryChart();
       })
       .catch((error) => console.error("Failed to initialize the story chart:", error))
@@ -851,6 +911,7 @@ function syncStoryChart(): void {
   storyChartView.setStoryGraph(config);
   if (storyChartModel) storyChartView.setModel(storyChartModel);
   storyChartView.setWindow(storyChartViewport);
+  storyChartView.setSelection(applicationSelection.current);
   storyChartView.refreshLayout();
 }
 
@@ -861,6 +922,7 @@ const applicationSelection = createApplicationSelectionController();
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
+  storyChartView?.setSelection(selection);
   timelineView?.setSelection(selection);
   syncOccurrenceComposerSelection(selection);
   if (!readingMode && shouldOpenComposerForSelection(change)) {
@@ -1278,9 +1340,23 @@ function normalizeExtensions(value: unknown): Record<string, unknown> | undefine
   }
 }
 
-function eventCompositionForItem(item) {
+/** Ids of events that have parts, so a parent leads the group of its parts. */
+function authoredParentIds(items) {
+  return new Set(
+    items.map((item) => item.extensions?.eventComposition?.partOf).filter((id) => typeof id === "string" && id),
+  );
+}
+
+function eventCompositionForItem(item, authoredParents = new Set()) {
   const composition = item.extensions?.eventComposition;
-  if (!composition) return {};
+  const group = composition?.cluster
+    ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
+    : composition?.partOf
+      ? { group: `part:${composition.partOf}` }
+      : authoredParents.has(item.id)
+        ? { group: `part:${item.id}`, lead: true }
+        : {};
+  if (!composition) return group;
   const moments = (Array.isArray(composition.moments) ? composition.moments : [])
     .map((moment) => ({
       id: String(moment.id),
@@ -1289,6 +1365,8 @@ function eventCompositionForItem(item) {
     }))
     .filter((moment) => moment.id && Number.isFinite(moment.start));
   return {
+    ...group,
+    ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
     ...(Number.isFinite(composition.significance) ? { significance: composition.significance } : {}),
     ...(moments.length > 0 ? { moments } : {}),
   };
@@ -1800,8 +1878,23 @@ function entityOrItemName(id: string): string {
   return story?.title || id;
 }
 
+function structureRelationships(config: NonNullable<ReturnType<typeof storyGraphConfig>>) {
+  const members = new Set(config.entityIds);
+  const predicates = new Set([...config.descent, ...config.descentInverse, ...config.peer]);
+  return state.relationships.filter((relationship) =>
+    members.has(relationship.subjectId) && members.has(relationship.objectId) && predicates.has(relationship.predicate),
+  );
+}
+
+function storyTimelineItems(story: StoryRecord): TimelineItemRecord[] {
+  const config = storyGraphConfig(story);
+  if (!config) return story.itemIds.map(getItem).filter(isTimelineItem);
+  const ids = new Set([...story.itemIds, ...structureRelationships(config).flatMap((relationship) => relationship.itemIds || [])]);
+  return sortItems([...ids].map(getItem).filter(isTimelineItem));
+}
+
 function storySpanLabel(story: StoryRecord): string {
-  const items = story.itemIds.map(getItem).filter(isTimelineItem);
+  const items = storyTimelineItems(story);
   if (!items.length) return "empty";
   const starts = items
     .map((item) => temporal.sortKey(item.time?.start || item.start))
@@ -1831,7 +1924,7 @@ function storyMembershipCount(itemId: string): number {
 
 function getVisibleItems() {
   const activeStory = getStory(ui.activeStoryId);
-  let items = activeStory ? activeStory.itemIds.map(getItem).filter(isTimelineItem) : sortItems();
+  let items = activeStory ? storyTimelineItems(activeStory) : sortItems();
 
   if (ui.categoryFilter !== "all") {
     items = items.filter((item) => item.categoryId === ui.categoryFilter);
@@ -2091,10 +2184,7 @@ async function hydrateOccurrenceComposerEvidenceMedia(
         }
       }),
     )
-  ).filter(
-    (frame): frame is NonNullable<OccurrenceComposerSelectionContext["media"]>[number] =>
-      frame !== null,
-  );
+  ).filter((frame) => frame !== null);
   if (!frames.length || version !== occurrenceComposerMediaHydrationVersion) return;
   els.occurrenceComposer.setSelectionMedia(baseContext, [...(baseContext.media || []), ...frames]);
 }
@@ -2154,6 +2244,7 @@ function syncOccurrenceComposerSelection(selection = applicationSelection.curren
   const selectionContext = {
     selectedOccurrenceId: String(relationship.id),
     ...(selectedItemId ? { selectedItemId } : {}),
+    itemScope: itemScopeForRelationship(relationship, state.items, selection.itemId),
     title: selectedItem?.title ?? null,
     description: selectedItem?.description ?? relationship.role ?? null,
     media:
@@ -2580,6 +2671,7 @@ function commitOccurrenceComposer(detail: OccurrenceCommitDetail): void {
           sourceIds: detail.metadata.sourceIds,
           confidence: detail.metadata.confidence,
           attributes: detail.metadata.attributes,
+          editedAt: new Date().toISOString(),
         },
         occurrenceAuthoringDependencies(),
       );
@@ -2783,41 +2875,43 @@ function renderItemStoryContext() {
 }
 
 function renderBrowserStories() {
-  if (!els.browserStoryList) return;
-  if (els.browserStoryCount) els.browserStoryCount.textContent = String(state.stories.length);
-
-  const cards: HTMLElement[] = state.stories.map((story): HTMLElement => {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "browser-story-card";
-    card.dataset.action = "focus-story";
-    card.dataset.id = story.id;
-    card.setAttribute("aria-label", `Focus story ${story.title}`);
-    card.setAttribute("aria-current", String(story.id === ui.activeStoryId));
-
-    const title = document.createElement("strong");
-    title.textContent = story.title;
-    const meta = document.createElement("span");
-    meta.className = "browser-story-meta";
-    meta.textContent = `${story.itemIds.length} ${story.itemIds.length === 1 ? "step" : "steps"} · ${storySpanLabel(story)}`;
-    card.append(title, meta);
-
-    if (story.description) {
-      const description = document.createElement("span");
-      description.className = "browser-story-description";
-      description.textContent = story.description;
-      card.append(description);
+  const renderGroup = (stories: StoryRecord[], list: HTMLElement, count: HTMLElement, structural: boolean) => {
+    count.textContent = String(stories.length);
+    const kind = structural ? "structure" : "story";
+    const cards: HTMLElement[] = stories.map((story): HTMLElement => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "browser-story-card";
+      card.dataset.action = "focus-story";
+      card.dataset.id = story.id;
+      card.setAttribute("aria-label", `Open ${kind} ${story.title}`);
+      card.setAttribute("aria-current", String(story.id === ui.activeStoryId));
+      const title = document.createElement("strong");
+      title.textContent = story.title;
+      const meta = document.createElement("span");
+      meta.className = "browser-story-meta";
+      meta.textContent = structural
+        ? `${storyGraphConfig(story)?.entityIds.length ?? 0} entities · ${storySpanLabel(story)}`
+        : `${story.itemIds.length} ${story.itemIds.length === 1 ? "step" : "steps"} · ${storySpanLabel(story)}`;
+      card.append(title, meta);
+      if (story.description) {
+        const description = document.createElement("span");
+        description.className = "browser-story-description";
+        description.textContent = story.description;
+        card.append(description);
+      }
+      return card;
+    });
+    if (!cards.length) {
+      const empty = document.createElement("p");
+      empty.className = "browser-story-empty";
+      empty.textContent = structural ? "No structures yet." : "No stories yet.";
+      cards.push(empty);
     }
-    return card;
-  });
-
-  if (!cards.length) {
-    const empty = document.createElement("p");
-    empty.className = "browser-story-empty";
-    empty.textContent = "No stories yet.";
-    cards.push(empty);
-  }
-  els.browserStoryList.replaceChildren(...cards);
+    list.replaceChildren(...cards);
+  };
+  renderGroup(state.stories.filter((story) => !storyGraphConfig(story)), els.browserStoryList, els.browserStoryCount, false);
+  renderGroup(state.stories.filter((story) => storyGraphConfig(story)), els.browserStructureList, els.browserStructureCount, true);
 }
 
 function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRecord | null): void {
@@ -2871,10 +2965,22 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 }
 
 function renderStoryStrip(): void {
-  const stories = state.stories.filter((story) => story.itemIds.length > 0);
+  const stories = state.stories.filter((story) => story.itemIds.length > 0 || storyGraphConfig(story));
   els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
-  els.storyStrip.replaceChildren(
-    ...stories.map((story) => {
+  const groups = [
+    { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
+    { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
+  ];
+  const guide = guideChip();
+  els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...groups.filter((group) => group.stories.length).map((group) => {
+    const row = document.createElement("div");
+    row.className = "story-strip-group";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", group.label);
+    const label = document.createElement("span");
+    label.className = "story-strip-label";
+    label.textContent = group.label;
+    row.append(label, ...group.stories.map((story) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "story-strip-chip";
@@ -2882,15 +2988,140 @@ function renderStoryStrip(): void {
       button.title = story.description || story.title;
       button.addEventListener("click", () => focusStory(story.id));
       return button;
-    }),
-  );
+    }));
+    return row;
+  }));
 }
 
+// Guided overview: a project-level tour. It reads stories as chapters (see
+// src/application/guided-overview.ts) and drives the same focus the timeline already has.
+if (!customElements.get("lum-guide"))
+  customElements.define("lum-guide", class extends GuidedOverviewElement {});
+const guideUi = {
+  open: false,
+  signature: "",
+  plan: null as GuidedOverview | null,
+  autoOffered: false,
+  currentEventId: null as string | null,
+};
+
+function guideInput() {
+  return {
+    occurrences: state.items.map((item) => ({
+      id: item.id,
+      title: item.title,
+      time: item.time,
+      sourceIds: item.evidenceIds,
+      attributes: (item.extensions?.eventComposition as Record<string, unknown> | undefined) ?? {},
+    })),
+    stories: state.stories.map((story) => ({
+      id: story.id,
+      title: story.title,
+      description: story.description,
+      occurrenceIds: story.itemIds,
+      attributes: story.extensions ?? {},
+    })),
+  };
+}
+
+function syncGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (!panel) return;
+  const input = guideInput();
+  const signature = guideInputSignature(input);
+  if (signature !== guideUi.signature) {
+    guideUi.signature = signature;
+    guideUi.plan = planGuidedOverview(input);
+    panel.labels = Object.fromEntries(
+      guideUi.plan.path.map((waypoint) => {
+        const item = getItem(waypoint.eventId);
+        return [
+          waypoint.eventId,
+          { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) },
+        ];
+      }),
+    );
+    // A changed plan keeps the reader's place only if that waypoint is still the same step.
+    const kept = panel.currentIndex === null ? null : guideUi.plan.path[panel.currentIndex];
+    if (!kept || kept.eventId !== guideUi.currentEventId) panel.currentIndex = null;
+    panel.plan = guideUi.plan;
+  }
+  const available = (guideUi.plan?.chapters.length ?? 0) > 0;
+  if (!available || ui.activeStoryId) guideUi.open = false;
+  // A project that curates its own chapters opens on the guide once; others keep the chip.
+  if (available && !ui.activeStoryId && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
+    guideUi.autoOffered = true;
+    guideUi.open = true;
+  }
+  panel.hidden = !guideUi.open;
+  document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
+  placeGuideSheet(panel);
+}
+
+// The sheet sits at the bottom unless that would cover the focused event card.
+function placeGuideSheet(panel: HTMLElement): void {
+  if (!guideUi.open) return;
+  const card = guideUi.currentEventId
+    ? els.timelineViewRoot.querySelector(`[data-id="${CSS.escape(guideUi.currentEventId)}"]`)
+    : null;
+  const rect = card?.getBoundingClientRect();
+  const dock = document.querySelector(".app-tool-dock")?.getBoundingClientRect();
+  panel.dataset.placement = guideSheetPlacement({
+    viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
+    sheetHeight: panel.getBoundingClientRect().height,
+    dockHeight: dock?.height ?? 68,
+    protectedRects:
+      rect && rect.width > 0
+        ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }]
+        : [],
+  });
+}
+window.addEventListener("resize", () => {
+  const panel = document.querySelector<HTMLElement>("#guide-panel");
+  if (panel) placeGuideSheet(panel);
+});
+
+// The guide opens from the first chip of the story strip, so the crowded dock gains no button.
+function guideChip(): HTMLButtonElement | null {
+  if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "guide-toggle";
+  button.className = "story-strip-chip story-strip-guide";
+  button.textContent = "Guide";
+  button.title = "Guided overview";
+  button.setAttribute("aria-controls", "guide-panel");
+  button.setAttribute("aria-expanded", String(guideUi.open));
+  button.addEventListener("click", () => {
+    guideUi.open = !guideUi.open;
+    syncGuide();
+  });
+  return button;
+}
+
+document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
+  guideUi.open = false;
+  syncGuide();
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
+  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
+  const panel = event.currentTarget as GuidedOverviewElement;
+  const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
+  panel.currentIndex = index;
+  guideUi.currentEventId = eventId;
+  timelineView?.focusItem(eventId, { direction });
+  // The card is placed after the focus transition has started.
+  requestAnimationFrame(() => requestAnimationFrame(() => placeGuideSheet(panel)));
+});
+
 function renderTimeline() {
+  syncGuide();
   renderBrowserStories();
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
+  const structure = storyGraphConfig(activeStory);
+  if (els.presentationStage) els.presentationStage.dataset.displayMode = structure ? "structures" : activeStory ? "stories" : "explore";
   syncStoryChart();
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
@@ -2905,9 +3136,14 @@ function renderTimeline() {
     );
     els.storyFocus.hidden = false;
     els.storyFocusTitle.textContent = activeStory.title;
+    els.storyFocusContext.textContent = structure ? "Structure" : "Story";
+    els.storyFocusPosition.hidden = Boolean(structure);
+    els.storyPrev.hidden = Boolean(structure);
+    els.storyNext.hidden = Boolean(structure);
+    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structure" : "Exit story");
     els.storyFocusDescription.textContent =
       activeStory.description ||
-      "Only the items selected for this story are shown, in narrative order.";
+      (structure ? "Navigate the timeline to explore how these relationships change." : "Only the items selected for this story are shown, in narrative order.");
     els.storyFocusPosition.textContent = activeStory.itemIds.length
       ? `${ui.storyCursor + 1} / ${activeStory.itemIds.length}`
       : "0 / 0";
@@ -2917,9 +3153,9 @@ function renderTimeline() {
     els.storyFocus.hidden = true;
   }
 
-  renderTimelineList(visible, activeStory);
+  renderTimelineList(visible, structure ? null : activeStory);
 
-  const storyCurrentId = activeStory?.itemIds[ui.storyCursor] || null;
+  const storyCurrentId = structure ? null : activeStory?.itemIds[ui.storyCursor] || null;
   const neighborhoodCache = new Map<string, unknown>();
   const graphInput = {
     entities: state.entities,
@@ -2945,11 +3181,13 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
+  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : null;
   const derivedTimelineOccurrences =
-    activeStory || ui.categoryFilter !== "all"
+    (activeStory && !structure) || ui.categoryFilter !== "all"
       ? []
       : relationshipOccurrences.filter((occurrence) => {
           if (representedRelationshipIds.has(occurrence.relationshipId)) return false;
+          if (structureRelationshipIds && !structureRelationshipIds.has(occurrence.relationshipId)) return false;
           if (!searchNeedle) return true;
           return [
             occurrence.title,
@@ -2978,22 +3216,28 @@ function renderTimeline() {
   ];
 
   const allTimelineCoordinates = [
-    ...state.items.flatMap((item) => {
+    ...(structure && activeStory ? storyTimelineItems(activeStory) : state.items).flatMap((item) => {
       const coordinates = [temporal.sortKey(item.time?.start || item.start)];
       if (item.end || item.time?.end)
         coordinates.push(temporal.sortKey(item.time?.end || item.end));
       return coordinates.filter(Number.isFinite);
     }),
-    ...relationshipOccurrences.flatMap((occurrence) =>
+    ...relationshipOccurrences.filter((occurrence) => !structureRelationshipIds || structureRelationshipIds.has(occurrence.relationshipId)).flatMap((occurrence) =>
       occurrence.end === null ? [occurrence.start] : [occurrence.start, occurrence.end],
     ),
   ].filter(Number.isFinite);
 
+  const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
       [
         ...visible.map((item) => {
           const category = getCategory(item.categoryId);
+          const lumProject = item.extensions?.lumProject;
+          const participantIds =
+            lumProject && typeof lumProject === "object" && "participantEntityIds" in lumProject
+              ? lumProject.participantEntityIds
+              : undefined;
           const primaryRelationship = state.relationships.find((candidate) =>
             (candidate.itemIds || []).some((id) => String(id) === String(item.id)),
           );
@@ -3007,8 +3251,11 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
-            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
-            ...eventCompositionForItem(item),
+            precisionReasons: [...(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])],
+            ...eventCompositionForItem(item, authoredParents),
+            ...(Array.isArray(participantIds)
+              ? { participantIds: participantIds.map(String) }
+              : {}),
             kind: item.kind,
             title: item.title,
             description: item.description,
@@ -4685,7 +4932,8 @@ function focusCategory(id) {
 function focusStory(id) {
   const story = getStory(id);
   if (!story) return;
-  if (!story.itemIds.length) {
+  const structure = storyGraphConfig(story);
+  if (!story.itemIds.length && !structure) {
     showStatus("This story has no timeline items yet.");
     return;
   }
@@ -4699,13 +4947,18 @@ function focusStory(id) {
   els.tagFilter.value = "all";
   closeLargeUtilitySurfaces();
   syncApplicationSurfaces();
+  if (structure) {
+    timelineView?.closeFocus();
+    storyChartViewport = null;
+  }
   renderTimeline();
-  focusCurrentStoryItem();
+  if (structure) timelineView?.fitVisible();
+  else focusCurrentStoryItem();
 }
 
 function focusCurrentStoryItem(openFocus = false, options: { direction?: number } = {}): void {
   const story = getStory(ui.activeStoryId);
-  if (!story?.itemIds.length) return;
+  if (!story?.itemIds.length || storyGraphConfig(story)) return;
   const currentId = story.itemIds[ui.storyCursor];
   if (!currentId) return;
   if (openFocus) {
@@ -4722,7 +4975,7 @@ function focusCurrentStoryItem(openFocus = false, options: { direction?: number 
 
 function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
-  if (!story) return false;
+  if (!story || storyGraphConfig(story)) return false;
   const next = ui.storyCursor + (delta < 0 ? -1 : 1);
   if (next < 0 || next >= story.itemIds.length) return false;
   ui.storyCursor = next;
@@ -5691,7 +5944,7 @@ function renderAutoAdvanceState(autoState: AutoAdvanceState): void {
 
 function ensurePresentationFocus() {
   const story = getStory(ui.activeStoryId);
-  if (story?.itemIds.length) {
+  if (story?.itemIds.length && !storyGraphConfig(story)) {
     focusCurrentStoryItem(true);
     return true;
   }
@@ -5701,7 +5954,7 @@ function ensurePresentationFocus() {
 
 function advancePresentation(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
-  if (story) return stepStory(delta, { focusEvent: options.focusEvent !== false });
+  if (story && !storyGraphConfig(story)) return stepStory(delta, { focusEvent: options.focusEvent !== false });
   return timelineView?.focusAdjacent(delta) || false;
 }
 
@@ -6792,12 +7045,14 @@ els.storyList.addEventListener("click", (event) => {
   }
 });
 
-els.browserStoryList?.addEventListener("click", (event) => {
+function onBrowserViewClick(event: Event): void {
   const card = closestEventTarget<HTMLElement>(event, ".browser-story-card[data-id]");
   if (!card) return;
   const storyId = card.dataset.id;
   if (storyId) focusStory(storyId);
-});
+}
+els.browserStoryList.addEventListener("click", onBrowserViewClick);
+els.browserStructureList.addEventListener("click", onBrowserViewClick);
 
 els.categoryForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -6884,6 +7139,9 @@ els.clearFilters.addEventListener("click", () => {
 els.storyPrev.addEventListener("click", () => stepStory(-1, { focusEvent: true }));
 els.storyNext.addEventListener("click", () => stepStory(1, { focusEvent: true }));
 els.storyExit.addEventListener("click", () => exitStoryFocus());
+requiredElement<HTMLButtonElement>("#structure-zoom-in").addEventListener("click", () => storyChartView?.zoomIn());
+requiredElement<HTMLButtonElement>("#structure-zoom-out").addEventListener("click", () => storyChartView?.zoomOut());
+requiredElement<HTMLButtonElement>("#structure-fit").addEventListener("click", () => storyChartView?.resetView());
 
 const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
   (viewport) => {
@@ -6929,7 +7187,8 @@ els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
 
 els.timelineViewRoot.addEventListener("timelinepickchange", (event) => {
   // Events picked with a long press decide what the map shows, wherever they sit in time.
-  temporalGraphView?.setPicked?.(Array.isArray(event.detail?.ids) ? event.detail.ids : []);
+  const ids = (event as CustomEvent<{ ids: readonly string[] }>).detail?.ids;
+  temporalGraphView?.setPicked?.(Array.isArray(ids) ? ids : []);
 });
 
 els.timelineViewRoot.addEventListener("timelineorientationchange", (event) => {
@@ -6966,7 +7225,11 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   els.appShell.classList.toggle("is-event-focused", focused && !cardFocused);
   surfaceHistory?.sync();
   els.appShell.classList.toggle("is-event-card-focused", cardFocused);
-  temporalGraphView?.setFocus(focused ? event.detail?.id : null);
+  const activeStory = getStory(ui.activeStoryId);
+  temporalGraphView?.setFocus(
+    focused ? event.detail?.id : null,
+    activeStory && !storyGraphConfig(activeStory) ? "regional" : undefined,
+  );
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
   temporalGraphView?.setPresentationMode?.(presentationModeActive());
   syncContextualPresentationPanels();
@@ -7019,8 +7282,8 @@ function openOccurrenceReader(id: string): void {
   if (!item) return;
   readerItemId = id;
   const model = occurrenceReaderModel(
-    { ...item, placeId: placeForItem(item.id)?.id ?? null } as never,
-    state as never,
+    { ...item, placeId: placeForItem(item.id)?.id ?? null },
+    state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
   renderOccurrenceReader(els.occurrenceReaderBody, model);
@@ -7060,6 +7323,73 @@ els.occurrenceReaderBody.addEventListener("click", (event) => {
   const expanded = figure?.classList.toggle("is-expanded") ?? false;
   toggle.setAttribute("aria-pressed", String(expanded));
 });
+// Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
+function resourceProjectKey(): string | null {
+  return projectKeyOf(state);
+}
+
+const NO_IDENTITY_MESSAGE =
+  "This project has no saved identity yet, so it cannot make or open links. Save it as a Lūm project first.";
+
+/** Explicit migration: a project made before stable identities gets one the first time a link is made. */
+function ensureProjectIdentity(): string {
+  const existing = resourceProjectKey();
+  if (existing !== null) return existing;
+  const key = `project-${crypto.randomUUID()}`;
+  const extensions = { ...(state.extensions ?? {}) } as Record<string, unknown>;
+  extensions["lumProject"] = { ...((extensions["lumProject"] as object | undefined) ?? {}), projectKey: key };
+  state.extensions = extensions;
+  persist();
+  return key;
+}
+
+function copyResourceLink(kind: ResourceKind, id: string): void {
+  const project = ensureProjectIdentity();
+  const link = formatResourceLink({ project, kind, id }, "https", window.location.href);
+  const clipboard = navigator.clipboard;
+  if (!clipboard) {
+    showStatus(link);
+    return;
+  }
+  void clipboard.writeText(link).then(
+    () => showStatus("Link copied"),
+    () => showStatus(link),
+  );
+}
+
+els.occurrenceReaderLink.addEventListener("click", () => {
+  if (readerItemId) copyResourceLink("occurrence", readerItemId);
+});
+
+/** Returns a message when the link cannot be opened here; null when it was opened. */
+function openResourceLink(text: string): string | null {
+  const ref = parseResourceLink(text);
+  if (!ref) return "That is not a Lūm link.";
+  const resolution = resolveResourceLink(ref, resourceProjectKey(), state);
+  if (resolution.status === "project-mismatch") {
+    return `This link is for the project "${ref.project}". Open that project first (this one is "${resolution.openProject}").`;
+  }
+  if (resolution.status === "no-project-identity") return NO_IDENTITY_MESSAGE;
+  if (resolution.status === "missing-resource") return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
+  if (ref.kind === "source" || ref.kind === "story") {
+    return `This project has the ${ref.kind} "${resolution.label}", but opening a ${ref.kind} from a link is not supported yet.`;
+  }
+  if (ref.kind === "occurrence") {
+    applicationSelection.select(selectionForTimelineFocus(ref.id, state.relationships), "app");
+    openOccurrenceReader(ref.id);
+  } else if (ref.kind === "entity" || ref.kind === "place" || ref.kind === "relationship") {
+    applicationSelection.select({ kind: ref.kind, id: ref.id } as never, "app");
+  }
+  return null;
+}
+
+function openResourceLinkFromAddress(): void {
+  if (!window.location.hash.startsWith("#/r/")) return;
+  const problem = openResourceLink(window.location.href);
+  if (problem) showStatus(problem);
+}
+window.addEventListener("hashchange", openResourceLinkFromAddress);
+
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
   closeOccurrenceReader();
@@ -7072,13 +7402,14 @@ els.occurrenceReaderEdit.addEventListener("click", () => {
 });
 // Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
 // instead of a direct edit (docs/EDIT-REQUESTS.md).
-let editRequestTargets: { kind: "occurrence"; id: string }[] = [];
+let editRequestTargets: readonly EditTarget[] = [];
 const MAX_BUNDLE_BYTES = 15 * 1024 * 1024;
 
 function toBase64(buffer: ArrayBuffer): string {
   let binary = "";
   const bytes = new Uint8Array(buffer);
-  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   return btoa(binary);
 }
 
@@ -7087,16 +7418,85 @@ async function hashFile(buffer: ArrayBuffer): Promise<string> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-els.occurrenceReaderSuggest.addEventListener("click", () => {
-  if (!readerItemId) return;
-  editRequestTargets = [{ kind: "occurrence", id: readerItemId }];
+function editTargetLabel(target: EditTarget): string {
+  const ref = target.kind === "moment" ? `${target.id}#${target.momentId ?? ""}` : target.id;
+  const scope = target.kind === "relationship" && target.itemId ? ` @${target.itemId}` : "";
+  const name =
+    target.kind === "entity"
+      ? state.entities.find((entity) => String(entity.id) === target.id)?.name
+      : target.kind === "occurrence"
+        ? getItem(target.id)?.title
+        : "";
+  return name ? `${target.kind} ${ref} · ${name}` : `${target.kind} ${ref}${scope}`;
+}
+
+function editRequestProjectKey(): string {
+  return (
+    String(state.title || "project")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "project"
+  );
+}
+
+function editRequestProjectView() {
+  return {
+    occurrences: state.items,
+    entities: state.entities,
+    relationships: state.relationships,
+    places: state.places,
+    sources: state.evidence,
+    stories: state.stories,
+  };
+}
+
+// Targets belong to the project they were picked in. A different project, or a record that
+// is gone, never leaves a stale target in the next request.
+let editRequestBasketProject = "";
+
+function openEditRequestSheet(extra: EditTarget | null = null): void {
+  const projectKey = resourceProjectKey() ?? editRequestProjectKey();
+  if (projectKey !== editRequestBasketProject) {
+    editRequestTargets = [];
+    editRequestBasketProject = projectKey;
+  }
+  // Targets collect across selections (timeline, map nodes and edges), so an editor can
+  // pick events that are not neighbours and send one request about all of them.
+  editRequestTargets = addEditTarget(
+    addEditTarget(editRequestTargets, extra),
+    editTargetFromSelection(applicationSelection.current),
+  );
+  const pruned = pruneEditTargets(editRequestTargets, editRequestProjectView());
+  editRequestTargets = pruned.kept;
   const sheet = els.editRequestSheet;
-  sheet.targets = editRequestTargets.map((target) => `${target.kind} ${target.id}`);
+  sheet.targets = editRequestTargets.map(editTargetLabel);
   sheet.result = "";
   sheet.bundleJson = "";
   sheet.errors = [];
-  sheet.warnings = [];
+  sheet.warnings = pruned.dropped
+    ? [
+        `${pruned.dropped} selected item${pruned.dropped === 1 ? " is" : "s are"} no longer in the project and was removed.`,
+      ]
+    : [];
   sheet.open = true;
+}
+
+// A prepared request is finished: the next one starts with nothing selected.
+els.editRequestSheet.addEventListener("sheet-close", () => {
+  if (els.editRequestSheet.result) editRequestTargets = [];
+});
+
+els.occurrenceReaderSuggest.addEventListener("click", () => {
+  if (!readerItemId) return;
+  openEditRequestSheet({ kind: "occurrence", id: readerItemId });
+});
+els.suggestChangeToggle.addEventListener("click", () => openEditRequestSheet());
+els.editRequestSheet.addEventListener("target-remove", (event) => {
+  editRequestTargets = removeEditTarget(
+    editRequestTargets,
+    (event as CustomEvent<{ index: number }>).detail.index,
+  );
+  els.editRequestSheet.targets = editRequestTargets.map(editTargetLabel);
 });
 
 els.editRequestSheet.addEventListener("bundle-download", (event) => {
@@ -7107,29 +7507,29 @@ els.editRequestSheet.addEventListener("bundle-download", (event) => {
 els.editRequestSheet.addEventListener("request-build", async (event) => {
   const draft = (event as CustomEvent<EditRequestDraft>).detail;
   const sheet = els.editRequestSheet;
-  const buffers = await Promise.all(draft.files.map((file) => file.arrayBuffer()));
-  const hashes = await Promise.all(buffers.map(hashFile));
-  const evidence = draft.files.map((file, index) => ({
-    name: file.name,
-    mime: file.type || "application/octet-stream",
-    bytes: file.size,
-    sha256: hashes[index],
-  }));
+  const attachments = await Promise.all(
+    draft.files.map(async (file) => {
+      const buffer = await file.arrayBuffer();
+      return {
+        buffer,
+        evidence: {
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+          bytes: file.size,
+          sha256: await hashFile(buffer),
+        },
+      };
+    }),
+  );
+  const evidence = attachments.map((attachment) => attachment.evidence);
   const built = buildEditRequest({
-    projectKey: String(state.title || "project").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "project",
+    projectKey: editRequestProjectKey(),
     intent: draft.intent,
     targets: editRequestTargets,
     note: draft.note,
     suggestions: draft.suggestions,
     evidence,
-    project: {
-      occurrences: state.items,
-      entities: state.entities,
-      relationships: state.relationships,
-      places: state.places,
-      sources: state.sources,
-      stories: state.stories,
-    },
+    project: editRequestProjectView(),
   });
   if (!built.ok) {
     sheet.errors = built.errors;
@@ -7141,9 +7541,15 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
   const warnings = [...built.warnings];
   let files: unknown[] = [];
   if (total > MAX_BUNDLE_BYTES) {
-    warnings.push("Evidence is over 15 MB, so the download lists it by hash. Send the files with it.");
+    warnings.push(
+      "Evidence is over 15 MB, so the download lists it by hash. Send the files with it.",
+    );
   } else {
-    files = buffers.map((buffer, index) => ({ label: `E${index + 1}`, name: evidence[index].name, base64: toBase64(buffer) }));
+    files = attachments.map(({ buffer, evidence }, index) => ({
+      label: `E${index + 1}`,
+      name: evidence.name,
+      base64: toBase64(buffer),
+    }));
   }
   sheet.errors = [];
   sheet.warnings = warnings;
@@ -7156,16 +7562,20 @@ els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMod
 
 // While the details panel is open, left/right arrows move between events
 // (taking precedence over timeline panning); form fields keep their arrows.
-window.addEventListener("keydown", (event) => {
-  if (els.occurrenceReader.hidden) return;
-  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const target = event.target as HTMLElement | null;
-  if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
-  event.preventDefault();
-  event.stopPropagation();
-  stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
-}, true);
+window.addEventListener(
+  "keydown",
+  (event) => {
+    if (els.occurrenceReader.hidden) return;
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
+  },
+  true,
+);
 
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;
@@ -7246,7 +7656,7 @@ els.graphViewRoot.addEventListener("graphcontextchange", (event) => {
   schedulePresentationGeometryRefresh({ recenterGraph: true });
 });
 
-els.graphViewRoot.addEventListener("worldselectionchange", (event) => {
+function handleWorldSelectionChange(event: Event): void {
   const detail = (
     event as CustomEvent<{
       selection?: { kind?: unknown; id?: unknown } | null;
@@ -7295,7 +7705,9 @@ els.graphViewRoot.addEventListener("worldselectionchange", (event) => {
     return;
   }
   applicationSelection.clear("world");
-});
+}
+els.graphViewRoot.addEventListener("worldselectionchange", handleWorldSelectionChange);
+els.storyChart.addEventListener("worldselectionchange", handleWorldSelectionChange);
 
 els.graphViewRoot.addEventListener("worldviewportchange", (event) => {
   const detail = (
@@ -8160,7 +8572,7 @@ els.exportInterchange.addEventListener("click", () => {
     showStatus("Interchange adapter is unavailable.");
     return;
   }
-  const exported = adapter.exportData(state);
+  const exported = adapter.exportData({ ...state });
   download(
     `${JSON.stringify(exported, null, 2)}\n`,
     `${slug(state.title)}.interchange.json`,
@@ -8242,6 +8654,7 @@ setActivePanel("items", { open: false });
 syncApplicationSurfaces();
 renderAll();
 applyInstalledAppShortcut();
+openResourceLinkFromAddress();
 void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";

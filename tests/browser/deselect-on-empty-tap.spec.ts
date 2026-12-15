@@ -88,7 +88,16 @@ for (const profile of [
       });
       expect(point).not.toBeNull();
       if (profile.name === "phone") await page.touchscreen.tap(point!.x, point!.y);
-      else await page.mouse.click(point!.x, point!.y);
+      else {
+        // A drag that returns to the starting point is not a tap.
+        await page.mouse.move(point!.x, point!.y);
+        await page.mouse.down();
+        await page.mouse.move(point!.x + 25, point!.y, { steps: 4 });
+        await page.mouse.move(point!.x, point!.y, { steps: 4 });
+        await page.mouse.up();
+        await expect.poll(focused).not.toBeNull();
+        await page.mouse.click(point!.x, point!.y);
+      }
       await expect.poll(focused, { timeout: 3000 }).toBeNull();
     });
   }

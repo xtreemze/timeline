@@ -7,7 +7,7 @@ import type {
   WorldForceSimulationBackend,
   WorldForceTuning,
 } from "../../src/layout/world-force-simulation.ts";
-import type { WorldCameraState } from "../../src/layout/world-surface.ts";
+import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
 import { LuumWorldSurfaceElement } from "../components/world-surface-element.ts";
 import { createDeckWorldRuntime, type DeckWorldBindings } from "./deck-world-runtime.ts";
 import { DeckWorldSurface } from "./deck-world-surface.ts";
@@ -33,7 +33,7 @@ export interface WorldApplicationView {
   setModel(model: WorldViewModel): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
-  setFocus(id: string | number | null): void;
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setPicked?(ids: readonly string[]): void;
   setSelection(selection: ApplicationSelection | null): void;
   setPresentationMode(active: boolean): void;
@@ -146,9 +146,9 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#view.previewWindow(viewport);
   }
 
-  setFocus(id: string | number | null): void {
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
-    this.#view.setFocus(id);
+    this.#view.setFocus(id, framing);
   }
 
   setPicked(ids: readonly string[]): void {

@@ -7,6 +7,7 @@
 import {
   compileExampleStoryProject,
   type LegacyExampleSample,
+  type LegacyExampleStory,
 } from "../src/application/example-story-compiler.ts";
 import {
   LUM_PROJECT_INTERCHANGE_FORMAT,
@@ -166,13 +167,20 @@ function normalizeTemporalValue(
   return null;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
 function sourceRoot(payload: unknown): Record<string, unknown> {
   if (!payload || typeof payload !== "object") return {};
   const obj = payload as Record<string, unknown>;
   if (obj.timeline && typeof obj.timeline === "object")
     return obj.timeline as Record<string, unknown>;
-  if (obj.data?.timeline && typeof obj.data.timeline === "object")
-    return obj.data.timeline as Record<string, unknown>;
+  const data = asRecord(obj.data);
+  if (data?.timeline && typeof data.timeline === "object")
+    return data.timeline as Record<string, unknown>;
   if (obj.data && typeof obj.data === "object" && !Array.isArray(obj.data))
     return obj.data as Record<string, unknown>;
   if (obj.project && typeof obj.project === "object") return obj.project as Record<string, unknown>;
@@ -351,7 +359,7 @@ function importObject(payload: unknown): ImportResult {
   const warnings: string[] = [];
   const root = sourceRoot(payload);
   const rawGroups = firstArray(root, ["groups", "categories", "tags"]);
-  const categories: Array<Record<string, unknown>> = [];
+  const categories: ExportCategory[] = [];
   const groupMap = new Map<string, string>();
   const usedCategoryIds = new Set<string>();
 
@@ -403,9 +411,10 @@ function importObject(payload: unknown): ImportResult {
         color: String(firstDefined(raw, ["color", "backgroundColor", "background_color"]) ?? ""),
       });
     }
-    if (!categories.length)
-      addCategory("default", { id: "default", name: "Interchange", color: DEFAULT_COLOR });
-    return categories[0].id;
+    return (
+      categories[0]?.id ??
+      addCategory("default", { id: "default", name: "Interchange", color: DEFAULT_COLOR })
+    );
   };
 
   const events = [...firstArray(root, ["events", "points", "milestones", "dates"])];
@@ -597,21 +606,18 @@ export function isLikelyInterchange(input: unknown): boolean {
   );
 }
 
-function sourceExtension(record: Record<string, unknown>): Record<string, unknown> {
-  return record?.extensions?.externalInterchange &&
-    typeof record.extensions.externalInterchange === "object"
-    ? (record.extensions.externalInterchange as Record<string, unknown>)
-    : {};
+function sourceExtension(record: { extensions?: unknown }): Record<string, unknown> {
+  return asRecord(asRecord(record?.extensions)?.externalInterchange) ?? {};
 }
 
 interface ExportItem {
   [key: string]: unknown;
-  id: string;
+  id: unknown;
   title: string;
   description: string;
-  group: string;
+  group: unknown;
   start?: string;
-  end?: string;
+  end?: string | null;
   date?: string;
 }
 
@@ -628,21 +634,18 @@ interface ExportCategory {
   };
 }
 
-function exportItem(
-  item: Record<string, unknown>,
-  categoriesById: Map<string, ExportCategory>,
-): ExportItem {
+function exportItem(item: TimelineItem, categoriesById: Map<string, ExportCategory>): ExportItem {
   const extension = sourceExtension(item);
   const raw =
     extension.raw && typeof extension.raw === "object" && !Array.isArray(extension.raw)
       ? cloneJson(extension.raw)
       : {};
-  const category = categoriesById.get(item.categoryId as string);
+  const category = categoriesById.get(item.categoryId);
   const base: ExportItem = {
     ...(raw as Record<string, unknown>),
     id: extension.sourceId ?? item.id,
-    title: item.title as string,
-    description: (item.description as string) || "",
+    title: item.title,
+    description: item.description || "",
     group: category?.extensions?.externalInterchange?.sourceId ?? category?.name ?? item.categoryId,
   };
   if (item.time) base.time = cloneJson(item.time);
@@ -660,29 +663,20 @@ function exportItem(
       alt: (entry as Record<string, unknown>).alt || "",
       caption: (entry as Record<string, unknown>).caption || "",
     }));
-  } else if (
-    Array.isArray((extension as Record<string, unknown>).media) &&
-    (extension as Record<string, unknown>).media.length
-  ) {
-    base.media = cloneJson((extension as Record<string, unknown>).media);
+  } else if (Array.isArray(extension.media) && extension.media.length) {
+    base.media = cloneJson(extension.media);
   }
-  if (
-    Array.isArray((extension as Record<string, unknown>).comments) &&
-    (extension as Record<string, unknown>).comments.length
-  )
-    base.comments = cloneJson((extension as Record<string, unknown>).comments);
-  if (
-    (extension as Record<string, unknown>).statistics !== undefined &&
-    (extension as Record<string, unknown>).statistics !== null
-  )
-    base.statistics = cloneJson((extension as Record<string, unknown>).statistics);
+  if (Array.isArray(extension.comments) && extension.comments.length)
+    base.comments = cloneJson(extension.comments);
+  if (extension.statistics !== undefined && extension.statistics !== null)
+    base.statistics = cloneJson(extension.statistics);
 
   if (item.kind === "range") {
-    base.start = item.start as string;
-    base.end = item.end as string;
+    base.start = item.start;
+    base.end = item.end;
     delete base.date;
   } else {
-    base.date = item.start as string;
+    base.date = item.start;
     delete base.start;
     delete base.end;
   }
@@ -804,13 +798,13 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function mergeCanonicalRecords(
+function mergeCanonicalRecords<T extends { readonly id: string }>(
   collection: string,
-  target: Map<string, unknown>,
-  records: readonly unknown[],
+  target: Map<string, T>,
+  records: readonly T[],
 ): void {
   for (const record of records) {
-    const id = String((record as Record<string, unknown>).id ?? "");
+    const id = String(record.id ?? "");
     if (!id) throw new Error(`Legacy ${collection} contains a record without a canonical ID.`);
     const existing = target.get(id);
     if (existing && stableJson(existing) !== stableJson(record)) {
@@ -822,12 +816,32 @@ function mergeCanonicalRecords(
   }
 }
 
-function timelineStoryItemIds(story: Record<string, unknown>): string[] {
-  return Array.isArray(story?.itemIds)
-    ? story.itemIds.filter(
-        (id: unknown): id is string => typeof id === "string" && id.trim().length > 0,
-      )
-    : [];
+function isStringIdList(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) && value.every((id) => typeof id === "string" && id.trim().length > 0)
+  );
+}
+
+function assertLegacyStory(value: unknown): asserts value is LegacyExampleStory {
+  const story = asRecord(value);
+  if (!story || typeof story.id !== "string" || !story.id.trim()) {
+    throw new Error("Every legacy story needs a stable ID before canonical conversion.");
+  }
+  if (typeof story.title !== "string") {
+    throw new Error(`Legacy story ${story.id} must have a string title.`);
+  }
+  if (!isStringIdList(story.itemIds)) {
+    throw new Error(`Legacy story ${story.id} itemIds must contain non-empty string IDs.`);
+  }
+  if (story.placeIds !== undefined && !isStringIdList(story.placeIds)) {
+    throw new Error(`Legacy story ${story.id} placeIds must contain non-empty string IDs.`);
+  }
+  if (story.description !== undefined && typeof story.description !== "string") {
+    throw new Error(`Legacy story ${story.id} description must be a string.`);
+  }
+  if (story.extensions !== undefined && !asRecord(story.extensions)) {
+    throw new Error(`Legacy story ${story.id} extensions must be an object.`);
+  }
 }
 
 export function timelineToLumInterchange(
@@ -837,9 +851,16 @@ export function timelineToLumInterchange(
   if (!timeline || typeof timeline !== "object") {
     throw new Error("Expected a legacy Timeline document to canonicalize.");
   }
-  const stories = Array.isArray(timeline.stories)
-    ? (timeline.stories as Record<string, unknown>[])
-    : [];
+  const stories: LegacyExampleStory[] = [];
+  const storyIds = new Set<string>();
+  for (const rawStory of Array.isArray(timeline.stories) ? timeline.stories : []) {
+    assertLegacyStory(rawStory);
+    if (storyIds.has(rawStory.id)) {
+      throw new Error(`Duplicate legacy story ID: ${rawStory.id}.`);
+    }
+    storyIds.add(rawStory.id);
+    stories.push(rawStory);
+  }
   if (stories.length === 0) {
     throw new Error(
       "Legacy chronology cannot become canonical Lūm without an explicit story/occurrence ownership context. The adapter will not invent actors, relationships, or story membership.",
@@ -855,7 +876,7 @@ export function timelineToLumInterchange(
   const itemIds = new Set(
     items.map((item: Record<string, unknown>) => String(item?.id ?? "")).filter(Boolean),
   );
-  const coveredItemIds = new Set(stories.flatMap(timelineStoryItemIds));
+  const coveredItemIds = new Set(stories.flatMap((story) => story.itemIds));
   const uncoveredItems = [...itemIds].filter((id) => !coveredItemIds.has(id));
   if (uncoveredItems.length > 0) {
     throw new Error(
@@ -882,13 +903,13 @@ export function timelineToLumInterchange(
     stories,
   };
 
-  const entities = new Map<string, unknown>();
-  const relationships = new Map<string, unknown>();
-  const occurrences = new Map<string, unknown>();
-  const places = new Map<string, unknown>();
-  const sources = new Map<string, unknown>();
-  const categories = new Map<string, unknown>();
-  const canonicalStories = new Map<string, unknown>();
+  const entities = new Map<string, NonNullable<CanonicalProject["entities"]>[number]>();
+  const relationships = new Map<string, NonNullable<CanonicalProject["relationships"]>[number]>();
+  const occurrences = new Map<string, NonNullable<CanonicalProject["occurrences"]>[number]>();
+  const places = new Map<string, NonNullable<CanonicalProject["places"]>[number]>();
+  const sources = new Map<string, NonNullable<CanonicalProject["sources"]>[number]>();
+  const categories = new Map<string, NonNullable<CanonicalProject["categories"]>[number]>();
+  const canonicalStories = new Map<string, NonNullable<CanonicalProject["stories"]>[number]>();
   let schemaVersion: number | null = null;
 
   for (const story of stories) {
@@ -1038,7 +1059,7 @@ function stringList(value: unknown): string[] {
  */
 export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
   if (!isLumProjectInterchange(input)) {
-    throw new Error("Expected a canonical Lūm project envelope (format \"lum-project\").");
+    throw new Error('Expected a canonical Lūm project envelope (format "lum-project").');
   }
   const validation = validateProjectInterchange(
     typeof input === "string" ? input : JSON.stringify(input),
@@ -1075,13 +1096,19 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
   const composition = (attributes: Record<string, unknown>): Record<string, unknown> => {
     const significance = Number(attributes.significance);
     const moments = Array.isArray(attributes.moments) ? structuredClone(attributes.moments) : [];
-    if (!Number.isFinite(significance) && moments.length === 0) return {};
-    return {
-      eventComposition: {
-        ...(Number.isFinite(significance) ? { significance } : {}),
-        ...(moments.length > 0 ? { moments } : {}),
-      },
+    const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+    const partOf = text(attributes.partOf);
+    const cluster = text(attributes.cluster);
+    const clusterLabel = text(attributes.clusterLabel);
+    const composed = {
+      ...(Number.isFinite(significance) ? { significance } : {}),
+      ...(moments.length > 0 ? { moments } : {}),
+      ...(partOf ? { partOf } : {}),
+      ...(cluster ? { cluster } : {}),
+      ...(cluster && attributes.clusterLead === true ? { clusterLead: true } : {}),
+      ...(cluster && clusterLabel ? { clusterLabel } : {}),
     };
+    return Object.keys(composed).length > 0 ? { eventComposition: composed } : {};
   };
 
   const pushItem = (
@@ -1175,7 +1202,8 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     // timeline position gets its own derived item ID that points back at the relationship.
     const itemId = relationshipItemId(id);
     if (itemIds.has(itemId)) continue;
-    const subject = entityNames.get(String(relationship.subjectId)) ?? String(relationship.subjectId);
+    const subject =
+      entityNames.get(String(relationship.subjectId)) ?? String(relationship.subjectId);
     const object = entityNames.get(String(relationship.objectId)) ?? String(relationship.objectId);
     pushItem(
       itemId,
@@ -1194,7 +1222,9 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     const { itemIds: _ignored, ...rest } = relationship;
     return {
       ...structuredClone(rest),
-      itemIds: (relationshipItemIds.get(id) ?? []).filter((itemIdValue) => itemIds.has(itemIdValue)),
+      itemIds: (relationshipItemIds.get(id) ?? []).filter((itemIdValue) =>
+        itemIds.has(itemIdValue),
+      ),
     };
   });
 
@@ -1247,9 +1277,10 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
       name: String(entity.name ?? entity.id),
       occurrenceIds: occurrences
         .filter((occurrence) =>
-          (Array.isArray(occurrence.participantContexts) ? occurrence.participantContexts : []).some(
-            (context) => String(record(context).entityId) === String(entity.id),
-          ),
+          (Array.isArray(occurrence.participantContexts)
+            ? occurrence.participantContexts
+            : []
+          ).some((context) => String(record(context).entityId) === String(entity.id)),
         )
         .map((occurrence) => String(occurrence.id)),
     }));

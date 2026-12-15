@@ -30,7 +30,7 @@ class LabTimelineController {
       ["Prototype", "2024"],
       ["Pilot", "2025"],
       ["Release", "2026"],
-    ];
+    ] as const;
     for (const [label, year] of events) {
       const item = document.createElement("button");
       item.type = "button";

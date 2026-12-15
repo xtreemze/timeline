@@ -1,5 +1,7 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import process from "node:process";
+import { retrieveSourceFragments } from "./lib/lum-source-fragments.mjs";
 import {
   createToolRunner,
   loadProjectFile,
@@ -18,10 +20,12 @@ Usage:
   lum-query timeline <project> [--span 2010-05/2011-02] [--entity id] [--story id] [--basis b]
   lum-query source <project> <source-id>
   lum-query audit <project>
+  lum-query fragments <project> --sources-dir <dir>   (host-stored source text, paragraph fragments)
+  lum-query draft-review <project> [draft.json|-] [--sources-dir <dir>]   (no draft: print guidance)
   lum-query overview <project> [--level 0|1|2] [--top N]
   lum-query batch <project> '[{"tool":"lum_overview"},{"tool":"lum_cypher","args":{"query":"..."}}]'   (or - for stdin)
   lum-query prov <project>
-  lum-query mcp <project...>      stdio MCP server (read-only)
+  lum-query mcp <project...> [--sources-dir <dir>]   stdio MCP server (read-only)
 
 <project> is a .lum.json file, a .lum-manifest.json bundle, a directory of modules or a bundle,
 or (for mcp) several .module.lum.json files.
@@ -66,11 +70,17 @@ async function main(argv) {
     return 2;
   }
   if (command === "mcp") {
-    await serveStdio([file, ...rest.filter((entry) => !entry.startsWith("--"))]);
+    const dir = option(rest, "--sources-dir");
+    const targets = rest.filter((entry, index) => !entry.startsWith("--") && rest[index - 1] !== "--sources-dir");
+    await serveStdio([file, ...targets], process.stdin, process.stdout, { sourcesDir: dir ?? undefined });
     return 0;
   }
   const { project, meta } = await loadProjectFile(file);
-  const run = createToolRunner(project, meta);
+  const sourcesDir = option(rest, "--sources-dir");
+  const verifiedFragments = sourcesDir
+    ? await retrieveSourceFragments(sourcesDir, project.sources ?? [])
+    : [];
+  const run = createToolRunner(project, meta, { verifiedFragments });
   let result;
   switch (command) {
     case "describe":
@@ -111,6 +121,17 @@ async function main(argv) {
     case "audit":
       result = run("lum_audit");
       break;
+    case "fragments":
+      result = { fragments: verifiedFragments };
+      break;
+    case "draft-review": {
+      const arg = rest[0] && !rest[0].startsWith("--") ? rest[0] : undefined;
+      const raw = arg === "-" ? await readStdin() : arg ? readFileSync(arg, "utf8") : undefined;
+      result = raw
+        ? run("lum_review_story_draft", { draft: JSON.parse(raw) })
+        : run("lum_review_story_draft", { guidance: true });
+      break;
+    }
     case "overview":
       result = run("lum_overview", {
         level: option(rest, "--level") ? Number(option(rest, "--level")) : undefined,
