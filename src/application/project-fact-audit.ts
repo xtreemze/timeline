@@ -21,7 +21,9 @@
  *    (docs/CASE-FILE-STANDARDS.md, src/application/case-file-standards.ts).
  */
 
-import { relationshipFactKey } from "../domain/relationship.ts";
+import { entityId, placeId } from "../domain/ids.ts";
+import { relationshipFactKey, type CanonicalTemporalExtent } from "../domain/relationship.ts";
+import type { ActorParticipationContext } from "../domain/semantics.ts";
 import { type ProjectLike } from "./project-property-graph.ts";
 import { auditCaseFileStandards } from "./case-file-standards.ts";
 import { auditEventAssessments } from "./event-assessments.ts";
@@ -99,6 +101,49 @@ function strings(value: unknown): string[] {
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function isRecord(value: unknown): value is Rec {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function factContext(value: unknown): ActorParticipationContext | undefined {
+  if (!isRecord(value)) return undefined;
+  const represented = str(value["representedEntityId"]).trim();
+  const organization = str(value["organizationId"]).trim();
+  return {
+    roleType: str(value["roleType"]),
+    ...(represented ? { representedEntityId: entityId(represented) } : {}),
+    ...(organization ? { organizationId: entityId(organization) } : {}),
+  };
+}
+
+// A malformed temporal record is not a suitable duplicate candidate. Let the
+// canonical validator diagnose it instead of collapsing it into a timeless fact.
+function factTime(value: unknown): CanonicalTemporalExtent | null | undefined {
+  if (value === null || value === undefined) return null;
+  if (!isRecord(value)) return undefined;
+  const type = value["type"];
+  const start = value["start"];
+  const end = value["end"];
+  if ((type !== "instant" && type !== "interval") ||
+      (start !== null && !isRecord(start)) ||
+      (end !== undefined && end !== null && !isRecord(end))) return undefined;
+  return { ...value, type, start, ...(end !== undefined ? { end } : {}) };
+}
+
+function auditRelationshipKey(relationship: Rec, subject: string, object: string): string | null {
+  const predicate = str(relationship["predicate"]);
+  const time = factTime(relationship["time"]);
+  if (!predicate.trim() || !subject.trim() || !object.trim() || time === undefined) return null;
+  const place = str(relationship["placeId"]).trim();
+  return relationshipFactKey({
+    subjectId: entityId(subject), objectId: entityId(object), predicate,
+    time, role: str(relationship["role"]), occurrenceType: str(relationship["occurrenceType"]),
+    subjectContext: factContext(relationship["subjectContext"]),
+    objectContext: factContext(relationship["objectContext"]),
+    ...(place ? { placeId: placeId(place) } : {}),
+  });
 }
 
 /** Fold case, accents, punctuation and common honorifics so spelling variants collide. */
@@ -339,9 +384,8 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
       connected.add(subjectId);
       connected.add(objectId);
       validEdges.push(relationship);
-      const predicate = str(relationship["predicate"]);
-      if (predicate) {
-        const key = relationshipFactKey({ ...relationship, predicate } as unknown as Parameters<typeof relationshipFactKey>[0]);
+      const key = auditRelationshipKey(relationship, subjectId, objectId);
+      if (key !== null) {
         const original = factOwners.get(key);
         if (original !== undefined) {
           findings.push({
