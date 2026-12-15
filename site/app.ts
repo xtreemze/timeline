@@ -115,6 +115,8 @@ import {
 } from "./components/reusable/guided-overview.ts";
 import {
   guideInputSignature,
+  guideWaypointIndex,
+  planGuideRoutes,
   planGuidedOverview,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
@@ -764,14 +766,6 @@ const els = {
   autoToggle: requiredElement<HTMLButtonElement>("#timeline-auto-toggle"),
   autoSeconds: requiredElement<HTMLInputElement>("#timeline-auto-seconds"),
   autoStatus: requiredElement<HTMLElement>("#timeline-auto-status"),
-  storyFocus: requiredElement<HTMLElement>("#story-focus"),
-  storyFocusTitle: requiredElement<HTMLElement>("#story-focus-title"),
-  storyFocusContext: requiredElement<HTMLElement>(".story-focus-context"),
-  storyFocusDescription: requiredElement<HTMLElement>("#story-focus-description"),
-  storyFocusPosition: requiredElement<HTMLElement>("#story-focus-position"),
-  storyPrev: requiredElement<HTMLButtonElement>("#story-prev"),
-  storyNext: requiredElement<HTMLButtonElement>("#story-next"),
-  storyExit: requiredElement<HTMLButtonElement>("#story-exit"),
   empty: requiredElement<HTMLElement>("#empty-state"),
   filteredEmpty: requiredElement<HTMLElement>("#filtered-empty-state"),
   list: requiredElement<HTMLElement>("#timeline-list"),
@@ -1217,6 +1211,7 @@ function syncPresentationFullscreenState() {
     }
     syncContextualPresentationPanels();
     temporalGraphView?.setPresentationMode?.(presentationModeActive());
+    syncGuide();
   });
   if (active && timelineView?.hasFocusedItem?.()) {
     requestAnimationFrame(() => {
@@ -2962,35 +2957,6 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
   els.list.replaceChildren(...groups);
 }
 
-function renderStoryStrip(): void {
-  const stories = state.stories.filter((story) => story.itemIds.length > 0 || storyGraphConfig(story));
-  els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
-  const groups = [
-    { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
-    { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
-  ];
-  const guide = guideChip();
-  els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...groups.filter((group) => group.stories.length).map((group) => {
-    const row = document.createElement("div");
-    row.className = "story-strip-group";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", group.label);
-    const label = document.createElement("span");
-    label.className = "story-strip-label";
-    label.textContent = group.label;
-    row.append(label, ...group.stories.map((story) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "story-strip-chip";
-      button.textContent = story.title;
-      button.title = story.description || story.title;
-      button.addEventListener("click", () => focusStory(story.id));
-      return button;
-    }));
-    return row;
-  }));
-}
-
 // Guided overview: a project-level tour. It reads stories as chapters (see
 // src/application/guided-overview.ts) and drives the same focus the timeline already has.
 if (!customElements.get("lum-guide"))
@@ -3001,6 +2967,7 @@ const guideUi = {
   plan: null as GuidedOverview | null,
   autoOffered: false,
   currentEventId: null as string | null,
+  currentChapterId: null as string | null,
 };
 
 function guideInput() {
@@ -3029,72 +2996,105 @@ function syncGuide(): void {
   const signature = guideInputSignature(input);
   if (signature !== guideUi.signature) {
     guideUi.signature = signature;
-    guideUi.plan = planGuidedOverview(input);
-    panel.labels = Object.fromEntries(
-      guideUi.plan.path.map((waypoint) => {
-        const item = getItem(waypoint.eventId);
-        return [
-          waypoint.eventId,
-          { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) },
-        ];
-      }),
-    );
-    // A changed plan keeps the reader's place only if that waypoint is still the same step.
-    const kept = panel.currentIndex === null ? null : guideUi.plan.path[panel.currentIndex];
-    if (!kept || kept.eventId !== guideUi.currentEventId) panel.currentIndex = null;
-    panel.plan = guideUi.plan;
+    const plan = planGuidedOverview(input);
+    guideUi.plan = plan;
+    panel.labels = Object.fromEntries(state.items.map((item) => [
+      item.id, { title: item.title, when: item.start },
+    ]));
+    panel.routes = planGuideRoutes(input, plan);
+    const kept = guideUi.currentEventId
+      ? guideWaypointIndex(plan, guideUi.currentEventId, guideUi.currentChapterId ?? undefined)
+      : -1;
+    panel.currentIndex = kept >= 0 ? kept : null;
+    panel.plan = plan;
   }
-  const available = (guideUi.plan?.chapters.length ?? 0) > 0;
-  if (!available || ui.activeStoryId) guideUi.open = false;
-  // A project that curates its own chapters opens on the guide once; others keep the chip.
-  if (available && !ui.activeStoryId && !guideUi.autoOffered && state.stories.some((s) => s.extensions?.guide)) {
+  const route = panel.routes.find((entry) => entry.id === ui.activeStoryId) ?? null;
+  panel.activeRoute = route;
+  panel.routeIndex = route
+    ? Math.max(0, Math.min(ui.storyCursor, Math.max(0, route.eventIds.length - 1)))
+    : 0;
+  const available = panel.routes.length > 0;
+  if (!available) guideUi.open = false;
+  if (available && !route && !guideUi.autoOffered && state.stories.some((story) => story.extensions?.guide)) {
     guideUi.autoOffered = true;
     guideUi.open = true;
   }
   panel.hidden = !guideUi.open;
+  // A single, always reachable launcher replaces the separate horizontal chip strip.
+  els.storyStrip.hidden = !available || (guideUi.open && !presentationIsFullscreen());
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
 }
 
-// The guide opens from the first chip of the story strip, so the crowded dock gains no button.
-function guideChip(): HTMLButtonElement | null {
-  if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
-  const button = document.createElement("button");
-  button.type = "button";
-  button.id = "guide-toggle";
-  button.className = "story-strip-chip story-strip-guide";
-  button.textContent = "Guide";
-  button.title = "Guided overview";
-  button.setAttribute("aria-controls", "guide-panel");
-  button.setAttribute("aria-expanded", String(guideUi.open));
-  button.addEventListener("click", () => {
-    guideUi.open = !guideUi.open;
-    syncGuide();
-  });
-  return button;
+function closeGuide(): void {
+  guideUi.open = false;
+  if (ui.activeStoryId) exitStoryFocus();
+  else syncGuide();
+  document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
 }
 
-document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
-  guideUi.open = false;
-  syncGuide();
-});
-document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
-  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
-  const panel = event.currentTarget as GuidedOverviewElement;
+function focusOverviewWaypoint(index: number): boolean {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   const waypoint = guideUi.plan?.path[index];
-  if (!waypoint || waypoint.eventId !== eventId) return;
+  if (!panel || !waypoint) return false;
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
+  if (ui.search || ui.categoryFilter !== "all" || ui.tagFilter !== "all") {
+    ui.search = "";
+    ui.categoryFilter = "all";
+    ui.tagFilter = "all";
+    els.search.value = "";
+    els.categoryFilter.value = "all";
+    els.tagFilter.value = "all";
+    renderTimeline();
+  }
   panel.currentIndex = index;
-  guideUi.currentEventId = eventId;
-  timelineView?.focusItem(eventId, {
+  panel.chaptersOpen = false;
+  guideUi.currentEventId = waypoint.eventId;
+  guideUi.currentChapterId = waypoint.chapterId;
+  timelineView?.focusItem(waypoint.eventId, {
     direction,
     extent: { start: waypoint.extent.from, end: waypoint.extent.to },
   });
+  return true;
+}
+
+document.querySelector("#guide-toggle")?.addEventListener("click", async () => {
+  // The dock is outside the browser's stage-only fullscreen element. Reopen
+  // this very same navigator in the workspace instead of creating a second UI.
+  if (presentationIsFullscreen()) await document.exitFullscreen();
+  guideUi.open = true;
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel) panel.chaptersOpen = true;
+  syncGuide();
+  if (panel) void panel.updateComplete.then(() => {
+    panel.shadowRoot?.querySelector<HTMLButtonElement>(".chapter, #story-next")?.focus({ preventScroll: true });
+  });
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-close", closeGuide);
+document.querySelector("#guide-panel")?.addEventListener("guide-route", (event) => {
+  const { id } = (event as CustomEvent<{ id: string | null }>).detail;
+  if (id) focusStory(id, { focusEvent: true });
+  else {
+    exitStoryFocus(false);
+    guideUi.open = true;
+    renderTimeline();
+    const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+    if (panel?.currentIndex !== null && panel?.currentIndex !== undefined) focusOverviewWaypoint(panel.currentIndex);
+  }
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
+  const { eventId, index, routeId } = (event as CustomEvent<GuideFocusDetail>).detail;
+  if (routeId) {
+    const story = getStory(ui.activeStoryId);
+    if (!story || story.id !== routeId || storyGraphConfig(story) || story.itemIds[index] !== eventId) return;
+    focusStoryStep(index, { focusEvent: true });
+    return;
+  }
+  if (ui.activeStoryId || guideUi.plan?.path[index]?.eventId !== eventId) return;
+  focusOverviewWaypoint(index);
 });
 
 function renderTimeline() {
-  syncGuide();
   renderBrowserStories();
-  renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
   const structure = storyGraphConfig(activeStory);
@@ -3111,24 +3111,8 @@ function renderTimeline() {
       0,
       Math.min(ui.storyCursor, Math.max(activeStory.itemIds.length - 1, 0)),
     );
-    els.storyFocus.hidden = false;
-    els.storyFocusTitle.textContent = activeStory.title;
-    els.storyFocusContext.textContent = structure ? "Structure" : "Story";
-    els.storyFocusPosition.hidden = Boolean(structure);
-    els.storyPrev.hidden = Boolean(structure);
-    els.storyNext.hidden = Boolean(structure);
-    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structure" : "Exit story");
-    els.storyFocusDescription.textContent =
-      activeStory.description ||
-      (structure ? "Navigate the timeline to explore how these relationships change." : "Only the items selected for this story are shown, in narrative order.");
-    els.storyFocusPosition.textContent = activeStory.itemIds.length
-      ? `${ui.storyCursor + 1} / ${activeStory.itemIds.length}`
-      : "0 / 0";
-    els.storyPrev.disabled = ui.storyCursor <= 0;
-    els.storyNext.disabled = ui.storyCursor >= activeStory.itemIds.length - 1;
-  } else {
-    els.storyFocus.hidden = true;
   }
+  syncGuide();
 
   renderTimelineList(visible, structure ? null : activeStory);
 
@@ -4896,6 +4880,7 @@ function focusCategory(id) {
 
   ui.activeStoryId = null;
   ui.storyCursor = 0;
+  guideUi.open = false;
   ui.search = "";
   ui.categoryFilter = id;
   els.search.value = "";
@@ -4906,7 +4891,7 @@ function focusCategory(id) {
   showStatus(`Focused category “${category.name}”.`);
 }
 
-function focusStory(id) {
+function focusStory(id: string, options: { focusEvent?: boolean } = {}) {
   const story = getStory(id);
   if (!story) return;
   const structure = storyGraphConfig(story);
@@ -4916,6 +4901,9 @@ function focusStory(id) {
   }
   ui.activeStoryId = id;
   ui.storyCursor = 0;
+  guideUi.open = true;
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel) panel.chaptersOpen = false;
   ui.search = "";
   ui.categoryFilter = "all";
   ui.tagFilter = "all";
@@ -4930,7 +4918,7 @@ function focusStory(id) {
   }
   renderTimeline();
   if (structure) timelineView?.fitVisible();
-  else focusCurrentStoryItem();
+  else focusCurrentStoryItem(Boolean(options.focusEvent));
 }
 
 function focusCurrentStoryItem(openFocus = false, options: { direction?: number } = {}): void {
@@ -4950,23 +4938,27 @@ function focusCurrentStoryItem(openFocus = false, options: { direction?: number 
   });
 }
 
-function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boolean {
+function focusStoryStep(index: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
-  if (!story || storyGraphConfig(story)) return false;
-  const next = ui.storyCursor + (delta < 0 ? -1 : 1);
-  if (next < 0 || next >= story.itemIds.length) return false;
-  ui.storyCursor = next;
+  if (!story || storyGraphConfig(story) || !Number.isInteger(index) || index < 0 || index >= story.itemIds.length) return false;
+  const direction = index < ui.storyCursor ? -1 : 1;
+  ui.storyCursor = index;
   renderTimeline();
-  focusCurrentStoryItem(Boolean(options.focusEvent), {
-    direction: delta < 0 ? -1 : 1,
-  });
+  focusCurrentStoryItem(Boolean(options.focusEvent), { direction });
   return true;
+}
+
+function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boolean {
+  return focusStoryStep(ui.storyCursor + (delta < 0 ? -1 : 1), options);
 }
 
 function exitStoryFocus(render = true) {
   ui.activeStoryId = null;
   ui.storyCursor = 0;
-  if (render) renderTimeline();
+  if (render) {
+    guideUi.open = false;
+    renderTimeline();
+  }
 }
 
 function syncCategoryHuePreview(source: HTMLInputElement = els.categoryHue): void {
@@ -5925,6 +5917,10 @@ function ensurePresentationFocus() {
     focusCurrentStoryItem(true);
     return true;
   }
+  if (guideUi.open && !story && guideUi.plan?.path.length) {
+    const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+    return focusOverviewWaypoint(panel?.currentIndex ?? 0);
+  }
   if (timelineView?.hasFocusedItem()) return true;
   return timelineView?.focusAdjacent(1) || false;
 }
@@ -5932,6 +5928,11 @@ function ensurePresentationFocus() {
 function advancePresentation(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
   if (story && !storyGraphConfig(story)) return stepStory(delta, { focusEvent: options.focusEvent !== false });
+  if (guideUi.open && !story && guideUi.plan?.path.length) {
+    const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+    const index = panel?.currentIndex;
+    return index == null ? delta > 0 && focusOverviewWaypoint(0) : focusOverviewWaypoint(index + (delta < 0 ? -1 : 1));
+  }
   return timelineView?.focusAdjacent(delta) || false;
 }
 
@@ -5983,8 +5984,8 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
       timelineView.closeFocus();
       return true;
     }
-    if (getStory(ui.activeStoryId)) {
-      exitStoryFocus();
+    if (guideUi.open || getStory(ui.activeStoryId)) {
+      closeGuide();
       return true;
     }
     return false;
@@ -6007,7 +6008,7 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
 
 navigationController = navigationFactory.create({
   root: document.body,
-  isNavigationActive: () => Boolean(getStory(ui.activeStoryId) || timelineView?.hasFocusedItem()),
+  isNavigationActive: () => Boolean(guideUi.open || getStory(ui.activeStoryId) || timelineView?.hasFocusedItem()),
   onCommand: (command, meta) => handlePresentationCommand(command, meta),
   auto: {
     intervalMs: Number(els.autoSeconds.value) * 1000,
@@ -6913,9 +6914,7 @@ els.list.addEventListener("click", (event) => {
     if (itemId) timelineView?.focusItem(itemId);
   }
   if (button.dataset.action === "story-focus") {
-    ui.storyCursor = Number(button.dataset.storyIndex);
-    renderTimeline();
-    focusCurrentStoryItem();
+    focusStoryStep(Number(button.dataset.storyIndex), { focusEvent: true });
   }
 });
 
@@ -7113,9 +7112,6 @@ els.clearFilters.addEventListener("click", () => {
   renderTimeline();
 });
 
-els.storyPrev.addEventListener("click", () => stepStory(-1, { focusEvent: true }));
-els.storyNext.addEventListener("click", () => stepStory(1, { focusEvent: true }));
-els.storyExit.addEventListener("click", () => exitStoryFocus());
 requiredElement<HTMLButtonElement>("#structure-zoom-in").addEventListener("click", () => storyChartView?.zoomIn());
 requiredElement<HTMLButtonElement>("#structure-zoom-out").addEventListener("click", () => storyChartView?.zoomOut());
 requiredElement<HTMLButtonElement>("#structure-fit").addEventListener("click", () => storyChartView?.resetView());
@@ -7187,6 +7183,23 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
       event.detail?.relationshipId,
     );
     applicationSelection.select(focusSelection, "timeline");
+  }
+  if (focused && guideUi.open) {
+    const id = String(event.detail?.id ?? "");
+    const story = getStory(ui.activeStoryId);
+    if (story && !storyGraphConfig(story)) {
+      const index = story.itemIds.indexOf(id);
+      if (index >= 0 && index !== ui.storyCursor) {
+        ui.storyCursor = index;
+        syncGuide();
+      }
+    } else if (!story && guideUi.plan) {
+      const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+      const index = guideWaypointIndex(guideUi.plan, id, guideUi.currentChapterId ?? undefined);
+      if (panel) panel.currentIndex = index >= 0 ? index : null;
+      guideUi.currentEventId = index >= 0 ? id : null;
+      guideUi.currentChapterId = guideUi.plan.path[index]?.chapterId ?? null;
+    }
   }
   if (focused && ui.mode === "edit") {
     requestAnimationFrame(() => timelineView?.closeFocus());
