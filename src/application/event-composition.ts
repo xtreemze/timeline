@@ -120,7 +120,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
         recordKind: "occurrence",
         id: ids[0] as string,
         related: ids,
-        message: `${ids.length} cards on ${day} share a place or a person; probably one event. Merge them, or make one the parent and the others its moments.`,
+        message: `${ids.length} cards on ${day} share a place or a person; review whether they represent one episode. Merge only if independently supported as the same event; otherwise preserve distinct material actions and dates.`,
       });
     }
   }
@@ -142,7 +142,7 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
           recordKind: "occurrence",
           id: str(child["id"]),
           related: [str(parent["id"]), str(child["id"])],
-          message: `${str(child["id"])} lies inside ${str(parent["id"])} and shares its place or a person; make it a moment of that event.`,
+          message: `${str(child["id"])} lies inside ${str(parent["id"])} and shares its place or a person; review whether it is genuinely a moment of that event, rather than a separate material action.`,
         });
       }
     }
