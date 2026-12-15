@@ -115,6 +115,17 @@ test("CI discovers core browser contracts and runs each browser lane fatally", (
   }
 });
 
+test("guided navigation has a dedicated fatal mobile browser lane", () => {
+  const lane =
+    workflow.match(/guided-overview-browser:[\s\S]*?(?=\n {2}[a-z][a-z0-9-]+:|$)/)?.[0] ?? "";
+  assert.ok(lane, "missing guided navigation certification lane");
+  assert.match(lane, /pnpm exec playwright test --config=playwright\.config\.ts/);
+  assert.match(lane, /tests\/browser\/guided-overview\.spec\.ts/);
+  assert.match(lane, /--project="Mobile Chrome"/);
+  assert.doesNotMatch(lane, /continue-on-error:\s*true/);
+  assert.ok(workflow.includes("- 'tests/browser/guided-overview.spec.ts'"));
+});
+
 test("compiled Pages runtime is owned only by the production preview config", () => {
   assert.match(pagesConfig, /testMatch:\s*\[['"]pages-runtime\.spec\.ts['"]\]/);
   assert.match(pagesConfig, /baseURL:\s*['"]http:\/\/127\.0\.0\.1:4173\/timeline\/['"]/);
