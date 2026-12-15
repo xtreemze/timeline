@@ -862,3 +862,68 @@ test("a cluster keeps its identity while items drift in and out of it during pan
     );
   }
 });
+
+const authoredBase = {
+  viewport: { start: 0, end: 1000 },
+  pixelLength: 1000,
+  maxLanes: 3,
+  clusterThresholds: { enterPx: 80, exitPx: 120 },
+};
+
+test("an authored group collapses into one tile even when its members are not pixel-close", () => {
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: [
+      { id: "a", start: 100, group: "raid" },
+      { id: "b", start: 200, group: "raid", significance: 4 },
+      { id: "c", start: 300, group: "raid" },
+      { id: "z", start: 900 },
+    ],
+  });
+  assert.equal(plan.clusters.length, 1);
+  assert.deepEqual(plan.clusters[0].itemIds, ["a", "b", "c"]);
+  assert.equal(plan.clusters[0].leaderId, "b");
+  assert.equal(plan.clusters[0].authored, true);
+  assert.equal(plan.placements.find((p) => p.id === "z").clustered, false);
+});
+
+test("an authored group expands into its own cards when there is room for each", () => {
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: [
+      { id: "a", start: 0, group: "raid" },
+      { id: "b", start: 500, group: "raid" },
+      { id: "c", start: 999, group: "raid" },
+    ],
+  });
+  assert.equal(plan.clusters.length, 0, "1000px for three members is room enough");
+});
+
+test("a declared lead leads its authored group whatever the ratings", () => {
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: [
+      { id: "child1", start: 100, group: "g", significance: 5 },
+      { id: "parent", start: 120, group: "g", lead: true, significance: 1 },
+      { id: "child2", start: 140, group: "g", significance: 3 },
+    ],
+  });
+  assert.equal(plan.clusters[0].leaderId, "parent");
+  assert.deepEqual(plan.clusters[0].rankedItemIds, ["parent", "child1", "child2"]);
+});
+
+test("a group with one member in view is not a cluster, and ungrouped density still clusters", () => {
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: [
+      { id: "solo", start: 100, group: "g" },
+      { id: "d1", start: 500 },
+      { id: "d2", start: 520 },
+      { id: "d3", start: 540 },
+      { id: "d4", start: 560 },
+    ],
+  });
+  assert.equal(plan.clusters.length, 1);
+  assert.deepEqual(plan.clusters[0].itemIds, ["d1", "d2", "d3", "d4"]);
+  assert.equal(plan.clusters[0].authored, false);
+});

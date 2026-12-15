@@ -81,3 +81,74 @@ for (const colorScheme of ["light", "dark"] as const) {
     await context.close();
   });
 }
+
+test("the member list groups events that relate to the lead before the rest", async ({ browser }) => {
+  const context = await browser.newContext({ ...devices["Pixel 7"], colorScheme: "light" });
+  const page = await context.newPage();
+  page.on("dialog", (dialog) => dialog.accept());
+  const entity = (id: string, name: string) => ({ id, type: "person", name, alternateNames: [], sourceIds: [], attributes: {} });
+  const occurrence = (id: string, title: string, day: number, who: string, significance: number) => ({
+    id,
+    title,
+    time: { type: "instant", start: { value: `2001-04-${day}`, precision: "day" }, end: null },
+    participantContexts: [{ entityId: who }],
+    relationshipIds: [],
+    sourceIds: ["s1"],
+    confidence: null,
+    attributes: { description: title, significance },
+  });
+  const occurrences = [
+    occurrence("o1", "Lead event", 11, "ana", 5),
+    occurrence("o2", "Other one", 10, "cy", 1),
+    occurrence("o3", "Shares Ana", 12, "ana", 1),
+    occurrence("o4", "Other two", 13, "cy", 2),
+    occurrence("o5", "Other three", 14, "cy", 1),
+    occurrence("o6", "Other four", 15, "cy", 1),
+  ];
+  const envelope = {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+    format: "lum-project",
+    interchangeVersion: 1,
+    schemaVersion: 3,
+    projectKey: "affinity",
+    revision: 1,
+    savedAt: "2026-12-14T10:00:00.000Z",
+    project: {
+      schemaVersion: 3,
+      entities: [entity("ana", "Ana"), entity("cy", "Cy")],
+      relationships: [],
+      occurrences,
+      places: [],
+      sources: [{ id: "s1", title: "Report", kind: "press", attributes: {} }],
+      categories: [],
+      stories: [{ id: "st", title: "Affinity fixture", occurrenceIds: occurrences.map((o) => o.id), placeIds: [], attributes: {} }],
+    },
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  await page.locator("#import-json").setInputFiles({
+    name: "a.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(envelope)),
+  });
+  await expect.poll(() => page.evaluate(() => (globalThis as unknown as { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title)).toBe("Affinity fixture");
+  await page.evaluate(([start, end]) => {
+    const root = document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };
+    };
+    const controller = root.ensureTimelineController();
+    controller.viewport = { start, end };
+    controller.render();
+    controller.commitInteraction();
+  }, [Date.UTC(2001, 2, 20), Date.UTC(2001, 4, 25)] as const);
+  await page.waitForTimeout(600);
+  await page.locator(".timeline-cluster-terminal").first().click();
+  const tray = page.locator(".timeline-cluster-members");
+  await expect(tray).toBeVisible();
+  const text = (await tray.innerText()).replace(/RELATED TO THE LEAD/, "Related to the lead").replace(/NEARBY/, "Nearby");
+  expect(text.indexOf("Lead event")).toBeLessThan(text.indexOf("Related to the lead"));
+  expect(text.indexOf("Related to the lead")).toBeLessThan(text.indexOf("Shares Ana"));
+  expect(text.indexOf("Shares Ana")).toBeLessThan(text.indexOf("Nearby"));
+  expect(text.indexOf("Nearby")).toBeLessThan(text.indexOf("Other two"));
+  await context.close();
+});
