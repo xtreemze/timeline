@@ -4469,6 +4469,18 @@ body {
   display: none;
 }
 
+.story-strip-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.story-strip-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .story-strip-chip {
   flex: none;
   min-height: 36px;
@@ -4583,14 +4595,22 @@ body {
   display: none;
 }
 
-/* Story chart: a family tree or ownership chart drawn over the map in generation rows. */
+/* Mode-specific controls share the existing footer and leave the timeline controls available. */
+[data-world-controls-slot][hidden],
+#structure-view-controls[hidden],
+.story-focus-controls > [hidden] {
+  display: none;
+}
+
+/* Structural chart: the graph lens draws generation rows without a geographic basemap. */
 .story-chart {
   position: absolute;
   inset: 0;
   z-index: 3;
   box-sizing: border-box;
-  /* Keep the drawing clear of the story bar above and the timeline cards below. */
-  padding: 4rem 1rem 4.5rem;
+  /* Timeline layout already reserves the chronology rail outside this lens.
+     Reserve only the floating header and a small canvas gutter. */
+  padding: 4rem 1rem 0.5rem;
   background: var(--paper);
 }
 @media (max-width: 640px) {

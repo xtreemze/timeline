@@ -135,6 +135,20 @@ Conceptually:
 
 Visual altitude may depend on semantic zoom, density and interaction state. It must remain deterministic for fixed projection inputs and must not masquerade as canonical altitude.
 
+### Zoom and local graph room
+
+`worldFloatingGraphRadiusPx(zoom)` is not constant: it grows by 10% of the base radius per zoom level above 3 and is capped at 2x the base (`WORLD_LOCAL_GRAPH_RADIUS_PX`). The earlier rule that graph scale is invariant under zoom is withdrawn; the camera still owns map scale, and Sugiyama/D3 still own graph topology.
+
+### Screen placement contract
+
+Placement has two owners and one order. The D3/DAG layout owns where a marker belongs (metres around its place, scaled by `worldPresentationOffsetScale`). A final, optional **screen adjustment** only separates markers that would still overlap on screen. It never changes anchors or stored offsets, and it is the only thing allowed to do so on screen:
+
+- It measures with the **deck viewport itself** (`viewport.project` / `unproject`), so globe curvature, bearing, pitch, altitude and the antimeridian are honoured. It skips back-facing and far off-screen markers.
+- The solver (`src/layout/world-screen-spread.ts`) is pure, deterministic and independent of input order. It pushes overlapping markers apart by at most one viewport graph radius; selected and dragged markers are pinned.
+- Results are stored as **geographic positions**, not pixels, and are recomputed only when the projection, the quarter-level zoom band, the 5-degree bearing/pitch band, selection, drag, viewport size or roughly half a screen of panning changes. Ordinary pan and zoom frames reuse them, so markers do not swim. A deck viewport that lags the camera by more than 0.3 zoom levels keeps the previous result.
+- **Bounded cost:** at most 1,500 markers take part (pinned first, then by visual weight); the solver stops at a pair-check budget (60,000 by default) and reports `truncated`. `DeckWorldSurface.getPlacementDiagnostics()` exposes participants, displaced count, `capped`, `truncated`, iterations and pair checks. Dense same-anchor piles of 1k, 10k and 50k markers are covered by tests.
+- Edges, labels, picking and drag use the adjusted position; the tether layer draws a leader line from the true anchor to a displaced marker.
+
 At local/high zoom, a planar/tangent representation may be used when it materially improves precision or interaction, while retaining the same `WorldProjection` identities and anchors.
 
 ## Spatial anchors and forces

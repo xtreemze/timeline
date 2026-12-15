@@ -1912,7 +1912,12 @@ export class LuumOccurrenceComposerElement extends LitElement {
       return;
     }
     const activeLabel = suggestion.label;
-    const accepted = toggleComposerMultiOption(this.value, suggestion.kind, suggestion.label);
+    const accepted = toggleComposerMultiOption(
+      this.value,
+      suggestion.kind,
+      suggestion.label,
+      suggestion.replaceRange,
+    );
     this.setComposerValue(accepted.value, accepted.cursorOffset);
     void this.updateComplete.then(() => {
       const suggestions = this.suggestions().slice(0, 7);

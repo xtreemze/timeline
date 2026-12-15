@@ -73,7 +73,7 @@ test("a click on an event card still opens its details", async ({ page }, testIn
 
 async function windowStart(page: Page): Promise<number> {
   const text = (await readout(page).textContent()) ?? "";
-  const start = Date.parse(text.split("—")[0].trim());
+  const start = Date.parse(text.split("—")[0]?.trim() ?? "");
   if (Number.isNaN(start)) throw new Error(`Unreadable window readout: ${text}`);
   return start;
 }

@@ -60,7 +60,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         const rect = terminal.getBoundingClientRect();
         if (rect.width < 4 || rect.right <= 0 || rect.left >= innerWidth) continue;
         checked += 1;
-        for (const [fx, fy] of [[0.25, 0.3], [0.5, 0.5], [0.75, 0.7]]) {
+        for (const [fx, fy] of [[0.25, 0.3], [0.5, 0.5], [0.75, 0.7]] as const) {
           const x = rect.left + rect.width * fx;
           const y = rect.top + rect.height * fy;
           if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) continue;

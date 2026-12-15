@@ -16,6 +16,7 @@ import {
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
+  type ApplicationSelection,
   createApplicationSelectionController,
   selectionForTimelineFocus,
 } from "../src/application/selection.ts";
@@ -521,6 +522,8 @@ const els = {
   browserClose: requiredElement<HTMLButtonElement>("#timeline-browser-close"),
   browserStoryList: requiredElement<HTMLElement>("#browser-story-list"),
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
+  browserStructureList: requiredElement<HTMLElement>("#browser-structure-list"),
+  browserStructureCount: requiredElement<HTMLElement>("#browser-structure-count"),
   projectImportReviewSheet: requiredElement<HTMLElement>("#project-import-review-sheet"),
   projectImportReviewStatus: requiredElement<HTMLElement>("#project-import-review-status"),
   projectImportReviewSummary: requiredElement<HTMLElement>("#project-import-review-summary"),
@@ -733,6 +736,8 @@ const els = {
   graphViewRoot: requiredElement<HTMLElement>("#temporal-graph-view"),
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
   storyChart: requiredElement<HTMLElement>("#story-chart"),
+  worldControls: requiredElement<HTMLElement>("[data-world-controls-slot]"),
+  structureControls: requiredElement<HTMLElement>("#structure-view-controls"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
   presentationFullscreenToggle: requiredElement<HTMLButtonElement>(
     "#presentation-fullscreen-toggle",
@@ -751,6 +756,7 @@ const els = {
   autoStatus: requiredElement<HTMLElement>("#timeline-auto-status"),
   storyFocus: requiredElement<HTMLElement>("#story-focus"),
   storyFocusTitle: requiredElement<HTMLElement>("#story-focus-title"),
+  storyFocusContext: requiredElement<HTMLElement>(".story-focus-context"),
   storyFocusDescription: requiredElement<HTMLElement>("#story-focus-description"),
   storyFocusPosition: requiredElement<HTMLElement>("#story-focus-position"),
   storyPrev: requiredElement<HTMLButtonElement>("#story-prev"),
@@ -764,7 +770,7 @@ const els = {
 
 function populateSemanticIconSuggestions() {
   els.semanticIconSuggestions.replaceChildren(
-    ...presentation.ICON_NAMES.map((icon) => {
+    ...presentation.AUTHORING_ICON_NAMES.map((icon) => {
       const option = document.createElement("option");
       option.value = icon;
       option.label = semanticIconLabel(icon);
@@ -838,25 +844,49 @@ type StoryChartView = {
   setModel(model: unknown): void;
   setWindow(viewport: unknown): void;
   refreshLayout(): void;
+  resetView(): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  setSelection(selection: ApplicationSelection | null): void;
+  destroy(): void;
 };
 let storyChartView: StoryChartView | null = null;
 let storyChartLoading = false;
+let storyChartId: string | null = null;
 let storyChartModel: unknown = null;
 let storyChartViewport: unknown = null;
 
 function syncStoryChart(): void {
-  const config = storyGraphConfig(getStory(ui.activeStoryId));
-  els.storyChart.hidden = !config;
-  if (!config) {
-    storyChartView?.setStoryGraph(null);
-    return;
+  const story = getStory(ui.activeStoryId);
+  const config = storyGraphConfig(story);
+  const chartId = config && story ? String(story.id) : null;
+  // Closing or switching charts ends the old interaction session. Never send a
+  // free-graph projection into a hidden chart renderer with a zero-size canvas.
+  if (storyChartView && storyChartId !== chartId) {
+    storyChartView.destroy();
+    storyChartView = null;
+    storyChartId = null;
   }
+  els.storyChart.hidden = !config;
+  els.graphViewRoot.inert = Boolean(config);
+  els.worldControls.hidden = Boolean(config);
+  els.structureControls.hidden = !config;
+  if (!config) return;
   if (!storyChartView) {
     if (storyChartLoading) return;
     storyChartLoading = true;
-    void import("./temporal-graph-view.ts")
-      .then(({ TemporalGraphView }) => {
-        storyChartView = TemporalGraphView.create(els.storyChart) as StoryChartView | null;
+    void Promise.all([
+      import("./temporal-graph-view.ts"),
+      import("./world/deck-structure-surface.ts"),
+      import("./world/deck-world-runtime.ts"),
+      import("./world/deck-world-bindings.ts"),
+    ])
+      .then(([{ TemporalGraphView }, { createDeckStructureSurfaceFactory }, { createDeckWorldRuntime }, { realDeckWorldBindings }]) => {
+        // The user may have closed or switched the chart while the chunk loaded.
+        const currentStory = getStory(ui.activeStoryId);
+        if (!storyGraphConfig(currentStory) || !currentStory) return;
+        storyChartView = TemporalGraphView.create(els.storyChart, createDeckStructureSurfaceFactory(createDeckWorldRuntime(realDeckWorldBindings))) as StoryChartView | null;
+        storyChartId = String(currentStory.id);
         syncStoryChart();
       })
       .catch((error) => console.error("Failed to initialize the story chart:", error))
@@ -868,6 +898,7 @@ function syncStoryChart(): void {
   storyChartView.setStoryGraph(config);
   if (storyChartModel) storyChartView.setModel(storyChartModel);
   storyChartView.setWindow(storyChartViewport);
+  storyChartView.setSelection(applicationSelection.current);
   storyChartView.refreshLayout();
 }
 
@@ -878,6 +909,7 @@ const applicationSelection = createApplicationSelectionController();
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
+  storyChartView?.setSelection(selection);
   timelineView?.setSelection(selection);
   syncOccurrenceComposerSelection(selection);
   if (!readingMode && shouldOpenComposerForSelection(change)) {
@@ -1833,8 +1865,23 @@ function entityOrItemName(id: string): string {
   return story?.title || id;
 }
 
+function structureRelationships(config: NonNullable<ReturnType<typeof storyGraphConfig>>) {
+  const members = new Set(config.entityIds);
+  const predicates = new Set([...config.descent, ...config.descentInverse, ...config.peer]);
+  return state.relationships.filter((relationship) =>
+    members.has(relationship.subjectId) && members.has(relationship.objectId) && predicates.has(relationship.predicate),
+  );
+}
+
+function storyTimelineItems(story: StoryRecord): TimelineItemRecord[] {
+  const config = storyGraphConfig(story);
+  if (!config) return story.itemIds.map(getItem).filter(isTimelineItem);
+  const ids = new Set([...story.itemIds, ...structureRelationships(config).flatMap((relationship) => relationship.itemIds || [])]);
+  return sortItems([...ids].map(getItem).filter(isTimelineItem));
+}
+
 function storySpanLabel(story: StoryRecord): string {
-  const items = story.itemIds.map(getItem).filter(isTimelineItem);
+  const items = storyTimelineItems(story);
   if (!items.length) return "empty";
   const starts = items
     .map((item) => temporal.sortKey(item.time?.start || item.start))
@@ -1864,7 +1911,7 @@ function storyMembershipCount(itemId: string): number {
 
 function getVisibleItems() {
   const activeStory = getStory(ui.activeStoryId);
-  let items = activeStory ? activeStory.itemIds.map(getItem).filter(isTimelineItem) : sortItems();
+  let items = activeStory ? storyTimelineItems(activeStory) : sortItems();
 
   if (ui.categoryFilter !== "all") {
     items = items.filter((item) => item.categoryId === ui.categoryFilter);
@@ -2113,10 +2160,7 @@ async function hydrateOccurrenceComposerEvidenceMedia(
         }
       }),
     )
-  ).filter(
-    (frame): frame is NonNullable<OccurrenceComposerSelectionContext["media"]>[number] =>
-      frame !== null,
-  );
+  ).filter((frame) => frame !== null);
   if (!frames.length || version !== occurrenceComposerMediaHydrationVersion) return;
   els.occurrenceComposer.setSelectionMedia(baseContext, [...(baseContext.media || []), ...frames]);
 }
@@ -2603,6 +2647,7 @@ function commitOccurrenceComposer(detail: OccurrenceCommitDetail): void {
           sourceIds: detail.metadata.sourceIds,
           confidence: detail.metadata.confidence,
           attributes: detail.metadata.attributes,
+          editedAt: new Date().toISOString(),
         },
         occurrenceAuthoringDependencies(),
       );
@@ -2806,41 +2851,43 @@ function renderItemStoryContext() {
 }
 
 function renderBrowserStories() {
-  if (!els.browserStoryList) return;
-  if (els.browserStoryCount) els.browserStoryCount.textContent = String(state.stories.length);
-
-  const cards: HTMLElement[] = state.stories.map((story): HTMLElement => {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "browser-story-card";
-    card.dataset.action = "focus-story";
-    card.dataset.id = story.id;
-    card.setAttribute("aria-label", `Focus story ${story.title}`);
-    card.setAttribute("aria-current", String(story.id === ui.activeStoryId));
-
-    const title = document.createElement("strong");
-    title.textContent = story.title;
-    const meta = document.createElement("span");
-    meta.className = "browser-story-meta";
-    meta.textContent = `${story.itemIds.length} ${story.itemIds.length === 1 ? "step" : "steps"} · ${storySpanLabel(story)}`;
-    card.append(title, meta);
-
-    if (story.description) {
-      const description = document.createElement("span");
-      description.className = "browser-story-description";
-      description.textContent = story.description;
-      card.append(description);
+  const renderGroup = (stories: StoryRecord[], list: HTMLElement, count: HTMLElement, structural: boolean) => {
+    count.textContent = String(stories.length);
+    const kind = structural ? "structure" : "story";
+    const cards: HTMLElement[] = stories.map((story): HTMLElement => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "browser-story-card";
+      card.dataset.action = "focus-story";
+      card.dataset.id = story.id;
+      card.setAttribute("aria-label", `Open ${kind} ${story.title}`);
+      card.setAttribute("aria-current", String(story.id === ui.activeStoryId));
+      const title = document.createElement("strong");
+      title.textContent = story.title;
+      const meta = document.createElement("span");
+      meta.className = "browser-story-meta";
+      meta.textContent = structural
+        ? `${storyGraphConfig(story)?.entityIds.length ?? 0} entities · ${storySpanLabel(story)}`
+        : `${story.itemIds.length} ${story.itemIds.length === 1 ? "step" : "steps"} · ${storySpanLabel(story)}`;
+      card.append(title, meta);
+      if (story.description) {
+        const description = document.createElement("span");
+        description.className = "browser-story-description";
+        description.textContent = story.description;
+        card.append(description);
+      }
+      return card;
+    });
+    if (!cards.length) {
+      const empty = document.createElement("p");
+      empty.className = "browser-story-empty";
+      empty.textContent = structural ? "No structures yet." : "No stories yet.";
+      cards.push(empty);
     }
-    return card;
-  });
-
-  if (!cards.length) {
-    const empty = document.createElement("p");
-    empty.className = "browser-story-empty";
-    empty.textContent = "No stories yet.";
-    cards.push(empty);
-  }
-  els.browserStoryList.replaceChildren(...cards);
+    list.replaceChildren(...cards);
+  };
+  renderGroup(state.stories.filter((story) => !storyGraphConfig(story)), els.browserStoryList, els.browserStoryCount, false);
+  renderGroup(state.stories.filter((story) => storyGraphConfig(story)), els.browserStructureList, els.browserStructureCount, true);
 }
 
 function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRecord | null): void {
@@ -2894,10 +2941,21 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 }
 
 function renderStoryStrip(): void {
-  const stories = state.stories.filter((story) => story.itemIds.length > 0);
+  const stories = state.stories.filter((story) => story.itemIds.length > 0 || storyGraphConfig(story));
   els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
-  els.storyStrip.replaceChildren(
-    ...stories.map((story) => {
+  const groups = [
+    { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
+    { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
+  ];
+  els.storyStrip.replaceChildren(...groups.filter((group) => group.stories.length).map((group) => {
+    const row = document.createElement("div");
+    row.className = "story-strip-group";
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", group.label);
+    const label = document.createElement("span");
+    label.className = "story-strip-label";
+    label.textContent = group.label;
+    row.append(label, ...group.stories.map((story) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "story-strip-chip";
@@ -2905,8 +2963,9 @@ function renderStoryStrip(): void {
       button.title = story.description || story.title;
       button.addEventListener("click", () => focusStory(story.id));
       return button;
-    }),
-  );
+    }));
+    return row;
+  }));
 }
 
 function renderTimeline() {
@@ -2914,6 +2973,8 @@ function renderTimeline() {
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
+  const structure = storyGraphConfig(activeStory);
+  if (els.presentationStage) els.presentationStage.dataset.displayMode = structure ? "structures" : activeStory ? "stories" : "explore";
   syncStoryChart();
   const visible = getVisibleItems();
   els.visibleCount.textContent = `${visible.length} shown`;
@@ -2928,9 +2989,14 @@ function renderTimeline() {
     );
     els.storyFocus.hidden = false;
     els.storyFocusTitle.textContent = activeStory.title;
+    els.storyFocusContext.textContent = structure ? "Structure" : "Story";
+    els.storyFocusPosition.hidden = Boolean(structure);
+    els.storyPrev.hidden = Boolean(structure);
+    els.storyNext.hidden = Boolean(structure);
+    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structure" : "Exit story");
     els.storyFocusDescription.textContent =
       activeStory.description ||
-      "Only the items selected for this story are shown, in narrative order.";
+      (structure ? "Navigate the timeline to explore how these relationships change." : "Only the items selected for this story are shown, in narrative order.");
     els.storyFocusPosition.textContent = activeStory.itemIds.length
       ? `${ui.storyCursor + 1} / ${activeStory.itemIds.length}`
       : "0 / 0";
@@ -2940,9 +3006,9 @@ function renderTimeline() {
     els.storyFocus.hidden = true;
   }
 
-  renderTimelineList(visible, activeStory);
+  renderTimelineList(visible, structure ? null : activeStory);
 
-  const storyCurrentId = activeStory?.itemIds[ui.storyCursor] || null;
+  const storyCurrentId = structure ? null : activeStory?.itemIds[ui.storyCursor] || null;
   const neighborhoodCache = new Map<string, unknown>();
   const graphInput = {
     entities: state.entities,
@@ -2968,11 +3034,13 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
+  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : null;
   const derivedTimelineOccurrences =
-    activeStory || ui.categoryFilter !== "all"
+    (activeStory && !structure) || ui.categoryFilter !== "all"
       ? []
       : relationshipOccurrences.filter((occurrence) => {
           if (representedRelationshipIds.has(occurrence.relationshipId)) return false;
+          if (structureRelationshipIds && !structureRelationshipIds.has(occurrence.relationshipId)) return false;
           if (!searchNeedle) return true;
           return [
             occurrence.title,
@@ -3001,13 +3069,13 @@ function renderTimeline() {
   ];
 
   const allTimelineCoordinates = [
-    ...state.items.flatMap((item) => {
+    ...(structure && activeStory ? storyTimelineItems(activeStory) : state.items).flatMap((item) => {
       const coordinates = [temporal.sortKey(item.time?.start || item.start)];
       if (item.end || item.time?.end)
         coordinates.push(temporal.sortKey(item.time?.end || item.end));
       return coordinates.filter(Number.isFinite);
     }),
-    ...relationshipOccurrences.flatMap((occurrence) =>
+    ...relationshipOccurrences.filter((occurrence) => !structureRelationshipIds || structureRelationshipIds.has(occurrence.relationshipId)).flatMap((occurrence) =>
       occurrence.end === null ? [occurrence.start] : [occurrence.start, occurrence.end],
     ),
   ].filter(Number.isFinite);
@@ -3018,6 +3086,11 @@ function renderTimeline() {
       [
         ...visible.map((item) => {
           const category = getCategory(item.categoryId);
+          const lumProject = item.extensions?.lumProject;
+          const participantIds =
+            lumProject && typeof lumProject === "object" && "participantEntityIds" in lumProject
+              ? lumProject.participantEntityIds
+              : undefined;
           const primaryRelationship = state.relationships.find((candidate) =>
             (candidate.itemIds || []).some((id) => String(id) === String(item.id)),
           );
@@ -3031,10 +3104,10 @@ function renderTimeline() {
             composition: primaryRelationship
               ? occurrenceCompositionForRelationship(primaryRelationship, String(item.id))
               : undefined,
-            precisionReasons: auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [],
+            precisionReasons: [...(auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])],
             ...eventCompositionForItem(item, authoredParents),
-            ...(Array.isArray(item.extensions?.lumProject?.participantEntityIds)
-              ? { participantIds: item.extensions.lumProject.participantEntityIds.map(String) }
+            ...(Array.isArray(participantIds)
+              ? { participantIds: participantIds.map(String) }
               : {}),
             kind: item.kind,
             title: item.title,
@@ -4712,7 +4785,8 @@ function focusCategory(id) {
 function focusStory(id) {
   const story = getStory(id);
   if (!story) return;
-  if (!story.itemIds.length) {
+  const structure = storyGraphConfig(story);
+  if (!story.itemIds.length && !structure) {
     showStatus("This story has no timeline items yet.");
     return;
   }
@@ -4726,13 +4800,18 @@ function focusStory(id) {
   els.tagFilter.value = "all";
   closeLargeUtilitySurfaces();
   syncApplicationSurfaces();
+  if (structure) {
+    timelineView?.closeFocus();
+    storyChartViewport = null;
+  }
   renderTimeline();
-  focusCurrentStoryItem();
+  if (structure) timelineView?.fitVisible();
+  else focusCurrentStoryItem();
 }
 
 function focusCurrentStoryItem(openFocus = false, options: { direction?: number } = {}): void {
   const story = getStory(ui.activeStoryId);
-  if (!story?.itemIds.length) return;
+  if (!story?.itemIds.length || storyGraphConfig(story)) return;
   const currentId = story.itemIds[ui.storyCursor];
   if (!currentId) return;
   if (openFocus) {
@@ -4749,7 +4828,7 @@ function focusCurrentStoryItem(openFocus = false, options: { direction?: number 
 
 function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
-  if (!story) return false;
+  if (!story || storyGraphConfig(story)) return false;
   const next = ui.storyCursor + (delta < 0 ? -1 : 1);
   if (next < 0 || next >= story.itemIds.length) return false;
   ui.storyCursor = next;
@@ -5718,7 +5797,7 @@ function renderAutoAdvanceState(autoState: AutoAdvanceState): void {
 
 function ensurePresentationFocus() {
   const story = getStory(ui.activeStoryId);
-  if (story?.itemIds.length) {
+  if (story?.itemIds.length && !storyGraphConfig(story)) {
     focusCurrentStoryItem(true);
     return true;
   }
@@ -5728,7 +5807,7 @@ function ensurePresentationFocus() {
 
 function advancePresentation(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
-  if (story) return stepStory(delta, { focusEvent: options.focusEvent !== false });
+  if (story && !storyGraphConfig(story)) return stepStory(delta, { focusEvent: options.focusEvent !== false });
   return timelineView?.focusAdjacent(delta) || false;
 }
 
@@ -6819,12 +6898,14 @@ els.storyList.addEventListener("click", (event) => {
   }
 });
 
-els.browserStoryList?.addEventListener("click", (event) => {
+function onBrowserViewClick(event: Event): void {
   const card = closestEventTarget<HTMLElement>(event, ".browser-story-card[data-id]");
   if (!card) return;
   const storyId = card.dataset.id;
   if (storyId) focusStory(storyId);
-});
+}
+els.browserStoryList.addEventListener("click", onBrowserViewClick);
+els.browserStructureList.addEventListener("click", onBrowserViewClick);
 
 els.categoryForm.addEventListener("submit", (event) => {
   event.preventDefault();
@@ -6903,6 +6984,9 @@ els.clearFilters.addEventListener("click", () => {
 els.storyPrev.addEventListener("click", () => stepStory(-1, { focusEvent: true }));
 els.storyNext.addEventListener("click", () => stepStory(1, { focusEvent: true }));
 els.storyExit.addEventListener("click", () => exitStoryFocus());
+requiredElement<HTMLButtonElement>("#structure-zoom-in").addEventListener("click", () => storyChartView?.zoomIn());
+requiredElement<HTMLButtonElement>("#structure-zoom-out").addEventListener("click", () => storyChartView?.zoomOut());
+requiredElement<HTMLButtonElement>("#structure-fit").addEventListener("click", () => storyChartView?.resetView());
 
 const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
   (viewport) => {
@@ -6957,7 +7041,11 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   els.appShell.classList.toggle("is-event-focused", focused && !cardFocused);
   surfaceHistory?.sync();
   els.appShell.classList.toggle("is-event-card-focused", cardFocused);
-  temporalGraphView?.setFocus(focused ? event.detail?.id : null);
+  const activeStory = getStory(ui.activeStoryId);
+  temporalGraphView?.setFocus(
+    focused ? event.detail?.id : null,
+    activeStory && !storyGraphConfig(activeStory) ? "regional" : undefined,
+  );
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
   temporalGraphView?.setPresentationMode?.(presentationModeActive());
   syncContextualPresentationPanels();
@@ -7010,8 +7098,8 @@ function openOccurrenceReader(id: string): void {
   if (!item) return;
   readerItemId = id;
   const model = occurrenceReaderModel(
-    { ...item, placeId: placeForItem(item.id)?.id ?? null } as never,
-    state as never,
+    { ...item, placeId: placeForItem(item.id)?.id ?? null },
+    state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
   renderOccurrenceReader(els.occurrenceReaderBody, model);
@@ -7173,7 +7261,7 @@ function editRequestProjectView() {
     entities: state.entities,
     relationships: state.relationships,
     places: state.places,
-    sources: state.sources,
+    sources: state.evidence,
     stories: state.stories,
   };
 }
@@ -7183,7 +7271,7 @@ function editRequestProjectView() {
 let editRequestBasketProject = "";
 
 function openEditRequestSheet(extra: EditTarget | null = null): void {
-  const projectKey = editRequestProjectKey();
+  const projectKey = resourceProjectKey() ?? editRequestProjectKey();
   if (projectKey !== editRequestBasketProject) {
     editRequestTargets = [];
     editRequestBasketProject = projectKey;
@@ -7235,14 +7323,21 @@ els.editRequestSheet.addEventListener("bundle-download", (event) => {
 els.editRequestSheet.addEventListener("request-build", async (event) => {
   const draft = (event as CustomEvent<EditRequestDraft>).detail;
   const sheet = els.editRequestSheet;
-  const buffers = await Promise.all(draft.files.map((file) => file.arrayBuffer()));
-  const hashes = await Promise.all(buffers.map(hashFile));
-  const evidence = draft.files.map((file, index) => ({
-    name: file.name,
-    mime: file.type || "application/octet-stream",
-    bytes: file.size,
-    sha256: hashes[index],
-  }));
+  const attachments = await Promise.all(
+    draft.files.map(async (file) => {
+      const buffer = await file.arrayBuffer();
+      return {
+        buffer,
+        evidence: {
+          name: file.name,
+          mime: file.type || "application/octet-stream",
+          bytes: file.size,
+          sha256: await hashFile(buffer),
+        },
+      };
+    }),
+  );
+  const evidence = attachments.map((attachment) => attachment.evidence);
   const built = buildEditRequest({
     projectKey: editRequestProjectKey(),
     intent: draft.intent,
@@ -7266,9 +7361,9 @@ els.editRequestSheet.addEventListener("request-build", async (event) => {
       "Evidence is over 15 MB, so the download lists it by hash. Send the files with it.",
     );
   } else {
-    files = buffers.map((buffer, index) => ({
+    files = attachments.map(({ buffer, evidence }, index) => ({
       label: `E${index + 1}`,
-      name: evidence[index].name,
+      name: evidence.name,
       base64: toBase64(buffer),
     }));
   }
@@ -7377,7 +7472,7 @@ els.graphViewRoot.addEventListener("graphcontextchange", (event) => {
   schedulePresentationGeometryRefresh({ recenterGraph: true });
 });
 
-els.graphViewRoot.addEventListener("worldselectionchange", (event) => {
+function handleWorldSelectionChange(event: Event): void {
   const detail = (
     event as CustomEvent<{
       selection?: { kind?: unknown; id?: unknown } | null;
@@ -7426,7 +7521,9 @@ els.graphViewRoot.addEventListener("worldselectionchange", (event) => {
     return;
   }
   applicationSelection.clear("world");
-});
+}
+els.graphViewRoot.addEventListener("worldselectionchange", handleWorldSelectionChange);
+els.storyChart.addEventListener("worldselectionchange", handleWorldSelectionChange);
 
 els.graphViewRoot.addEventListener("worldviewportchange", (event) => {
   const detail = (
@@ -8291,7 +8388,7 @@ els.exportInterchange.addEventListener("click", () => {
     showStatus("Interchange adapter is unavailable.");
     return;
   }
-  const exported = adapter.exportData(state);
+  const exported = adapter.exportData({ ...state });
   download(
     `${JSON.stringify(exported, null, 2)}\n`,
     `${slug(state.title)}.interchange.json`,

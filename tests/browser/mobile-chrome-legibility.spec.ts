@@ -33,22 +33,27 @@ async function openFixture(page: Page) {
 async function contrastOf(page: Page, selector: string): Promise<number> {
   return page.locator(selector).first().evaluate((element) => {
     const probe = document.createElement("canvas").getContext("2d") as CanvasRenderingContext2D;
-    const rgb = (css: string) => {
+    const rgb = (css: string): [number, number, number] => {
       probe.fillStyle = "#000";
       probe.fillStyle = css;
       probe.fillRect(0, 0, 1, 1);
       const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+      if (r === undefined || g === undefined || b === undefined) throw new Error("Missing RGB sample.");
       return [r, g, b];
     };
     const luminance = (css: string) => {
-      const [r, g, b] = rgb(css).map((channel) => {
+      const [r, g, b] = rgb(css);
+      const linear = (channel: number) => {
         const value = channel / 255;
         return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-      });
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
     };
     const style = getComputedStyle(element);
-    const [lighter, darker] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+    const foreground = luminance(style.color);
+    const background = luminance(style.backgroundColor);
+    const lighter = Math.max(foreground, background);
+    const darker = Math.min(foreground, background);
     return (lighter + 0.05) / (darker + 0.05);
   });
 }
