@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
 
 test("deployed GitHub Pages boots and renders the WorldSurface", async ({ page }) => {
   const pageErrors: string[] = [];
@@ -15,8 +16,24 @@ test("deployed GitHub Pages boots and renders the WorldSurface", async ({ page }
     /World view: [1-9]\d* places?, [1-9]\d* relationships?, [1-9]\d* entit/,
   );
 
-  const canvas = page.locator(".temporal-graph-canvas canvas").first();
-  await expect(canvas).toBeVisible();
+  const clip = await graphCanvasBox(page);
+  // The published app must actually draw the initial project without relying
+  // on the reader to press Fit to content. A live DOM canvas and accessible
+  // counts alone can both succeed while the GPU renders a blank frame.
+  await expect
+    .poll(async () => (await entityPixels(page, clip)).count, {
+      message: "deployed entity marks must be visibly rendered on startup",
+    })
+    .toBeGreaterThan(100);
+  await expect
+    .poll(
+      async () => {
+        const fitted = await entityPixels(page, clip);
+        return Math.max(fitted.spreadX, fitted.spreadY);
+      },
+      { message: "deployed camera must fit the initial content" },
+    )
+    .toBeGreaterThan(0.2);
 
   const renderer = page.locator("[data-world-renderer]").first();
   await expect(renderer).toHaveAttribute("data-world-renderer", /webgl|webgpu/);
