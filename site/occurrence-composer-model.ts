@@ -260,9 +260,7 @@ function availableActions(
   projectPredicates: readonly (string | ComposerPredicateOption)[] = [],
 ): readonly ComposerPredicateOption[] {
   const actions = new Map<string, ComposerPredicateOption>();
-  for (const name of ACTION_SUGGESTIONS) {
-    actions.set(name.toLocaleLowerCase(), Object.freeze({ name, icon: actionIconHint(name) }));
-  }
+  // Authored predicates and their semantic metadata outrank generic defaults.
   for (const raw of projectPredicates) {
     const option = normalizePredicateOption(raw);
     if (!option) continue;
@@ -276,6 +274,11 @@ function availableActions(
         ...((option.color ?? previous?.color) ? { color: option.color ?? previous?.color } : {}),
       }),
     );
+  }
+  for (const name of ACTION_SUGGESTIONS) {
+    if (!actions.has(name.toLocaleLowerCase())) {
+      actions.set(name.toLocaleLowerCase(), Object.freeze({ name, icon: actionIconHint(name) }));
+    }
   }
   return Object.freeze([...actions.values()]);
 }
@@ -535,6 +538,20 @@ function parseEntityAtStart(input: string): {
     entity: Object.freeze({ name, properties }),
     rest,
   };
+}
+
+function composerDraftOptions(input: string): ComposerOccurrenceOptions {
+  const open = structuralComposerText(input, true).lastIndexOf("[");
+  const close = open < 0 ? -1 : structuralComposerText(input).indexOf("]", open + 1);
+  const properties =
+    open < 0 ? {} : parseProperties(input.slice(open + 1, close < 0 ? input.length : close));
+  const categories = composerListValues(properties.categories ?? properties.category ?? "");
+  const tags = composerListValues(properties.tags ?? "");
+  return Object.freeze({
+    ...(categories[0] ? { category: categories[0] } : {}),
+    categories,
+    tags,
+  });
 }
 
 function stripOptions(input: string): {
@@ -1277,23 +1294,29 @@ function cursorPredicateSuggestions(
   section: ComposerCursorSection,
   projectPredicates: readonly (string | ComposerPredicateOption)[] = [],
 ): readonly ComposerSuggestion[] {
-  return Object.freeze(
-    [...availableActions(projectPredicates)]
-      .sort(
+  const actions = [...availableActions(projectPredicates)];
+  const exact = actions.find(
+    (action) => normalizedMatchText(action.name) === normalizedMatchText(section.text),
+  );
+  // An exact action is already authored; alternatives should be useful for editing,
+  // not merely spellings that look similar to the current action.
+  const ranked = exact
+    ? [exact, ...actions.filter((action) => action !== exact)]
+    : actions.sort(
         (left, right) =>
           nearestMatchScore(section.text, [left.name]) -
             nearestMatchScore(section.text, [right.name]) || left.name.localeCompare(right.name),
-      )
-      .slice(0, 8)
-      .map((action) => ({
-        kind: "predicate" as const,
-        label: action.name,
-        detail: "nearest action",
-        icon: action.icon ?? actionIconHint(action.name),
-        ...(action.color ? { color: action.color } : {}),
-        insertText: action.name,
-        replaceRange: Object.freeze({ start: section.start, end: section.end }),
-      })),
+      );
+  return Object.freeze(
+    ranked.slice(0, 8).map((action) => ({
+      kind: "predicate" as const,
+      label: action.name,
+      detail: "nearest action",
+      icon: action.icon ?? actionIconHint(action.name),
+      ...(action.color ? { color: action.color } : {}),
+      insertText: action.name,
+      replaceRange: Object.freeze({ start: section.start, end: section.end }),
+    })),
   );
 }
 
@@ -1399,20 +1422,34 @@ export function occurrenceComposerSuggestions(
   if (/\[[^\]]*$/.test(structuralComposerText(optionPrefix))) {
     const optionStart = structuralComposerText(optionPrefix).lastIndexOf("[");
     const optionText = optionPrefix.slice(optionStart + 1);
-    const categoryMatch = optionText.match(/(?:^|,)\s*categor(?:y|ies)\s*:\s*([^,\]]*)$/i);
-    const tagMatch = optionText.match(/(?:^|,)\s*tags\s*:\s*([^,\]]*)$/i);
+    const activeProperty = splitComposerDelimited(optionText, ",").at(-1) ?? "";
+    const categoryMatch = activeProperty.match(/^\s*categor(?:y|ies)\s*:\s*(.*)$/is);
+    const tagMatch = activeProperty.match(/^\s*tags\s*:\s*(.*)$/is);
+    const draftOptions = composerDraftOptions(input);
+    const partialOptionRange = (kind: "category" | "tag", choices: readonly string[]) => {
+      if (editableSection?.kind !== kind) return undefined;
+      const key = normalizedMatchText(editableSection.text);
+      if (!key || choices.some((choice) => normalizedMatchText(choice) === key)) return undefined;
+      return Object.freeze({ start: editableSection.start, end: editableSection.end });
+    };
 
     if (tagMatch) {
       const rawTags = tagMatch[1] ?? "";
-      const selectedTags = composerListValues(rawTags);
+      const selectedTags = draftOptions.tags;
       const selectedKeys = new Set(selectedTags.map(normalizedMatchText));
       const tagOptions = (options.tags ?? [])
         .map(normalizeTagOption)
         .filter((tag): tag is ComposerTagOption => Boolean(tag));
+      const partialRange = partialOptionRange(
+        "tag",
+        tagOptions.map((option) => option.label),
+      );
       const lastTag = normalizedMatchText(splitComposerDelimited(rawTags, "|").at(-1) ?? "");
-      const activeTag = tagOptions.some((tag) => normalizedMatchText(tag.label) === lastTag)
-        ? ""
-        : lastTag;
+      const activeTag =
+        tagOptions.some((tag) => normalizedMatchText(tag.label) === lastTag) ||
+        (editableSection?.kind === "tag" && !partialRange)
+          ? ""
+          : lastTag;
       return uniqueSuggestions(
         tagOptions
           .filter(
@@ -1429,6 +1466,11 @@ export function occurrenceComposerSuggestions(
             ...(tag.icon ? { icon: tag.icon } : {}),
             ...(tag.color ? { color: tag.color } : {}),
             insertText: quoteComposerName(tag.label),
+            ...(partialRange &&
+            !selectedKeys.has(normalizedMatchText(tag.label)) &&
+            normalizedMatchText(tag.label).includes(lastTag)
+              ? { replaceRange: partialRange }
+              : {}),
             multiSelect: true,
             selected: selectedKeys.has(normalizedMatchText(tag.label)),
           })),
@@ -1436,16 +1478,20 @@ export function occurrenceComposerSuggestions(
     }
 
     const rawCategories = categoryMatch?.[1] ?? "";
-    const selectedCategories = composerListValues(rawCategories);
+    const selectedCategories = draftOptions.categories;
     const selectedKeys = new Set(selectedCategories.map(normalizedMatchText));
+    const partialRange = partialOptionRange(
+      "category",
+      options.categories.map((option) => option.name),
+    );
     const lastCategory = normalizedMatchText(
       splitComposerDelimited(rawCategories, "|").at(-1) ?? "",
     );
-    const activeCategory = options.categories.some(
-      (category) => normalizedMatchText(category.name) === lastCategory,
-    )
-      ? ""
-      : lastCategory;
+    const activeCategory =
+      options.categories.some((category) => normalizedMatchText(category.name) === lastCategory) ||
+      (editableSection?.kind === "category" && !partialRange)
+        ? ""
+        : lastCategory;
     const categorySuggestions = options.categories
       .filter(
         (category) =>
@@ -1465,6 +1511,11 @@ export function occurrenceComposerSuggestions(
           ? { color: normalizeComposerSemanticColor(category.color) }
           : {}),
         insertText: quoteComposerName(category.name),
+        ...(partialRange &&
+        !selectedKeys.has(normalizedMatchText(category.name)) &&
+        normalizedMatchText(category.name).includes(lastCategory)
+          ? { replaceRange: partialRange }
+          : {}),
         multiSelect: true,
         selected: selectedKeys.has(normalizedMatchText(category.name)),
       }));
@@ -1767,19 +1818,29 @@ export function toggleComposerMultiOption(
   input: string,
   kind: "category" | "tag",
   value: string,
+  replaceRange?: Readonly<{ start: number; end: number }>,
 ): ComposerSuggestionApplication {
   const normalized = value.trim();
   if (!normalized) return Object.freeze({ value: input, cursorOffset: input.length });
-  const parsed = parseOccurrenceSentence(input);
-  const current = kind === "category" ? [...parsed.options.categories] : [...parsed.options.tags];
+  const section =
+    replaceRange &&
+    composerEditableSections(input).find(
+      (candidate) =>
+        candidate.kind === kind &&
+        candidate.start === replaceRange.start &&
+        candidate.end === replaceRange.end,
+    );
+  const source = section ? input.slice(0, section.start) + input.slice(section.end) : input;
+  const draftOptions = composerDraftOptions(source);
+  const current = kind === "category" ? [...draftOptions.categories] : [...draftOptions.tags];
   const key = normalizedMatchText(normalized);
   const existingIndex = current.findIndex((entry) => normalizedMatchText(entry) === key);
   if (existingIndex >= 0) current.splice(existingIndex, 1);
   else current.push(normalized);
 
-  const categories = kind === "category" ? current : [...parsed.options.categories];
-  const tags = kind === "tag" ? current : [...parsed.options.tags];
-  const result = composerOptionSentence(input, categories, tags);
+  const categories = kind === "category" ? current : [...draftOptions.categories];
+  const tags = kind === "tag" ? current : [...draftOptions.tags];
+  const result = composerOptionSentence(source, categories, tags);
   return Object.freeze({
     value: result.value,
     cursorOffset: kind === "category" ? result.categoryEnd : result.tagEnd,
@@ -1790,14 +1851,14 @@ export function advanceComposerMultiOption(
   input: string,
   kind: "category" | "tag",
 ): ComposerSuggestionApplication {
-  const parsed = parseOccurrenceSentence(input);
+  const draftOptions = composerDraftOptions(input);
   if (kind === "category") {
-    const result = composerOptionSentence(input, parsed.options.categories, parsed.options.tags, {
+    const result = composerOptionSentence(input, draftOptions.categories, draftOptions.tags, {
       includeEmptyTags: true,
     });
     return Object.freeze({ value: result.value, cursorOffset: result.tagEnd });
   }
-  const result = composerOptionSentence(input, parsed.options.categories, parsed.options.tags);
+  const result = composerOptionSentence(input, draftOptions.categories, draftOptions.tags);
   return Object.freeze({ value: result.value, cursorOffset: result.value.length });
 }
 
@@ -1875,6 +1936,17 @@ export function acceptComposerSuggestion(
   suggestion: ComposerSuggestion,
   stage: OccurrenceComposerStage,
 ): ComposerSuggestionApplication {
+  if (suggestion.multiSelect && (suggestion.kind === "category" || suggestion.kind === "tag")) {
+    const accepted = toggleComposerMultiOption(
+      input,
+      suggestion.kind,
+      suggestion.label,
+      suggestion.replaceRange,
+    );
+    if (suggestion.replaceRange) return accepted;
+    const value = accepted.value + " ";
+    return Object.freeze({ value, cursorOffset: value.length });
+  }
   if (!suggestion.insertText) {
     return Object.freeze({ value: input, cursorOffset: input.length });
   }
