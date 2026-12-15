@@ -135,6 +135,10 @@ Conceptually:
 
 Visual altitude may depend on semantic zoom, density and interaction state. It must remain deterministic for fixed projection inputs and must not masquerade as canonical altitude.
 
+### Zoom and local graph room
+
+`worldFloatingGraphRadiusPx(zoom)` is not constant: it grows by 10% of the base radius per zoom level above 3 and is capped at 2x the base (`WORLD_LOCAL_GRAPH_RADIUS_PX`). The earlier rule that graph scale is invariant under zoom is withdrawn; the camera still owns map scale, and Sugiyama/D3 still own graph topology. Overlap between neighbouring places' graphs is a separate concern, tracked in draft PR #1268, which must use the renderer's projection and a bounded cost budget.
+
 At local/high zoom, a planar/tangent representation may be used when it materially improves precision or interaction, while retaining the same `WorldProjection` identities and anchors.
 
 ## Spatial anchors and forces
