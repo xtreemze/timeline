@@ -30,14 +30,14 @@ const project = {
   ],
 };
 
-async function openFixture(page: Page) {
+async function openFixture(page: Page, fixture: unknown = project) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/lum/");
   await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
   await page.locator("#import-json").setInputFiles({
     name: "fixture.lum.json",
     mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(project)),
+    buffer: Buffer.from(JSON.stringify(fixture)),
   });
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
 }
@@ -122,4 +122,30 @@ test("a first-visit hint explains how to read, and stays dismissed", async ({ pa
   await page.reload();
   await expect(page.locator("#timeline-view")).toBeVisible();
   await expect(hint).toBeHidden();
+});
+
+test("reader presents relationship sources beside the corresponding fact", async ({ page }) => {
+  await openFixture(page, {
+    version: 4,
+    title: "Synthetic provenance fixture",
+    categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
+    items: [
+      { id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["event-source"] },
+      { id: "e2", kind: "event", start: "2026-01-02", title: "Follow-up", categoryId: "c" },
+    ],
+    entities: [{ id: "a", type: "person", name: "Alice" }, { id: "b", type: "person", name: "Bob" }],
+    relationships: [
+      { id: "r-a", subjectId: "a", objectId: "b", predicate: "contacts", itemIds: ["e1"], sourceIds: ["relationship-source"] },
+      { id: "r-b", subjectId: "b", objectId: "a", predicate: "meets", itemIds: ["e1"] },
+    ],
+    evidence: [
+      { id: "event-source", type: "note", title: "Event note" },
+      { id: "relationship-source", type: "note", title: "Relationship note" },
+    ],
+  });
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.locator('[data-relationship-id="r-a"]')).toContainText("Relationship sources: relationship-source");
+  await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText("No relationship source attached");
+  await expect(reader.locator(".occurrence-reader-sources")).toHaveText("Event sources: event-source");
 });

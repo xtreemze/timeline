@@ -36,7 +36,7 @@ test("reader model gathers what a reader needs, with no editing affordance", () 
   assert.deepEqual(model.category, { name: "Kidnappings, killings and attacks", color: "#B91C1C" });
   assert.deepEqual(model.tags, ["Release"]);
   assert.deepEqual(model.paragraphs, ["Released in a house search.", "Date note: verify."]);
-  assert.deepEqual(model.facts, ["RSU rescues Marta Almeida Duarte"]);
+  assert.deepEqual(model.facts, [{ relationshipId: "r1", text: "RSU rescues Marta Almeida Duarte", sourceIds: [] }]);
   assert.deepEqual(model.sources, ["E-0017"]);
   assert.equal(model.media.length, 1);
 });
@@ -88,7 +88,7 @@ test("reader model names precision weaknesses so a reader can see them", async (
     { ...item, time: { type: "instant", start: { value: "2011-08", precision: "month", certainty: "approximate" }, end: null }, evidenceIds: [] },
     state,
   );
-  assert.equal(weak.precisionNote, "Date coarser than a day; Approximate date; No source attached");
+  assert.equal(weak.precisionNote, "Date coarser than a day; Approximate date; No event source attached");
   const { readFile } = await import("node:fs/promises");
   const source = await readFile(new URL("../site/occurrence-reader.ts", import.meta.url), "utf8");
   assert.match(source, /occurrence-reader-precision/);
@@ -136,4 +136,45 @@ test("assessments render as labelled, text-only sections", async () => {
   assert.ok(section, "assessment section rendered");
   assert.equal(section.attrs["data-epistemic"], "reasoning");
   assert.ok(JSON.stringify(section).includes("<b>x</b>"), "markup is shown as text, not parsed");
+});
+
+test("reader retains relationship-scoped provenance without promoting it to event evidence", async () => {
+  const occurrence = { id: "event-a", evidenceIds: ["event-source"] };
+  const graph = {
+    entities: [{ id: "a", name: "Alice" }, { id: "b", name: "Bob" }],
+    relationships: [
+      { id: "r-a", subjectId: "a", predicate: "contacts", objectId: "b", itemIds: ["event-a"], sourceIds: ["source-a", "source-a", "missing-source"] },
+      { id: "r-b", subjectId: "a", predicate: "meets", objectId: "b", itemIds: ["event-a"], sourceIds: ["source-b"] },
+      { id: "r-c", subjectId: "b", predicate: "contacts", objectId: "a", itemIds: ["event-a"] },
+      { id: "r-other", subjectId: "b", predicate: "meets", objectId: "a", itemIds: ["event-b"], sourceIds: ["unrelated-source"] },
+    ],
+  };
+  const before = structuredClone(graph);
+  const model = occurrenceReaderModel(occurrence, graph);
+  assert.deepEqual(model.facts, [
+    { relationshipId: "r-a", text: "Alice contacts Bob", sourceIds: ["source-a", "missing-source"] },
+    { relationshipId: "r-b", text: "Alice meets Bob", sourceIds: ["source-b"] },
+    { relationshipId: "r-c", text: "Bob contacts Alice", sourceIds: [] },
+  ]);
+  assert.deepEqual(model.sources, ["event-source"]);
+  assert.equal(occurrenceReaderModel({ ...occurrence, evidenceIds: [] }, graph).precisionNote, "No event source attached");
+  assert.deepEqual(graph, before);
+
+  const { renderOccurrenceReader } = await import("../site/occurrence-reader.ts");
+  const make = (tag) => ({
+    tag, className: "", textContent: "", children: [], attrs: {},
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    setAttribute(key, value) { this.attrs[key] = value; },
+  });
+  const body = { ...make("body"), ownerDocument: { createElement: make } };
+  renderOccurrenceReader(body, model);
+  const facts = body.children.find((node) => node.className === "occurrence-reader-facts");
+  assert.deepEqual(facts.children.map((row) => row.attrs["data-relationship-id"]), ["r-a", "r-b", "r-c"]);
+  assert.deepEqual(facts.children.map((row) => row.children[1].textContent), [
+    "Relationship sources: source-a, missing-source",
+    "Relationship sources: source-b",
+    "No relationship source attached",
+  ]);
+  assert.equal(body.children.find((node) => node.className === "occurrence-reader-sources").textContent, "Event sources: event-source");
 });
