@@ -7,9 +7,9 @@ A reader who opens a large project should grasp it in a minute and still be able
 1. **Overview.** Totals (events, chapters, years) and the chapters on one shared time axis, so the reader sees where the weight of the project sits before reading anything.
 2. **Chapter.** A story that is a sequence of events. Each chapter shows its years, its event count and a short summary.
 3. **Lead event.** The few events that carry a chapter. The stepper walks them from the first chapter to the last, crossing chapter boundaries.
-4. **Detail.** Stepping focuses the event on the timeline, so the map, graph and detail views already built around focus follow.
+4. **Detail.** Stepping selects the event and fits the timeline to its precision-aware extent, including the duration of a compound event. The world surface rotates to its geographic context and frames the region at country-border scale. Outside the guide, range-event focus likewise frames the duration rather than its neighbors; instantaneous free-exploration focus retains its local context.
 
-"Explore freely" closes the guide and leaves the timeline as it is.
+The Close guide icon closes the guide and leaves the selected event and viewport as they are.
 
 ## How the plan is made
 
@@ -33,7 +33,7 @@ Once any story carries a `guide`, the tour is exactly the curated stories; the r
 ## Design rules
 
 - Facts first. Chapter text states what is recorded; hypotheses and findings stay in their own sections of the event detail.
-- Mobile first: a bottom sheet under 48rem, a docked panel above it; 44px targets; nothing depends on hover.
+- Mobile first: the guide occupies a dedicated layout region above the presentation, or beside it while the chapter list is expanded on short landscape screens. Selecting a chapter collapses the guide into a stepper above the full-width presentation. Controls retain 44px targets; nothing depends on hover.
 - No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
 - The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.
 
@@ -42,4 +42,4 @@ Once any story carries a `guide`, the tour is exactly the curated stories; the r
 - A waypoint is one step on the path: chapter plus event, with its own index. An event that leads two chapters gets a waypoint in each and is never visited twice in a row. The component tracks the reader's waypoint index, not an event id.
 - Curated `leadIds` count only if the event belongs to that chapter; duplicates are dropped.
 - The host rebuilds the plan when `guideInputSignature` changes. The signature covers titles, times, significance, moments, source counts, story membership and guide data, so same-length edits and project swaps invalidate it.
-- `guideSheetPlacement` uses the workspace layout planner: the sheet sits at the bottom unless that covers the focused event card, then at the top. It re-evaluates after each step and on resize.
+- CSS grid reserves non-overlapping space for the guide and the shared presentation stage. Chapter content scrolls within the guide, while the timeline stays visible and interactive. Closing the guide returns its space to the stage.

@@ -4850,7 +4850,12 @@ export class TimelineViewController {
   // Keep this signature stable while callers migrate: focusItem(id, options = {})
   focusItem(
     id: string,
-    options: { moveViewport?: boolean; direction?: number; detail?: "auto" | "open" } = {},
+    options: {
+      moveViewport?: boolean;
+      direction?: number;
+      detail?: "auto" | "open";
+      extent?: TemporalWindow;
+    } = {},
   ) {
     const item = this.items.find((candidate) => candidate.id === id);
     if (!item) {
@@ -4889,7 +4894,19 @@ export class TimelineViewController {
       this.root.dataset.sceneState = "focused";
       this.hideLegacyFocusView(true);
 
-      if (moveViewport) {
+      // Ranges are a single occurrence, even when they contain multiple moments.
+      // Keep instant-card neighborhood framing outside the guide, but do not
+      // let distant neighboring events shrink a selected range to a sliver.
+      const extent = options.extent ??
+        (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
+          ? { start: item.start, end: item.end }
+          : undefined);
+      if (moveViewport && extent) {
+        const raw = normalizedViewport(extent.start, extent.end);
+        const span = Math.max(DEFAULT_SPAN_MS, raw.end - raw.start);
+        const center = raw.start + (raw.end - raw.start) / 2;
+        this.viewport = { start: center - span * 0.6, end: center + span * 0.6 };
+      } else if (moveViewport) {
         const sorted = [...this.items].sort((left, right) => left.start - right.start);
         const index = sorted.findIndex((candidate) => candidate.id === id);
         const local = sorted.slice(Math.max(0, index - 1), Math.min(sorted.length, index + 2));

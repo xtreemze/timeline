@@ -118,7 +118,6 @@ import {
   planGuidedOverview,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
-import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
@@ -3054,31 +3053,7 @@ function syncGuide(): void {
   }
   panel.hidden = !guideUi.open;
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
-  placeGuideSheet(panel);
 }
-
-// The sheet sits at the bottom unless that would cover the focused event card.
-function placeGuideSheet(panel: HTMLElement): void {
-  if (!guideUi.open) return;
-  const card = guideUi.currentEventId
-    ? els.timelineViewRoot.querySelector(`[data-id="${CSS.escape(guideUi.currentEventId)}"]`)
-    : null;
-  const rect = card?.getBoundingClientRect();
-  const dock = document.querySelector(".app-tool-dock")?.getBoundingClientRect();
-  panel.dataset.placement = guideSheetPlacement({
-    viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
-    sheetHeight: panel.getBoundingClientRect().height,
-    dockHeight: dock?.height ?? 68,
-    protectedRects:
-      rect && rect.width > 0
-        ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }]
-        : [],
-  });
-}
-window.addEventListener("resize", () => {
-  const panel = document.querySelector<HTMLElement>("#guide-panel");
-  if (panel) placeGuideSheet(panel);
-});
 
 // The guide opens from the first chip of the story strip, so the crowded dock gains no button.
 function guideChip(): HTMLButtonElement | null {
@@ -3105,12 +3080,15 @@ document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
   const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
   const panel = event.currentTarget as GuidedOverviewElement;
+  const waypoint = guideUi.plan?.path[index];
+  if (!waypoint || waypoint.eventId !== eventId) return;
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
   panel.currentIndex = index;
   guideUi.currentEventId = eventId;
-  timelineView?.focusItem(eventId, { direction });
-  // The card is placed after the focus transition has started.
-  requestAnimationFrame(() => requestAnimationFrame(() => placeGuideSheet(panel)));
+  timelineView?.focusItem(eventId, {
+    direction,
+    extent: { start: waypoint.extent.from, end: waypoint.extent.to },
+  });
 });
 
 function renderTimeline() {
@@ -7224,10 +7202,9 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   els.appShell.classList.toggle("is-event-focused", focused && !cardFocused);
   surfaceHistory?.sync();
   els.appShell.classList.toggle("is-event-card-focused", cardFocused);
-  const activeStory = getStory(ui.activeStoryId);
   temporalGraphView?.setFocus(
     focused ? event.detail?.id : null,
-    activeStory && !storyGraphConfig(activeStory) ? "regional" : undefined,
+    focused ? "regional" : undefined,
   );
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
   temporalGraphView?.setPresentationMode?.(presentationModeActive());
