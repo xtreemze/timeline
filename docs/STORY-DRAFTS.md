@@ -36,6 +36,12 @@ A model-supplied fragment or locator is never its own verification. The host can
 
 The existing CLI and WebMCP adapters do not yet independently resolve source fragments, so they return candidates rather than source-supported create operations until that adapter is implemented. WebMCP also needs canonical project key/revision rather than a title-only compatibility view. Missing revision fails closed; the CLI/MCP file loader passes the envelope revision.
 
+## Host source retrieval
+
+A draft's own fragment text never elevates a claim. The host retrieves stored source text itself: `lum-query fragments <project> --sources-dir <dir>` reads `<dir>/<sourceId>.txt` (or `.md`) for each source the project declares, splits it into paragraph fragments (`<sourceId>#p1`, `#p2`, … with locator `source:<sourceId>#pN`) and lists them. A claim is verified only when its fragment id, source id and text match one of these exactly. `lum-query draft-review <project> draft.json --sources-dir <dir>` and `lum-query mcp <project> --sources-dir <dir>` apply the same check; without a directory every claim stays a `candidate`. The directory is host configuration, never a tool argument. The browser WebMCP has no stored source text yet, so claims stay candidates there.
+
+Limitation: a stored text file is only as authentic as the host's copy; hashes or custody records for source files are not checked.
+
 ## Not done
 
 Review UI (side-by-side contradictions, accept/reject per claim), a built-in model adapter, and place/occurrence creation beyond relationship attributes.

@@ -9,6 +9,7 @@ import {
   assembleProjectModules,
   LUM_PROJECT_MODULE_FILE_EXTENSION,
 } from "../../src/application/project-module.ts";
+import { retrieveSourceFragments } from "./lum-source-fragments.mjs";
 import { createToolRunner, QUERY_TOOLS } from "../../src/application/project-query-tools.ts";
 import { QUERY_CONVENTIONS } from "../../src/application/project-query-service.ts";
 
@@ -129,9 +130,12 @@ export const SERVER_INSTRUCTIONS =
   `Conventions: ${JSON.stringify(QUERY_CONVENTIONS)}`;
 
 /** Serve the tools over stdio as newline-delimited JSON-RPC. */
-export async function serveStdio(target, input = process.stdin, output = process.stdout) {
+export async function serveStdio(target, input = process.stdin, output = process.stdout, options = {}) {
   const { project, meta } = await loadProjectFile(...[target].flat());
-  const runner = createToolRunner(project, meta);
+  const verifiedFragments = options.sourcesDir
+    ? await retrieveSourceFragments(options.sourcesDir, project.sources ?? [])
+    : [];
+  const runner = createToolRunner(project, meta, { verifiedFragments });
   const lines = createInterface({ input });
   for await (const line of lines) {
     if (!line.trim()) continue;

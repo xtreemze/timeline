@@ -17,6 +17,7 @@ Rules:
 - Subjects, objects and places are nouns (people, groups, organizations, places). Never put a verb in a name.
 - A predicate is a directed action, subject to object, in the third person present (warns, replies). Do not mix time or place into it. No self-edges.
 - Time and place belong to the claim, not the predicate or name.
+- Use only fragments the host lists (id, sourceId and text copied unchanged; ids look like source-1#p2). Fragments you write yourself stay unverified candidates.
 - Copy an exact quote from the fragment for every claim. Do not paraphrase the quote.
 - Do not invent dates, times, places or coordinates. Omit a field the fragment does not state. Give ISO 8601 values at the precision the source states (year, month, day, hour, minute).
 - Preserve uncertainty. If sources disagree, add both claims and list the other id in contradicts. Do not pick a winner.
