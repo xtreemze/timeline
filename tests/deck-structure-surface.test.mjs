@@ -73,3 +73,57 @@ test("a stationary hold can claim a node after its selected marker becomes picka
     vi.unstubAllGlobals();
   }
 });
+
+test("claimed structure node stays at the held pointer across layout changes and release", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Element", class {});
+  const container = Object.assign(new EventTarget(), {
+    dataset: {}, clientWidth: 400, clientHeight: 300,
+    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+  });
+  let layers = [];
+  const deck = {
+    setProps(props) { if (props.layers) layers = props.layers; },
+    redraw() {}, finalize() {}, getViewports: () => [],
+    pickObject: () => ({ object: { kind: "entity", id: "parent" } }),
+  };
+  const runtime = {
+    createDeck: () => deck,
+    createOrthographicView: (props) => props,
+    createPathLayer: (props) => props,
+    createIconLayer: (props) => props,
+    createTextLayer: (props) => props,
+  };
+  const surface = new DeckStructureSurface(container, runtime, () => {});
+  const projection = (x, y) => ({
+    nodes: [{ id: "parent", label: "Parent", kind: "organization" }],
+    edges: [], positions: new Map([["parent", { x, y }]]),
+  });
+  const position = () => layers.find((layer) => layer.id === "lum-world-entity-icons").data[0].position;
+  const pointer = (type, x, y) => container.dispatchEvent(Object.assign(new Event(type), {
+    button: 0, pointerId: 1, clientX: x, clientY: y,
+  }));
+  try {
+    surface.setProjection(projection(0, 0));
+    const camera = container.dataset.structureCamera;
+    const scale = 2 ** JSON.parse(camera).zoom;
+    pointer("pointerdown", 200, 150);
+    vi.advanceTimersByTime(450);
+    assert.equal(container.dataset.worldTouchDrag, "active");
+    pointer("pointermove", 240, 170);
+    assert.deepEqual(position(), [40 / scale, 20 / scale, 0]);
+    surface.transitionProjection(projection(90, -100));
+    assert.deepEqual(position(), [40 / scale, 20 / scale, 0], "layout must not move held node");
+    pointer("pointermove", 265, 160);
+    assert.deepEqual(position(), [65 / scale, 10 / scale, 0]);
+    surface.recenter();
+    surface.zoomIn();
+    assert.equal(container.dataset.structureCamera, camera, "camera must stay fixed during drag");
+    pointer("pointerup", 265, 160);
+    assert.deepEqual(position(), [65 / scale, 10 / scale, 0], "drop must not jump to hierarchy slot");
+  } finally {
+    surface.destroy();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

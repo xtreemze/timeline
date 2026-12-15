@@ -1252,6 +1252,25 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       window.__worldPerfHarness.surface.getAccessibleSnapshot(),
     );
     expect(snapshot.selection).toEqual({ kind: "entity", id: "entity-touch-target" });
+
+    // A controller's rejected gesture can deliver late inertia frames.
+    // The map stays locked through them, but the next independent touch
+    // must still navigate the background.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.__worldPerfHarness.surface.getCamera())).toEqual(
+      before,
+    );
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Touch navigation requires a viewport.");
+    await swipe(
+      page,
+      { x: viewport.width * 0.2, y: viewport.height * 0.25 },
+      { dx: 80, dy: 0 },
+      { speed: 220 },
+    );
+    await expect
+      .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().longitude))
+      .not.toBeCloseTo(before.longitude, 5);
   });
 
   test("mouse-drag on an entity moves its derived position without touching canonical geography", async ({
@@ -1301,8 +1320,18 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.waitForTimeout(600); // long-press dwell
-    await page.mouse.move(x + 80, y + 40, { steps: 10 });
-    await page.waitForTimeout(100);
+    const camera = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+    for (const [dx, dy] of [[36, 20], [80, 40], [-42, 30], [65, -20]]) {
+      const target = { x: x + dx, y: y + dy };
+      await page.mouse.move(target.x, target.y, { steps: 3 });
+      await expect.poll(async () => page.evaluate(({ id, target }) => {
+        const surface = window.__worldPerfHarness.surface;
+        const position = surface.getRenderedInstancePositions().get(id);
+        const point = position && surface.project(position);
+        return point ? Math.hypot(point.x - target.x, point.y - target.y) : Infinity;
+      }, { id: setup.worldInstanceId, target })).toBeLessThan(3);
+      expect(await page.evaluate(() => window.__worldPerfHarness.surface.getCamera())).toEqual(camera);
+    }
     await page.mouse.up();
 
     const dragSinkCalls = await page.evaluate(() => window.__worldPerfHarness.dragSinkCalls);

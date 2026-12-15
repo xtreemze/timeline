@@ -462,7 +462,7 @@ test("pointer velocity is zero when the pointer rested before release", () => {
   assert.equal(velocity, 0);
 });
 
-test("Orb adapter keeps chronology, stories, and places out of the canonical node graph", () => {
+test("Temporal graph projection keeps chronology, stories, and places out of the canonical node graph", () => {
   const input = {
     entities: [
       { id: "person-a", type: "person", name: "Person A" },
@@ -491,16 +491,16 @@ test("Orb adapter keeps chronology, stories, and places out of the canonical nod
     ],
   };
   const normalized = graph.normalizeGraphData(input);
-  const orb = graph.toOrbGraph({ ...input, ...normalized });
-  assert.deepEqual(orb.nodes.map((node) => node.id).sort(), ["person-a", "person-b"]);
+  const projected = graph.toTemporalGraph({ ...input, ...normalized });
+  assert.deepEqual(projected.nodes.map((node) => node.id).sort(), ["person-a", "person-b"]);
   assert.equal(
-    orb.nodes.some(
+    projected.nodes.some(
       (node) => node.id === "event-a" || node.id === "story-a" || node.id === "place-a",
     ),
     false,
   );
-  assert.deepEqual(orb.edges[0].properties.itemIds, ["event-a"]);
-  assert.equal(orb.edges[0].properties.placeId, "place-a");
+  assert.deepEqual(projected.edges[0].properties.itemIds, ["event-a"]);
+  assert.equal(projected.edges[0].properties.placeId, "place-a");
 });
 
 test("timeline CSS uses Monaspace texture healing and metric-aware text trimming", async () => {

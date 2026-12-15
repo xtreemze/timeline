@@ -275,7 +275,7 @@ Examples:
 
 - `WorldSurface` -> deck.gl/luma.gl globe-first reference implementation;
 - `ForceSimulation` -> worker reference / cosmos.gl-derived GPU integration / future measured alternatives;
-- compatibility `GraphSurface` -> Orb/Sigma during migration;
+- `GraphSurface` -> deck.gl orthographic structure view;
 - compatibility map/editor surface -> Leaflet during migration;
 - `GraphIndex` -> Graphology;
 - `InteractionSource` -> Pointer Events or mjolnir adapter;

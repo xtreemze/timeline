@@ -96,7 +96,7 @@ Prefer Azure Database for PostgreSQL plus Blob Storage. PostgreSQL graph extensi
 | Azure Cosmos DB Gremlin | distributed Gremlin graph | optional only for a Gremlin-specific requirement |
 | LadybugDB | embedded analytical property graph | research/local graph-analysis candidate |
 
-The existing `@memgraph/orb` package is a visualization/runtime dependency; it does not imply that Memgraph database is part of persistence.
+deck.gl is a visualization/runtime dependency; it does not determine persistence.
 
 ## Browser persistence
 

@@ -343,3 +343,54 @@ test("regional story focus frames a country and its neighbors without changing d
     surface.destroy();
   }
 });
+
+test("passive deck startup feedback cannot steal the first content fit", () => {
+  const r = runtime();
+  const surface = new DeckWorldSurface({ clientWidth: 390, clientHeight: 600 }, r);
+  r.deckProps[0].onViewStateChange({ viewState: r.initialViewStates[0], interactionState: {} });
+  surface.setProjection(placed(30, 40));
+  assert.equal(surface.getCamera().longitude, 30);
+  assert.equal(surface.getCamera().latitude, 40);
+  assert.ok(surface.getCamera().zoom > 2);
+});
+
+test("initial anchored content delivered as a committed delta is framed", () => {
+  const r = runtime();
+  const surface = new DeckWorldSurface({ clientWidth: 390, clientHeight: 600 }, r);
+  surface.setProjection(createWorldProjection({ instances: [], edges: [] }));
+  surface.applyProjectionDelta({
+    addedInstances: placed(30, 40).instances,
+    removedInstanceIds: [],
+    updatedInstances: [],
+    addedEdges: [],
+    removedEdgeIds: [],
+    updatedEdges: [],
+  });
+  surface.refitCommittedProjection();
+  assert.equal(surface.getCamera().longitude, 30);
+  assert.equal(surface.getCamera().latitude, 40);
+  assert.ok(surface.getCamera().zoom > 2);
+});
+
+test.each([false, true])(
+  "late passive startup feedback cannot replace a content fit (flight: %s)",
+  (flight) => {
+    const r = runtime(flight ? { flyToInterpolator: { kind: "fly-to" } } : {});
+    const surface = new DeckWorldSurface({ clientWidth: 390, clientHeight: 600 }, r);
+    surface.setProjection(placed(30, 40));
+    const fitted = surface.getCamera();
+    r.deckProps[0].onViewStateChange({ viewState: r.initialViewStates[0], interactionState: {} });
+    assert.deepEqual(
+      surface.getCamera(),
+      fitted,
+      "the default viewport cannot replace the fitted content",
+    );
+    r.deckProps[0].onViewStateChange({ viewState: fitted, interactionState: {} });
+    assert.deepEqual(surface.getCamera(), fitted);
+    r.deckProps[0].onViewStateChange({
+      viewState: { ...fitted, longitude: 34 },
+      interactionState: { isPanning: true },
+    });
+    assert.equal(surface.getCamera().longitude, 34, "a real gesture can interrupt startup framing");
+  },
+);

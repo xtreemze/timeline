@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test, vi } from "vite-plus/test";
+import { test } from "vite-plus/test";
 
-vi.mock("../src/orb-graph-entry.js", () => ({ TimelineOrbGraph: {} }));
 import { selectPrimarySpatialViewFactory } from "../site/world/world-view-selection.ts";
 
 await import("../site/temporal-standards-shim.ts");
@@ -276,10 +275,7 @@ test("timed relation visibility uses viewport intersection rather than midpoint 
 
 test("graph clicks only select nodes or edges without invoking an inspector or navigation", async () => {
   const { readFile } = await import("node:fs/promises");
-  const [view, bridge] = await Promise.all([
-    readFile(new URL("../site/temporal-graph-view.ts", import.meta.url), "utf8"),
-    readFile(new URL("../src/orb-graph-entry.js", import.meta.url), "utf8"),
-  ]);
+  const view = await readFile(new URL("../site/temporal-graph-view.ts", import.meta.url), "utf8");
   assert.match(view, /graphselectionchange/);
   assert.match(view, /kind:\s*"node"/);
   assert.match(view, /kind:\s*"edge"/);
@@ -287,10 +283,6 @@ test("graph clicks only select nodes or edges without invoking an inspector or n
     view,
     /renderDetail|detailRows|fallbackEventId|graphnodefocus|graphentityfocus|graphedgefocus/,
   );
-  assert.match(bridge, /function selectGraphObject\(object\)/);
-  assert.match(bridge, /onNodeClick[\s\S]*selectGraphObject\(node\)/);
-  assert.match(bridge, /onEdgeClick[\s\S]*selectGraphObject\(edge\)/);
-  assert.match(bridge, /select\(kind, id\)/);
 });
 
 test("temporal graph stages topology deltas through GraphSurface after first render", async () => {
@@ -444,36 +436,13 @@ test("clearing all graph records bypasses topology transitions through GraphSurf
   assert.doesNotMatch(source, /this\.orb\./);
 });
 
-test("application spatial-view selection prefers the globe WorldView factory", () => {
-  const world = {
-    create() {
-      return { kind: "world" };
-    },
-  };
-  const legacy = {
-    create() {
-      return { kind: "legacy" };
-    },
-  };
-
-  assert.equal(selectPrimarySpatialViewFactory(world, legacy), world);
+test("application spatial-view selection uses the deck.gl WorldView factory", () => {
+  const world = { create: () => ({ kind: "world" }) };
+  assert.equal(selectPrimarySpatialViewFactory(world), world);
 });
 
-test("application spatial-view selection retains Orb graph fallback during migration", () => {
-  const legacy = {
-    create() {
-      return { kind: "legacy" };
-    },
-  };
-
-  assert.equal(selectPrimarySpatialViewFactory(null, legacy), legacy);
-});
-
-test("application spatial-view selection fails explicitly when no compatible surface exists", () => {
-  assert.throws(
-    () => selectPrimarySpatialViewFactory(null, null),
-    /WorldView or legacy TemporalGraphView/,
-  );
+test("application spatial-view selection fails explicitly when deck.gl is not registered", () => {
+  assert.throws(() => selectPrimarySpatialViewFactory(null), /deck.gl WorldView/);
 });
 
 test("story chart keeps an inverse relation oriented from ancestor to descendant in its fixed layout", async () => {
