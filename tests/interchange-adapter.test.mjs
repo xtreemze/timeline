@@ -620,3 +620,21 @@ test("an occurrence with no relationship keeps its own place and participants so
   const notice = timeline.items.find((item) => item.id === "rel-notice-occurrence");
   assert.equal(notice.extensions.lumProject.placeId, undefined);
 });
+
+test("opening a canonical envelope carries authored clustering onto its timeline items", () => {
+  const fixture = canonicalEnvelopeFixture();
+  fixture.project.occurrences[0].attributes = {
+    ...fixture.project.occurrences[0].attributes,
+    cluster: "meeting-days",
+    clusterLead: true,
+    clusterLabel: "Meeting days",
+    partOf: undefined,
+  };
+  const { timeline } = adapter.lumInterchangeToTimeline(fixture);
+  const meeting = timeline.items.find((item) => item.id === "occ-meeting");
+  assert.deepEqual(meeting.extensions.eventComposition, {
+    cluster: "meeting-days",
+    clusterLead: true,
+    clusterLabel: "Meeting days",
+  });
+});

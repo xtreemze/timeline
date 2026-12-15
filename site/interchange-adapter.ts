@@ -1075,13 +1075,19 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
   const composition = (attributes: Record<string, unknown>): Record<string, unknown> => {
     const significance = Number(attributes.significance);
     const moments = Array.isArray(attributes.moments) ? structuredClone(attributes.moments) : [];
-    if (!Number.isFinite(significance) && moments.length === 0) return {};
-    return {
-      eventComposition: {
-        ...(Number.isFinite(significance) ? { significance } : {}),
-        ...(moments.length > 0 ? { moments } : {}),
-      },
+    const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+    const partOf = text(attributes.partOf);
+    const cluster = text(attributes.cluster);
+    const clusterLabel = text(attributes.clusterLabel);
+    const composed = {
+      ...(Number.isFinite(significance) ? { significance } : {}),
+      ...(moments.length > 0 ? { moments } : {}),
+      ...(partOf ? { partOf } : {}),
+      ...(cluster ? { cluster } : {}),
+      ...(cluster && attributes.clusterLead === true ? { clusterLead: true } : {}),
+      ...(cluster && clusterLabel ? { clusterLabel } : {}),
     };
+    return Object.keys(composed).length > 0 ? { eventComposition: composed } : {};
   };
 
   const pushItem = (
