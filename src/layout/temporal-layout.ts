@@ -55,6 +55,8 @@ export interface TemporalCommittedLayoutInput {
   readonly cardAnchorInsetPx?: number;
   /** Pixels one member of an authored group needs to stand as its own card. Default 120. */
   readonly groupMemberPx?: number;
+  /** Members explicitly expanded by the reader are packed as real cards. */
+  readonly unclusteredIds?: ReadonlySet<string>;
 }
 
 /** The pixel interval a card occupies along the primary axis. */
@@ -919,8 +921,9 @@ export function planCommittedTemporalLayout(
       left.start - right.start ||
       left.id.localeCompare(right.id),
   );
+  const clusterCandidates = clusteredOrder.filter((occurrence) => !input.unclusteredIds?.has(occurrence.id));
   const forced = authoredGroups(
-    clusteredOrder,
+    clusterCandidates,
     positions,
     Math.max(1, finite(input.groupMemberPx, 120)),
   );
@@ -929,7 +932,7 @@ export function planCommittedTemporalLayout(
     [
       ...forced.map((group) => buildCluster(group, positions, viewport, pixelLength, true)),
       ...clusterGroups(
-    clusteredOrder.filter((occurrence) => !forcedIds.has(occurrence.id)),
+    clusterCandidates.filter((occurrence) => !forcedIds.has(occurrence.id)),
     positions,
     input.previous,
     thresholds,
