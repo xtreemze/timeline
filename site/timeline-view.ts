@@ -61,7 +61,7 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
-import { planItemDisplay, splitClusterMembers, type ItemDisplayPlan } from "../src/application/event-composition.ts";
+import { groupMomentLabels, planItemDisplay, splitClusterMembers, type ItemDisplayPlan, type TimelineMoment } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
@@ -165,7 +165,7 @@ interface TimelineItem {
   /** 1 (minor) to 5 (defining); drives which events survive zooming out. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: Array<{ id: string; name: string; start: number }>;
+  moments?: TimelineMoment[];
 }
 
 interface SemanticTickSpec {
@@ -2934,11 +2934,6 @@ export class TimelineViewController {
     const openedItemIds = new Set(
       this.items.filter((item) => item.group && openGroups.has(item.group)).map((item) => item.id),
     );
-    if (this.displayPlan.hiddenCount > 0) {
-      this.surface.dataset.hiddenEvents = String(this.displayPlan.hiddenCount);
-    } else {
-      delete this.surface.dataset.hiddenEvents;
-    }
 
     const maxLanes = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const plannerStarted = performance.now();
@@ -2947,6 +2942,7 @@ export class TimelineViewController {
       occurrences,
       pixelLength: usable,
       maxLanes,
+      unclusteredIds: this.expandedClusterItemIds,
       // Horizontal cards hang to one side of their anchor, so pack them by
       // that real extent rather than as if they were centred on it.
       ...(this.orientation === "horizontal"
@@ -3417,6 +3413,17 @@ export class TimelineViewController {
     tray.className = "timeline-cluster-members";
     tray.setAttribute("role", "group");
     tray.setAttribute("aria-label", `${items.length} nearby events, most significant first`);
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.textContent = "Show individual cards on timeline";
+    expand.addEventListener("click", (event) => {
+      event.stopPropagation();
+      for (const id of cluster.itemIds) this.expandedClusterItemIds.add(id);
+      this.closeClusterMembers();
+      this.commitInteraction();
+      this.surface.focus({ preventScroll: true });
+    });
+    tray.append(expand);
     const [leader, ...rest] = items;
     const byId = new Map(items.map((item) => [item.id, item]));
     const split = leader
@@ -4119,16 +4126,18 @@ export class TimelineViewController {
         range.style.height = `${length}px`;
         range.style.width = "";
       }
-      this.syncMomentTicks(range, this.displayPlan?.expanded.get(item.id), (time) =>
-        Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+      this.syncMomentTicks(
+        range,
+        this.displayPlan?.expanded.get(item.id)?.filter((moment) => moment.start >= clippedStart && moment.start <= clippedEnd),
+        (time) => coordinate(time) - startPosition,
       );
     }
   }
 
-  /** One tick per moment along an expanded compound event's range; none when collapsed. */
+  /** Render each real tick at its own coordinate; only labels share collision space. */
   syncMomentTicks(
     range: HTMLButtonElement,
-    moments: readonly { id: string; name: string; start: number }[] | undefined,
+    moments: readonly TimelineMoment[] | undefined,
     offsetFor: (time: number) => number,
   ): void {
     const wanted = moments ?? [];
@@ -4138,18 +4147,49 @@ export class TimelineViewController {
     }
     const keep = new Set(wanted.map((moment) => moment.id));
     for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
+    const labelFor = (moment: TimelineMoment): string =>
+      moment.dateLabel ? `${moment.dateLabel} · ${moment.name}` : moment.name;
     for (const moment of wanted) {
       let tick = existing.get(moment.id);
       if (!tick) {
         tick = document.createElement("span");
         tick.className = "timeline-moment-tick";
         tick.dataset.momentId = moment.id;
-        tick.title = moment.name;
-        tick.setAttribute("aria-label", moment.name);
         range.append(tick);
       }
+      tick.title = labelFor(moment);
+      tick.setAttribute("aria-label", labelFor(moment));
+      tick.dataset.momentKind = moment.kind ?? "moment";
       tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
     }
+    const groups = groupMomentLabels(wanted, offsetFor, this.orientation === "horizontal" ? 160 : 44);
+    const labels = new Map(Array.from(range.querySelectorAll<HTMLElement>(".timeline-moment-label")).map(
+      (label) => [label.dataset.momentId ?? "", label],
+    ));
+    const labelIds = new Set<string>();
+    for (const group of groups) {
+      const first = group[0];
+      if (!first) continue;
+      labelIds.add(first.id);
+      let label = labels.get(first.id);
+      if (!label) {
+        label = document.createElement("span");
+        label.className = "timeline-moment-label";
+        label.dataset.momentId = first.id;
+        range.append(label);
+      }
+      const detail = group.map(labelFor).join("\n");
+      const summary = group.length === 1 ? labelFor(first) : `${group.length} moments / actions`;
+      if (label.textContent !== summary) label.textContent = summary;
+      label.title = detail;
+      label.dataset.detail = detail;
+      label.classList.toggle("is-grouped", group.length > 1);
+      label.style.setProperty("--moment-offset", `${offsetFor(first.start)}px`);
+    }
+    for (const [id, label] of labels) if (!labelIds.has(id)) label.remove();
+    const baseLabel = range.dataset.tooltip ?? "";
+    range.dataset.momentDetails = wanted.map(labelFor).join("\n");
+    range.setAttribute("aria-label", [baseLabel, ...wanted.map(labelFor)].join("; "));
     range.classList.toggle("has-moments", wanted.length > 0);
   }
 
