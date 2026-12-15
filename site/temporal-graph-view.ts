@@ -34,6 +34,7 @@ interface Edge {
   end: string | number;
   label?: string;
   temporalState?: GraphTemporalState;
+  oriented?: boolean;
 }
 
 interface GraphData {
@@ -403,15 +404,8 @@ class TemporalGraphViewController {
     const data = this.currentGraphData();
     const projection = graphProjection(data);
     if (this.storyGraph && !this.focusedId) {
-      const placed = storyGraphPositions(this.storyGraph, {
-        nodes: data.nodes.map((node) => ({ id: String(node.id) })),
-        edges: data.edges.map((edge) => ({
-          id: String(edge.id),
-          start: String(edge.start),
-          end: String(edge.end),
-          label: edge.label,
-        })),
-      });
+      // Keep orientation metadata from the scoped graph; inverse relations have already been oriented.
+      const placed = storyGraphPositions(this.storyGraph, data);
       (projection as { positions?: GraphProjection["positions"] }).positions = new Map(
         [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
       );
@@ -477,9 +471,15 @@ class TemporalGraphViewController {
   }
 }
 
-export function create(root: HTMLElement | null): TemporalGraphViewController | null {
+export function create(
+  root: HTMLElement | null,
+  surfaceFactory?: GraphSurfaceFactory,
+): TemporalGraphViewController | null {
   if (!root) return null;
-  return new TemporalGraphViewController(root, createOrbGraphSurfaceFactory(getOrbFactory()));
+  return new TemporalGraphViewController(
+    root,
+    surfaceFactory ?? createOrbGraphSurfaceFactory(getOrbFactory()),
+  );
 }
 
 const TemporalGraphViewObj = { create } as const;
