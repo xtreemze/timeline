@@ -68,10 +68,10 @@ export function timelineItemIdForRelationshipSelection(
         temporalEndpoint(item, "end") === relationshipEnd
       );
     });
-    if (exactTemporalMatches.length === 1) return exactTemporalMatches[0];
+    if (exactTemporalMatches.length === 1) return exactTemporalMatches[0] ?? null;
   }
 
   const requested = selectionText(requestedItemId);
   if (requested && linkedItemIds.includes(requested)) return requested;
-  return linkedItemIds.length === 1 ? linkedItemIds[0] : null;
+  return linkedItemIds.length === 1 ? (linkedItemIds[0] ?? null) : null;
 }
