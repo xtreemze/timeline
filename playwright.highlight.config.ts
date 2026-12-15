@@ -5,7 +5,9 @@ export default defineConfig({
   testMatch: ["**/*.spec.ts"],
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  // Shared CI runners miss the strict 95% pacing check about one run in seven on identical code (#1226);
+  // a retry re-measures from scratch and the thresholds are unchanged.
+  retries: process.env.CI ? 2 : 0,
   workers: 1,
   reporter: [["line"]],
   timeout: 240_000,
