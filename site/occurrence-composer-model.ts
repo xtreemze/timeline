@@ -1220,6 +1220,7 @@ function nearestMatchScore(query: string, candidates: readonly string[]): number
 function cursorEntitySuggestions(
   section: ComposerCursorSection,
   entities: readonly ComposerEntityOption[],
+  identityEntities = entities,
 ): readonly ComposerSuggestion[] {
   const ranked = entities
     .map((entity) => ({
@@ -1236,7 +1237,7 @@ function cursorEntitySuggestions(
     )
     .slice(0, 8)
     .map(({ entity }) => {
-      const canonicalReferenceRequired = entityReferenceNeedsCanonicalId(entity, entities);
+      const canonicalReferenceRequired = entityReferenceNeedsCanonicalId(entity, identityEntities);
       return {
         kind: "entity" as const,
         label: entity.name,
@@ -1367,7 +1368,8 @@ export function occurrenceComposerSuggestions(
       : Math.max(0, Math.min(input.length, options.cursorOffset));
   const prefix = input.slice(0, cursorOffset);
   const token = currentToken(prefix);
-  const editableSection = composerEditableSections(input).find(
+  const editableSections = composerEditableSections(input);
+  const editableSection = editableSections.find(
     (section) => cursorOffset >= section.start && cursorOffset <= section.end,
   );
 
@@ -1470,6 +1472,47 @@ export function occurrenceComposerSuggestions(
     if (categoryMatch) return uniqueSuggestions(categorySuggestions);
 
     return uniqueSuggestions(categorySuggestions);
+  }
+
+  // An unquoted multi-word object is temporarily parsed as its first token plus
+  // unexpected tail text. Only replace that tail if a known entity matches the full
+  // fragment, never by guessing away later grammar or explicit authoring syntax.
+  const objectSection = editableSections.find((section) => section.kind === "object");
+  if (
+    parsed.stage === "object" &&
+    objectSection &&
+    cursorOffset === input.length &&
+    objectSection.end < cursorOffset &&
+    !parsed.place &&
+    !parsed.time &&
+    !parsed.options.categories.length &&
+    !parsed.options.tags.length
+  ) {
+    const fragment = input.slice(objectSection.start, cursorOffset);
+    if (!/[@"()[\]?!]/.test(fragment) && fragment === fragment.trimEnd()) {
+      const query = normalizedMatchText(fragment);
+      const matching = options.entities.filter((entity) =>
+        [entity.name, ...(entity.alternateNames ?? [])].some((name) =>
+          normalizedMatchText(name).startsWith(query),
+        ),
+      );
+      if (query && matching.length) {
+        const insertTexts = new Set(
+          matching.map((entity) =>
+            entityReferenceNeedsCanonicalId(entity, options.entities)
+              ? `@${entity.id}`
+              : quoteComposerName(entity.name),
+          ),
+        );
+        return Object.freeze(
+          cursorEntitySuggestions(
+            { kind: "object", start: objectSection.start, end: cursorOffset, text: fragment },
+            matching,
+            options.entities,
+          ).filter((suggestion) => insertTexts.has(suggestion.insertText)),
+        );
+      }
+    }
   }
 
   const cursorSection = composerCursorSection(input, cursorOffset);
