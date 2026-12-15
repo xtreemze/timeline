@@ -267,29 +267,16 @@ export function eventSignificance(occurrence: unknown): number {
 }
 
 export function planEventDisplay(occurrences: readonly unknown[], viewport: DisplayViewport): DisplayPlan {
-  const minCard = viewport.minCardPx ?? 120;
   const minMoment = viewport.minMomentPx ?? 30;
   const visibleDuration = Math.max(1, viewport.end - viewport.start);
   const pxPerMs = viewport.widthPx / visibleDuration;
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
   const visible = (occurrences as readonly Rec[])
     .map((occurrence) => ({ occurrence, span: bounds(occurrence["time"]) }))
     .filter(
       (entry): entry is { occurrence: Rec; span: { from: number; to: number } } =>
         entry.span !== null && entry.span.to >= viewport.start && entry.span.from <= viewport.end,
     );
-  const ranked = [...visible].sort((a, b) => {
-    const selectedA = str(a.occurrence["id"]) === viewport.selectedId ? 1 : 0;
-    const selectedB = str(b.occurrence["id"]) === viewport.selectedId ? 1 : 0;
-    return (
-      selectedB - selectedA ||
-      eventSignificance(b.occurrence) - eventSignificance(a.occurrence) ||
-      a.span.from - b.span.from ||
-      str(a.occurrence["id"]).localeCompare(str(b.occurrence["id"]))
-    );
-  });
-  const shown = ranked.slice(0, capacity);
-  const entries = shown
+  const entries = visible
     .map(({ occurrence, span }): DisplayEntry => {
       const id = str(occurrence["id"]);
       const moments = momentsOf(occurrence).flatMap((moment) => {
@@ -321,7 +308,67 @@ export function planEventDisplay(occurrences: readonly unknown[], viewport: Disp
       };
     })
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-  return { entries, hiddenCount: visible.length - shown.length };
+  return { entries, hiddenCount: 0 };
+}
+
+/** Read-only timeline projections, not new canonical events. */
+export interface TimelineMoment {
+  readonly id: string;
+  readonly name: string;
+  readonly start: number;
+  readonly dateLabel?: string;
+  readonly kind?: "moment" | "relationship";
+}
+
+interface DatedMomentInput {
+  readonly id: string;
+  readonly name: string;
+  readonly time: unknown;
+}
+
+/** Only explicitly linked, dated actions within the parent belong on its range. */
+export function projectEventMoments(
+  parentTime: unknown,
+  authored: readonly DatedMomentInput[],
+  relationships: readonly DatedMomentInput[],
+  coordinateFor?: (point: unknown) => number,
+): TimelineMoment[] {
+  const parent = bounds(parentTime);
+  if (!parent) return [];
+  const result = new Map<string, TimelineMoment>();
+  for (const [kind, entries] of [["moment", authored], ["relationship", relationships]] as const) {
+    for (const entry of entries) {
+      const extent = entry.time as Parameters<typeof describeTemporalExtent>[0];
+      if (!extent || extent.openStart) continue;
+      const dateLabel = describeTemporalExtent(extent).edtf;
+      const at = bounds(extent);
+      if (!dateLabel || !at || at.from < parent.from || at.to > parent.to || !entry.id || !entry.name) continue;
+      const start = coordinateFor ? coordinateFor(extent.start) : at.from;
+      if (!Number.isFinite(start)) continue;
+      const id = kind === "relationship" ? `relationship:${entry.id}` : entry.id;
+      result.set(id, { id, name: entry.name, start, dateLabel, kind });
+    }
+  }
+  return [...result.values()].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
+}
+
+/** Group only label space; never adjust or merge the underlying coordinates. */
+export function groupMomentLabels<T extends TimelineMoment>(
+  moments: readonly T[],
+  offsetFor: (time: number) => number,
+  minimumGap: number,
+): T[][] {
+  const groups: T[][] = [];
+  for (const moment of [...moments].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))) {
+    const group = groups.at(-1);
+    const previous = group?.at(-1);
+    if (group && previous && Math.abs(offsetFor(moment.start) - offsetFor(previous.start)) < minimumGap) {
+      group.push(moment);
+    } else {
+      groups.push([moment]);
+    }
+  }
+  return groups;
 }
 
 export interface FlatItem {
@@ -329,7 +376,7 @@ export interface FlatItem {
   readonly start: number;
   readonly end?: number | null;
   readonly significance?: number;
-  readonly moments?: readonly { readonly id: string; readonly name: string; readonly start: number }[];
+  readonly moments?: readonly TimelineMoment[];
 }
 export interface ItemDisplayPlan {
   readonly visibleIds: ReadonlySet<string>;
@@ -337,43 +384,24 @@ export interface ItemDisplayPlan {
   readonly hiddenCount: number;
 }
 /**
- * The same thinning and expansion for the timeline view's flat items. Thinning only applies once
- * at least one item carries an explicit `significance`: without ratings nothing says which events
- * matter, so every event stays (the view's pixel clustering still groups dense ones).
+ * Every event remains available to the collision/cluster layout, regardless of rating.
+ * Zoom controls moment disclosure, not the existence of cards.
  */
 export function planItemDisplay(items: readonly FlatItem[], viewport: DisplayViewport): ItemDisplayPlan {
-  const minCard = viewport.minCardPx ?? 120;
   const minMoment = viewport.minMomentPx ?? 30;
   const pxPerMs = viewport.widthPx / Math.max(1, viewport.end - viewport.start);
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
-  const rate = (item: FlatItem): number =>
-    item.significance !== undefined
-      ? Math.min(5, Math.max(1, Math.round(item.significance)))
-      : (item.moments?.length ? 2 : 1);
   const endOf = (item: FlatItem): number => (Number.isFinite(item.end) ? (item.end as number) : item.start);
   const inWindow = items.filter((item) => endOf(item) >= viewport.start && item.start <= viewport.end);
-  const rated = items.some((item) => item.significance !== undefined);
-  const hidden = new Set<string>();
-  if (rated && inWindow.length > capacity) {
-    const ranked = [...inWindow].sort(
-      (a, b) =>
-        Number(b.id === viewport.selectedId) - Number(a.id === viewport.selectedId) ||
-        rate(b) - rate(a) ||
-        a.start - b.start ||
-        a.id.localeCompare(b.id),
-    );
-    for (const item of ranked.slice(capacity)) hidden.add(item.id);
-  }
   const expanded = new Map<string, FlatItem["moments"]>();
   for (const item of inWindow) {
-    if (hidden.has(item.id) || !item.moments?.length) continue;
-    const room = (endOf(item) - item.start) * pxPerMs >= item.moments.length * minMoment;
+    if (!item.moments?.length) continue;
+    const room = (endOf(item) - item.start) * pxPerMs >= new Set(item.moments.map((moment) => moment.start)).size * minMoment;
     if (room || item.id === viewport.selectedId) expanded.set(item.id, item.moments);
   }
   return {
-    visibleIds: new Set(items.filter((item) => !hidden.has(item.id)).map((item) => item.id)),
+    visibleIds: new Set(items.map((item) => item.id)),
     expanded,
-    hiddenCount: hidden.size,
+    hiddenCount: 0,
   };
 }
 
