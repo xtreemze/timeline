@@ -10,7 +10,7 @@ test("timeline controller implements every focus command used by app orchestrati
 
   assert.match(app, /timelineView\?\.focusAdjacent\(/);
   assert.match(app, /timelineView\?\.stepFocusMedia\(/);
-  assert.match(view, /focusAdjacent\(delta: number/);
+  assert.match(view, /focusAdjacent\(\s*delta: number/);
   assert.match(view, /stepFocusMedia\(delta: number\)/);
 });
 
@@ -75,7 +75,7 @@ test("retained event terminals preserve semantic media, tag icons, and connector
 
 test("timeline uses a Lit custom-element ownership boundary without reactive scene rendering", async () => {
   const [html, view] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/components/timeline-element.ts", import.meta.url), "utf8"),
   ]);
 
@@ -108,8 +108,9 @@ test("retained event cards use Lit for semantic content but not interaction geom
     view,
     /if \(record\.contentRevision !== revision\)[\s\S]*node\.setSemanticItem\(item\)/,
   );
-  const positionStart = view.indexOf("  positionRecord(record: SceneRecord");
+  const positionStart = view.search(/\n  positionRecord\(\s*record: SceneRecord/);
   const positionEnd = view.indexOf("\n  animateEntry(", positionStart);
+  assert.ok(positionStart >= 0 && positionEnd > positionStart, "positionRecord method must be found");
   const positionBody = view.slice(positionStart, positionEnd);
   assert.match(positionBody, /node\.style\.transform/);
   assert.doesNotMatch(positionBody, /requestUpdate|setSemanticItem/);
@@ -117,7 +118,7 @@ test("retained event cards use Lit for semantic content but not interaction geom
 
 test("world graph mounts behind a Lit lifecycle boundary", async () => {
   const [html, source] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/components/world-surface-element.ts", import.meta.url), "utf8"),
   ]);
 

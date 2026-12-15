@@ -143,11 +143,11 @@ test("application provides CRUD handlers for entity nodes, places, and structure
       `${collection} form must delegate its canonical upsert to the application command`,
     );
   }
-  assert.doesNotMatch(source, /state\\.entities(?:\\[[^\\]]+\\]\\s*=|\\.push\\()/);
-  assert.doesNotMatch(source, /state\\.places(?:\\[[^\\]]+\\]\\s*=|\\.push\\()/);
-  assert.doesNotMatch(source, /state\\.relationships(?:\\[[^\\]]+\\]\\s*=|\\.push\\()/);
-  assert.doesNotMatch(source, /state\\.stories(?:\\[[^\\]]+\\]\\s*=|\\.push\\()/);
-  assert.doesNotMatch(source, /state\\.categories(?:\\[[^\\]]+\\]\\s*=|\\.push\\()/);
+  assert.doesNotMatch(source, /state\.entities(?:\[[^\]]+\]\s*=|\.push\()/);
+  assert.doesNotMatch(source, /state\.places(?:\[[^\]]+\]\s*=|\.push\()/);
+  assert.doesNotMatch(source, /state\.relationships(?:\[[^\]]+\]\s*=|\.push\()/);
+  assert.doesNotMatch(source, /state\.stories(?:\[[^\]]+\]\s*=|\.push\()/);
+  assert.doesNotMatch(source, /state\.categories(?:\[[^\]]+\]\s*=|\.push\()/);
 });
 
 test("ESM graph bridge uses Memgraph Orb worker-backed force simulation with dense-graph GPU escalation", async () => {

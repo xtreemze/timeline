@@ -116,6 +116,12 @@ test("CI treats migrated TypeScript and the full test suite as fatal", async () 
 
   assert.match(timeline, /run: pnpm types:migrated/);
   assert.match(pages, /run: pnpm types:migrated/);
+  const typeGate = pages.match(/\n  migrated-types:\n([\s\S]*?)(?=\n {2}[a-z][a-z0-9-]*:|$)/)?.[1];
+  assert.ok(typeGate, "Pages must independently run migrated TypeScript checks");
+  assert.match(typeGate, /run: pnpm types:migrated/);
+  assert.doesNotMatch(typeGate, /continue-on-error:\s*true/);
+  assert.match(typeGate, /github\.event\.workflow_run\.head_sha \|\| github\.sha/);
+  assert.match(pages, /\n  deploy:\n    needs: \[build, migrated-types\]/);
   assert.doesNotMatch(pages, /types:migrated[^\n]*\|\|/);
   assert.doesNotMatch(timeline, /pnpm test[^\n]*\|\|\s*echo/);
 });
