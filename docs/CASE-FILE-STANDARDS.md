@@ -125,13 +125,13 @@ Run on every change that adds or edits facts, and at each milestone.
 - One action has one predicate. Do not keep both `reportsTo` and `reportedTo` for the same relation; use the active form and the time on the edge. A passive form is kept only when the active form names a different actor.
 
 ### Event titles (cards)
-- A title states what happened as a short noun phrase, in sentence case, in at most eight words: "Kidnapping of Gustavo Eduardo (MP file 1042-2012)". A title does not need a verb and does not use a fact that belongs in the body.
+- A title is a short noun phrase like a node name, in sentence case, in at most eight words (decided 14 Dec): "Kidnapping of Gustavo Eduardo (MP file 1042-2012)". A title does not need a verb and does not use a fact that belongs in the body.
 
 ### Icons
 - Rules are in [ICON-RULES.md](ICON-RULES.md): outline only, one glyph per concept, variable stroke, a double icon only when one cannot carry the meaning.
 - An icon names the kind of thing (entity type or event kind) and is never used for reliability or status; text and flags carry those.
 - Do not use one icon for two different meanings. Provenance (who says it) and kind (what happened) are separate axes; a card shows kind as its icon and provenance as a text label.
-- A case file needs a case vocabulary: organization, authority, court, document, complaint, killing, kidnapping, threat, fraud, journey, protection, decision, money. A glyph is added to the shared set only with the checklist in ICON-RULES.md.
+- There is one icon vocabulary for the whole application. Case concepts reach it by alias (`killing` gives `coffin`, `kidnapping` gives `detention`, `complaint` gives `statement`, `government` gives `authority`) or by a general glyph such as `organization`, `court` or `money`; a case never has its own set. See the core vocabulary in ICON-RULES.md.
 
 ## 8. Audit rules
 
