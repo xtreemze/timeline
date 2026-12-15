@@ -95,3 +95,7 @@ It uses the same vocabulary as the in-app precision audit (`src/domain/precision
 3. An account (family, owner, press) is an account; `basis` says which.
 4. Report the recorded precision; never invent a day.
 5. `identityResolution: unresolved` is an unknown actor, not a person.
+
+## Reviewing a drafted story
+
+`lum-query draft-review <project> draft.json` (or `lum_review_story_draft`) checks an LLM-drafted story against its source fragments and the project, and returns a change proposal for the supported claims. See [STORY-DRAFTS.md](STORY-DRAFTS.md).
