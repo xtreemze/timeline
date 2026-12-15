@@ -6908,6 +6908,19 @@ els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
   const id = (event as CustomEvent<{ id: string }>).detail?.id;
   const item = id ? getItem(id) : null;
   if (!item || ui.showPeriods) return;
+  // Only a multi-year period that the Periods filter itself is hiding may switch it on; an item
+  // removed by a category, tag, search or story filter leaves every other filter alone.
+  const hiddenOnlyByPeriods =
+    item.kind === "range" &&
+    isLongPeriod({
+      start: temporal.sortKey(item.time?.start || item.start),
+      end: temporal.sortKey(item.time?.end || item.end),
+    }) &&
+    !getStory(ui.activeStoryId) &&
+    !ui.search.trim() &&
+    (ui.categoryFilter === "all" || item.categoryId === ui.categoryFilter) &&
+    (ui.tagFilter === "all" || (item.tags || []).some((tag) => tag.label === ui.tagFilter));
+  if (!hiddenOnlyByPeriods) return;
   ui.showPeriods = true;
   els.togglePeriods.setAttribute("aria-pressed", "true");
   renderTimeline();

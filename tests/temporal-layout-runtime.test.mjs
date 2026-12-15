@@ -82,7 +82,7 @@ test("cluster aggregates reclaim the nearest legal lane instead of inheriting me
   assert.equal(lanes["cluster:c"], 0);
 });
 
-test("cluster aggregate packing prefers the least-pressured inward lane when every lane overlaps", () => {
+test("cluster aggregate packing opens one more lane instead of overlapping a card when every lane is taken", () => {
   const lanes = planAggregateLanes(
     [{ id: "cluster", position: 200, inlineSize: 80 }],
     [
@@ -93,7 +93,68 @@ test("cluster aggregate packing prefers the least-pressured inward lane when eve
     { maxLanes: 3, laneGapPx: 16 },
   );
 
-  assert.equal(lanes.cluster, 0);
+  assert.equal(lanes.cluster, 3);
+});
+
+test("cluster aggregate packing respects cards that sit in lanes beyond the cap", () => {
+  const lanes = planAggregateLanes(
+    [{ id: "cluster", position: 200, inlineSize: 80 }],
+    [
+      { lane: 0, position: 200, inlineSize: 180 },
+      { lane: 1, position: 200, inlineSize: 180 },
+      { lane: 2, position: 200, inlineSize: 180 },
+      { lane: 3, position: 200, inlineSize: 180 },
+    ],
+    { maxLanes: 3, laneGapPx: 16 },
+  );
+
+  assert.equal(lanes.cluster, 4);
+});
+
+test("cluster aggregate packing still takes the nearest free lane before opening a new one", () => {
+  const lanes = planAggregateLanes(
+    [{ id: "cluster", position: 200, inlineSize: 80 }],
+    [{ lane: 0, position: 200, inlineSize: 180 }],
+    { maxLanes: 3, laneGapPx: 16 },
+  );
+
+  assert.equal(lanes.cluster, 1);
+});
+
+test("unclustered cards never share a lane while their cards overlap", () => {
+  const day = 1_000_000;
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 20 * day },
+    pixelLength: 400,
+    maxLanes: 4,
+    occurrences: [
+      { id: "a", start: 3 * day },
+      { id: "b", start: 7 * day },
+      { id: "c", start: 8 * day },
+      { id: "d", start: 2 * day, end: 102 * day },
+      { id: "e", start: 18 * day },
+      { id: "f", start: 18 * day },
+      { id: "g", start: 10 * day, end: 110 * day },
+      { id: "h", start: 1 * day, end: 101 * day },
+    ],
+    measurements: Object.fromEntries(
+      ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => [
+        id,
+        { inlineSize: 190, blockSize: 56 },
+      ]),
+    ),
+  });
+
+  const open = plan.placements.filter((placement) => !placement.clustered);
+  for (const [index, left] of open.entries()) {
+    for (const right of open.slice(index + 1)) {
+      if (left.lane !== right.lane) continue;
+      assert.ok(
+        Math.abs(left.position - right.position) >= 190,
+        `${left.id} and ${right.id} overlap in lane ${left.lane}`,
+      );
+    }
+  }
 });
 
 test("measurement identity changes only with scene identity or content revision", () => {

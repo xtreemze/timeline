@@ -3919,7 +3919,13 @@ export class TimelineViewController {
     const fallbackLaneCount = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const laneIndex = this.laneIndexFor(item, fallbackLaneCount);
     const clusterId = this.committedClusterByItem.get(item.id);
-    const hiddenByCluster = Boolean(clusterId) && item.id !== this.focusedId;
+    // Events thinned out by the display plan hold no lane, so drawing them would stack
+    // them on top of the cards that do.
+    const hiddenByPlan =
+      this.displayPlan !== null &&
+      !this.displayPlan.visibleIds.has(item.id) &&
+      item.id !== this.focusedId;
+    const hiddenByCluster = (Boolean(clusterId) && item.id !== this.focusedId) || hiddenByPlan;
     if (node.hidden !== hiddenByCluster) node.hidden = hiddenByCluster;
     if (range && range.hidden !== hiddenByCluster) range.hidden = hiddenByCluster;
     const laneDistance = this.crossDistanceForLaneIndex(

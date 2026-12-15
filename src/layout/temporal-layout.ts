@@ -212,6 +212,9 @@ export function planLaneCrossOffsets(
   return Object.freeze(offsets);
 }
 
+/** Lanes an aggregate tile may open beyond `maxLanes` before it accepts an overlap. */
+const EXTRA_AGGREGATE_LANES = 3;
+
 export interface TemporalAggregateLaneItem {
   readonly id: string;
   readonly position: number;
@@ -244,8 +247,13 @@ export function planAggregateLanes(
 ): Readonly<Record<string, number>> {
   const maxLanes = Math.max(1, Math.trunc(finite(options.maxLanes, DEFAULT_MAX_LANES)));
   const laneGapPx = Math.max(0, finite(options.laneGapPx, DEFAULT_LANE_GAP_PX));
+  // Cards may already sit in lanes beyond the cap; a tile has to see them too.
+  const obstacleLaneCount = obstacles.reduce(
+    (count, obstacle) => Math.max(count, Math.trunc(finite(obstacle.lane, -1)) + 1),
+    0,
+  );
   const laneIntervals = Array.from(
-    { length: maxLanes },
+    { length: Math.max(maxLanes, obstacleLaneCount) },
     () => [] as Array<{ start: number; end: number }>,
   );
 
@@ -266,7 +274,7 @@ export function planAggregateLanes(
 
   for (const obstacle of obstacles) {
     const lane = Math.trunc(finite(obstacle.lane, -1));
-    if (lane < 0 || lane >= maxLanes) continue;
+    if (lane < 0 || lane >= laneIntervals.length) continue;
     laneIntervals[lane]?.push(obstacleInterval(obstacle.position, obstacle.inlineSize));
   }
 
@@ -284,20 +292,25 @@ export function planAggregateLanes(
 
     let lane = legalLanes[0] ?? -1;
     if (lane < 0) {
-      // If every lane is pressured, choose the lane with the least overlap and
-      // then the smallest lane index. This fails inward rather than pushing a
-      // compact aggregate arbitrarily far into the world surface.
-      const pressure = laneIntervals.map((intervals, candidateLane) => ({
-        lane: candidateLane,
-        pressure: intervals.reduce((sum, occupied) => {
-          const overlap =
-            Math.min(interval.end, occupied.end + laneGapPx) -
-            Math.max(interval.start, occupied.start - laneGapPx);
-          return sum + Math.max(0, overlap);
-        }, 0),
-      }));
-      pressure.sort((left, right) => left.pressure - right.pressure || left.lane - right.lane);
-      lane = pressure[0]?.lane ?? 0;
+      // A tile never sits on top of a card. When every lane is taken, open the next
+      // lane outward (kept below the cap so the stage cannot grow without bound);
+      // only past that cap does the least-pressured lane take the overlap.
+      if (laneIntervals.length < Math.max(maxLanes, obstacleLaneCount) + EXTRA_AGGREGATE_LANES) {
+        laneIntervals.push([]);
+        lane = laneIntervals.length - 1;
+      } else {
+        const pressure = laneIntervals.map((intervals, candidateLane) => ({
+          lane: candidateLane,
+          pressure: intervals.reduce((sum, occupied) => {
+            const overlap =
+              Math.min(interval.end, occupied.end + laneGapPx) -
+              Math.max(interval.start, occupied.start - laneGapPx);
+            return sum + Math.max(0, overlap);
+          }, 0),
+        }));
+        pressure.sort((left, right) => left.pressure - right.pressure || left.lane - right.lane);
+        lane = pressure[0]?.lane ?? 0;
+      }
     }
 
     result[aggregate.id] = lane;
@@ -905,14 +918,22 @@ export function planCommittedTemporalLayout(
 
     const previousLane = input.previous?.lanes?.[occurrence.id];
     const isRange = Number.isFinite(occurrence.end) && Number(occurrence.end) > occurrence.start;
-    const lane =
-      !isRange && legalLanes.includes(0)
+    // A card that fits no lane opens one more lane rather than sitting on another card.
+    // A clustered card is drawn in its tile, so it holds no lane and may reuse any.
+    const needsNewLane =
+      !legalLanes.length &&
+      !clusteredIds.has(occurrence.id) &&
+      laneIntervals.length < laneCapacity + EXTRA_AGGREGATE_LANES;
+    if (needsNewLane) laneIntervals.push([]);
+    const lane = needsNewLane
+      ? laneIntervals.length - 1
+      : !isRange && legalLanes.includes(0)
         ? 0
         : chooseStableLane(
             previousLane,
             legalLanes.length
               ? legalLanes
-              : Array.from({ length: laneCapacity }, (_, index) => index),
+              : Array.from({ length: laneIntervals.length }, (_, index) => index),
           );
     lanes[occurrence.id] = lane;
     // A clustered card is drawn as part of its tile, so it holds no lane.
