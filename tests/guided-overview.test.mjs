@@ -4,6 +4,7 @@ import {
   guideInputSignature,
   guideNeighbour,
   planGuidedOverview,
+  planGuideRoutes,
 } from "../src/application/guided-overview.ts";
 
 const at = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
@@ -241,4 +242,24 @@ test("each waypoint carries the selected event's own precision-aware extent, not
     to: Date.UTC(2001, 1, 21) - 1,
   });
   assert.ok(plan.chapters[0].to > plan.path[0].extent.to);
+});
+
+test("one navigator offers every complete story and every structure without duplicating curated chapters", () => {
+  const input = {
+    occurrences,
+    stories: [
+      story("plain", ["a3", "a1"]),
+      story("curated", ["b2", "b1"], { guide: { leadIds: ["b1"], order: 1 } }),
+      story("skipped", ["c1"], { guide: { skip: true } }),
+      story("structure", [], { graph: { layout: "generations" } }),
+      story("empty", []),
+    ],
+  };
+  const routes = planGuideRoutes(input, planGuidedOverview(input));
+  assert.deepEqual(routes.map(route => [route.id, route.kind]), [
+    ["curated", "story"], ["plain", "story"], ["skipped", "story"], ["structure", "structure"],
+  ]);
+  assert.deepEqual(routes[0].eventIds, ["b2", "b1"], "lead curation must not remove story members or reorder them");
+  assert.deepEqual(routes[1].eventIds, ["a3", "a1"]);
+  assert.deepEqual(routes[3].eventIds, []);
 });
