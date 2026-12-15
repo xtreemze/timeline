@@ -14,6 +14,7 @@ import {
   verifyStagedProjectImport,
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
+import { isLongPeriod } from "../src/application/long-period.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
   type ApplicationSelection,
@@ -760,6 +761,7 @@ const els = {
   categoryFilter: requiredElement<HTMLSelectElement>("#category-filter"),
   tagFilter: requiredElement<HTMLSelectElement>("#tag-filter"),
   clearFilters: requiredElement<HTMLButtonElement>("#clear-filters"),
+  togglePeriods: requiredElement<HTMLButtonElement>("#toggle-periods"),
   timelineViewRoot: requiredElement<HTMLElement>("#timeline-view"),
   autoToggle: requiredElement<HTMLButtonElement>("#timeline-auto-toggle"),
   autoSeconds: requiredElement<HTMLInputElement>("#timeline-auto-seconds"),
@@ -806,6 +808,7 @@ const ui = {
   search: "",
   categoryFilter: "all",
   tagFilter: "all",
+  showPeriods: false,
   activeStoryId: null,
   storyCursor: 0,
   mode: "view",
@@ -1928,6 +1931,17 @@ function getVisibleItems() {
   }
   if (ui.tagFilter !== "all") {
     items = items.filter((item) => (item.tags || []).some((tag) => tag.label === ui.tagFilter));
+  }
+  if (!ui.showPeriods && !activeStory && !ui.search.trim()) {
+    // Periods of a year or more would crowd out the events, so they wait behind the Periods toggle.
+    items = items.filter((item) => {
+      if (item.id === timelineView?.focusedItemId?.()) return true;
+      if (item.kind !== "range") return true;
+      return !isLongPeriod({
+        start: temporal.sortKey(item.time?.start || item.start),
+        end: temporal.sortKey(item.time?.end || item.end),
+      });
+    });
   }
   if (ui.search.trim()) {
     const needle = ui.search.trim().toLocaleLowerCase();
@@ -7104,7 +7118,15 @@ els.tagFilter.addEventListener("change", () => {
   renderTimeline();
 });
 
+els.togglePeriods.addEventListener("click", () => {
+  ui.showPeriods = !ui.showPeriods;
+  els.togglePeriods.setAttribute("aria-pressed", String(ui.showPeriods));
+  renderTimeline();
+});
+
 els.clearFilters.addEventListener("click", () => {
+  ui.showPeriods = false;
+  els.togglePeriods.setAttribute("aria-pressed", "false");
   ui.search = "";
   ui.categoryFilter = "all";
   ui.tagFilter = "all";
@@ -7138,6 +7160,35 @@ els.timelineViewRoot.addEventListener("timelineviewportchange", (event) => {
     els.occurrenceComposer.setTimelineViewport(Number(viewport.start), Number(viewport.end));
   }
   settledSpatialWindow.push(viewport, Boolean(event.detail?.committed));
+});
+
+els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
+  const id = (event as CustomEvent<{ id: string }>).detail?.id;
+  const item = id ? getItem(id) : null;
+  if (!item || ui.showPeriods) return;
+  // Only a multi-year period that the Periods filter itself is hiding may switch it on; an item
+  // removed by a category, tag, search or story filter leaves every other filter alone.
+  const hiddenOnlyByPeriods =
+    item.kind === "range" &&
+    isLongPeriod({
+      start: temporal.sortKey(item.time?.start || item.start),
+      end: temporal.sortKey(item.time?.end || item.end),
+    }) &&
+    !getStory(ui.activeStoryId) &&
+    !ui.search.trim() &&
+    (ui.categoryFilter === "all" || item.categoryId === ui.categoryFilter) &&
+    (ui.tagFilter === "all" || (item.tags || []).some((tag) => tag.label === ui.tagFilter));
+  if (!hiddenOnlyByPeriods) return;
+  ui.showPeriods = true;
+  els.togglePeriods.setAttribute("aria-pressed", "true");
+  renderTimeline();
+  event.preventDefault();
+});
+
+els.timelineViewRoot.addEventListener("timelinepickchange", (event) => {
+  // Events picked with a long press decide what the map shows, wherever they sit in time.
+  const ids = (event as CustomEvent<{ ids: readonly string[] }>).detail?.ids;
+  temporalGraphView?.setPicked?.(Array.isArray(ids) ? ids : []);
 });
 
 els.timelineViewRoot.addEventListener("timelineorientationchange", (event) => {

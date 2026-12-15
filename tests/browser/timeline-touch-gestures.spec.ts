@@ -76,6 +76,22 @@ async function cardPoint(page: Page) {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
+type PickController = { pickedIds: Set<string>; focusedId: string | null };
+const pickedIds = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController(): PickController;
+    };
+    return [...root.ensureTimelineController().pickedIds];
+  });
+const focusedId = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController(): PickController;
+    };
+    return root.ensureTimelineController().focusedId;
+  });
+
 const readout = (page: Page) => page.locator("#timeline-window-readout");
 const reader = (page: Page) => page.getByRole("complementary", { name: "Event details" });
 
@@ -90,12 +106,82 @@ test("a long press on empty time leaves the view where it is", async ({ page }) 
   await expect(reader(page)).toBeHidden();
 });
 
-test("a long press on an event card opens it with a haptic pulse", async ({ page }) => {
+// Contract change (Carlos, 14 Dec): holding a card picks it without opening the details, so events
+// that are far apart in time can be picked one by one and shown together on the map.
+test("a long press on an event card picks it without opening the details, with a haptic pulse", async ({
+  page,
+}) => {
   await openFixture(page);
   await clearHaptics(page);
   await longPress(page, await cardPoint(page));
-  await expect(reader(page)).toBeVisible();
+  await expect.poll(() => pickedIds(page)).toHaveLength(1);
+  await expect(reader(page)).toBeHidden();
   expect(await haptics(page)).toBeGreaterThan(0);
+});
+
+test("holding a second card while one is open adds it to the selection and keeps the first open", async ({
+  page,
+}) => {
+  await openFixture(page);
+  const cards = page.locator(".timeline-event-terminal:visible");
+  await cards.nth(0).evaluate((el: HTMLElement) => el.click());
+  await expect(reader(page)).toBeVisible();
+  await expect.poll(() => focusedId(page)).not.toBeNull();
+  const openId = await focusedId(page);
+  // Close the sheet (the event stays selected) and show the whole year so other cards are on screen.
+  await reader(page).getByRole("button", { name: /close/i }).first().click();
+  await expect(reader(page)).toBeHidden();
+  await page.evaluate(() => {
+    const root = document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController(): {
+        viewport: unknown;
+        render(): void;
+        commitInteraction(): void;
+      };
+    };
+    const controller = root.ensureTimelineController();
+    controller.viewport = { start: Date.UTC(2010, 0, 1), end: Date.UTC(2010, 1, 20) };
+    controller.render();
+    controller.commitInteraction();
+  });
+  await page.waitForTimeout(900);
+
+  // Another card that is really on screen and not under the details panel.
+  const other = await page.evaluate((open) => {
+    for (const terminal of document.querySelectorAll<HTMLElement>(
+      ".timeline-event:not(.timeline-cluster) .timeline-event-terminal",
+    )) {
+      const id = (terminal.closest(".timeline-event") as HTMLElement | null)?.dataset.id;
+      if (!id || id === open) continue;
+      const rect = terminal.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) continue;
+      if (document.elementFromPoint(x, y)?.closest(".timeline-event-terminal") === terminal) {
+        return { x, y, id };
+      }
+    }
+    return null;
+  }, openId);
+  if (!other) throw new Error("No second card is visible.");
+
+  await longPress(page, { x: other.x, y: other.y });
+  await expect.poll(() => pickedIds(page)).toHaveLength(2);
+  expect(await focusedId(page)).toBe(openId);
+  expect(await pickedIds(page)).toContain(openId);
+  expect(await pickedIds(page)).toContain(other.id);
+  // Holding a picked card again takes it out of the selection.
+  await longPress(page, { x: other.x, y: other.y });
+  await expect.poll(() => pickedIds(page)).toHaveLength(1);
+});
+
+test("tapping empty time clears the selection", async ({ page }) => {
+  await openFixture(page);
+  await longPress(page, await cardPoint(page));
+  await expect.poll(() => pickedIds(page)).toHaveLength(1);
+  const point = await emptyTimelinePoint(page);
+  await page.touchscreen.tap(point.x, point.y);
+  await expect.poll(() => pickedIds(page)).toHaveLength(0);
 });
 
 test("dragging and pinching the timeline answer with haptic pulses", async ({ page }) => {

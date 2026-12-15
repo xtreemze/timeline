@@ -62,6 +62,8 @@ test.describe("Narrow mobile screen contracts", () => {
         };
       });
 
+    // Multi-year periods wait behind the Periods toggle, so show them before comparing counts.
+    await page.locator("#toggle-periods").evaluate((button) => (button as HTMLButtonElement).click());
     await expect
       .poll(async () => {
         const counts = await readTimelineCounts();

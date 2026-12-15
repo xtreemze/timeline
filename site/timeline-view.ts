@@ -663,6 +663,9 @@ export class TimelineViewController {
   lastFocusPresentation: "resting" | "selected" | "focused" | "expanded" = "resting";
   applicationSelection: ApplicationSelection | null = null;
   selectedItemIds = new Set<string>();
+  emptyPress: { pointerId: number; x: number; y: number } | null = null;
+  /** Events picked one by one with a long press; the map shows exactly these. */
+  pickedIds = new Set<string>();
   selectedRelationshipId: string | null = null;
   focusMediaIndex = 0;
   focusTab: "overview" | "evidence" = "overview";
@@ -939,16 +942,6 @@ export class TimelineViewController {
       this.longPressTimer = 0;
     };
 
-    const centreOnOccurrence = (target: HTMLElement): void => {
-      const item = this.items.find((candidate) => candidate.id === target.dataset.id);
-      if (!item) return;
-      const span = this.viewport.end - this.viewport.start;
-      const end = Number.isFinite(item.end) ? Number(item.end) : item.start;
-      const middle = (item.start + end) / 2;
-      this.viewport = { start: middle - span / 2, end: middle + span / 2 };
-      this.commitInteraction();
-    };
-
     const scheduleLongPress = (pointerId: number, target: HTMLElement | null): void => {
       cancelLongPress();
       this.longPressTimer = window.setTimeout(() => {
@@ -961,12 +954,9 @@ export class TimelineViewController {
         this.lastTouchTap = null;
         if (this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
         void motion.pulseHaptic("selection");
-        if (target) {
-          // Hold a card: bring it to the middle of the timeline and open it.
-          centreOnOccurrence(target);
-          this.suppressClickUntil = 0;
-          target.click();
-        }
+        // Hold a card: pick it, without opening its details or moving the view, so events far
+        // apart in time can be picked one by one and shown together on the map.
+        if (target?.dataset.id) this.togglePick(target.dataset.id);
         // Holding empty time does nothing: the view never moves unless the reader moves it.
         // The fit button shows the whole chronology on request.
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
@@ -1063,6 +1053,7 @@ export class TimelineViewController {
       );
 
       cancelLongPress();
+      this.emptyPress = null;
       this.touchPointers.clear();
       this.pinch = null;
       this.touchTap = null;
@@ -1122,6 +1113,12 @@ export class TimelineViewController {
           ? interactiveTarget
           : null);
 
+      // A press that starts on empty time may turn out to be a tap that deselects.
+      this.emptyPress =
+        !interactiveTarget && event.isPrimary !== false
+          ? { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+          : null;
+
       if (event.pointerType === "touch") {
         this.touchPointers.set(event.pointerId, {
           pointerId: event.pointerId,
@@ -1174,6 +1171,11 @@ export class TimelineViewController {
     });
 
     this.surface.addEventListener("pointermove", (event) => {
+      const empty = this.emptyPress;
+      if (empty?.pointerId === event.pointerId &&
+          Math.hypot(event.clientX - empty.x, event.clientY - empty.y) > TOUCH_TAP_MOVE_TOLERANCE_PX) {
+        this.emptyPress = null;
+      }
       const press = this.mousePress;
       if (press?.pointerId === event.pointerId && !this.pointerDrag) {
         if ((event.buttons & 1) !== 1) {
@@ -1273,6 +1275,7 @@ export class TimelineViewController {
       if (event.pointerType === "touch") this.touchPointers.delete(event.pointerId);
 
       if (wasPinching) {
+        this.emptyPress = null;
         this.touchTap = null;
         this.lastTouchTap = null;
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
@@ -1312,11 +1315,24 @@ export class TimelineViewController {
       }
 
       if (event.type === "pointercancel") {
+        this.emptyPress = null;
         this.touchTap = null;
         this.lastTouchTap = null;
         releasePointerCapture(event.pointerId);
         if (!startedInertia) this.commitInteraction();
         return;
+      }
+
+      const empty = this.emptyPress;
+      this.emptyPress = null;
+      if (
+        empty?.pointerId === event.pointerId &&
+        (this.focusedId || this.pickedIds.size > 0) &&
+        (event.pointerType !== "touch" || (tap && !tap.cancelled)) &&
+        Math.hypot(event.clientX - empty.x, event.clientY - empty.y) <= TOUCH_TAP_MOVE_TOLERANCE_PX
+      ) {
+        // A tap on empty time leaves the selection and returns to the overview.
+        this.clearSelection();
       }
 
       const doubleTapped = tap ? registerTouchTap(event, tap) : false;
@@ -1431,6 +1447,10 @@ export class TimelineViewController {
       (item) => item && typeof item.id === "string" && Number.isFinite(item.start),
     );
     this.itemEpoch += 1;
+    if (this.pickedIds.size > 0) {
+      const present = new Set(this.items.map((item) => item.id));
+      this.setPicked(new Set([...this.pickedIds].filter((id) => present.has(id))));
+    }
     this.relationships = Array.isArray(options.relationships)
       ? options.relationships
           .filter(
@@ -3737,7 +3757,8 @@ export class TimelineViewController {
 
   syncRecordSelection(record: SceneRecord): void {
     const focused = record.item.id === this.focusedId;
-    const selected = focused || this.selectedItemIds.has(record.item.id);
+    const selected =
+      focused || this.selectedItemIds.has(record.item.id) || this.pickedIds.has(record.item.id);
     record.node.setFocused(focused);
     record.terminal.toggleAttribute("data-focus-anchor", focused);
     if (record.selected === selected) return;
@@ -3975,7 +3996,13 @@ export class TimelineViewController {
     const fallbackLaneCount = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const laneIndex = this.laneIndexFor(item, fallbackLaneCount);
     const clusterId = this.committedClusterByItem.get(item.id);
-    const hiddenByCluster = Boolean(clusterId) && item.id !== this.focusedId;
+    // Events thinned out by the display plan hold no lane, so drawing them would stack
+    // them on top of the cards that do.
+    const hiddenByPlan =
+      this.displayPlan !== null &&
+      !this.displayPlan.visibleIds.has(item.id) &&
+      item.id !== this.focusedId;
+    const hiddenByCluster = (Boolean(clusterId) && item.id !== this.focusedId) || hiddenByPlan;
     if (node.hidden !== hiddenByCluster) node.hidden = hiddenByCluster;
     if (range && range.hidden !== hiddenByCluster) range.hidden = hiddenByCluster;
     const laneDistance = this.crossDistanceForLaneIndex(
@@ -4826,7 +4853,21 @@ export class TimelineViewController {
     options: { moveViewport?: boolean; direction?: number; detail?: "auto" | "open" } = {},
   ) {
     const item = this.items.find((candidate) => candidate.id === id);
-    if (!item) return false;
+    if (!item) {
+      // The app may be hiding it (a long period); it can reveal the item and ask again.
+      const reveal = new CustomEvent("timelinefocusmissing", {
+        bubbles: true,
+        cancelable: true,
+        detail: { id },
+      });
+      this.root.dispatchEvent(reveal);
+      if (!reveal.defaultPrevented) return false;
+      return this.items.some((candidate) => candidate.id === id)
+        ? this.focusItem(id, options)
+        : false;
+    }
+    // Opening an event is a new single selection; it replaces anything picked one by one.
+    if (this.pickedIds.size > 0 && !this.pickedIds.has(id)) this.setPicked(new Set());
     const moveViewport = options.moveViewport !== false;
     const changedOccurrence = this.focusedId !== id;
     if (changedOccurrence) {
@@ -4896,6 +4937,32 @@ export class TimelineViewController {
         detail: { id: this.focusedId, relationshipId: item?.relationshipId },
       }),
     );
+  }
+
+  /** Picks or unpicks one event. The first pick while an event is open keeps that event picked too. */
+  togglePick(id: string): void {
+    if (!this.items.some((item) => item.id === id)) return;
+    const next = new Set(this.pickedIds);
+    if (next.size === 0 && this.focusedId && this.focusedId !== id) next.add(this.focusedId);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    this.setPicked(next);
+  }
+
+  setPicked(ids: ReadonlySet<string>): void {
+    const next = new Set(ids);
+    if (next.size === this.pickedIds.size && [...next].every((id) => this.pickedIds.has(id))) return;
+    this.pickedIds = next;
+    for (const record of this.scene.values()) this.syncRecordSelection(record);
+    this.root.dispatchEvent(
+      new CustomEvent("timelinepickchange", { bubbles: true, detail: { ids: [...next].sort() } }),
+    );
+  }
+
+  /** Back to the overview: nothing open, nothing picked. */
+  clearSelection(): void {
+    this.setPicked(new Set());
+    this.closeFocus();
   }
 
   closeFocus(): void {

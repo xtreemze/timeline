@@ -6,6 +6,7 @@ export interface CompatibleSpatialView {
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
+  setPicked?(ids: readonly string[]): void;
   setSelection?(selection: ApplicationSelection | null): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
