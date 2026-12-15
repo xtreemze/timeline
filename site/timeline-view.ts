@@ -3423,7 +3423,6 @@ export class TimelineViewController {
       this.commitInteraction();
       this.surface.focus({ preventScroll: true });
     });
-    tray.append(expand);
     const [leader, ...rest] = items;
     const byId = new Map(items.map((item) => [item.id, item]));
     const split = leader
@@ -3457,6 +3456,7 @@ export class TimelineViewController {
     const pick = (facts: { id: string }[]): TimelineItem[] =>
       facts.map((fact) => byId.get(fact.id)).filter((item): item is TimelineItem => Boolean(item));
     if (leader) addButton(leader);
+    tray.append(expand);
     const related = pick(split.related);
     const other = pick(split.other);
     if (related.length) {
@@ -4003,8 +4003,7 @@ export class TimelineViewController {
     const fallbackLaneCount = committedLaneLimit(this.orientation, crossExtent, primaryLength);
     const laneIndex = this.laneIndexFor(item, fallbackLaneCount);
     const clusterId = this.committedClusterByItem.get(item.id);
-    // Events thinned out by the display plan hold no lane, so drawing them would stack
-    // them on top of the cards that do.
+    // The display plan keeps all facts; cluster membership alone controls aggregation.
     const hiddenByPlan =
       this.displayPlan !== null &&
       !this.displayPlan.visibleIds.has(item.id) &&
@@ -4176,6 +4175,13 @@ export class TimelineViewController {
         label = document.createElement("span");
         label.className = "timeline-moment-label";
         label.dataset.momentId = first.id;
+        label.addEventListener("click", (event) => {
+          if (!label?.classList.contains("is-grouped")) return;
+          event.stopPropagation();
+          const wasOpen = label.classList.contains("is-open");
+          range.querySelectorAll(".timeline-moment-label.is-open").forEach((open) => open.classList.remove("is-open"));
+          label.classList.toggle("is-open", !wasOpen);
+        });
         range.append(label);
       }
       const detail = group.map(labelFor).join("\n");
@@ -4184,6 +4190,7 @@ export class TimelineViewController {
       label.title = detail;
       label.dataset.detail = detail;
       label.classList.toggle("is-grouped", group.length > 1);
+      if (group.length === 1) label.classList.remove("is-open");
       label.style.setProperty("--moment-offset", `${offsetFor(first.start)}px`);
     }
     for (const [id, label] of labels) if (!labelIds.has(id)) label.remove();
