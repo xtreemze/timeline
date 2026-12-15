@@ -1729,7 +1729,13 @@ test("d3-dag route hints guide relationship geometry while preserving live endpo
   const relationship = relationshipLayer.props.data[0];
   const path = relationshipLayer.props.getPath(relationship);
   assert.equal(path.length, 3);
-  assert.deepEqual(path[0].slice(0, 2), [18.0686, 59.3293]);
+  // Contract change (collision spacing): markers that would overlap on screen are displaced,
+  // and the edge endpoint follows the displaced marker, never the raw anchor.
+  const sourceMarker = calls.setProps
+    .at(-1)
+    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities)
+    .props.data.find((datum) => datum.worldInstanceId === source.id);
+  assert.deepEqual(path[0].slice(0, 2), sourceMarker.position.slice(0, 2));
   assert.ok(path[1][1] > path[0][1], "intermediate route point follows the DAG northing hint");
   assert.ok(path.at(-1)[0] > path[0][0], "live target endpoint remains force/geography-derived");
 });
@@ -3966,4 +3972,140 @@ test("world renderer bounds semantic style memoization and releases retained gra
     source,
     /destroy\(\): void \{[\s\S]*this\.#topologyIndex\.replace\(this\.#projection\)/,
   );
+});
+
+// A realistic Web-Mercator deck viewport (wrap-aware, centred on the surface camera).
+function mercatorViewportHarness(zoom, center) {
+  const built = harness();
+  const size = 512 * 2 ** zoom;
+  const mx = (lng) => ((lng + 180) / 360) * size;
+  const my = (lat) => {
+    const s = Math.sin((lat * Math.PI) / 180);
+    return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
+  };
+  const wrap = (d) => ((((d + size / 2) % size) + size) % size) - size / 2;
+  const view = {
+    project: ([lng, lat]) => [
+      206 + wrap(mx(lng) - mx(center.longitude)),
+      400 + (my(lat) - my(center.latitude)),
+      0.5,
+    ],
+    unproject: ([x, y], options) => {
+      const worldX = mx(center.longitude) + (x - 206);
+      const worldY = my(center.latitude) + (y - 400);
+      const lng = (((((worldX / size) * 360 - 180 + 180) % 360) + 360) % 360) - 180;
+      const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * worldY) / size))) * 180) / Math.PI;
+      return [lng, lat, options?.targetZ ?? 0];
+    },
+  };
+  const createDeck = built.runtime.createDeck;
+  built.runtime.createDeck = (props) => {
+    const deck = createDeck(props);
+    deck.getViewports = () => [view];
+    return deck;
+  };
+  return { ...built, view };
+}
+
+function pileInstances(count, longitude, latitude) {
+  return Array.from({ length: count }, (_, index) =>
+    createProjectedWorldInstance({
+      id: worldInstanceId(`e${index}`, `occ-${index}`),
+      canonicalId: `e${index}`,
+      occurrenceId: `occ-${index}`,
+      geographicAnchors: [
+        {
+          placeId: `p${index}`,
+          longitude: ((((longitude + (index % 4) * 0.002 + 180) % 360) + 360) % 360) - 180,
+          latitude: latitude + Math.floor(index / 4) * 0.0013,
+          sourceAltitude: 0,
+          influence: 1,
+        },
+      ],
+      temporalWeight: 1,
+      visualWeight: 1,
+      retained: false,
+    }),
+  );
+}
+
+function markerPixels(calls, view) {
+  const layer = calls.setProps
+    .findLast((props) => Array.isArray(props.layers))
+    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities);
+  return layer.props.data
+    .filter((datum) => datum.kind === "entity")
+    .map((datum) => ({ id: datum.worldInstanceId, px: view.project(datum.position) }));
+}
+
+for (const [label, lng, lat] of [
+  ["mid latitude", 18.0686, 59.3293],
+  ["high latitude", 18.0686, 78.2],
+  ["across the antimeridian", 179.998, 10],
+]) {
+  test(`renderer-projected spacing separates a pile (${label})`, () => {
+    const zoom = 7.5;
+    const center = { longitude: lng, latitude: lat };
+    const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+    const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+    surface.setProjection(
+      createWorldProjection({ instances: pileInstances(12, lng, lat), edges: [] }),
+    );
+    const pixels = markerPixels(calls, view);
+    assert.equal(pixels.length, 12);
+    for (let i = 0; i < pixels.length; i += 1) {
+      for (let j = i + 1; j < pixels.length; j += 1) {
+        const d = Math.hypot(pixels[i].px[0] - pixels[j].px[0], pixels[i].px[1] - pixels[j].px[1]);
+        assert.ok(
+          d >= 2 * WORLD_ENTITY_MIN_HIT_RADIUS_PX - 1,
+          `${label}: markers ${i}/${j} overlap (${d.toFixed(1)}px)`,
+        );
+      }
+    }
+  });
+}
+
+test("spacing offsets stay fixed while the camera pans within one zoom band", () => {
+  const zoom = 7.5;
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  surface.setProjection(
+    createWorldProjection({ instances: pileInstances(12, 18.0686, 59.3293), edges: [] }),
+  );
+  const before = markerPixels(calls, view);
+  surface.setCamera({ ...surface.getCamera(), longitude: 18.0686 + 0.01 });
+  const after = markerPixels(calls, view);
+  assert.deepEqual(after, before, "panning must not re-solve or move any marker geographically");
+});
+
+test("a selected marker keeps its true position and reports placement diagnostics", () => {
+  const zoom = 7.5;
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = pileInstances(12, 18.0686, 59.3293);
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  surface.setSelection({ kind: "entity", id: "e0" });
+  const e0 = markerPixels(calls, view).find((m) => m.id === instances[0].id);
+  const truth = view.project([18.0686, 59.3293, 0]);
+  assert.ok(Math.hypot(e0.px[0] - truth[0], e0.px[1] - truth[1]) < 1e-6);
+  const diagnostics = surface.getPlacementDiagnostics();
+  assert.equal(diagnostics.participants, 12);
+  assert.equal(typeof diagnostics.truncated, "boolean");
+});
+
+test("displaced markers keep a tether to their true anchor", () => {
+  const zoom = 7.5;
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  surface.setProjection(
+    createWorldProjection({ instances: pileInstances(12, 18.0686, 59.3293), edges: [] }),
+  );
+  const tethers = calls.setProps
+    .findLast((props) => Array.isArray(props.layers))
+    .layers.find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.tethers);
+  assert.ok(tethers, "a leader line layer exists when markers are displaced");
+  assert.ok(tethers.props.data.length > 0);
 });
