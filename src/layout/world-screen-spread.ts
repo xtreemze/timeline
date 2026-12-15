@@ -118,7 +118,7 @@ export function spreadWorldPixels(
     pushX.fill(0);
     pushY.fill(0);
     let worst = 0;
-    for (let index = 0; index < count; index += 1) {
+    pairSearch: for (let index = 0; index < count; index += 1) {
       if (pairChecks >= budget) {
         truncated = true;
         break;
@@ -137,6 +137,10 @@ export function spreadWorldPixels(
             if (other <= index) continue;
             const b = nodes[other];
             if (!b) continue;
+            if (pairChecks >= budget) {
+              truncated = true;
+              break pairSearch;
+            }
             pairChecks += 1;
             const ox = b.x + (dx[other] ?? 0) - ax;
             const oy = b.y + (dy[other] ?? 0) - ay;
@@ -183,6 +187,7 @@ export function spreadWorldPixels(
       dx[index] = nx;
       dy[index] = ny;
     }
+    if (truncated) break;
   }
 
   for (let index = 0; index < count; index += 1) {
