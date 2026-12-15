@@ -5,7 +5,9 @@
  *  - weak-precision: a date coarser than a day, or a range;
  *  - date-note: a record carries a note about a conflicting or uncertain date;
  *  - unsourced: an occurrence or relationship cites no source;
- *  - orphan-entity: an entity takes part in no relationship;
+ *  - orphan-entity / participant-only-entity / orphan-edge: valid action topology, distinct from standalone occurrence participation;
+ *  - duplicate-action, edge-link-mismatch, edge-time-missing, edge-time-mismatch, research-action: action-level authoring review;
+ *  - invalid-story, invalid-guide, guide-priority, story-graph-isolate: story/guide structure review;
  *  - near-duplicate: two entities, places or sources have names that are probably one thing;
  *  - missing-reference: an id points at a record that does not exist;
  *  - same-day-cluster: cards on one day sharing a place or person, probably one event;
@@ -19,11 +21,12 @@
  *    (docs/CASE-FILE-STANDARDS.md, src/application/case-file-standards.ts).
  */
 
+import { relationshipFactKey } from "../domain/relationship.ts";
 import { type ProjectLike } from "./project-property-graph.ts";
 import { auditCaseFileStandards } from "./case-file-standards.ts";
 import { auditEventAssessments } from "./event-assessments.ts";
-import { auditEventComposition } from "./event-composition.ts";
-import { describeTemporalExtent } from "./temporal-notation.ts";
+import { auditEventComposition, eventSignificance } from "./event-composition.ts";
+import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
 type Rec = Readonly<Record<string, unknown>>;
 
@@ -32,6 +35,17 @@ export const AUDIT_KINDS = [
   "date-note",
   "unsourced",
   "orphan-entity",
+  "participant-only-entity",
+  "orphan-edge",
+  "duplicate-action",
+  "edge-link-mismatch",
+  "edge-time-missing",
+  "edge-time-mismatch",
+  "research-action",
+  "invalid-guide",
+  "guide-priority",
+  "story-graph-isolate",
+  "invalid-story",
   "near-duplicate",
   "missing-reference",
   "same-day-cluster",
@@ -67,7 +81,7 @@ export interface AuditFinding {
   readonly duplicateReason?: DuplicateReason;
   readonly kind: AuditKind;
   readonly severity: "info" | "warning" | "error";
-  readonly recordKind: "entity" | "relationship" | "occurrence" | "place" | "source";
+  readonly recordKind: "entity" | "relationship" | "occurrence" | "place" | "source" | "story";
   readonly id: string;
   readonly message: string;
   readonly related?: readonly string[];
@@ -194,6 +208,101 @@ function precisionReasons(time: unknown): PrecisionReason[] {
   return reasons;
 }
 
+
+// These are review candidates, not a ban on genuinely material acts of identification.
+const RESEARCH_PREDICATES = new Set(["identifies", "names", "mentions", "lists", "describes", "observes", "traces", "refersTo"]);
+
+function timeSpan(time: unknown): ReturnType<typeof parseTemporalSpan> {
+  const date = describeTemporalExtent(time as never).edtf;
+  return date ? parseTemporalSpan(date) : null;
+}
+
+function checkActionTime(edge: Rec, occurrence: Rec, findings: AuditFinding[]): void {
+  const parent = timeSpan(occurrence["time"]);
+  if (!parent) return;
+  const action = timeSpan(edge["time"]);
+  const id = str(edge["id"]);
+  const related = [str(occurrence["id"])];
+  if (!action) {
+    findings.push({
+      kind: "edge-time-missing", severity: "warning", recordKind: "relationship", id, related,
+      message: "An untimed action is grouped with a dated occurrence.",
+      suggestion: "Do not inherit the card date. Verify the action's own timing or keep it untimed and ungrouped as context.",
+    });
+  } else {
+    // EDTF comparison is calendar-based. Do not assert a conflict from clock/time-zone
+    // ambiguity or declared approximation; human source review owns those decisions.
+    const actionDate = describeTemporalExtent(edge["time"] as never).edtf ?? "";
+    const parentDate = describeTemporalExtent(occurrence["time"] as never).edtf ?? "";
+    if (/[T?~]/.test(actionDate + parentDate)) return;
+    if ((action.to !== null && parent.from !== null && action.to < parent.from) ||
+        (parent.to !== null && action.from !== null && parent.to < action.from)) {
+      findings.push({
+        kind: "edge-time-mismatch", severity: "warning", recordKind: "relationship", id, related,
+        message: "The action's calendar extent does not overlap its grouped occurrence.",
+        suggestion: "Move the action to the independently dated occurrence or correct the dates from evidence; do not backdate it.",
+      });
+    }
+  }
+}
+
+function auditStoryStructure(
+  project: ProjectLike,
+  occurrences: ReadonlyMap<string, Rec>,
+  entityIds: ReadonlySet<string>,
+  placeIds: ReadonlySet<string>,
+  edges: readonly Rec[],
+  findings: AuditFinding[],
+): void {
+  for (const story of list(project.stories)) {
+    const id = str(story["id"]);
+    const attrs = (story["attributes"] ?? {}) as Rec;
+    const members = strings(story["occurrenceIds"]);
+    const graph = attrs["graph"] as Rec | undefined;
+    const guide = attrs["guide"] as Rec | undefined;
+    const report = (kind: AuditKind, message: string, related: string[], severity: AuditFinding["severity"] = "warning") =>
+      findings.push({ kind, severity, recordKind: "story", id, related, message });
+    const invalidMembers = members.filter((member) => !occurrences.has(member));
+    const invalidPlaces = strings(story["placeIds"]).filter((place) => !placeIds.has(place));
+    if (invalidMembers.length || invalidPlaces.length) report("invalid-story", "Story references unknown occurrences or places.", [...invalidMembers, ...invalidPlaces], "error");
+    if (new Set(members).size !== members.length) report("invalid-story", "Story repeats occurrence references.", members);
+    if (graph && graph["layout"] === "generations") {
+      const scope = strings(graph["entityIds"]);
+      const scoped = new Set(scope);
+      const invalid = scope.filter((entity) => !entityIds.has(entity));
+      const predicates = new Set([...strings(graph["descent"]), ...strings(graph["descentInverse"]), ...strings(graph["peer"])]);
+      if (invalid.length || !scope.length || scoped.size !== scope.length || !predicates.size) {
+        report("invalid-story", "Generation chart needs distinct existing entities and declared layout predicates.", invalid, "error");
+      }
+      const linked = new Set<string>();
+      for (const edge of edges) {
+        const a = str(edge["subjectId"]);
+        const b = str(edge["objectId"]);
+        if (scoped.has(a) && scoped.has(b) && predicates.has(str(edge["predicate"]))) {
+          linked.add(a); linked.add(b);
+        }
+      }
+      const isolated = scope.filter((entity) => entityIds.has(entity) && !linked.has(entity));
+      if (isolated.length) report("story-graph-isolate", "Chart members have no in-scope relationship matching its declared layout predicates.", isolated);
+      if (guide && guide["skip"] !== true) report("invalid-guide", "Chart stories are structure, not chronological guide chapters.", []);
+    } else if (guide && guide["skip"] !== true && Array.isArray(guide["leadIds"])) {
+      const leads = strings(guide["leadIds"]);
+      const valid = leads.filter((lead) => members.includes(lead) && timeSpan(occurrences.get(lead)?.["time"]));
+      const invalid = leads.filter((lead) => !valid.includes(lead));
+      if (invalid.length || leads.length !== new Set(leads).size || !valid.length) {
+        report("invalid-guide", "Guide leads must be distinct dated members of this chapter.", invalid);
+      }
+      const selected = valid.map((lead) => eventSignificance(occurrences.get(lead) as Rec));
+      const omitted = members.filter((member) => !leads.includes(member) && occurrences.has(member) && timeSpan(occurrences.get(member)?.["time"]));
+      if (selected.length) {
+        const weak = Math.min(...selected);
+        const stronger = omitted.filter((member) => eventSignificance(occurrences.get(member) as Rec) >= weak + 2);
+        if (stronger.length) report("guide-priority", "Curated guide omits substantially higher-rated chapter events; review the prioritization, not the facts.", stronger, "info");
+      }
+    }
+  }
+}
+
 export interface AuditOptions {
   /** Skip the pairwise duplicate scan when the project is very large. Default 3000 records per kind. */
   readonly duplicateScanLimit?: number;
@@ -214,10 +323,48 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
   const occurrenceIds = new Set(occurrences.map((occurrence) => str(occurrence["id"])));
 
   const used = new Set<string>();
+  const connected = new Set<string>();
+  const participation = new Map<string, Set<string>>();
+  const relationshipById = new Map(relationships.map((edge) => [str(edge["id"]), edge]));
+  const occurrenceById = new Map(occurrences.map((event) => [str(event["id"]), event]));
+  const validEdges: Rec[] = [];
+  const factOwners = new Map<string, string>();
   for (const relationship of relationships) {
     const id = str(relationship["id"]);
-    used.add(str(relationship["subjectId"]));
-    used.add(str(relationship["objectId"]));
+    const subjectId = str(relationship["subjectId"]);
+    const objectId = str(relationship["objectId"]);
+    if (subjectId !== objectId && entityIds.has(subjectId) && entityIds.has(objectId)) {
+      used.add(subjectId);
+      used.add(objectId);
+      connected.add(subjectId);
+      connected.add(objectId);
+      validEdges.push(relationship);
+      const predicate = str(relationship["predicate"]);
+      if (predicate) {
+        const key = relationshipFactKey({ ...relationship, predicate } as unknown as Parameters<typeof relationshipFactKey>[0]);
+        const original = factOwners.get(key);
+        if (original !== undefined) {
+          findings.push({
+            kind: "duplicate-action", severity: "warning", recordKind: "relationship", id, related: [original],
+            message: "Another edge records the same canonical action fact.",
+            suggestion: "Reconcile the records and retain both sources on one stable relationship. Do not merge actions with different times or roles.",
+          });
+        } else factOwners.set(key, id);
+      }
+    } else {
+      findings.push({
+        kind: "orphan-edge", severity: "error", recordKind: "relationship", id,
+        message: "Action lacks two distinct, existing entity endpoints.",
+        suggestion: "Resolve the actual subject and object, or retain an independently supported standalone occurrence. Never invent an actor.",
+      });
+    }
+    if (RESEARCH_PREDICATES.has(str(relationship["predicate"]))) {
+      findings.push({
+        kind: "research-action", severity: "warning", recordKind: "relationship", id,
+        message: "Predicate may describe research or documentation rather than the historical action.",
+        suggestion: "Keep it only if the act itself is material and independently dated; otherwise record source provenance, a participant role, or an assessment without inheriting the incident date.",
+      });
+    }
     for (const [field, known, label] of [
       ["subjectId", entityIds, "entity"],
       ["objectId", entityIds, "entity"],
@@ -239,6 +386,16 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     for (const occurrenceId of strings(relationship["itemIds"])) {
       if (!occurrenceIds.has(occurrenceId)) {
         findings.push({ kind: "missing-reference", severity: "error", recordKind: "relationship", id, message: `itemIds names "${occurrenceId}", which is not an occurrence.` });
+      } else {
+        const occurrence = occurrenceById.get(occurrenceId) as Rec;
+        if (!strings(occurrence["relationshipIds"]).includes(id)) {
+          findings.push({
+            kind: "edge-link-mismatch", severity: "warning", recordKind: "relationship", id, related: [occurrenceId],
+            message: "The edge names an occurrence that does not reference it back.",
+            suggestion: "Reconcile the occurrence grouping; leave a standalone relationship ungrouped when appropriate.",
+          });
+        }
+        checkActionTime(relationship, occurrence, findings);
       }
     }
     const cited = strings(relationship["sourceIds"]);
@@ -300,11 +457,31 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     if (place && !placeIds.has(place)) {
       findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `placeId "${place}" is not a place in this project.` });
     }
+    for (const relationshipId of strings(occurrence["relationshipIds"])) {
+      const edge = relationshipById.get(relationshipId);
+      if (!edge) {
+        findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `relationshipIds names "${relationshipId}", which is not a relationship.` });
+      } else if (!strings(edge["itemIds"]).includes(id)) {
+        findings.push({
+          kind: "edge-link-mismatch", severity: "warning", recordKind: "relationship", id: relationshipId, related: [id],
+          message: "The occurrence names an edge that does not reference it back.",
+          suggestion: "Reconcile the occurrence grouping; do not require a card for every valid action.",
+        });
+        checkActionTime(edge, occurrence, findings);
+      }
+    }
     for (const context of list(occurrence["participantContexts"])) {
-      const entityId = str(context["entityId"]);
-      if (entityId) used.add(entityId);
-      if (entityId && !entityIds.has(entityId)) {
-        findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `participant "${entityId}" is not an entity.` });
+      for (const field of ["entityId", "representedEntityId", "organizationId"]) {
+        const entityId = str(context[field]);
+        if (!entityId) continue;
+        if (!entityIds.has(entityId)) {
+          findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `Participant ${field} "${entityId}" is not an entity.` });
+        } else {
+          used.add(entityId);
+          const occurrences = participation.get(entityId) ?? new Set<string>();
+          occurrences.add(id);
+          participation.set(entityId, occurrences);
+        }
       }
     }
   }
@@ -312,9 +489,17 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
   for (const entity of entities) {
     const id = str(entity["id"]);
     if (!used.has(id)) {
-      findings.push({ kind: "orphan-entity", severity: "warning", recordKind: "entity", id, message: `"${str(entity["name"])}" takes part in no relationship or occurrence.` });
+      findings.push({ kind: "orphan-entity", severity: "warning", recordKind: "entity", id, message: `"${str(entity["name"])}" takes part in no valid relationship or occurrence.` });
+    } else if (!connected.has(id)) {
+      findings.push({
+        kind: "participant-only-entity", severity: "warning", recordKind: "entity", id,
+        related: [...(participation.get(id) ?? [])],
+        message: `"${str(entity["name"])}" participates in occurrences but has no valid action edge.`,
+        suggestion: "Retain a source-backed true unary occurrence where no second entity exists. Otherwise add only a supported concrete action or preserve the contextual mention outside graph topology.",
+      });
     }
   }
+  auditStoryStructure(project, occurrenceById, entityIds, placeIds, validEdges, findings);
 
   if (entities.length <= limit) {
     findings.push(
