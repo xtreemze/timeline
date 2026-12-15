@@ -1,6 +1,6 @@
 import { DeckStructureSurface } from "../../site/world/deck-structure-surface.ts";
 
-export function structureHarness() {
+export function structureHarness(pickObject = () => null) {
   const events = [];
   const container = Object.assign(new EventTarget(), {
     dataset: {},
@@ -22,7 +22,7 @@ export function structureHarness() {
           finalizations++;
         },
         getViewports: () => [],
-        pickObject: () => null,
+        pickObject,
       };
     },
     createOrthographicView: (value) => value,
