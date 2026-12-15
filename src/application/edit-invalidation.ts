@@ -16,6 +16,7 @@ export type FieldClass =
   | "subject-bound"
   | "object-bound"
   | "provenance-bound"
+  | "structural"
   | "presentation";
 
 export const FIELD_CLASSES = Object.freeze({
@@ -30,13 +31,14 @@ export const FIELD_CLASSES = Object.freeze({
   semanticMappings: "predicate-bound",
   subjectContext: "subject-bound",
   objectContext: "object-bound",
-  itemIds: "provenance-bound",
+  // Links the relationship to its chronology items; evidence lives on those items, not here.
+  itemIds: "structural",
   sourceIds: "provenance-bound",
   confidence: "provenance-bound",
   attributes: "presentation",
 } satisfies Record<keyof CanonicalRelationship, FieldClass>);
 
-export type EditDimension = "subject" | "object" | "predicate" | "place" | "time";
+export type EditDimension = "subject" | "object" | "predicate" | "role" | "place" | "time";
 export type FieldAction = "keep" | "clear" | "reverify";
 
 /** `attributes` is mixed: these keys carry evidence semantics and follow the support rules. */
@@ -48,8 +50,12 @@ export const EVIDENCE_ATTRIBUTE_KEYS: readonly string[] = [
   "supportReview",
 ];
 
-type Relationship = Readonly<Record<string, unknown>> & {
-  readonly attributes?: Readonly<Record<string, unknown>>;
+type Relationship = object;
+type Fields = Readonly<Record<string, unknown>>;
+const fieldsOf = (value: Relationship): Fields => value as Fields;
+const attributesOf = (value: Relationship): Fields => {
+  const attributes = fieldsOf(value)["attributes"];
+  return attributes && typeof attributes === "object" ? (attributes as Fields) : {};
 };
 
 export interface FieldAssessment {
@@ -70,6 +76,7 @@ const DIMENSION_FIELDS: readonly (readonly [EditDimension, string])[] = [
   ["subject", "subjectId"],
   ["object", "objectId"],
   ["predicate", "predicate"],
+  ["role", "role"],
   ["place", "placeId"],
   ["time", "time"],
 ];
@@ -86,11 +93,8 @@ function stableJson(value: unknown): string | undefined {
 const same = (left: unknown, right: unknown): boolean => stableJson(left) === stableJson(right);
 
 function assertRelationshipIdentity(before: Relationship, after: Relationship): void {
-  if (
-    typeof before["id"] !== "string" ||
-    before["id"].trim().length === 0 ||
-    before["id"] !== after["id"]
-  ) {
+  const id = fieldsOf(before)["id"];
+  if (typeof id !== "string" || id.trim().length === 0 || id !== fieldsOf(after)["id"]) {
     throw new Error("An in-place edit must preserve the existing relationship identity.");
   }
 }
@@ -101,29 +105,29 @@ const present = (value: unknown): boolean =>
 export function assessRelationshipEdit(before: Relationship, after: Relationship): EditAssessment {
   assertRelationshipIdentity(before, after);
   const dimensions = DIMENSION_FIELDS.filter(
-    ([, field]) => !same(before[field], after[field]),
+    ([, field]) => !same(fieldsOf(before)[field], fieldsOf(after)[field]),
   ).map(([dimension]) => dimension);
   const changed = new Set<EditDimension>(dimensions);
   const fields = Object.entries(FIELD_CLASSES).map(([field, fieldClass]): FieldAssessment => {
     let action: FieldAction = "keep";
-    if (fieldClass === "subject-bound" && changed.has("subject") && present(before[field])) {
+    if (fieldClass === "subject-bound" && changed.has("subject") && present(fieldsOf(before)[field])) {
       action = "clear";
-    } else if (fieldClass === "object-bound" && changed.has("object") && present(before[field])) {
+    } else if (fieldClass === "object-bound" && changed.has("object") && present(fieldsOf(before)[field])) {
       action = "clear";
     } else if (
       fieldClass === "predicate-bound" &&
       changed.has("predicate") &&
-      present(before[field])
+      present(fieldsOf(before)[field])
     ) {
       action = "clear";
-    } else if (fieldClass === "provenance-bound" && dimensions.length > 0 && present(before[field])) {
+    } else if (fieldClass === "provenance-bound" && dimensions.length > 0 && present(fieldsOf(before)[field])) {
       action = "reverify";
     }
     return { field, class: fieldClass, action };
   });
   const reverifyAttributes =
     dimensions.length > 0
-      ? Object.keys(before.attributes ?? {}).filter((key) => EVIDENCE_ATTRIBUTE_KEYS.includes(key))
+      ? Object.keys(attributesOf(before)).filter((key) => EVIDENCE_ATTRIBUTE_KEYS.includes(key))
       : [];
   return {
     dimensions,
@@ -135,7 +139,7 @@ export function assessRelationshipEdit(before: Relationship, after: Relationship
 }
 
 export interface EditOptions {
-  readonly at: string;
+  readonly at?: string;
   /** The project revision this edit is committed in; recorded on the history entry. */
   readonly revision?: number;
   /**
@@ -146,7 +150,7 @@ export interface EditOptions {
 }
 
 export interface EditHistoryEntry {
-  readonly at: string;
+  readonly at: string | null;
   readonly revision: number | null;
   readonly dimensions: EditDimension[];
   /** The whole previous assertion, including the support that belonged to it. */
@@ -156,8 +160,8 @@ export interface EditHistoryEntry {
   readonly confirmed: string[];
 }
 
-export interface EditResult {
-  readonly relationship: Relationship;
+export interface EditResult<T extends Relationship = Relationship> {
+  readonly relationship: T;
   readonly assessment: EditAssessment;
   readonly history: EditHistoryEntry[];
 }
@@ -175,35 +179,36 @@ const EMPTY_SUPPORT: Readonly<Record<string, unknown>> = {
  * was re-verified. The old assertion and its support stay in the history entry. A changed
  * identity throws.
  */
-export function applyReviewedEdit(
-  before: Relationship,
-  after: Relationship,
+export function applyReviewedEdit<T extends Relationship>(
+  before: T,
+  after: T,
   options: EditOptions,
-): EditResult {
+): EditResult<T> {
   const assessment = assessRelationshipEdit(before, after);
   const confirmed = new Set(options.confirm ?? []);
-  const next: Record<string, unknown> = { ...after };
+  const next: T = { ...after };
+  const mutable = next as Record<string, unknown>;
   const removed: string[] = [];
   for (const entry of assessment.fields) {
     if (entry.action === "keep" || confirmed.has(entry.field)) continue;
     removed.push(entry.field);
-    if (entry.action === "clear") delete next[entry.field];
-    else if (entry.field in EMPTY_SUPPORT) next[entry.field] = EMPTY_SUPPORT[entry.field];
+    if (entry.action === "clear") delete mutable[entry.field];
+    else if (entry.field in EMPTY_SUPPORT) mutable[entry.field] = EMPTY_SUPPORT[entry.field];
   }
   if (assessment.attributeKeys.reverify.length > 0) {
-    const attributes = { ...(after.attributes ?? {}) };
+    const attributes = { ...attributesOf(after) };
     for (const key of assessment.attributeKeys.reverify) {
       if (confirmed.has(`attributes.${key}`)) continue;
       delete attributes[key];
       removed.push(`attributes.${key}`);
     }
-    next["attributes"] = attributes;
+    mutable["attributes"] = attributes;
   }
   const history: EditHistoryEntry[] =
     assessment.dimensions.length > 0
       ? [
           {
-            at: options.at,
+            at: options.at ?? null,
             revision: options.revision ?? null,
             dimensions: assessment.dimensions,
             previous: before,

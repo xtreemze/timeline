@@ -50,7 +50,8 @@ test("changing the object clears its context and re-verification applies to supp
   const a = actions(result);
   assert.equal(a.objectContext, "clear");
   assert.equal(a.subjectContext, "keep");
-  for (const field of ["sourceIds", "confidence", "itemIds"]) assert.equal(a[field], "reverify", field);
+  for (const field of ["sourceIds", "confidence"]) assert.equal(a[field], "reverify", field);
+  assert.equal(a.itemIds, "keep", "chronology links are structural, not support");
   assert.deepEqual(result.attributeKeys.reverify.sort(), ["basis", "sourceQuote"]);
   assert.ok(!result.attributeKeys.reverify.includes("customProse"));
 });
@@ -78,7 +79,7 @@ test("support edited by itself, with no fact change, is not a material edit", ()
 });
 
 test("a relationship with no support makes no false claim", () => {
-  const bare = { ...before(), sourceIds: [], itemIds: [], confidence: null, attributes: {} };
+  const bare = { ...before(), sourceIds: [], confidence: null, attributes: {} };
   assert.equal(assessRelationshipEdit(bare, { ...bare, predicate: "accuses" }).reviewRequired, false);
 });
 
@@ -92,7 +93,7 @@ test("applying an edit removes stale support from the current assertion and keep
   assert.equal(current.objectContext, undefined);
   assert.deepEqual(current.subjectContext, before().subjectContext);
   assert.deepEqual(current.sourceIds, []);
-  assert.deepEqual(current.itemIds, []);
+  assert.deepEqual(current.itemIds, ["o1"]);
   assert.equal(current.confidence, null);
   assert.equal(current.attributes.basis, undefined);
   assert.equal(current.attributes.sourceQuote, undefined);
