@@ -5834,22 +5834,6 @@ luum-occurrence-deck {
   transform: translate(-50%, -50%);
 }
 
-/* Count of events hidden by significance while zoomed out. */
-.timeline-surface[data-hidden-events]::after {
-  content: "+" attr(data-hidden-events) " more when zoomed in";
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  z-index: 20;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--ink);
-  font-size: 0.75rem;
-  pointer-events: none;
-}
-
 /* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
 @keyframes timeline-moment-tick-in {
   from {
@@ -5878,6 +5862,8 @@ luum-occurrence-deck {
   max-width: min(320px, calc(100vw - 16px));
   max-height: min(50vh, 360px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -5917,4 +5903,60 @@ luum-occurrence-deck {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   opacity: 0.75;
+}
+
+/* A label collision must not move any evidence-bearing tick in time. */
+.timeline-range-segment .timeline-moment-tick {
+  pointer-events: auto;
+}
+.timeline-range-segment .timeline-moment-tick[data-moment-kind="relationship"] {
+  background: var(--event-color);
+  outline: 1px solid var(--ink);
+}
+.timeline-range-segment .timeline-moment-label {
+  position: absolute;
+  z-index: 3;
+  left: var(--moment-offset);
+  bottom: 12px;
+  max-width: 154px;
+  width: max-content;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 0.7rem / 1.3 system-ui, sans-serif;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+}
+.is-portrait .timeline-range-segment .timeline-moment-label {
+  top: var(--moment-offset);
+  left: 12px;
+  bottom: auto;
+  transform: translateY(-50%);
+  max-width: min(154px, 30vw);
+}
+.timeline-range-segment .timeline-moment-label.is-grouped:is(:hover, :focus-within)::after {
+  content: attr(data-detail);
+  position: absolute;
+  z-index: 10;
+  top: 100%;
+  left: 0;
+  width: max-content;
+  max-width: min(300px, 65vw);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--paper);
+  white-space: pre-line;
+  box-shadow: 0 2px 8px #0003;
+}
+.timeline-range-segment.has-moments::after {
+  display: none;
+}
+.timeline-range-segment.has-moments:focus-visible::after {
+  content: attr(data-moment-details);
+  display: block;
+  white-space: pre-line;
 }
