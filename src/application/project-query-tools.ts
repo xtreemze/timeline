@@ -7,6 +7,11 @@
 import { AUDIT_KINDS } from "./project-fact-audit.ts";
 import type { ProjectLike } from "./project-property-graph.ts";
 import { exportProjectAsProvenanceJsonLd } from "./project-provenance-export.ts";
+import {
+  reviewStoryDraft,
+  STORY_DRAFT_GUIDANCE,
+  type StoryDraftSourceContext,
+} from "./story-draft-review.ts";
 import { createQueryService } from "./project-query-service.ts";
 
 export interface QueryTool {
@@ -138,6 +143,18 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
     annotations: READ_ONLY,
   },
   {
+    name: "lum_review_story_draft",
+    title: "Review an LLM story draft against the project",
+    description:
+      "Check a lum-story-draft (claims with exact source quotes) without changing anything: quote and date grounding, reconciliation with existing entities and places, contradictions, and a lum-change-proposal for the supported claims. Pass guidance:true to get the rules to give an external model instead.",
+    inputSchema: {
+      type: "object",
+      additionalProperties: false,
+      properties: { draft: { type: "object" }, guidance: { type: "boolean" } },
+    },
+    annotations: READ_ONLY,
+  },
+  {
     name: "lum_overview",
     title: "Tiered overview of the case file",
     description:
@@ -207,7 +224,11 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
   },
 ]);
 
-export function createToolRunner(project: ProjectLike, meta: QueryMeta = {}) {
+export function createToolRunner(
+  project: ProjectLike,
+  meta: QueryMeta = {},
+  storySourceContext: StoryDraftSourceContext = {},
+) {
   const service = createQueryService(project, meta);
   const text = (value: unknown): string => (typeof value === "string" ? value : "");
   const count = (value: unknown): number | undefined =>
@@ -244,6 +265,19 @@ export function createToolRunner(project: ProjectLike, meta: QueryMeta = {}) {
         return service.factsForSource(text(args["sourceId"]));
       case "lum_audit":
         return service.audit(Array.isArray(args["kinds"]) ? (args["kinds"] as never) : undefined);
+      case "lum_review_story_draft":
+        return args["guidance"] === true
+          ? { guidance: STORY_DRAFT_GUIDANCE }
+          : reviewStoryDraft(
+              {
+                ...(project as object),
+                // Revision and identity come from the host's canonical envelope, never the draft.
+                projectKey: typeof meta.projectKey === "string" ? meta.projectKey : "",
+                revision: typeof meta["revision"] === "number" ? meta["revision"] : Number.NaN,
+              },
+              args["draft"],
+              storySourceContext,
+            );
       case "lum_overview":
         return service.overview({
           ...(count(args["level"]) === undefined ? {} : { level: count(args["level"]) as number }),
