@@ -112,6 +112,7 @@ const READING_CHROME = [
   "#reading-hint",
   "#occurrence-reader",
   ".app-tool-dock",
+  "#guide-panel",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {
