@@ -14,33 +14,14 @@ test("registering the real deck.gl bindings produces a usable WorldView factory"
   assert.equal(target.TimelineWorldView, factory);
 });
 
-test("app startup selects TimelineWorldView over the legacy Orb factory once registered", () => {
+test("app startup selects the registered deck.gl WorldView", () => {
   const target = {};
   registerTimelineWorldView(realDeckWorldBindings, {}, target);
-
-  const legacyOrbFactory = Object.freeze({
-    create() {
-      throw new Error(
-        "Orb fallback should not be selected when the real world view is registered.",
-      );
-    },
-  });
-
-  const selected = selectPrimarySpatialViewFactory(target.TimelineWorldView, legacyOrbFactory);
-
-  assert.equal(selected, target.TimelineWorldView);
+  assert.equal(selectPrimarySpatialViewFactory(target.TimelineWorldView), target.TimelineWorldView);
 });
 
-test("Orb remains the fallback when no world view has been registered", () => {
-  const legacyOrbFactory = Object.freeze({
-    create() {
-      return null;
-    },
-  });
-
-  const selected = selectPrimarySpatialViewFactory(undefined, legacyOrbFactory);
-
-  assert.equal(selected, legacyOrbFactory);
+test("missing deck.gl registration fails explicitly", () => {
+  assert.throws(() => selectPrimarySpatialViewFactory(undefined), /deck.gl WorldView/);
 });
 
 test("registerTimelineWorldView wires real deck.gl constructors without invoking WebGL at registration time", () => {

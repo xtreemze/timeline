@@ -145,7 +145,6 @@ const evidenceStore = TimelineEvidence;
 const graphInference = TimelineGraphInference;
 const temporalGraphFactory = selectPrimarySpatialViewFactory(
   Reflect.get(globalThis, "TimelineWorldView"),
-  globalThis.TemporalGraphView,
 );
 const presentationLayout = globalThis.TimelinePresentationLayout;
 const caseReasoning = globalThis.TimelineCaseReasoning;
@@ -849,9 +848,9 @@ let temporalGraphView: ReturnType<typeof temporalGraphFactory.create> | null = n
 try {
   temporalGraphView = temporalGraphFactory.create(els.graphViewRoot);
 } catch (error) {
-  console.error("Failed to initialize TemporalGraphView:", error);
+  console.error("Failed to initialize the world view:", error);
 }
-// Story chart: an Orb surface drawn over the map while the open story declares a chart.
+// Structure chart: a deck.gl Cartesian surface shares the world graph presentation.
 type StoryChartView = {
   setStoryGraph(config: ReturnType<typeof storyGraphConfig>): void;
   setModel(model: unknown): void;

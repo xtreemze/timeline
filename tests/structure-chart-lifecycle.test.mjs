@@ -1,19 +1,17 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
 
-const orb = vi.hoisted(() => ({
+const factory = {
   create: vi.fn(() => ({
     destroy: vi.fn(),
-    setData: vi.fn(),
-    transitionData: vi.fn(),
+    setProjection: vi.fn(),
+    transitionProjection: vi.fn(),
     updateTemporalEdges: vi.fn(),
     refreshLayout: vi.fn(),
-    select: vi.fn(),
-    clearSelection: vi.fn(),
+    setSelection: vi.fn(),
     getMode: () => "test",
   })),
-}));
-vi.mock("../src/orb-graph-entry.js", () => ({ TimelineOrbGraph: orb }));
+};
 
 import { TemporalGraphView } from "../site/temporal-graph-view.ts";
 
@@ -33,8 +31,8 @@ test("closing a chart disposes the graph surface exactly once and detaches timel
   const { root, timeline } = chartRoot();
   const add = vi.spyOn(timeline, "addEventListener");
   const remove = vi.spyOn(timeline, "removeEventListener");
-  const view = TemporalGraphView.create(root);
-  const instance = orb.create.mock.results.at(-1).value;
+  const view = TemporalGraphView.create(root, factory);
+  const instance = factory.create.mock.results.at(-1).value;
   assert.equal(add.mock.calls.length, 3);
   assert.equal(
     typeof view.destroy,
@@ -48,15 +46,15 @@ test("closing a chart disposes the graph surface exactly once and detaches timel
     remove.mock.calls.map(([type, listener]) => [type, listener]),
     add.mock.calls.map(([type, listener]) => [type, listener]),
   );
-  const next = TemporalGraphView.create(root);
-  assert.notEqual(orb.create.mock.results.at(-1).value, instance);
+  const next = TemporalGraphView.create(root, factory);
+  assert.notEqual(factory.create.mock.results.at(-1).value, instance);
   next.destroy();
 });
 
 test("a chart reflects canonical selection without focusing or rebuilding topology", () => {
   const { root } = chartRoot();
-  const view = TemporalGraphView.create(root);
-  const instance = orb.create.mock.results.at(-1).value;
+  const view = TemporalGraphView.create(root, factory);
+  const instance = factory.create.mock.results.at(-1).value;
   vi.stubGlobal("TimelineGraph", {
     graphForWindow: () => ({
       nodes: [{ id: "a" }, { id: "b" }],
@@ -72,12 +70,12 @@ test("a chart reflects canonical selection without focusing or rebuilding topolo
       "the chart must consume shared canonical selection",
     );
     view.setSelection({ kind: "entity", id: "a" });
-    assert.deepEqual(instance.select.mock.lastCall, ["node", "a"]);
+    assert.deepEqual(instance.setSelection.mock.lastCall, [{ kind: "entity", id: "a" }]);
     view.setSelection({ kind: "relationship", id: "r" });
-    assert.deepEqual(instance.select.mock.lastCall, ["edge", "r"]);
+    assert.deepEqual(instance.setSelection.mock.lastCall, [{ kind: "relationship", id: "r" }]);
     view.setSelection({ kind: "place", id: "some-place" });
-    assert.equal(instance.clearSelection.mock.calls.length, 1);
-    assert.equal(instance.setData.mock.calls.length, 1);
+    assert.deepEqual(instance.setSelection.mock.lastCall, [null]);
+    assert.equal(instance.setProjection.mock.calls.length, 1);
   } finally {
     view.destroy();
     vi.unstubAllGlobals();

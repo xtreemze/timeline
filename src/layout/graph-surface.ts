@@ -42,7 +42,7 @@ export interface GraphProjection {
   readonly temporal?: TemporalProjectionBounds;
   /**
    * Fixed node positions for structured layouts (generation rows). When present the surface places
-   * nodes exactly there and stops the force simulation; when absent the free force layout runs.
+   * nodes at hierarchy slots, with manual offsets applied by the interaction layer.
    */
   readonly positions?: ReadonlyMap<EntityId, { readonly x: number; readonly y: number }>;
 }

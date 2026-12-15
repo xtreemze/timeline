@@ -27,7 +27,7 @@ function assertSameHue(actual, expected, tolerance = 1.5) {
   assert.ok(Math.min(delta, 360 - delta) < tolerance, `${actual} should preserve hue ${b}`);
 }
 
-test("node defaults follow the Orb type language", () => {
+test("node defaults follow the shared semantic type language", () => {
   const person = worldNodeStyle({ type: "person" }, WORLD_LIGHT_PALETTE);
   assert.equal(person.fill, semanticColorHex("#4b5f86", "light", "ambient"));
   assert.equal(person.shape, "circle");

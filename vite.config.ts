@@ -63,12 +63,6 @@ export default defineConfig({
               priority: 25,
             },
             {
-              name: "legacy-graph",
-              test: /node_modules[\\/]@memgraph[\\/]orb[\\/]/,
-              maxSize: 400_000,
-              priority: 20,
-            },
-            {
               name: "application",
               test: /[\\/](?:site|src)[\\/]/,
               entriesAware: true,

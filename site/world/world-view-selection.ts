@@ -30,15 +30,11 @@ function compatibleFactory(value: unknown): CompatibleSpatialViewFactory | null 
 
 export function selectPrimarySpatialViewFactory(
   worldFactory: unknown,
-  legacyGraphFactory: unknown,
 ): CompatibleSpatialViewFactory {
   const world = compatibleFactory(worldFactory);
   if (world) return world;
 
-  const legacy = compatibleFactory(legacyGraphFactory);
-  if (legacy) return legacy;
-
   throw new Error(
-    "A WorldView or legacy TemporalGraphView factory must be available before app startup.",
+    "A deck.gl WorldView factory must be available before app startup.",
   );
 }

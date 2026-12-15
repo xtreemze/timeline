@@ -2155,31 +2155,6 @@ footer > :last-child {
   outline-offset: -3px;
 }
 
-.temporal-graph-canvas[data-touch-drag="holding"]::after,
-.temporal-graph-canvas[data-touch-drag="active"]::after {
-  content: "";
-  position: absolute;
-  z-index: 4;
-  inset-inline-start: var(--graph-touch-hold-x, 50%);
-  top: var(--graph-touch-hold-y, 50%);
-  width: 44px;
-  height: 44px;
-  margin: -22px 0 0 -22px;
-  border: 2px solid color-mix(in srgb, var(--focus) 78%, var(--paper));
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-.temporal-graph-canvas[data-touch-drag="holding"]::after {
-  opacity: 0.95;
-  transform: scale(0.78);
-}
-
-.temporal-graph-canvas[data-touch-drag="active"]::after {
-  opacity: 0.9;
-  transform: scale(0.78);
-}
-
 .presentation-stage:fullscreen {
   inline-size: 100%;
   block-size: 100%;

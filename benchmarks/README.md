@@ -21,6 +21,6 @@ The fixture creates two persistent relationships per node with deterministic end
 
 The script performs one warm-up call before each sample set and reports median, p95, minimum, and maximum wall-clock time. It verifies projected node/edge counts so a faster result cannot silently come from dropped topology.
 
-This is intentionally not an Orb rendering benchmark. Worker-CPU force duration, main-thread GPU force, frame time, and pointer/input latency depend on Chromium, WebGL/GPU capability, viewport size, and hardware. Those must be measured separately in Chrome against the same generated scale classes before production thresholds are tightened. See issues #16 and #41.
+This is intentionally not a renderer benchmark. CPU force duration, GPU force, frame time, and pointer/input latency depend on Chromium, WebGL/GPU capability, viewport size, and hardware. Those must be measured separately in Chrome against the same generated scale classes before production thresholds are tightened. See issues #16 and #41.
 
 Do not turn these Node timings into a release gate until representative CI/hardware baselines have been collected. Their immediate purpose is to make data-layer regressions reproducible and comparable.

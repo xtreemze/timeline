@@ -154,7 +154,8 @@ export class DeckStructureSurface implements GraphSurface {
     pointerId: number;
     entityId: EntityId;
     origin: Point;
-    baseOffset: Point;
+    startPosition: Point;
+    position: Point;
     capture: Element | null;
   } | null = null;
   #cameraSuspended = false;
@@ -266,6 +267,7 @@ export class DeckStructureSurface implements GraphSurface {
   #position(id: EntityId): Point | null {
     const base = this.#projection.positions?.get(id);
     if (!base) return null;
+    if (this.#drag?.entityId === id) return this.#drag.position;
     const offset = this.#offsets.get(id);
     return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
   }
@@ -324,7 +326,7 @@ export class DeckStructureSurface implements GraphSurface {
     );
   }
   recenter(): void {
-    if (!this.#destroyed) {
+    if (!this.#destroyed && !this.#drag) {
       this.#cameraOwned = false;
       this.#fit();
     }
@@ -349,7 +351,7 @@ export class DeckStructureSurface implements GraphSurface {
     this.#zoom(-0.5);
   }
   #zoom(delta: number) {
-    if (!this.#destroyed) {
+    if (!this.#destroyed && !this.#drag) {
       this.#cameraOwned = true;
       this.#setCamera({ ...this.#camera, zoom: clampZoom(this.#camera.zoom + delta) });
     }
@@ -575,9 +577,10 @@ export class DeckStructureSurface implements GraphSurface {
         // stationary hold is still eligible if that texture became pickable
         // during the hold; moving before the threshold still belongs to camera.
         const id = initialId ?? pickNode();
+        const position = id ? this.#position(id) : null;
         if (
           !id ||
-          !this.#position(id) ||
+          !position ||
           !this.#arbiter.claim(input.pointerId, Date.now())
         )
           return;
@@ -587,7 +590,8 @@ export class DeckStructureSurface implements GraphSurface {
           pointerId: input.pointerId,
           entityId: id,
           origin: input.point,
-          baseOffset: this.#offsets.get(id) ?? { x: 0, y: 0 },
+          startPosition: position,
+          position,
           capture: event.target instanceof Element ? event.target : null,
         };
         this.#cameraOwned = true;
@@ -615,10 +619,10 @@ export class DeckStructureSurface implements GraphSurface {
       if (event.pointerId !== this.#drag.pointerId) return;
       const p = this.#point(event);
       const scale = 2 ** this.#camera.zoom;
-      this.#offsets.set(this.#drag.entityId, {
-        x: this.#drag.baseOffset.x + (p.x - this.#drag.origin.x) / scale,
-        y: this.#drag.baseOffset.y + (p.y - this.#drag.origin.y) / scale,
-      });
+      this.#drag.position = {
+        x: this.#drag.startPosition.x + (p.x - this.#drag.origin.x) / scale,
+        y: this.#drag.startPosition.y + (p.y - this.#drag.origin.y) / scale,
+      };
       this.#render();
       return;
     }
@@ -626,7 +630,11 @@ export class DeckStructureSurface implements GraphSurface {
   };
   #finishDrag(pointerId: number) {
     if (this.#drag?.pointerId !== pointerId) return;
-    const capture = this.#drag.capture;
+    const { capture, entityId, position } = this.#drag;
+    // The hierarchy is presentation data and may change while a node is held.
+    // Store the drop against the latest slot, not the slot at pickup.
+    const base = this.#projection.positions?.get(entityId);
+    if (base) this.#offsets.set(entityId, { x: position.x - base.x, y: position.y - base.y });
     this.#drag = null;
     delete this.#container.dataset.worldTouchDrag;
     try {

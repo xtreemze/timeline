@@ -122,23 +122,11 @@ A node represents exactly one entity. Places, locations, coordinates, geometry, 
 
 `itemIds[]` links an action back to chronology/presentation records without turning chronology items into graph nodes. Untimed relationships remain valid only when the action genuinely has no temporal extent.
 
-## Memgraph Orb compatibility
+## Renderer-neutral temporal graph data
 
-Memgraph Orb's public data contract requires:
+`TimelineGraph.toTemporalGraph()` emits entities with unique node IDs and relationships with unique IDs, start and end IDs. Entity type, relationship time, place references, chronology context and attributes remain available to projection consumers. Place geometry stays in the canonical place registry.
 
-- node: unique `id`;
-- edge: unique `id`, `start`, and `end`.
-
-`TimelineGraph.toOrbGraph()` emits those structures and retains entity type plus edge `time`, `placeId`, chronology context and attributes inside renderer properties. Place geometry itself stays in the canonical place registry.
-
-Orb currently supports interactive Canvas/WebGL rendering plus force, GPU, grid, circular and hierarchical layouts. That makes it a suitable future graph surface. However, Memgraph explicitly notes that its direct browser-link build cannot use simulation web workers and therefore runs graph simulation on the main thread.
-
-For the large-scale target, integrate Orb through a bundled/npm path with worker support rather than adding its direct CDN runtime to the current static page.
-
-References:
-
-- https://github.com/memgraph/orb
-- https://memgraph.github.io/orb/
+The deprecated `toOrbGraph()` name is retained as a data-only alias for existing integrations; it does not load or require a renderer.
 
 ## Large-scale direction
 
@@ -231,24 +219,13 @@ A cycle is not intrinsically invalid. Two opposite-direction edges are allowed w
 
 ## Timeline-synchronized graph lens
 
-`site/temporal-graph-view.ts` renders the current graph through the Vite-managed Memgraph Orb canvas/WebGL surface.
+The deck.gl WorldSurface is the exploratory geographic renderer. The structure lens (`site/temporal-graph-view.ts`) passes canonical graph projections to `DeckStructureSurface`, using deck.gl's orthographic view and shared semantic marker, edge, arrow and label presentation.
 
-- explicitly persistent/timeless edges remain visible across timeline windows;
-- timed relations are rendered only while their extent intersects the timeline viewport;
-- event-driven relation state is replayed against the same viewport and inactive relations are removed from the rendered topology;
-- nodes are retained only when entity nodes participate in a visible relation;
-- edge labels display the specific action/predicate;
-- chronology focus is synchronized through edge `itemIds[]` context rather than event nodes;
-- node/edge selection is direct manipulation only: the selected object is emphasized in the graph and no inspector, navigation, editor, or JSON surface is opened;
-- wheel zoom, pan and node drag manipulate the graph view without changing canonical graph data.
-
-The authoring lens now uses the scale path directly. `@memgraph/orb` is imported through the native ESM graph and bundled by Vite 8/Rolldown, preserving its worker-backed CPU force simulation. Canvas is the default renderer; dense graphs switch to WebGL when WebGL2 is available, and very large graphs can enable Orb's GPU force path.
-
-Disconnected rendered components are packed deterministically after force simulation settles so unrelated topology islands do not make an otherwise large graph canvas illegible. Packing translates whole connected components without changing their internal geometry or canonical graph records, follows the current graph-canvas aspect ratio, and reruns only when the undirected topology signature changes. Manual node dragging therefore remains authoritative until the topology itself changes.
-
-Temporal navigation does not restart force simulation merely because the viewport coordinate changes. Timeline compares a topology signature (visible entity-node IDs plus visible edge endpoints): movement within the same active temporal topology updates effective edge state without resetting physics, while crossing a relationship temporal boundary changes the signature and calls Orb data setup for the new visible topology.
-
-Current implementation thresholds are: below 1,200 nodes Canvas + worker CPU force; 1,200–2,999 nodes WebGL + worker CPU force when available; 3,000+ nodes WebGL + GPU force when available. These thresholds are presentation policy, not canonical data.
+- Persistent relations remain visible; timed relations follow the timeline viewport and event-driven relation state.
+- Structure hierarchy slots are derived presentation coordinates, not geography.
+- Timeline navigation changes edge state without rebuilding unchanged topology.
+- Canonical selection is shared with the application; pan, zoom and node drag do not mutate authored entities, relations, dates or anchors.
+- WorldView remains the sole geographic renderer; deployment requires a supported deck.gl graphics backend.
 
 ## Event-driven relation lifecycle
 
@@ -265,7 +242,7 @@ The focused-event graph uses the focused item's `itemIds[]` relationship context
 
 ## Focused graph integration
 
-Each focused chronology event receives a bounded one-hop graph neighborhood. The canonical Orb surface is moved behind the Relations section of the focused six-column overlay rather than receiving separate layout ownership. The graph itself has no card header, toolbar, inspector, JSON dump, or click-triggered navigation. Clicking a node or edge only selects it in place; pan, zoom, drag and force response remain available. Editing graph records is confined to the explicit Edit surface.
+Each focused chronology event receives a bounded one-hop graph neighborhood. The canonical world projection supplies the relations context rather than receiving separate layout ownership. The graph itself has no card header, toolbar, inspector, JSON dump, or click-triggered navigation. Clicking a node or edge only selects it in place; pan, zoom, drag and force response remain available. Editing graph records is confined to the explicit Edit surface.
 
 ## Presentation graph semantics
 
@@ -278,28 +255,11 @@ When an event is focused, the global graph switches from the full case topology 
 
 Inactive unrelated edges are excluded from neighborhood traversal so the presentation graph remains explanatory rather than becoming a miniature version of the entire case graph.
 
-Orb node styling uses the entity's canonical type to select semantic shape, color, mass and an embedded SVG icon. Edge styling derives a visual family and glyph from the action/predicate while keeping the action text as the primary semantic label.
+The world and structure surfaces share semantic node and edge styling based on entity type, authored style, and relation predicate.
 
-### Force execution
+### Drag execution
 
-The npm/bundled Orb path keeps CPU force simulation in a Web Worker. Timeline enables continuous physics plus centering and position forces, and may assign entity-type-specific mass so drag release has a weighted physical response without changing canonical graph semantics.
-
-Orb 1.0.2's GPU force implementation uses WebGL2 on the main thread; upstream documents that its GPU engine cannot use the worker because it requires a WebGL context. Timeline therefore keeps ordinary and presentation neighborhoods on worker CPU and only switches to GPU force for very large graphs. WebGL rendering remains independent from force-engine choice.
-
-### Interaction reheating and spacing
-
-Node interaction is treated as a topology-layout disturbance even when canonical graph data has not changed.
-
-- drag start raises the force alpha target so neighboring nodes respond while the dragged node is moving;
-- drag events keep the post-interaction settle timer cancelled;
-- drag release explicitly reheats the simulator again;
-- release holds an alpha target of `0.065` for `2400 ms`, then returns the target to zero and allows normal cooling;
-- the CPU path activates the pinned Orb 1.0.2 simulator directly so a drag release cannot be lost merely because its earlier force run already cooled;
-- if Orb changes that internal bridge, Timeline falls back to the public layout-settings path.
-
-The current sparse/default profile uses approximately 168 px link distance, `-460` many-body repulsion, 42 px collision radius and four collision iterations. The dense profile uses approximately 128 px links, `-300` repulsion and a 30 px collision radius. Centering and positional pull are also reduced so the stronger repulsion is not immediately cancelled by attraction toward the origin. Both profiles keep slower alpha cooling and the 2.4-second post-interaction settle window.
-
-These values are presentation policy rather than canonical graph data and may be tuned from performance fixtures without changing nodes or edges.
+An active node drag owns its original pointer. The camera remains fixed until release; movement updates the same node independently of subsequent picking. Geographic drags pin the derived position in the world force simulation while preserving altitude. Structure drags hold an absolute Cartesian presentation position even when the hierarchy recalculates; on release the offset is relative to the latest slot. Canonical geography and relation semantics are unchanged.
 
 ## Coincident chronology coordinates
 

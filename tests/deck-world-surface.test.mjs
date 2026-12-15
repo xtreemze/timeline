@@ -11,7 +11,6 @@ import {
   DECK_WORLD_LAYER_IDS,
   DeckWorldSurface,
   shouldClusterEntityDatums,
-  WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM,
   WORLD_CLUSTER_DETAIL_ZOOM_CEILING,
   WORLD_PICKING_RADIUS_PX,
   worldGraphLabelSize,
@@ -2767,6 +2766,7 @@ test("runtime view-state callbacks stay inside renderer-neutral camera validatio
       bearing: 370,
       pitch: 30,
     },
+    interactionState: { isPanning: true },
   });
 
   assert.deepEqual(surface.getCamera(), {
@@ -3068,6 +3068,17 @@ test("deck entity drag callbacks resolve screen motion into world-local drag int
   );
   assert.equal(dragCalls.at(-1)[0], "update");
 
+  // Once claimed, even a move whose pick is empty or over another node
+  // must update the original target rather than losing pointer ownership.
+  assert.equal(
+    entityLayer.props.onDrag(
+      { object: null, x: 118.0986, y: 259.3593 },
+      { srcEvent: { pointerId: 7 } },
+    ),
+    true,
+  );
+  assert.equal(dragCalls.at(-1)[0], "update");
+
   assert.equal(
     entityLayer.props.onDragEnd(
       { object: alice, x: 118.0886, y: 259.3493 },
@@ -3164,14 +3175,23 @@ test("node, edge, arrow, icon, tether, and label geometry always update without 
   assertTransitionFree();
 });
 
-test("close-zoom node drag locks the globe camera until release", () => {
+test.each([2, 7])("node drag at zoom %i locks the globe camera through release", (zoom) => {
   const { calls, runtime } = harness();
-  const surface = new DeckWorldSurface({}, runtime);
+  const handlers = new Map();
+  const surface = new DeckWorldSurface(
+    {
+      addEventListener(type, handler) {
+        handlers.set(type, handler);
+      },
+      removeEventListener() {},
+    },
+    runtime,
+  );
   surface.setProjection(projection());
   surface.setCamera({
     longitude: 18.0686,
     latitude: 59.3293,
-    zoom: WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM + 1,
+    zoom,
     bearing: 0,
     pitch: 20,
   });
@@ -3206,18 +3226,30 @@ test("close-zoom node drag locks the globe camera until release", () => {
     true,
   );
   const locked = surface.getCamera();
+  const cameraInteractions = [];
+  surface.setCameraInteractionSink({
+    setCameraInteractionActive(active) {
+      cameraInteractions.push(active);
+    },
+  });
+  calls.deckProps.onInteractionStateChange({ isPanning: true });
+  assert.equal(
+    cameraInteractions.at(-1),
+    false,
+    "camera feedback must not suspend an owned node drag",
+  );
 
   calls.deckProps.onViewStateChange({
     viewState: {
       longitude: 40,
       latitude: 10,
-      zoom: WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM + 2,
+      zoom: zoom + 1,
       bearing: 35,
       pitch: 30,
     },
   });
   assert.deepEqual(surface.getCamera(), locked);
-  assert.deepEqual(calls.setProps.at(-1).viewState, locked);
+  assert.deepEqual(calls.setProps.at(-1).viewState, { ...locked, minZoom: 0, maxZoom: 24 });
 
   assert.equal(
     entityLayer.props.onDrag({ object: alice, x: 118.0886, y: 259.3493 }, dragEvent),
@@ -3230,19 +3262,25 @@ test("close-zoom node drag locks the globe camera until release", () => {
     true,
   );
 
+  const subsequentCamera = { longitude: 20, latitude: 30, zoom, bearing: 5, pitch: 25 };
   calls.deckProps.onViewStateChange({
-    viewState: {
-      longitude: 20,
-      latitude: 30,
-      zoom: WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM + 1,
-      bearing: 5,
-      pitch: 25,
-    },
+    viewState: subsequentCamera,
+    interactionState: { inTransition: true },
+  });
+  assert.deepEqual(
+    surface.getCamera(),
+    locked,
+    "release must not hand the old gesture back to the globe",
+  );
+  handlers.get("pointerdown")({ pointerId: 18, pointerType: "mouse" });
+  calls.deckProps.onViewStateChange({
+    viewState: subsequentCamera,
+    interactionState: { isPanning: true },
   });
   assert.deepEqual(surface.getCamera(), {
     longitude: 20,
     latitude: 30,
-    zoom: WORLD_CLOSE_DRAG_CAMERA_LOCK_ZOOM + 1,
+    zoom,
     bearing: 5,
     pitch: 25,
   });
@@ -4126,4 +4164,162 @@ test("displaced markers keep a tether to their true anchor", () => {
     .layers.find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.tethers);
   assert.ok(tethers, "a leader line layer exists when markers are displaced");
   assert.ok(tethers.props.data.length > 0);
+});
+
+test("claimed map node stays at pointer altitude and position as offset normalization changes", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18.0686,
+    latitude: 59.3293,
+    zoom: 8,
+    bearing: 0,
+    pitch: 0,
+  });
+  const input = createWorldProjection({ instances: [projection().instances[0]], edges: [] });
+  surface.setProjection(input);
+  const instance = input.instances[0];
+  let layer = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities);
+  const node = layer.props.data.find((datum) => datum.worldInstanceId === instance.id);
+  const initialAltitude = node.position[2];
+  const apply = (position) => {
+    const updated = createProjectedWorldInstance({
+      ...instance,
+      localOffset: { eastMeters: position.eastMeters, northMeters: position.northMeters },
+      visualAltitude: position.visualAltitudeMeters,
+    });
+    surface.applyProjectionDelta({
+      addedInstances: [],
+      removedInstanceIds: [],
+      updatedInstances: [updated],
+      addedEdges: [],
+      removedEdgeIds: [],
+      updatedEdges: [],
+    });
+    return true;
+  };
+  surface.setNodeDragSink({
+    begin: (_pointer, _id, position) => apply(position),
+    update: (_pointer, position) => apply(position),
+    release: () => true,
+    cancel() {},
+  });
+  layer = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities);
+  const pointer = { srcEvent: { pointerId: 7 }, stopPropagation() {} };
+  try {
+    assert.equal(
+      layer.props.onDragStart({ object: node, x: 118.0686, y: 259.3293 }, pointer),
+      true,
+    );
+    for (const [x, y] of [
+      [118.0786, 259.3493],
+      [118.1086, 259.3193],
+      [118.0486, 259.2993],
+    ]) {
+      assert.equal(layer.props.onDrag({ object: null, x, y }, pointer), true);
+      const next = surface.getRenderedInstancePositions().get(instance.id);
+      assert.ok(next);
+      assert.ok(
+        Math.abs(next.longitude - (x - 100)) < 1e-8,
+        "node longitude follows the claimed pointer",
+      );
+      assert.ok(
+        Math.abs(next.latitude - (y - 200)) < 1e-8,
+        "node latitude follows the claimed pointer",
+      );
+      assert.equal(
+        next.altitudeMeters,
+        initialAltitude,
+        "drag cannot lift the node when offsets become non-zero",
+      );
+    }
+    const held = surface.getRenderedInstancePositions().get(instance.id);
+    assert.equal(layer.props.onDragEnd({ object: null }, pointer), true);
+    assert.deepEqual(
+      surface.getRenderedInstancePositions().get(instance.id),
+      held,
+      "release does not jump",
+    );
+  } finally {
+    surface.destroy();
+  }
+});
+
+test("an empty world does not request renderer viewports before deck initialization", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime);
+  assert.equal(calls.viewportQueries.length, 0);
+  surface.setNodeDragSink({
+    begin: () => true,
+    update: () => true,
+    release: () => true,
+    cancel() {},
+  });
+  assert.equal(calls.viewportQueries.length, 0);
+  surface.destroy();
+});
+
+test("node drag prevents automatic refits and programmatic camera movement", () => {
+  const { calls, runtime } = harness();
+  const container = { clientWidth: 1000, clientHeight: 600 };
+  const surface = new DeckWorldSurface(container, runtime);
+  const input = createWorldProjection({ instances: [projection().instances[0]], edges: [] });
+  surface.setProjection(input);
+  const anchor = renderedLayer(calls, DECK_WORLD_LAYER_IDS.places).props.data[0].position;
+  const instance = input.instances[0];
+  const apply = (position) => {
+    surface.applyProjectionDelta({
+      addedInstances: [],
+      removedInstanceIds: [],
+      updatedInstances: [
+        createProjectedWorldInstance({
+          ...instance,
+          localOffset: { eastMeters: position.eastMeters, northMeters: position.northMeters },
+          visualAltitude: position.visualAltitudeMeters,
+        }),
+      ],
+      addedEdges: [],
+      removedEdgeIds: [],
+      updatedEdges: [],
+    });
+    return true;
+  };
+  surface.setNodeDragSink({
+    begin: (_p, _i, position) => apply(position),
+    update: (_p, position) => apply(position),
+    release: () => true,
+    cancel() {},
+  });
+  const layer = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities);
+  const node = layer.props.data[0];
+  const pointer = { srcEvent: { pointerId: 7 }, stopPropagation() {} };
+  const locked = surface.getCamera();
+  assert.equal(layer.props.onDragStart({ object: node, x: 118.0686, y: 259.3293 }, pointer), true);
+  container.clientWidth = 390;
+  calls.deckProps.onResize();
+  assert.deepEqual(surface.getCamera(), locked, "layout resize cannot move the map during a drag");
+  surface.refitCommittedProjection();
+  surface.fitToContent();
+  surface.setCamera({ ...locked, longitude: 50 });
+  assert.deepEqual(surface.getCamera(), locked, "camera requests cannot interrupt a claimed drag");
+  layer.props.onDrag({ object: null, x: 118.1086, y: 259.3493 }, pointer);
+  assert.deepEqual(
+    renderedLayer(calls, DECK_WORLD_LAYER_IDS.places).props.data[0].position,
+    anchor,
+    "the geographic anchor never moves",
+  );
+  assert.equal(layer.props.onDragEnd({ object: null }, pointer), true);
+  calls.deckProps.onResize();
+  surface.refitCommittedProjection();
+  assert.deepEqual(
+    surface.getCamera(),
+    locked,
+    "a completed drag does not re-enable automatic framing",
+  );
+  assert.deepEqual(
+    renderedLayer(calls, DECK_WORLD_LAYER_IDS.places).props.data[0].position,
+    anchor,
+  );
+  surface.setCamera({ ...locked, longitude: 50 });
+  assert.equal(surface.getCamera().longitude, 50, "fresh camera commands remain usable");
+  surface.destroy();
 });

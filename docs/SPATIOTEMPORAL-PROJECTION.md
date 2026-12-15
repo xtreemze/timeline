@@ -46,8 +46,7 @@ Replaceable execution adapters
   │    ├─ worker/reference solver
   │    └─ future custom GPU/WASM solver if measured
   └─ compatibility/reference surfaces
-       ├─ Sigma topology-only reference
-       └─ Orb temporary migration adapter
+       └─ Sigma topology-only reference
 ```
 
 The previous long-term split into `GraphProjection + MapProjection` is superseded. Geography and graph topology are two coordinate/constraint systems over the same `WorldProjection`.
@@ -277,9 +276,9 @@ Do not require per-frame GPU → CPU → GPU position round-trips merely to comb
 
 Sigma becomes a topology-only reference/fallback surface useful for parity, diagnostics and modular-renderer comparisons. It is not the strategic world renderer because its primary coordinate/camera model is 2D.
 
-### Orb / Leaflet
+### Leaflet
 
-Orb remains temporary compatibility only. Leaflet may remain for editing/reference or fallback paths while the world renderer matures, but the target product architecture does not require a separately synchronized Leaflet map beneath a graph.
+Orb has been removed. The deck.gl orthographic structure surface shares the world renderer’s presentation contract. Leaflet may remain for editing/reference or fallback paths, but the target architecture does not require a separately synchronized map beneath a graph.
 
 ## Timeline relationship
 
@@ -360,7 +359,7 @@ Arrow/DuckDB remains optional and benchmark-gated by #434. Graphology remains se
 
 1. Keep occurrence activation and temporal-index work independent of renderer migration.
 2. Introduce `WorldProjection` and `WorldSurface` alongside current graph/map compatibility contracts.
-3. Prototype deck globe + elevated node/edge picking before deleting Leaflet/Orb/Sigma paths.
+3. Prototype deck globe + elevated node/edge picking before deleting remaining legacy renderer paths.
 4. Move spatial-anchor consumers from Leaflet pixel anchors to world/geographic constraints.
 5. Prove mobile touch, depth picking, long-press dragging, camera behavior and reduced-motion semantics.
 6. Evaluate Cosmos/shared-GPU force integration only after the world-scene contract is stable.
