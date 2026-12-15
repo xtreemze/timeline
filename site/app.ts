@@ -110,6 +110,13 @@ import "./components/timeline-element.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
+import {
+  formatResourceLink,
+  parseResourceLink,
+  projectKeyOf,
+  type ResourceKind,
+  resolveResourceLink,
+} from "../src/application/resource-link.ts";
 import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
@@ -492,6 +499,7 @@ const els = {
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
   occurrenceReaderEdit: requiredElement<HTMLButtonElement>("#occurrence-reader-edit"),
   suggestChangeToggle: requiredElement<HTMLButtonElement>("#suggest-change-toggle"),
+  occurrenceReaderLink: requiredElement<HTMLButtonElement>("#occurrence-reader-link"),
   occurrenceReaderSuggest: requiredElement<HTMLButtonElement>("#occurrence-reader-suggest"),
   editRequestSheet: requiredElement<EditRequestSheetHost>("#edit-request-sheet"),
   readingHint: requiredElement<HTMLElement>("#reading-hint"),
@@ -7025,6 +7033,73 @@ els.occurrenceReaderBody.addEventListener("click", (event) => {
   const expanded = figure?.classList.toggle("is-expanded") ?? false;
   toggle.setAttribute("aria-pressed", String(expanded));
 });
+// Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
+function resourceProjectKey(): string | null {
+  return projectKeyOf(state);
+}
+
+const NO_IDENTITY_MESSAGE =
+  "This project has no saved identity yet, so it cannot make or open links. Save it as a Lūm project first.";
+
+/** Explicit migration: a project made before stable identities gets one the first time a link is made. */
+function ensureProjectIdentity(): string {
+  const existing = resourceProjectKey();
+  if (existing !== null) return existing;
+  const key = `project-${crypto.randomUUID()}`;
+  const extensions = { ...(state.extensions ?? {}) } as Record<string, unknown>;
+  extensions["lumProject"] = { ...((extensions["lumProject"] as object | undefined) ?? {}), projectKey: key };
+  state.extensions = extensions;
+  persist();
+  return key;
+}
+
+function copyResourceLink(kind: ResourceKind, id: string): void {
+  const project = ensureProjectIdentity();
+  const link = formatResourceLink({ project, kind, id }, "https", window.location.href);
+  const clipboard = navigator.clipboard;
+  if (!clipboard) {
+    showStatus(link);
+    return;
+  }
+  void clipboard.writeText(link).then(
+    () => showStatus("Link copied"),
+    () => showStatus(link),
+  );
+}
+
+els.occurrenceReaderLink.addEventListener("click", () => {
+  if (readerItemId) copyResourceLink("occurrence", readerItemId);
+});
+
+/** Returns a message when the link cannot be opened here; null when it was opened. */
+function openResourceLink(text: string): string | null {
+  const ref = parseResourceLink(text);
+  if (!ref) return "That is not a Lūm link.";
+  const resolution = resolveResourceLink(ref, resourceProjectKey(), state);
+  if (resolution.status === "project-mismatch") {
+    return `This link is for the project "${ref.project}". Open that project first (this one is "${resolution.openProject}").`;
+  }
+  if (resolution.status === "no-project-identity") return NO_IDENTITY_MESSAGE;
+  if (resolution.status === "missing-resource") return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
+  if (ref.kind === "source" || ref.kind === "story") {
+    return `This project has the ${ref.kind} "${resolution.label}", but opening a ${ref.kind} from a link is not supported yet.`;
+  }
+  if (ref.kind === "occurrence") {
+    applicationSelection.select(selectionForTimelineFocus(ref.id, state.relationships), "app");
+    openOccurrenceReader(ref.id);
+  } else if (ref.kind === "entity" || ref.kind === "place" || ref.kind === "relationship") {
+    applicationSelection.select({ kind: ref.kind, id: ref.id } as never, "app");
+  }
+  return null;
+}
+
+function openResourceLinkFromAddress(): void {
+  if (!window.location.hash.startsWith("#/r/")) return;
+  const problem = openResourceLink(window.location.href);
+  if (problem) showStatus(problem);
+}
+window.addEventListener("hashchange", openResourceLinkFromAddress);
+
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
   closeOccurrenceReader();
@@ -8280,6 +8355,7 @@ setActivePanel("items", { open: false });
 syncApplicationSurfaces();
 renderAll();
 applyInstalledAppShortcut();
+openResourceLinkFromAddress();
 void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";
