@@ -17,6 +17,7 @@ export interface DeferredSpatialView {
   setPicked?(ids: readonly string[]): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
+  fitToContent?(): void;
   fitContext?(): boolean;
   zoomContext?(): boolean;
   refreshLayout?(): void;
@@ -78,6 +79,7 @@ export function createDeferredSpatialViewFactory(
       let hasPresentationMode = false;
       let presentationMode = false;
       let refreshPending = false;
+      let fitPending = false;
 
       function attach(next: DeferredSpatialView | null): void {
         if (!next) return;
@@ -96,6 +98,7 @@ export function createDeferredSpatialViewFactory(
         if (pickedIds !== undefined) delegate.setPicked?.(pickedIds);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
+        if (fitPending) delegate.fitToContent?.();
         if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
       }
 
@@ -148,6 +151,7 @@ export function createDeferredSpatialViewFactory(
           hasFocus = true;
           focus = next;
           focusFraming = framing;
+          if (next !== null) fitPending = false;
           delegate?.setFocus(next, framing);
         },
         setSelection(next: ApplicationSelection | null): void {
@@ -169,6 +173,10 @@ export function createDeferredSpatialViewFactory(
         },
         hasContext(): boolean {
           return delegate?.hasContext?.() ?? false;
+        },
+        fitToContent(): void {
+          if (delegate) delegate.fitToContent?.();
+          else fitPending = true;
         },
         fitContext(): boolean {
           return delegate?.fitContext?.() ?? false;
