@@ -19,6 +19,8 @@ import { standaloneOccurrencePlacement } from "../src/application/standalone-occ
 import {
   type ApplicationSelection,
   createApplicationSelectionController,
+  createApplicationEmphasisController,
+  type EmphasisSource,
   selectionForTimelineFocus,
 } from "../src/application/selection.ts";
 import {
@@ -859,6 +861,7 @@ type StoryChartView = {
   zoomIn(): void;
   zoomOut(): void;
   setSelection(selection: ApplicationSelection | null): void;
+  setEmphasis(selection: ApplicationSelection | null): void;
   destroy(): void;
 };
 let storyChartView: StoryChartView | null = null;
@@ -874,6 +877,7 @@ function syncStoryChart(): void {
   // Closing or switching charts ends the old interaction session. Never send a
   // free-graph projection into a hidden chart renderer with a zero-size canvas.
   if (storyChartView && storyChartId !== chartId) {
+    applicationEmphasis.reset();
     storyChartView.destroy();
     storyChartView = null;
     storyChartId = null;
@@ -917,6 +921,39 @@ let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
 let readingMode = readingModeEnabled(safeLocalStorage());
 const applicationSelection = createApplicationSelectionController();
+const applicationEmphasis = createApplicationEmphasisController();
+applicationEmphasis.subscribe((value) => {
+  const selection = value?.selection ?? null;
+  timelineView.setEmphasis(selection);
+  temporalGraphView?.setEmphasis?.(selection);
+  storyChartView?.setEmphasis(selection);
+});
+function bindWorldEmphasis(root: HTMLElement, source: "world" | "structure"): void {
+  root.addEventListener("worldemphasischange", (event) => {
+    event.preventDefault();
+    const selection = (event as CustomEvent<{ selection: ApplicationSelection | null }>).detail.selection;
+    if (selection) applicationEmphasis.preview(selection, source);
+    else applicationEmphasis.clear(source);
+  });
+  for (const type of ["pointerleave", "pointercancel", "lostpointercapture", "pointerdown"]) {
+    root.addEventListener(type, () => applicationEmphasis.clear(source));
+  }
+}
+bindWorldEmphasis(els.graphViewRoot, "world");
+bindWorldEmphasis(els.storyChart, "structure");
+els.timelineViewRoot.addEventListener("timelineemphasischange", (event) => {
+  const { selection, source, active } = (event as CustomEvent<{
+    selection: ApplicationSelection | null; source: EmphasisSource; active: boolean;
+  }>).detail;
+  if (active && selection) applicationEmphasis.preview(selection, source);
+  else applicationEmphasis.clear(source, selection ?? undefined);
+});
+els.timelineViewRoot.addEventListener("timelinerelationshipselect", (event) => {
+  const { selection } = (event as CustomEvent<{ selection: ApplicationSelection }>).detail;
+  applicationSelection.select(selection, "timeline");
+});
+els.timelineViewRoot.addEventListener("pointercancel", () => applicationEmphasis.clear("timeline-pointer"));
+els.timelineViewRoot.addEventListener("lostpointercapture", () => applicationEmphasis.clear("timeline-pointer"));
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
@@ -5759,6 +5796,7 @@ function retainCurrentApplicationSelection(): void {
 }
 
 function renderAll() {
+  applicationEmphasis.reset();
   retainCurrentApplicationSelection();
   renderProjectMeta();
   syncOccurrenceComposerData();

@@ -143,6 +143,7 @@ export class DeckStructureSurface implements GraphSurface {
   #projection = EMPTY;
   #selection: CanonicalSelection | null = null;
   #hover: CanonicalSelection | null = null;
+  #localHover: CanonicalSelection | null = null;
   #camera: Camera = { target: [0, 0, 0], zoom: 0 };
   #hasFit = false;
   #fitDimensions = "";
@@ -185,13 +186,13 @@ export class DeckStructureSurface implements GraphSurface {
       pickingRadius: WORLD_PICKING_RADIUS_PX,
       layers: [],
       getCursor: (state: { isDragging?: boolean }) =>
-        this.#drag || state.isDragging ? "grabbing" : this.#hover ? "pointer" : "grab",
+        this.#drag || state.isDragging ? "grabbing" : this.#localHover ? "pointer" : "grab",
       onHover: (info: DeckRuntimePickingInfo) => {
         if (this.#destroyed || this.#drag) return;
         const next = selectionFor(info);
-        if (!equals(this.#hover, next)) {
-          this.#hover = next;
-          this.#render();
+        if (!equals(this.#localHover, next)) {
+          this.#localHover = next;
+          this.#publishHover(next);
         }
       },
       onClick: (info: DeckRuntimePickingInfo) => {
@@ -319,6 +320,22 @@ export class DeckStructureSurface implements GraphSurface {
     this.#selection = selection;
     this.#render();
   }
+  setEmphasis(selection: CanonicalSelection | null): void {
+    if (this.#destroyed || equals(this.#hover, selection)) return;
+    this.#hover = selection;
+    this.#render();
+  }
+  #publishHover(selection: CanonicalSelection | null): void {
+    const handled = !this.#container.dispatchEvent(new CustomEvent("worldemphasischange", {
+      bubbles: true, cancelable: true, detail: { selection },
+    }));
+    if (!handled) this.setEmphasis(selection);
+  }
+  readonly #clearLocalHover = (): void => {
+    if (!this.#localHover) return;
+    this.#localHover = null;
+    this.#publishHover(null);
+  };
   #userSelection(selection: CanonicalSelection | null) {
     this.setSelection(selection);
     this.#listener(
@@ -542,6 +559,7 @@ export class DeckStructureSurface implements GraphSurface {
   }
   #down = (event: PointerEvent) => {
     if (this.#destroyed || event.button !== 0) return;
+    this.#clearLocalHover();
     if (this.#drag) {
       this.#block(event);
       return;
@@ -657,11 +675,13 @@ export class DeckStructureSurface implements GraphSurface {
     }
   };
   #cancel = (event: PointerEvent) => {
+    this.#clearLocalHover();
     this.#arbiter.cancel(event.pointerId);
     this.#clearTimers();
     this.#finishDrag(event.pointerId);
   };
   #leave = (event: PointerEvent) => {
+    this.#clearLocalHover();
     if (!this.#drag) {
       this.#arbiter.cancel(event.pointerId);
       this.#clearTimers();

@@ -496,6 +496,22 @@
   cursor: pointer;
   pointer-events: auto;
 }
+.timeline-relation-segment {
+  border: 0;
+  padding: 0;
+}
+.timeline-relation-segment.is-emphasized:not(.is-selected) {
+  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 75%, transparent);
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
+}
+.timeline-event.is-emphasized .timeline-event-terminal,
+.timeline-range-segment.is-emphasized,
+.timeline-cluster.is-emphasized .timeline-cluster-terminal,
+.timeline-cluster-tile.is-emphasized {
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
+}
 .timeline-relation-segment.is-selected {
   background: color-mix(in srgb, var(--relation-event-color, var(--story)) 84%, transparent);
   outline: 2px solid color-mix(in srgb, var(--relation-event-color, var(--story)) 72%, var(--ink));

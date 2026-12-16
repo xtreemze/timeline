@@ -11,7 +11,7 @@ import type { ApplicationSelection } from "../src/application/selection.ts";
 import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
 import { laneStackOrder } from "../src/application/lane-stacking.ts";
 import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
-import { projectTimelineSelection } from "../src/application/timeline-selection.ts";
+import { projectTimelineSelection, selectionForTimelineItemEmphasis } from "../src/application/timeline-selection.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
   geometryMeasurementKey,
@@ -662,6 +662,9 @@ export class TimelineViewController {
   explicitDetailOpen = false;
   lastFocusPresentation: "resting" | "selected" | "focused" | "expanded" = "resting";
   applicationSelection: ApplicationSelection | null = null;
+  applicationEmphasis: ApplicationSelection | null = null;
+  emphasizedItemIds = new Set<string>();
+  emphasizedRelationshipId: string | null = null;
   selectedItemIds = new Set<string>();
   emptyPress: { pointerId: number; x: number; y: number } | null = null;
   /** Events picked one by one with a long press; the map shows exactly these. */
@@ -674,7 +677,7 @@ export class TimelineViewController {
   tickScene = new Map<string, HTMLDivElement>();
   tickLabelScene = new Map<string, HTMLSpanElement>();
   accentScene = new Map<string, HTMLDivElement>();
-  relationshipBandScene = new Map<string, HTMLDivElement>();
+  relationshipBandScene = new Map<string, HTMLButtonElement>();
   relationshipBandPresentation = new Map<string, RelationshipBandPresentation>();
   relationshipBandZone: HTMLDivElement | null = null;
   committedLayout: TemporalCommittedLayoutPlan = {
@@ -1486,6 +1489,7 @@ export class TimelineViewController {
           Number.isFinite(item.end) ? [item.start, Number(item.end)] : [item.start],
         );
     this.refreshCanonicalSelectionProjection();
+    this.refreshEmphasisProjection();
 
     if (!this.items.length) {
       this.cancelWheelGesture();
@@ -1573,6 +1577,56 @@ export class TimelineViewController {
     this.syncSemanticChronologySelection();
   }
 
+  setEmphasis(selection: ApplicationSelection | null): void {
+    this.applicationEmphasis = selection;
+    this.refreshEmphasisProjection();
+    for (const record of this.scene.values()) this.syncRecordEmphasis(record);
+    this.syncClusterEmphasis();
+    for (const segment of this.relationshipBandScene.values()) {
+      segment.classList.toggle("is-emphasized", segment.dataset.relationshipId === this.emphasizedRelationshipId);
+    }
+  }
+
+  refreshEmphasisProjection(): void {
+    const projection = projectTimelineSelection(this.applicationEmphasis, this.items);
+    this.emphasizedItemIds = new Set(projection.itemIds);
+    this.emphasizedRelationshipId = projection.relationshipId;
+  }
+
+  syncRecordEmphasis(record: SceneRecord): void {
+    const emphasized = this.emphasizedItemIds.has(record.item.id);
+    record.node.classList.toggle("is-emphasized", emphasized);
+    record.range?.classList.toggle("is-emphasized", emphasized);
+  }
+
+  syncClusterEmphasis(): void {
+    for (const record of this.clusterScene.values()) {
+      record.node.classList.toggle("is-emphasized", record.cluster.itemIds.some((id) => this.emphasizedItemIds.has(id)));
+      for (const tile of record.node.querySelectorAll<HTMLElement>("[data-cluster-item-id]")) {
+        tile.classList.toggle("is-emphasized", this.emphasizedItemIds.has(tile.dataset.clusterItemId ?? ""));
+      }
+    }
+  }
+
+  relationshipForItem(item: TimelineItem): ApplicationSelection | null {
+    return selectionForTimelineItemEmphasis(item);
+  }
+
+  publishEmphasis(selection: ApplicationSelection | null, source: "timeline-pointer" | "timeline-focus", active: boolean): void {
+    this.root.dispatchEvent(new CustomEvent("timelineemphasischange", {
+      bubbles: true, detail: { selection, source, active },
+    }));
+  }
+
+  bindEmphasisTarget(target: HTMLElement, getSelection: () => ApplicationSelection | null): void {
+    target.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "touch" && !this.retention.active) this.publishEmphasis(getSelection(), "timeline-pointer", true);
+    });
+    target.addEventListener("pointerleave", () => this.publishEmphasis(getSelection(), "timeline-pointer", false));
+    target.addEventListener("focus", () => this.publishEmphasis(getSelection(), "timeline-focus", true));
+    target.addEventListener("blur", () => this.publishEmphasis(getSelection(), "timeline-focus", false));
+  }
+
   refreshCanonicalSelectionProjection(): void {
     const projection = projectTimelineSelection(this.applicationSelection, this.items);
     this.selectedItemIds = new Set(projection.itemIds);
@@ -1599,6 +1653,7 @@ export class TimelineViewController {
         Boolean(segment.dataset.relationshipId) &&
         segment.dataset.relationshipId === this.selectedRelationshipId;
       segment.classList.toggle("is-selected", selected);
+      segment.setAttribute("aria-pressed", String(selected));
     }
   }
 
@@ -1632,6 +1687,7 @@ export class TimelineViewController {
       button.type = "button";
       button.className = "timeline-semantic-occurrence";
       button.dataset.id = item.id;
+      this.bindEmphasisTarget(button, () => this.relationshipForItem(item));
       const semanticLabel = this.semanticChronologyLabel(item);
       const selected = this.selectedItemIds.has(item.id);
       button.textContent = semanticLabel;
@@ -2355,9 +2411,17 @@ export class TimelineViewController {
       keep.add(key);
       let segment = this.relationshipBandScene.get(key);
       if (!segment) {
-        segment = document.createElement("div");
+        segment = document.createElement("button");
+        segment.type = "button";
         segment.className = "timeline-relation-segment";
         segment.dataset.relationshipId = relationship.id;
+        const selection: ApplicationSelection = { kind: "relationship", id: relationship.id };
+        this.bindEmphasisTarget(segment, () => selection);
+        segment.addEventListener("click", () => {
+          this.root.dispatchEvent(new CustomEvent("timelinerelationshipselect", {
+            bubbles: true, detail: { selection },
+          }));
+        });
         this.relationshipBandScene.set(key, segment);
         this.relationshipBandZone.append(segment);
         this.frameCreatedObjects += 1;
@@ -2365,10 +2429,13 @@ export class TimelineViewController {
 
       const selected = relationship.id === this.selectedRelationshipId;
       segment.classList.toggle("is-selected", selected);
+      segment.classList.toggle("is-emphasized", relationship.id === this.emphasizedRelationshipId);
+      segment.setAttribute("aria-pressed", String(selected));
 
       const presentation = this.relationshipBandPresentation.get(relationship.id);
       const title = presentation?.title || "Temporal relationship";
       if (segment.title !== title) segment.title = title;
+      segment.setAttribute("aria-label", title);
 
       const laneOffset =
         presentation?.laneOffset || `${this.relationshipBandLane(relationship.id) * 8}px`;
@@ -3213,6 +3280,7 @@ export class TimelineViewController {
       tile.className = "timeline-cluster-tile";
       tile.dataset.clusterItemId = item.id;
       tile.classList.toggle("is-selected", this.selectedItemIds.has(item.id));
+      tile.classList.toggle("is-emphasized", this.emphasizedItemIds.has(item.id));
       tile.title = item.title || item.startLabel || "Timeline occurrence";
       tile.style.setProperty("--cluster-tile-color", item.color || "var(--accent)");
       const media = item.media?.[0];
@@ -3638,6 +3706,7 @@ export class TimelineViewController {
         ? "focused"
         : "populated";
     if (this.stage.dataset.sceneState !== sceneState) this.stage.dataset.sceneState = sceneState;
+    this.syncClusterEmphasis();
     this.syncZoomSlider();
     this.updateReadout();
   }
@@ -3704,6 +3773,7 @@ export class TimelineViewController {
   }
 
   bindRecordInteractionTarget(record: SceneRecord, target: HTMLButtonElement): void {
+    this.bindEmphasisTarget(target, () => this.relationshipForItem(record.item));
     target.addEventListener("pointerenter", () => {
       if (this.retention.active) return;
       this.setRecordInteractionState(record, "hovered", true);
@@ -3730,6 +3800,7 @@ export class TimelineViewController {
   }
 
   clearHoverStates(): void {
+    this.publishEmphasis(null, "timeline-pointer", false);
     for (const record of this.scene.values()) {
       record.node.classList.remove("is-hovered");
       record.range?.classList.remove("is-hovered");
@@ -3756,6 +3827,7 @@ export class TimelineViewController {
   }
 
   syncRecordSelection(record: SceneRecord): void {
+    this.syncRecordEmphasis(record);
     const focused = record.item.id === this.focusedId;
     const selected =
       focused || this.selectedItemIds.has(record.item.id) || this.pickedIds.has(record.item.id);

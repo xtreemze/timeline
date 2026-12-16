@@ -148,3 +148,55 @@ export class ApplicationSelectionController {
 export function createApplicationSelectionController(): ApplicationSelectionController {
   return new ApplicationSelectionController();
 }
+
+export type EmphasisSource = "world" | "structure" | "timeline-pointer" | "timeline-focus";
+export interface ApplicationEmphasis {
+  readonly selection: ApplicationSelection;
+  readonly source: EmphasisSource;
+}
+
+/** Disposable reading emphasis. It neither owns focus nor changes committed selection. */
+export class ApplicationEmphasisController {
+  #current: ApplicationEmphasis | null = null;
+  readonly #listeners = new Set<(value: ApplicationEmphasis | null) => void>();
+
+  get current(): ApplicationEmphasis | null {
+    return this.#current;
+  }
+
+  preview(selection: ApplicationSelection, source: EmphasisSource): boolean {
+    const next = normalizeSelection(selection);
+    if (!next) return this.clear(source);
+    if (this.#current?.source === source && sameSelection(this.#current.selection, next)) {
+      return false;
+    }
+    return this.#publish(Object.freeze({ selection: next, source }));
+  }
+
+  clear(source: EmphasisSource, expected?: ApplicationSelection): boolean {
+    if (this.#current?.source !== source) return false;
+    if (expected && !sameSelection(this.#current.selection, normalizeSelection(expected))) {
+      return false;
+    }
+    return this.reset();
+  }
+
+  reset(): boolean {
+    return this.#current ? this.#publish(null) : false;
+  }
+
+  subscribe(listener: (value: ApplicationEmphasis | null) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #publish(value: ApplicationEmphasis | null): boolean {
+    this.#current = value;
+    for (const listener of this.#listeners) listener(value);
+    return true;
+  }
+}
+
+export function createApplicationEmphasisController(): ApplicationEmphasisController {
+  return new ApplicationEmphasisController();
+}

@@ -372,6 +372,16 @@ class TemporalGraphViewController {
     this.surface.setSelection(next);
   }
 
+  setEmphasis(selection: ApplicationSelection | null): void {
+    this.surface.setEmphasis?.(
+      selection?.kind === "entity"
+        ? { kind: "entity", id: entityId(selection.id) }
+        : selection?.kind === "relationship"
+          ? { kind: "relationship", id: relationshipId(selection.id) }
+          : null,
+    );
+  }
+
   private publishSelection(selection: CanonicalSelection | null): void {
     this.root.dispatchEvent(
       new CustomEvent("worldselectionchange", {

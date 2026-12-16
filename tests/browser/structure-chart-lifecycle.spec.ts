@@ -257,3 +257,39 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   await page.locator("#story-exit").click();
   await expect(chart.locator("canvas")).toHaveCount(0);
 });
+
+test("canonical relationship preview crosses surfaces without changing selection", async ({ page }) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "emphasis.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const timeline = page.locator("#timeline-view");
+  const world = page.locator("#temporal-graph-view");
+  const eventA = timeline.locator(".timeline-event[data-id='ea']");
+  const eventB = timeline.locator(".timeline-event[data-id='eb']");
+  await expect(eventA).toBeAttached();
+  await expect(eventB).toBeAttached();
+  const intent = { kind: "relationship", id: "ra" };
+  await world.evaluate((root, selection) => root.dispatchEvent(new CustomEvent("worldemphasischange", { bubbles: true, cancelable: true, detail: { selection } })), intent);
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await expect(eventB).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  await world.evaluate((root) => root.dispatchEvent(new CustomEvent("worldemphasischange", { bubbles: true, cancelable: true, detail: { selection: null } })));
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  const semanticA = timeline.locator(".timeline-semantic-occurrence[data-id='ea']");
+  // Focus the existing accessible chronology target, not a second navigator.
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("focus")));
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("blur")));
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+});
