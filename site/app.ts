@@ -7935,13 +7935,15 @@ window.addEventListener("hashchange", openResourceLinkFromAddress);
 
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
+  if (!id || !getItem(id)) return;
   closeOccurrenceReader();
   setReadingMode(false);
-  if (!id) return;
   const selection = selectionForTimelineFocus(id, state.relationships);
   applicationSelection.select(selection, "timeline");
   if (selection?.kind === "relationship") setOccurrenceComposerOpen(true);
-  else setEditorSurfaceOpen(true);
+  // Multi-relationship and standalone occurrences have no unique canonical
+  // relationship to compose. Edit the exact chronology record instead.
+  else beginItemEdit(id);
 });
 // Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
 // instead of a direct edit (docs/EDIT-REQUESTS.md).
