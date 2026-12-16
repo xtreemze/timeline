@@ -5907,6 +5907,18 @@ luum-occurrence-deck {
   height: 3px;
   transform: translate(-50%, -50%);
 }
+.timeline-range-segment .timeline-moment-tick[data-moment-icon] > .semantic-icon {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  translate: -50% -50%;
+  box-sizing: content-box;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+}
 
 /* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
 @keyframes timeline-moment-tick-in {
