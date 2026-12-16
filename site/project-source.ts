@@ -148,7 +148,7 @@ export async function inspectProjectSource(
 async function contentVersion(file: File): Promise<string> {
   if (file.size <= MAX_JSON_BYTES) return `sha256:${await sha256Blob(file)}`;
   const blockBytes = 4 * 1024 ** 2;
-  const digests = [];
+  const digests: string[] = [];
   for (let offset = 0; offset < file.size; offset += blockBytes) {
     digests.push(await sha256Blob(file.slice(offset, offset + blockBytes)));
   }
