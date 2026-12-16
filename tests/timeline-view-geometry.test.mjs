@@ -151,15 +151,22 @@ test("wide portrait and landscape rails share one physical edge gutter", async (
     css,
     /@media \(min-width: 700px\)[\s\S]*--timeline-edge-gutter:\s*clamp\(64px,\s*8\.64dvh,\s*92\.16px\)/,
   );
-  assert.equal(
-    (css.match(/--timeline-axis-cross:\s*calc\(100% - var\(--timeline-edge-gutter\)\)/g) ?? [])
-      .length,
-    2,
-  );
-  assert.match(
-    css,
-    /@media \(max-width: 699px\)[\s\S]*#timeline-view\[data-orientation="portrait"\][\s\S]*--timeline-axis-cross:\s*58%[\s\S]*#timeline-view\[data-orientation="landscape"\][\s\S]*--timeline-axis-cross:\s*58%/,
-  );
+  for (const orientation of ["portrait", "landscape"]) {
+    const selector = `#timeline-view[data-orientation="${orientation}"]`;
+    const rail = css.split(selector).filter((part) => /^\s*> \.timeline-surface\s*\{/.test(part));
+    assert.ok(
+      rail.some((part) =>
+        /--timeline-axis-cross:\s*calc\(\s*100%\s*-\s*max\(var\(--timeline-edge-gutter\),\s*var\(--timeline-calendar-gutter\)\)\s*\)/.test(part.split("}")[0]),
+      ),
+      `Missing ${orientation} edge-gutter formula`,
+    );
+    assert.ok(
+      rail.some((part) =>
+        /--timeline-axis-cross:\s*min\(58%,\s*calc\(100% - var\(--timeline-calendar-gutter\)\)\)/.test(part.split("}")[0]),
+      ),
+      `Missing ${orientation} mobile calendar clearance`,
+    );
+  }
 });
 
 test("compact horizontal mobile rails cap visible lanes before cards consume the world surface", () => {
@@ -249,7 +256,7 @@ test("selected events use a shell-owned detail surface without changing footer c
   assert.doesNotMatch(js, /timeline-focus-place-panel/);
   assert.match(js, /focusNavigationState\(\)/);
   assert.match(js, /timeline-focus-header/);
-  assert.match(js, /data\.focusContextActions/);
+  assert.match(js, /dataset\.focusContextActions/);
   assert.doesNotMatch(js, /timeline-focus-nav-prev|timeline-focus-nav-next|Edit event/);
   assert.match(css, /Persistent command plane/);
   assert.match(css, /Event selection never changes this composition/);
@@ -361,7 +368,7 @@ test("Browse overlays without workspace reflow and Edit becomes a bounded deskto
   );
   assert.match(
     css,
-    /\.app-browser-sheet\s*>\s*\.app-browser-panel[\s\S]*inline-size:\s*min\(420px,\s*100%\)[\s\S]*overflow-y:\s*auto/,
+    /\.app-browser-sheet\s*>\s*\.app-browser-panel[\s\S]*inline-size:\s*100%;[\s\S]*block-size:\s*100%;[\s\S]*overflow-y:\s*auto/,
   );
   assert.match(
     css,
