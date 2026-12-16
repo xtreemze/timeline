@@ -101,10 +101,10 @@ export interface ContextualMoment {
 }
 
 /** Contextual ticks never pin an offscreen moment to the nearest visible boundary. */
-export function contextualMomentMarks(
-  moments: readonly ContextualMoment[],
+export function contextualMomentMarks<Moment extends ContextualMoment>(
+  moments: readonly Moment[],
   window: Pick<RailExtent, "start" | "end">,
-): (ContextualMoment & { readonly end: number })[] {
+): (Moment & { readonly end: number })[] {
   return moments
     .flatMap((moment) => {
       const end = moment.end ?? moment.start;

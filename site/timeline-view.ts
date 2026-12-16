@@ -7,6 +7,7 @@
  */
 
 import {
+  type FlatItem,
   type ItemDisplayPlan,
   planItemDisplay,
   splitClusterMembers,
@@ -36,7 +37,6 @@ import {
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
   contextualMomentMarks,
-  type ContextualMoment,
   type RelationshipRailKind,
   type RelationshipRailMark,
   type RelationshipRailPlan,
@@ -185,7 +185,7 @@ interface TimelineItem {
   /** 1 (minor) to 5 (defining); ranks the members of a cluster. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: ContextualMoment[];
+  moments?: FlatItem["moments"];
 }
 
 interface SemanticTickSpec {
@@ -4359,7 +4359,7 @@ export class TimelineViewController {
   /** One tick per moment along an expanded compound event's range; none when collapsed. */
   syncMomentTicks(
     range: HTMLButtonElement,
-    moments: readonly ContextualMoment[] | undefined,
+    moments: FlatItem["moments"],
     window: TemporalWindow,
     offsetFor: (time: number) => number,
   ): void {
@@ -4387,6 +4387,15 @@ export class TimelineViewController {
         tick.setAttribute("aria-current", "time");
       } else {
         tick.removeAttribute("aria-current");
+      }
+      if (tick.dataset.momentIcon !== moment.icon) {
+        if (moment.icon) {
+          tick.dataset.momentIcon = moment.icon;
+          tick.replaceChildren(presentation.createIcon(moment.icon, { size: 16 }));
+        } else {
+          delete tick.dataset.momentIcon;
+          tick.replaceChildren();
+        }
       }
       tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
       tick.style.setProperty(
