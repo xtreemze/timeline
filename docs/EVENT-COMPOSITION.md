@@ -102,3 +102,5 @@ The relationship list stays outside the calendar rail and, where space permits, 
 cards. On landscape timelines the tick labels, relationship marks, and anchored calendar endpoints
 occupy distinct cross-axis bands. Cluster terminals use the same one-sided footprint as individual
 cards when allocating their lane.
+
+Explicit cluster expansion removes selected cluster members from the aggregation candidates and packs their individual cards at their existing dates if space permits. When the lane budget is exhausted the cluster remains reachable and the UI instructs the reader to zoom in. Linked relationship actions retain independent canonical identities and precision on the relationship rail; authored moment ticks remain the source of moment playback rather than being synthesized from relationship dates.

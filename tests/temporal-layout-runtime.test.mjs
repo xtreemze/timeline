@@ -975,3 +975,30 @@ test("horizontal aggregates use the same one-sided footprint as rendered event c
     0,
   );
 });
+
+
+test("explicitly expanded cluster members stay on the timeline in separate collision lanes", () => {
+  const members = ["a", "b", "c"].map((id) => ({ id, start: 100, group: "group" }));
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: members,
+    unclusteredIds: new Set(members.map((member) => member.id)),
+  });
+  assert.equal(plan.clusters.length, 0);
+  assert.equal(new Set(plan.placements.map((placement) => placement.lane)).size, members.length);
+  assert.ok(plan.placements.every((placement) => placement.position === plan.placements[0]?.position));
+});
+
+test("oversized explicit expansion retains a reachable cluster rather than overlapping cards", () => {
+  const members = Array.from({ length: 40 }, (_, index) => ({
+    id: `dense-${index}`, start: 100 + index, group: "group",
+  }));
+  const plan = planCommittedTemporalLayout({
+    ...authoredBase,
+    occurrences: members,
+    maxLanes: 2,
+    unclusteredIds: new Set(members.map((member) => member.id)),
+  });
+  assert.equal(plan.clusters.length, 1);
+  assert.equal(plan.clusters[0].itemIds.length, members.length);
+});

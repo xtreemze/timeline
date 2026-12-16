@@ -352,6 +352,21 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(
         page.locator(".timeline-cluster-members [data-cluster-member-id]").first(),
       ).toBeVisible();
+      const memberIds = await page.locator(".timeline-cluster-members [data-cluster-member-id]").evaluateAll(
+        (elements) => elements.map((element) => element.getAttribute("data-cluster-member-id")),
+      );
+      await page.getByRole("button", { name: "Show individual cards on timeline" }).click();
+      const stillClustered = await page.evaluate(() => {
+        const root = document.querySelector("#timeline-view") as HTMLElement & {
+          ensureTimelineController(): { committedLayout: { clusters: { itemIds: string[] }[] } };
+        };
+        return root.ensureTimelineController().committedLayout.clusters.flatMap((cluster) => cluster.itemIds);
+      });
+      // A dense phone viewport cannot fit forty full-size cards. The cluster
+      // must remain accessible instead of collapsing cards onto one lane.
+      expect(stillClustered.filter((id) => memberIds.includes(id))).toHaveLength(memberIds.length);
+      await expect(page.getByRole("button", { name: "Zoom in to separate these events" })).toBeVisible();
+      await expect(page.locator(".timeline-cluster-members [data-cluster-member-id]")).toHaveCount(memberIds.length);
       await page.screenshot({ path: info.outputPath(`dense-events-${scheme}.png`) });
     });
   });
