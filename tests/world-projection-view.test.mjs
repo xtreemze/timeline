@@ -436,7 +436,7 @@ test("focused standalone occurrence keeps parent identity while emphasizing chil
       {
         id: "meeting-item",
         time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } },
-        participantContexts: [{ entityId: "alice" }, { entityId: "bob" }],
+        participantContexts: [{ entityId: "alice" }, { entityId: "bob" }, { entityId: "charlie" }],
         relationshipIds: ["meeting"],
         confidence: 1,
         attributes: {},
@@ -455,6 +455,10 @@ test("focused standalone occurrence keeps parent identity while emphasizing chil
     getProjection().edges.map((edge) => edge.id),
     ["meeting"],
   );
+  assert.deepEqual(getProjection().instances.map((instance) => instance.canonicalId), [
+    "alice",
+    "bob",
+  ]);
   assert.ok(
     getProjection().instances.every((instance) =>
       instance.occurrenceIds?.some((id) => String(id) === "meeting-item"),
@@ -462,30 +466,48 @@ test("focused standalone occurrence keeps parent identity while emphasizing chil
   );
 });
 
-test("timeless unary standalone occurrences remain available as world-only context", () => {
-  const { view, getProjection } = harness();
+test("an event without edges keeps its recorded place without adding isolated entity nodes", () => {
+  const { calls, view, getProjection } = harness();
   view.setModel({
-    entities: [{ id: "alice", name: "Alice", type: "person" }],
-    relationships: [],
+    ...model,
     occurrences: [
       {
         id: "status",
         time: null,
-        participantContexts: [{ entityId: "alice" }],
+        placeId: "stockholm",
+        participantContexts: [{ entityId: "alice" }, { entityId: "charlie" }],
         relationshipIds: [],
-        confidence: null,
-        attributes: {},
       },
     ],
   });
 
-  const projection = getProjection();
-  assert.deepEqual(projection.edges, []);
-  assert.deepEqual(
-    projection.instances.map((instance) => instance.canonicalId),
-    ["alice"],
-  );
-  assert.deepEqual(projection.instances[0].occurrenceIds, ["status"]);
+  view.setFocus("status");
+  assert.deepEqual(getProjection().edges, []);
+  assert.deepEqual(getProjection().instances, []);
+  assert.deepEqual(getProjection().placeAnchors.map((anchor) => anchor.placeId), ["stockholm"]);
+  assert.deepEqual(calls.at(-1), ["focus:place", "stockholm"]);
+
+  view.setFocus(null);
+  assert.deepEqual(getProjection().edges.map((edge) => edge.id), ["meeting", "timeless"]);
+  assert.deepEqual(getProjection().placeAnchors.map((anchor) => anchor.placeId), ["stockholm"]);
+});
+
+test("overview nodes inherit the highest authored significance of their active relationships", () => {
+  const { view, getProjection } = harness();
+  view.setModel({
+    ...model,
+    occurrences: [
+      { id: "ordinary", relationshipIds: ["meeting"], attributes: { significance: 2 } },
+      { id: "key", relationshipIds: ["timeless"], attributes: { significance: 5 } },
+    ],
+  });
+  const weights = () => Object.fromEntries(getProjection().instances.map((instance) => [
+    instance.canonicalId, instance.visualWeight,
+  ]));
+
+  assert.deepEqual(weights(), { alice: 1, bob: 0.4, charlie: 1 });
+  view.setFocus("ordinary");
+  assert.deepEqual(weights(), { alice: 1, bob: 1 });
 });
 
 test("one active timeline event can emphasize every related relationship without inventing selection", () => {

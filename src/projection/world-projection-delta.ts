@@ -13,6 +13,8 @@ export interface WorldProjectionDelta {
   readonly addedEdges: readonly ProjectedWorldEdge[];
   readonly updatedEdges: readonly ProjectedWorldEdge[];
   readonly removedEdgeIds: readonly ProjectedWorldEdge["id"][];
+  /** A replacement set, present only when independent place anchors change. */
+  readonly placeAnchors?: NonNullable<WorldProjection["placeAnchors"]>;
 }
 
 function sameValue(left: unknown, right: unknown): boolean {
@@ -53,6 +55,9 @@ export function diffWorldProjection(
     addedEdges: Object.freeze(addedEdges),
     updatedEdges: Object.freeze(updatedEdges),
     removedEdgeIds: Object.freeze(removedEdgeIds),
+    ...(sameValue(previous.placeAnchors, next.placeAnchors)
+      ? {}
+      : { placeAnchors: next.placeAnchors ?? Object.freeze([]) }),
   });
 }
 
@@ -63,7 +68,8 @@ export function isEmptyWorldProjectionDelta(delta: WorldProjectionDelta): boolea
     delta.removedInstanceIds.length === 0 &&
     delta.addedEdges.length === 0 &&
     delta.updatedEdges.length === 0 &&
-    delta.removedEdgeIds.length === 0
+    delta.removedEdgeIds.length === 0 &&
+    delta.placeAnchors === undefined
   );
 }
 
@@ -133,7 +139,8 @@ function applyDerivedPositionOnlyDelta(
     delta.removedInstanceIds.length !== 0 ||
     delta.addedEdges.length !== 0 ||
     delta.updatedEdges.length !== 0 ||
-    delta.removedEdgeIds.length !== 0
+    delta.removedEdgeIds.length !== 0 ||
+    delta.placeAnchors !== undefined
   ) {
     return null;
   }
@@ -155,6 +162,7 @@ function applyDerivedPositionOnlyDelta(
   for (const replacement of replacements) instances[replacement.index] = replacement.value;
   return Object.freeze({
     instances: Object.freeze(instances),
+    ...(previous.placeAnchors ? { placeAnchors: previous.placeAnchors } : {}),
     edges: previous.edges,
   });
 }
@@ -201,7 +209,9 @@ export function applyWorldProjectionDelta(
     edges.set(value.id, value);
   }
 
+  const placeAnchors = delta.placeAnchors ?? previous.placeAnchors;
   return createWorldProjection({
+    ...(placeAnchors ? { placeAnchors } : {}),
     instances: [...instances.values()],
     edges: [...edges.values()],
   });
