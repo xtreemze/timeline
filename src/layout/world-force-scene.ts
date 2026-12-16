@@ -265,7 +265,7 @@ export function createWorldForceScene(
     ...(options.dagAlgorithm === undefined ? {} : { algorithm: options.dagAlgorithm }),
     strategy: options.dagStrategy ?? "longest-auto-greedy",
     coordinate: options.dagCoordinate ?? "greedy",
-    edgeStyle: options.dagEdgeStyle ?? "routed",
+    edgeStyle: options.dagEdgeStyle,
     placeOverrides: options.dagPlaceOverrides,
     reorganize: options.reorganizeDag === true,
     reorganizePlaceId: options.reorganizeDagPlaceId,

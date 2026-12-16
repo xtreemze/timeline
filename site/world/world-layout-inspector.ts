@@ -1,11 +1,12 @@
 import type { PlaceId } from "../../src/domain/ids.ts";
 import { DEFAULT_D3_WORLD_FORCE_TUNING } from "../../src/layout/d3-world-force-simulation.ts";
-import type {
-  WorldDagCoordinateStrategy,
-  WorldDagEdgeStyle,
-  WorldDagLayoutAlgorithm,
-  WorldDagLayoutOrientation,
-  WorldDagLayoutStrategy,
+import {
+  DEFAULT_WORLD_DAG_EDGE_STYLE,
+  type WorldDagCoordinateStrategy,
+  type WorldDagEdgeStyle,
+  type WorldDagLayoutAlgorithm,
+  type WorldDagLayoutOrientation,
+  type WorldDagLayoutStrategy,
 } from "../../src/layout/world-dag-layout.ts";
 import type { WorldForceTuning } from "../../src/layout/world-force-simulation.ts";
 import { createIcon } from "../event-presentation.ts";
@@ -350,6 +351,7 @@ export function createWorldLayoutControls(
     ["straight", "Straight"],
     ["orthogonal", "Orthogonal"],
   ]);
+  edgeStyle.select.value = DEFAULT_WORLD_DAG_EDGE_STYLE;
   const syncDagControls = (): void => {
     const sugiyama = algorithm.select.value === "sugiyama";
     strategy.select.disabled = !sugiyama;
@@ -390,7 +392,7 @@ export function createWorldLayoutControls(
     direction.select.value = "auto";
     strategy.select.value = "longest-auto-greedy";
     coordinate.select.value = "greedy";
-    edgeStyle.select.value = "routed";
+    edgeStyle.select.value = DEFAULT_WORLD_DAG_EDGE_STYLE;
     syncDagControls();
   };
   dagPanel.append(footerActions(doc, "Arrange", dagApply, dagReset));
