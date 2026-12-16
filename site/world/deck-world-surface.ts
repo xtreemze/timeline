@@ -3107,6 +3107,7 @@ export class DeckWorldSurface implements WorldSurface {
   #relationshipRouteHints: ReadonlyMap<RelationshipId, WorldRelationshipRouteHint> = new Map();
   #selection: WorldSelection | null = null;
   #hoverSelection: WorldSelection | null = null;
+  #localHoverSelection: WorldSelection | null = null;
   #contextRelationshipIds: ReadonlySet<RelationshipId> = new Set();
   #hoverClusterId: string | null = null;
   #camera: WorldCameraState;
@@ -3246,6 +3247,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handleTouchPointerDown = (event: TouchPointerEvent): void => {
+    this.#clearLocalHover();
     this.#unlockReleasedDragCamera();
     if (typeof event.pointerType === "string") this.#lastPointerType = event.pointerType;
     const touch = touchPointer(event);
@@ -3555,6 +3557,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handlePointerCancel = (event: PointerEvent): void => {
+    this.#clearLocalHover();
     if (event.pointerType === "touch") {
       const authoringOwned = this.#authoringContextPointerId === event.pointerId;
       this.#touchTapCandidatePointerId = null;
@@ -3613,9 +3616,9 @@ export class DeckWorldSurface implements WorldSurface {
     const intent =
       this.#hoverClusterId !== null
         ? "cluster"
-        : this.#hoverSelection?.kind === "entity" && this.#nodeDragSink
+        : this.#localHoverSelection?.kind === "entity" && this.#nodeDragSink
           ? "draggable"
-          : this.#hoverSelection
+          : this.#localHoverSelection
             ? "action"
             : "background";
     return surfaceCursor(intent, {
@@ -3654,11 +3657,29 @@ export class DeckWorldSurface implements WorldSurface {
     const nextClusterId = cluster ? clusterIdFromPicking(info) : null;
     const next = cluster ? null : this.#selectionFromPickingInfo(info);
     const selectionUnchanged =
-      next === null ? this.#hoverSelection === null : selectionEquals(next, this.#hoverSelection);
+      next === null ? this.#localHoverSelection === null : selectionEquals(next, this.#localHoverSelection);
     const clusterUnchanged = nextClusterId === this.#hoverClusterId;
     if (selectionUnchanged && clusterUnchanged) return;
-    this.#hoverSelection = next;
+    this.#localHoverSelection = next;
     this.#hoverClusterId = nextClusterId;
+    if (!selectionUnchanged) this.#publishHover(next);
+    this.#scheduleHoverRender();
+  };
+
+  #publishHover(selection: WorldSelection | null): void {
+    // The application consumes the cancelable intent when mounted. Standalone
+    // world surfaces retain local hover behavior without an application owner.
+    const handled = this.#container.dispatchEvent?.(new CustomEvent("worldemphasischange", {
+      bubbles: true, cancelable: true, detail: { selection },
+    })) === false;
+    if (!handled) this.setEmphasis(selection);
+  }
+
+  readonly #clearLocalHover = (): void => {
+    if (!this.#localHoverSelection && !this.#hoverClusterId) return;
+    this.#localHoverSelection = null;
+    this.#hoverClusterId = null;
+    this.#publishHover(null);
     this.#scheduleHoverRender();
   };
 
@@ -3926,6 +3947,7 @@ export class DeckWorldSurface implements WorldSurface {
     });
 
     this.#container.addEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.addEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.addEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
@@ -4103,10 +4125,9 @@ export class DeckWorldSurface implements WorldSurface {
       readonly emphasized?: boolean;
       readonly style?: WorldPresentationStyle;
     },
-    fallbackColor?: string,
   ): WorldEdgeStyle {
     const subdued = !datum.selected && datum.emphasized !== true;
-    const key = `${datum.label ?? ""}|${datum.selected}|${datum.emphasized === true}|${fallbackColor ?? ""}|${datum.style ? JSON.stringify(datum.style) : ""}`;
+    const key = `${datum.label ?? ""}|${datum.selected}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
     let style = this.#edgeStyles.get(key);
     if (!style) {
       style = worldEdgeStyle(
@@ -4116,7 +4137,6 @@ export class DeckWorldSurface implements WorldSurface {
           selected: datum.selected,
           emphasized: datum.emphasized,
           subdued,
-          ...(fallbackColor === undefined ? {} : { fallbackColor }),
         },
         this.#palette,
       );
@@ -4650,6 +4670,13 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
+  /** Silent counterpart of user hover; no focus, camera or force changes. */
+  setEmphasis(selection: WorldSelection | null): void {
+    if (selection === null ? this.#hoverSelection === null : selectionEquals(selection, this.#hoverSelection)) return;
+    this.#hoverSelection = selection;
+    this.#scheduleHoverRender();
+  }
+
   setContextRelationships(ids: readonly RelationshipId[]): void {
     this.#assertAlive();
     const next = new Set(ids);
@@ -5092,6 +5119,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#themeQuery?.removeEventListener?.("change", this.#handleThemeChange);
     this.#themeQuery = null;
     this.#container.removeEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.removeEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.removeEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
@@ -6155,7 +6183,6 @@ export class DeckWorldSurface implements WorldSurface {
 
   #temporalEdgeStyle(
     datum: DeckWorldTemporalRelationshipDatum,
-    fallbackColor?: string,
   ): WorldEdgeStyle {
     const state = this.#temporalRelationshipStateFor(datum);
     return this.#edgeStyle(
@@ -6165,7 +6192,6 @@ export class DeckWorldSurface implements WorldSurface {
         selected: state.temporalActive && state.edge.selected,
         emphasized: state.temporalActive && state.edge.emphasized,
       },
-      fallbackColor,
     );
   }
 
@@ -6390,17 +6416,6 @@ export class DeckWorldSurface implements WorldSurface {
     const renderedEntityRadiusPx = (instanceId: WorldInstanceId): number =>
       visibleEntityRadiusPx(instanceId) *
       (this.#dragFlashInstanceId === instanceId ? WORLD_DRAG_PICKUP_FLASH_SCALE : 1);
-    const edgeFallbackColor = (edge: DeckWorldRelationshipDatum): string | undefined => {
-      const endpointColor = (entity: DeckWorldEntityDatum | undefined): string | undefined => {
-        if (!entity) return undefined;
-        const style = this.#entityStyle(entity);
-        return style.fill === this.#palette.paper ? style.border : style.fill;
-      };
-      return (
-        endpointColor(entityResult.byId.get(edge.sourceInstanceId)) ??
-        endpointColor(entityResult.byId.get(edge.targetInstanceId))
-      );
-    };
     const edgeAlpha = (edge: Pick<DeckWorldRelationshipDatum, "selected" | "emphasized">): number =>
       deckGraphEdgeAlpha(edge.selected, edge.emphasized);
     const visibleDirectionRelationships = relationships.filter(
@@ -6682,13 +6697,13 @@ export class DeckWorldSurface implements WorldSurface {
         // presentation state here; WorldProjection already contains truth.
         getWidth: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipStateFor(datum);
-          const width = this.#temporalEdgeStyle(datum, edgeFallbackColor(state.edge)).width;
+          const width = this.#temporalEdgeStyle(datum).width;
           return (state.temporalActive ? width : 0) * edgeExpansion(state.edge);
         },
         getColor: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipStateFor(datum);
           return worldColorBytes(
-            this.#temporalEdgeStyle(datum, edgeFallbackColor(state.edge)).color,
+            this.#temporalEdgeStyle(datum).color,
             state.temporalActive
               ? Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge))
               : 0,
@@ -6722,7 +6737,7 @@ export class DeckWorldSurface implements WorldSurface {
               getWidth: (segment: DeckWorldReleasingRelationshipSegment) =>
                 Math.max(
                   1,
-                  this.#edgeStyle(segment.edge, edgeFallbackColor(segment.edge)).width * 0.7,
+                  this.#edgeStyle(segment.edge).width * 0.7,
                 ),
               getColor: () => worldColorBytes(this.#palette.muted, 180),
               updateTriggers: { getColor: this.#palette, getWidth: clusterPhase },
@@ -6879,7 +6894,7 @@ export class DeckWorldSurface implements WorldSurface {
       deckGraphDirection(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationshipDirections,
         data: directionResult.datums.filter(
-          (datum) => this.#edgeStyle(datum.edge, edgeFallbackColor(datum.edge)).arrow,
+          (datum) => this.#edgeStyle(datum.edge).arrow,
         ),
         dataComparator: sameDatumSequence,
         pickable: true,
@@ -6892,7 +6907,7 @@ export class DeckWorldSurface implements WorldSurface {
           worldArrowStrokeWidthPx() * edgeExpansion(datum),
         getColor: (datum: DeckWorldDirectionDatum) =>
           worldColorBytes(
-            this.#edgeStyle(datum.edge, edgeFallbackColor(datum.edge)).color,
+            this.#edgeStyle(datum.edge).color,
             Math.round(edgeAlpha(datum.edge) * edgeExpansion(datum)),
           ),
         updateTriggers: {
@@ -6937,7 +6952,7 @@ export class DeckWorldSurface implements WorldSurface {
                 if (datum.kind === "relationship-label") {
                   const edge = relationshipResult.byId.get(datum.relationshipId);
                   const edgeColor = edge
-                    ? worldColorBytes(this.#edgeStyle(edge, edgeFallbackColor(edge)).color)
+                    ? worldColorBytes(this.#edgeStyle(edge).color)
                     : this.#theme.labelRelationship;
                   return scaleAlpha(edgeColor, facing * (edge ? edgeExpansion(edge) : 0));
                 }
