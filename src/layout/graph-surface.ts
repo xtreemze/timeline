@@ -59,6 +59,7 @@ export interface GraphSurface {
   transitionProjection(projection: GraphProjection): void;
   updateTemporalEdges(edges: readonly GraphEdgeProjection[]): void;
   setSelection(selection: CanonicalSelection | null): void;
+  setEmphasis?(selection: CanonicalSelection | null): void;
   recenter(): void;
   refreshLayout(): void;
   zoomIn(): void;

@@ -12,6 +12,7 @@ interface TimelineSelectionLocation {
 
 export interface TimelineSelectionItem {
   readonly id: string;
+  readonly relationshipId?: unknown;
   readonly location?: unknown;
   readonly relations?: unknown;
 }
@@ -108,4 +109,11 @@ export function projectTimelineSelection(
     itemIds: Object.freeze([...selected].sort()),
     relationshipId: null,
   });
+}
+
+/** An occurrence with several edge owners has no unique reverse hover target. */
+export function selectionForTimelineItemEmphasis(item: TimelineSelectionItem): ApplicationSelection | null {
+  const owners = [...new Set(relations(item).map((relation) => text(relation.id)).filter(Boolean))];
+  const id = owners.length === 1 ? owners[0] : owners.length === 0 ? text(item.relationshipId) : "";
+  return id ? Object.freeze({ kind: "relationship", id, itemId: item.id }) : null;
 }

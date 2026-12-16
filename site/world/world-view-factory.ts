@@ -36,6 +36,7 @@ export interface WorldApplicationView {
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setPicked?(ids: readonly string[]): void;
   setSelection(selection: ApplicationSelection | null): void;
+  setEmphasis(selection: ApplicationSelection | null): void;
   setPresentationMode(active: boolean): void;
   hasContext(): boolean;
   fitContext(): boolean;
@@ -162,6 +163,19 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#assertAlive();
     this.#selection = selection;
     this.#runtime.setSelection(
+      selection === null
+        ? null
+        : selection.kind === "entity"
+          ? { kind: "entity", id: entityId(selection.id) }
+          : selection.kind === "relationship"
+            ? { kind: "relationship", id: relationshipId(selection.id) }
+            : { kind: "place", id: placeId(selection.id) },
+    );
+  }
+
+  setEmphasis(selection: ApplicationSelection | null): void {
+    this.#assertAlive();
+    this.#surface.setEmphasis(
       selection === null
         ? null
         : selection.kind === "entity"

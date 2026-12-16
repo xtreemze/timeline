@@ -3107,6 +3107,7 @@ export class DeckWorldSurface implements WorldSurface {
   #relationshipRouteHints: ReadonlyMap<RelationshipId, WorldRelationshipRouteHint> = new Map();
   #selection: WorldSelection | null = null;
   #hoverSelection: WorldSelection | null = null;
+  #localHoverSelection: WorldSelection | null = null;
   #contextRelationshipIds: ReadonlySet<RelationshipId> = new Set();
   #hoverClusterId: string | null = null;
   #camera: WorldCameraState;
@@ -3246,6 +3247,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handleTouchPointerDown = (event: TouchPointerEvent): void => {
+    this.#clearLocalHover();
     this.#unlockReleasedDragCamera();
     if (typeof event.pointerType === "string") this.#lastPointerType = event.pointerType;
     const touch = touchPointer(event);
@@ -3555,6 +3557,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handlePointerCancel = (event: PointerEvent): void => {
+    this.#clearLocalHover();
     if (event.pointerType === "touch") {
       const authoringOwned = this.#authoringContextPointerId === event.pointerId;
       this.#touchTapCandidatePointerId = null;
@@ -3613,9 +3616,9 @@ export class DeckWorldSurface implements WorldSurface {
     const intent =
       this.#hoverClusterId !== null
         ? "cluster"
-        : this.#hoverSelection?.kind === "entity" && this.#nodeDragSink
+        : this.#localHoverSelection?.kind === "entity" && this.#nodeDragSink
           ? "draggable"
-          : this.#hoverSelection
+          : this.#localHoverSelection
             ? "action"
             : "background";
     return surfaceCursor(intent, {
@@ -3654,11 +3657,29 @@ export class DeckWorldSurface implements WorldSurface {
     const nextClusterId = cluster ? clusterIdFromPicking(info) : null;
     const next = cluster ? null : this.#selectionFromPickingInfo(info);
     const selectionUnchanged =
-      next === null ? this.#hoverSelection === null : selectionEquals(next, this.#hoverSelection);
+      next === null ? this.#localHoverSelection === null : selectionEquals(next, this.#localHoverSelection);
     const clusterUnchanged = nextClusterId === this.#hoverClusterId;
     if (selectionUnchanged && clusterUnchanged) return;
-    this.#hoverSelection = next;
+    this.#localHoverSelection = next;
     this.#hoverClusterId = nextClusterId;
+    if (!selectionUnchanged) this.#publishHover(next);
+    this.#scheduleHoverRender();
+  };
+
+  #publishHover(selection: WorldSelection | null): void {
+    // The application consumes the cancelable intent when mounted. Standalone
+    // world surfaces retain local hover behavior without an application owner.
+    const handled = this.#container.dispatchEvent?.(new CustomEvent("worldemphasischange", {
+      bubbles: true, cancelable: true, detail: { selection },
+    })) === false;
+    if (!handled) this.setEmphasis(selection);
+  }
+
+  readonly #clearLocalHover = (): void => {
+    if (!this.#localHoverSelection && !this.#hoverClusterId) return;
+    this.#localHoverSelection = null;
+    this.#hoverClusterId = null;
+    this.#publishHover(null);
     this.#scheduleHoverRender();
   };
 
@@ -3926,6 +3947,7 @@ export class DeckWorldSurface implements WorldSurface {
     });
 
     this.#container.addEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.addEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.addEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
@@ -4650,6 +4672,13 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
+  /** Silent counterpart of user hover; no focus, camera or force changes. */
+  setEmphasis(selection: WorldSelection | null): void {
+    if (selection === null ? this.#hoverSelection === null : selectionEquals(selection, this.#hoverSelection)) return;
+    this.#hoverSelection = selection;
+    this.#scheduleHoverRender();
+  }
+
   setContextRelationships(ids: readonly RelationshipId[]): void {
     this.#assertAlive();
     const next = new Set(ids);
@@ -5092,6 +5121,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#themeQuery?.removeEventListener?.("change", this.#handleThemeChange);
     this.#themeQuery = null;
     this.#container.removeEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.removeEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.removeEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
