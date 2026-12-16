@@ -742,7 +742,7 @@ test("all co-located entities participate in Sugiyama spacing even when some are
   assert.equal(layout.metrics.nodeCount, 4);
 });
 
-test("route quality metrics measure the routed polyline rather than endpoint distance", () => {
+test("edges default to one segment and D3 routed quality metrics measure the full polyline", () => {
   const localPlace = {
     placeId: "route-metric-place",
     longitude: 18,
@@ -766,7 +766,13 @@ test("route quality metrics measure the routed polyline rather than endpoint dis
     instances: [a, b, c],
     edges: [edge("route-ab", a, b), edge("route-bc", b, c), edge("route-ac", a, c)],
   });
-  const layout = createWorldDagLayout(projection);
+  const defaultLayout = createWorldDagLayout(projection);
+  assert.deepEqual(
+    defaultLayout.routes.map((route) => route.points.length),
+    [2, 2, 2],
+  );
+
+  const layout = createWorldDagLayout(projection, { edgeStyle: "routed" });
 
   const routedLengths = layout.routes.map((route) => {
     let length = 0;
@@ -957,6 +963,7 @@ test("high-degree landscape hubs allocate deterministic edge-port lanes", () => 
   const layout = createWorldDagLayout(projection, {
     reorganize: true,
     orientation: "left-to-right",
+    edgeStyle: "routed",
   });
   const positions = new Map(layout.targets.map((target) => [target.instanceId, target]));
   const source = positions.get(hub.id);
@@ -1003,6 +1010,7 @@ test("high-degree landscape targets allocate deterministic incoming approach lan
   const layout = createWorldDagLayout(projection, {
     reorganize: true,
     orientation: "left-to-right",
+    edgeStyle: "routed",
   });
   const positions = new Map(layout.targets.map((target) => [target.instanceId, target]));
   const target = positions.get(hub.id);

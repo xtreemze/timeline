@@ -329,6 +329,22 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     });
   }
 
+  test("World edge routing starts and resets to Straight", async ({ page }) => {
+    await page.setViewportSize(DESKTOP_LANDSCAPE);
+    await page.goto("/lum/");
+
+    await page
+      .getByRole("button", { name: "Arrange relationships", exact: true })
+      .press("ArrowDown");
+    const dagPanel = page.locator("#world-dag-layout-inspector:popover-open");
+    const edgeRouting = dagPanel.getByLabel("Edge routing");
+    await expect(edgeRouting).toHaveValue("straight");
+    await edgeRouting.selectOption({ label: "D3 routed" });
+    await expect(edgeRouting).toHaveValue("routed");
+    await dagPanel.getByRole("button", { name: "Reset" }).click();
+    await expect(edgeRouting).toHaveValue("straight");
+  });
+
   test("D3 layout buttons disclose advanced controls by keyboard and long press", async ({
     page,
   }) => {
