@@ -99,10 +99,12 @@ test("application adds only unrepresented relationship occurrences during legacy
 });
 
 test("focused canonical relationship identity resolves directly to its graph edge neighborhood", async () => {
-  const [graph, view] = await Promise.all([
+  const [graph, view, app] = await Promise.all([
     readFile(new URL("../site/timeline-graph.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
   assert.match(graph, /String\(edge\.id\) === root/);
-  assert.match(view, /if \(item\.editable !== false\) actions\.append\(edit\)/);
+  assert.match(view, /editable: Boolean\(current && current\.editable !== false\)/);
+  assert.match(app, /navigation\?\.editable === true && getItem\(focusedId\)/);
 });

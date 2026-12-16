@@ -61,25 +61,33 @@ for (const colorScheme of ["light", "dark"] as const) {
         const cameraIsRegionalAt = async (longitude: number, latitude: number) => {
           await expect.poll(async () => page.evaluate(({ longitude, latitude }) => {
             const raw = document.documentElement.dataset.guideTestCamera;
-            if (!raw) return false;
-            const camera = JSON.parse(raw);
             const graph = document.querySelector(".temporal-graph-canvas")?.getBoundingClientRect();
-            if (!graph) return false;
+            if (!raw || !graph) return null;
+            const camera = JSON.parse(raw);
             const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
             const visibleDegrees = Math.min(graph.width, graph.height * Math.cos(latitude * Math.PI / 180)) / pixelsPerDegree;
             // Small/short viewports may reach the renderer's minimum zoom clamp; in
             // that case the camera must be at the widest available view.
-            return Math.abs(camera.longitude - longitude) < 0.1 &&
-              Math.abs(camera.latitude - latitude) < 0.1 &&
-              (visibleDegrees >= 24 || camera.zoom <= 0.6);
-          }, { longitude, latitude })).toBe(true);
+            return {
+              centered: Math.abs(camera.longitude - longitude) < 0.1 &&
+                Math.abs(camera.latitude - latitude) < 0.1,
+              regional: visibleDegrees >= 24 || camera.zoom <= 0.6,
+              zoom: camera.zoom,
+              height: graph.height,
+              visibleDegrees,
+            };
+          }, { longitude, latitude })).toMatchObject({ centered: true, regional: true });
         };
 
         await guide.getByRole("button", { name: /Decline/ }).click();
         await expect(guide.getByText("Survey", { exact: true })).toBeVisible();
+        const rail = page.locator(".timeline-guide-chapter-rail");
+        await expect(rail).toHaveAttribute("aria-label", "Decline");
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Survey");
         await cameraIsRegionalAt(18.0686, 59.3293);
         await guide.getByRole("button", { name: "Next step" }).click();
         await expect(guide.getByText("Funding vote")).toBeVisible();
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Funding vote");
         const extent = await page.evaluate(() => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
             ensureTimelineController: () => { getViewport: () => { start: number; end: number } };
@@ -173,4 +181,57 @@ test("guide coexists with distinct Stories and Structures display modes", async 
   await expect(page.locator("#guide-panel")).toBeHidden();
   await page.locator("#story-exit").click();
   await expect(page.getByRole("button", { name: "Guide", exact: true })).toBeVisible();
+});
+
+test("guide ticks preview the matching event and activate another waypoint", async ({
+  page,
+}, info) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: /Decline/ }).click();
+  const surveyTick = page
+    .locator(".timeline-guide-lead-tick")
+    .and(page.getByRole("button", { name: "Survey", exact: true }));
+  await expect(surveyTick).toHaveAttribute("aria-current", "step");
+  await page.locator("#temporal-graph-view").evaluate((root) => {
+    root.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection: { kind: "relationship", id: "r1" } },
+      }),
+    );
+  });
+  await expect(surveyTick).toHaveClass(/is-emphasized/);
+
+  // Keep both leads in view to select the second one straight from the rail.
+  await page.locator("#timeline-view").evaluate((root) => {
+    const controller = (
+      root as HTMLElement & {
+        ensureTimelineController(): {
+          viewport: { start: number; end: number };
+          commitInteraction(): void;
+        };
+      }
+    ).ensureTimelineController();
+    controller.viewport = { start: Date.UTC(1998, 0), end: Date.UTC(2000, 0) };
+    controller.commitInteraction();
+  });
+  const fundingTick = page
+    .locator(".timeline-guide-lead-tick")
+    .and(page.getByRole("button", { name: "Funding vote", exact: true }));
+  await expect(fundingTick).toBeVisible();
+  if (info.project.use.hasTouch) await fundingTick.tap();
+  else await fundingTick.click();
+  await expect(fundingTick).toHaveAttribute("aria-current", "step");
+  await expect(guide.getByText("Funding vote")).toBeVisible();
 });

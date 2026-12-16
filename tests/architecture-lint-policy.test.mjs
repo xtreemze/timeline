@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "vite-plus/test";
 import { fileURLToPath } from "node:url";
+import { test } from "vite-plus/test";
 
 const lintScript = fileURLToPath(new URL("../scripts/lint-architecture.mjs", import.meta.url));
 
@@ -45,6 +45,20 @@ test("strict architecture lint accepts mobile-first pointer-neutral fixtures", a
   assert.equal(result.status, 0, result.stderr);
 });
 
+test("typing debt counts explicit unsafe types rather than incidental words", async () => {
+  const root = await fixture();
+  const file = path.join(root, "site", "typing.ts");
+  await writeFile(file, '// Any record can contain any label.\nexport const label = "as any";');
+  const clean = run(root);
+  assert.equal(clean.status, 0, clean.stderr);
+
+  await writeFile(file, "export const unsafe: any = 1 as any;");
+  const unsafe = run(root);
+  assert.notEqual(unsafe.status, 0);
+  assert.match(unsafe.stderr, /typescript-any: 2 occurrence/);
+  assert.match(unsafe.stderr, /typescript-asAny: 1 occurrence/);
+});
+
 test("strict architecture lint rejects responsive repair antipatterns", async () => {
   const root = await fixture();
   await writeFile(
@@ -82,6 +96,22 @@ target.setPointerCapture?.(1);
   assert.match(result.stderr, /pointer-events-only/);
   assert.match(result.stderr, /pointer-capture-needs-cancel/);
   assert.match(result.stderr, /pointer-capture-needs-lost-capture/);
+});
+
+test("strict architecture lint accepts Lit pointer capture cleanup bindings", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "site", "components"));
+  await writeFile(
+    path.join(root, "site", "components", "input.ts"),
+    [
+      'import { html } from "lit";',
+      "function capture(event) { event.currentTarget.setPointerCapture(event.pointerId); }",
+      "function cleanup(event) { event.currentTarget.releasePointerCapture(event.pointerId); }",
+      `export const content = html\`<div @pointerdown=\${capture} @pointercancel=\${cleanup} @lostpointercapture=\${cleanup}></div>\`;`,
+    ].join("\n"),
+  );
+  const result = run(root);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("strict architecture lint rejects viewport zoom restrictions and inline event handlers", async () => {

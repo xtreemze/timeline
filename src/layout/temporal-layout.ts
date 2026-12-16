@@ -55,7 +55,7 @@ export interface TemporalCommittedLayoutInput {
   readonly cardAnchorInsetPx?: number;
   /** Pixels one member of an authored group needs to stand as its own card. Default 120. */
   readonly groupMemberPx?: number;
-  /** Members explicitly expanded by the reader are packed as real cards. */
+  /** Explicitly expanded members participate in card packing, not clustering. */
   readonly unclusteredIds?: ReadonlySet<string>;
 }
 
@@ -244,7 +244,7 @@ export interface TemporalAggregateLaneObstacle {
 export interface TemporalAggregateLaneOptions {
   readonly maxLanes?: number;
   readonly laneGapPx?: number;
-  /** With `cardAnchorInsetPx`, obstacle cards hang to one side of their anchor. */
+  /** With `cardAnchorInsetPx`, cards and aggregates hang to one side of their anchor. */
   readonly pixelLength?: number;
   readonly cardAnchorInsetPx?: number;
 }
@@ -275,12 +275,9 @@ export function planAggregateLanes(
     Number.isFinite(options.cardAnchorInsetPx) && Number(options.pixelLength) > 0
       ? cardExtentFor(Number(options.pixelLength), Math.max(0, Number(options.cardAnchorInsetPx)))
       : cardExtentFor(1, null);
-  // Cards may hang to one side of their anchor; aggregates sit centred on theirs.
-  const centred = cardExtentFor(1, null);
-  const obstacleInterval = (position: number, inlineSize: number) =>
-    sided(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
+  // Both ordinary cards and cluster terminals use the same rendered anchor.
   const normalizedInterval = (position: number, inlineSize: number) =>
-    centred(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
+    sided(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
   const overlaps = (
     candidate: { start: number; end: number },
     interval: { start: number; end: number },
@@ -289,7 +286,7 @@ export function planAggregateLanes(
   for (const obstacle of obstacles) {
     const lane = Math.trunc(finite(obstacle.lane, -1));
     if (lane < 0 || lane >= laneIntervals.length) continue;
-    laneIntervals[lane]?.push(obstacleInterval(obstacle.position, obstacle.inlineSize));
+    laneIntervals[lane]?.push(normalizedInterval(obstacle.position, obstacle.inlineSize));
   }
 
   const result: Record<string, number> = {};
@@ -921,7 +918,9 @@ export function planCommittedTemporalLayout(
       left.start - right.start ||
       left.id.localeCompare(right.id),
   );
-  const clusterCandidates = clusteredOrder.filter((occurrence) => !input.unclusteredIds?.has(occurrence.id));
+  const clusterCandidates = clusteredOrder.filter(
+    (occurrence) => !input.unclusteredIds?.has(occurrence.id),
+  );
   const forced = authoredGroups(
     clusterCandidates,
     positions,
@@ -987,6 +986,11 @@ export function planCommittedTemporalLayout(
       !legalLanes.length &&
       !clusteredIds.has(occurrence.id) &&
       laneIntervals.length < laneCapacity + EXTRA_AGGREGATE_LANES;
+    // Expansion is optional presentation. If the bounded lane budget cannot
+    // fit every card, retain its accessible aggregate instead of overlapping.
+    if (!legalLanes.length && !needsNewLane && !clusteredIds.has(occurrence.id) && input.unclusteredIds?.size) {
+      return planCommittedTemporalLayout({ ...input, unclusteredIds: undefined });
+    }
     if (needsNewLane) laneIntervals.push([]);
     const lane = needsNewLane
       ? laneIntervals.length - 1

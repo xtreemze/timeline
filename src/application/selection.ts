@@ -29,7 +29,7 @@ function normalizeSelection(
   if (!selection) return null;
   const id = normalizedId(selection.id);
   if (!id) return null;
-  const itemId = selection.kind === "relationship" ? normalizedId(selection.itemId) : "";
+  const itemId = normalizedId(selection.itemId);
   return Object.freeze({
     kind: selection.kind,
     id,
@@ -147,4 +147,65 @@ export class ApplicationSelectionController {
 
 export function createApplicationSelectionController(): ApplicationSelectionController {
   return new ApplicationSelectionController();
+}
+
+export type EmphasisSource =
+  "world" | "world-focus" | "structure" | "timeline-pointer" | "timeline-focus";
+export interface ApplicationEmphasis {
+  readonly selection: ApplicationSelection;
+  readonly source: EmphasisSource;
+}
+
+/** Disposable reading emphasis. It neither owns focus nor changes committed selection. */
+export class ApplicationEmphasisController {
+  #current: ApplicationEmphasis | null = null;
+  readonly #activeBySource = new Map<EmphasisSource, ApplicationEmphasis>();
+  readonly #listeners = new Set<(value: ApplicationEmphasis | null) => void>();
+
+  get current(): ApplicationEmphasis | null {
+    return this.#current;
+  }
+
+  preview(selection: ApplicationSelection, source: EmphasisSource): boolean {
+    const next = normalizeSelection(selection);
+    if (!next) return this.clear(source);
+    if (this.#current?.source === source && sameSelection(this.#current.selection, next)) {
+      return false;
+    }
+    this.#activeBySource.delete(source);
+    const value = Object.freeze({ selection: next, source });
+    this.#activeBySource.set(source, value);
+    return this.#publish(value);
+  }
+
+  clear(source: EmphasisSource, expected?: ApplicationSelection): boolean {
+    const active = this.#activeBySource.get(source);
+    if (!active || (expected && !sameSelection(active.selection, normalizeSelection(expected)))) {
+      return false;
+    }
+    this.#activeBySource.delete(source);
+    if (this.#current !== active) return false;
+    const remaining = [...this.#activeBySource.values()].at(-1) ?? null;
+    return this.#publish(remaining);
+  }
+
+  reset(): boolean {
+    this.#activeBySource.clear();
+    return this.#current ? this.#publish(null) : false;
+  }
+
+  subscribe(listener: (value: ApplicationEmphasis | null) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #publish(value: ApplicationEmphasis | null): boolean {
+    this.#current = value;
+    for (const listener of this.#listeners) listener(value);
+    return true;
+  }
+}
+
+export function createApplicationEmphasisController(): ApplicationEmphasisController {
+  return new ApplicationEmphasisController();
 }

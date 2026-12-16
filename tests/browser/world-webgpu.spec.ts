@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
 
 /**
  * The WorldSurface keeps WebGL2 as the production default while WebGPU remains
@@ -37,13 +38,59 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
   await expect(container).toHaveAttribute("data-world-renderer", "webgpu");
   await expect(container.locator('[role="status"]')).toContainText(/World view: [1-9]/);
 
-  const canvas = container.locator("canvas").first();
-  const box = await canvas.boundingBox();
-  if (!box) throw new Error("World canvas has no layout box.");
+  const box = await graphCanvasBox(page);
+  await expect.poll(async () => (await entityPixels(page, box)).count).toBeGreaterThan(100);
+  await expect(container).toHaveAttribute("data-world-renderer", "webgpu");
   const before = await page.screenshot({ clip: box });
   await page.getByRole("button", { name: "Zoom in" }).click();
   await expect
     .poll(async () => Buffer.compare(await page.screenshot({ clip: box }), before) !== 0)
     .toBe(true);
+  // Recovery is useful, but it does not certify native WebGPU drawing.
+  await expect(container).toHaveAttribute("data-world-renderer", "webgpu");
+  await expect(container).not.toHaveAttribute("data-world-renderer-recovery", "webgl");
   expect(errors).toEqual([]);
+});
+
+test("a lost experimental WebGPU device recovers via WebGL2 without replacing the project", async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== "Desktop Chrome", "one engine run is enough");
+  await page.addInitScript(() => {
+    const request = GPUAdapter.prototype.requestDevice;
+    Object.defineProperty(GPUAdapter.prototype, "requestDevice", {
+      configurable: true,
+      async value(this: GPUAdapter, ...args: Parameters<GPUAdapter["requestDevice"]>) {
+        const device = await Reflect.apply(request, this, args);
+        document.documentElement.dataset.testWebgpuRequested = "true";
+        document.addEventListener("test-webgpu-loss", () => device.destroy(), { once: true });
+        return device;
+      },
+    });
+  });
+  await page.goto("/lum/?renderer=webgpu");
+  await expect(page.locator("html")).toHaveAttribute("data-test-webgpu-requested", "true");
+  const world = page.locator(".temporal-graph-canvas").first();
+  const outline = world.getByRole("navigation", { name: "World objects" });
+  const entity = outline.locator("h2", { hasText: "Entities" })
+    .locator("xpath=following-sibling::ul[1]//button").first();
+  await entity.focus();
+  await page.keyboard.press("Enter");
+  await expect(entity).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Show whole world" }).click();
+  const zoom = page.getByRole("slider", { name: "World zoom level" });
+  const beforeZoom = await zoom.inputValue();
+  await page.evaluate(() => document.dispatchEvent(new Event("test-webgpu-loss")));
+  await expect(world).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(world).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(world).toHaveAttribute("data-world-renderer-recovery", "webgl");
+  await expect(world.locator("canvas")).toHaveCount(1);
+  await expect(entity).toHaveAttribute("aria-pressed", "true");
+  await expect(zoom).toHaveValue(beforeZoom);
+  // Fit back to the content before requiring readable entity pixels.
+  await page.getByRole("button", { name: "Fit to content" }).click();
+  const clip = await graphCanvasBox(page);
+  await expect.poll(async () => (await entityPixels(page, clip)).count).toBeGreaterThan(100);
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  const before = await page.screenshot({ clip });
+  await page.getByRole("button", { name: "Zoom in" }).click();
+  await expect.poll(async () => Buffer.compare(await page.screenshot({ clip }), before) !== 0).toBe(true);
 });

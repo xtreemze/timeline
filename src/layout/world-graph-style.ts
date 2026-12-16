@@ -143,7 +143,8 @@ function semanticState(
   emphasized: boolean | undefined,
   subdued = false,
 ): SemanticColorState {
-  if (selected || emphasized) return "active";
+  if (selected) return "active";
+  if (emphasized) return "preview";
   return subdued ? "subdued" : "ambient";
 }
 
@@ -286,7 +287,7 @@ export function worldNodeStyle(
   const border = semanticPresentationColor(
     borderSource,
     palette,
-    state === "active" ? "active" : "subdued",
+    state === "active" ? "active" : input.emphasized ? "ambient" : "subdued",
     fillHue,
   );
   return Object.freeze({
@@ -384,7 +385,7 @@ export function worldPlaceStyle(
     border: semanticPresentationColor(
       borderSource,
       palette,
-      state === "active" ? "active" : "subdued",
+      state === "active" ? "active" : emphasized ? "ambient" : "subdued",
       fillHue,
     ),
     foreground: state === "active" ? palette.paper : palette.line,
@@ -401,6 +402,9 @@ export function worldPlaceStyle(
 
 function semanticEdgeColor(predicate: string, palette: WorldGraphPalette): string {
   const label = predicate.toLowerCase();
+  if (/threat|attack|assault|kill|kidnap|coerc|intimidat|tortur/.test(label)) return "#b13d45";
+  if (/protect|rescu|safeguard|shelter/.test(label)) return "#287b56";
+  if (/petition|complain|denounc|report|file|appeal/.test(label)) return "#6852bb";
   if (/call|message|email|contact|communicat/.test(label)) return "#496f8c";
   if (/transfer|own|pay|send|receive|deliver/.test(label)) return "#8a5b2d";
   if (/authoriz|approv|decid|permit/.test(label)) return palette.story;

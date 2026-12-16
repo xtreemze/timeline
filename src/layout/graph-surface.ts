@@ -41,8 +41,8 @@ export interface GraphProjection {
   readonly edges: readonly GraphEdgeProjection[];
   readonly temporal?: TemporalProjectionBounds;
   /**
-   * Fixed node positions for structured layouts (generation rows). When present the surface places
-   * nodes at hierarchy slots, with manual offsets applied by the interaction layer.
+   * Preferred node positions for structured layouts (generation rows). The surface resolves
+   * marker collisions and applies manual offsets without changing these presentation slots.
    */
   readonly positions?: ReadonlyMap<EntityId, { readonly x: number; readonly y: number }>;
 }
@@ -59,6 +59,7 @@ export interface GraphSurface {
   transitionProjection(projection: GraphProjection): void;
   updateTemporalEdges(edges: readonly GraphEdgeProjection[]): void;
   setSelection(selection: CanonicalSelection | null): void;
+  setEmphasis?(selection: CanonicalSelection | null): void;
   recenter(): void;
   refreshLayout(): void;
   zoomIn(): void;

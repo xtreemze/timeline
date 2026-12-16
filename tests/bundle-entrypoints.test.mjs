@@ -57,6 +57,40 @@ test("deferred spatial view replays state after its renderer loads", async () =>
   ]);
 });
 
+test("deferred world view retains the latest selection and preview across renderer startup", async () => {
+  const calls = [];
+  const edge = { kind: "relationship", id: "edge-1" };
+  const factory = createDeferredSpatialViewFactory(async () => ({
+    create() {
+      return {
+        setModel() {},
+        setWindow() {},
+        setFocus() {},
+        setSelection: (value) => calls.push(["selection", value]),
+        setEmphasis: (value) => calls.push(["preview", value]),
+        setPicked: (value) => calls.push(["picked", value]),
+      };
+    },
+  }));
+  const view = factory.create({});
+  view.setSelection(edge);
+  view.setEmphasis(edge);
+  view.setEmphasis(null);
+  view.setPicked(["linked-event"]);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  view.setEmphasis(edge);
+  view.setEmphasis(null);
+  view.setPicked([]);
+  assert.deepEqual(calls, [
+    ["selection", edge],
+    ["preview", null],
+    ["picked", ["linked-event"]],
+    ["preview", edge],
+    ["preview", null],
+    ["picked", []],
+  ]);
+});
+
 test("deferred spatial view reports renderer state replay failures", async () => {
   const errors = [];
   const factory = createDeferredSpatialViewFactory(

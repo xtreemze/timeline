@@ -18,10 +18,10 @@ test("temporal ticks are retained by stable calendar identity instead of rebuilt
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /tickScene = new Map<string, HTMLDivElement>\(\)/);
-  assert.match(source, /accentScene = new Map<string, HTMLDivElement>\(\)/);
+  assert.match(source, /this\.viewportDates = new TimelineViewportDates/);
   assert.match(source, /tickSceneKey\(\{ unit: tick\.spec\.unit, value: tick\.value \}\)/);
   assert.match(source, /this\.tickScene\.get\(key\)/);
-  assert.match(source, /this\.accentScene\.get\(key\)/);
+  assert.match(source, /this\.stage\.append\(this\.viewportDates\.root\)/);
   assert.match(source, /if \(!this\.retention\.active\)[\s\S]*this\.tickScene/);
   assert.doesNotMatch(source, /renderTemporalContext[\s\S]{0,4000}replaceChildren/);
 });
@@ -45,17 +45,11 @@ test("active interaction keeps one committed hierarchy and adopts the incoming h
   assert.doesNotMatch(source, /const incomingAccentPlan =/);
 });
 
-test("ambient calendar context uses the surviving collision-aware clustering planner", async () => {
+test("ambient calendar context uses the viewport instead of event-positioned accents", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
-
   assert.match(source, /TimelineClustering as clustering/);
-  assert.match(source, /clustering\.planTemporalAccents/);
-  assert.match(
-    source,
-    /const contextItems = this\.measuredQueryOccurrences\(this\.items, this\.viewport\)/,
-  );
+  assert.match(source, /clustering\.planViewportDateLabels\(this\.viewport, authoritativeSpec\)/);
   assert.match(source, /clustering\.compactTickLabel/);
-  assert.match(source, /timeline-month-accent timeline-year-accent/);
-  assert.match(source, /timeline-axis-month-label/);
+  assert.doesNotMatch(source, /this\.contextLabel|materializeTemporalAccents/);
   assert.match(source, /scale\.generateTicks/);
 });

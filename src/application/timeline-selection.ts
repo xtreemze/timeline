@@ -12,7 +12,9 @@ interface TimelineSelectionLocation {
 
 export interface TimelineSelectionItem {
   readonly id: string;
+  readonly relationshipId?: unknown;
   readonly location?: unknown;
+  readonly participantIds?: readonly string[];
   readonly relations?: unknown;
 }
 
@@ -41,6 +43,24 @@ function locationId(item: TimelineSelectionItem): string {
     : "";
 }
 
+function matchesSelection(item: TimelineSelectionItem, selection: ApplicationSelection): boolean {
+  const { kind, id } = selection;
+  if (kind === "place") return locationId(item) === id;
+  if (kind === "entity") {
+    return (
+      item.participantIds?.includes(id) === true ||
+      relations(item).some(
+        (relation) => text(relation.subjectId) === id || text(relation.objectId) === id,
+      )
+    );
+  }
+  return (
+    item.id === id ||
+    text(item.relationshipId) === id ||
+    relations(item).some((relation) => text(relation.id) === id)
+  );
+}
+
 /**
  * Project canonical application selection onto existing chronology presentation.
  *
@@ -55,57 +75,30 @@ export function projectTimelineSelection(
     return Object.freeze({ itemIds: Object.freeze([]), relationshipId: null });
   }
 
+  const relationshipId = selection.kind === "relationship" ? selection.id : null;
+  const requestedItemId = text(selection.itemId);
+  const requestedItem = requestedItemId ? items.find((item) => item.id === requestedItemId) : null;
+  if (requestedItem && matchesSelection(requestedItem, selection)) {
+    return Object.freeze({ itemIds: Object.freeze([requestedItem.id]), relationshipId });
+  }
+
   const selected = new Set<string>();
-  if (selection.kind === "relationship") {
-    const requestedItemId = text(selection.itemId);
-    if (requestedItemId) {
-      const requestedItem = items.find((item) => item.id === requestedItemId);
-      const matchesRelationship =
-        requestedItem &&
-        (requestedItem.id === selection.id ||
-          relations(requestedItem).some((relation) => text(relation.id) === selection.id));
-      if (matchesRelationship) {
-        return Object.freeze({
-          itemIds: Object.freeze([requestedItemId]),
-          relationshipId: selection.id,
-        });
-      }
-    }
-
-    for (const item of items) {
-      if (item.id === selection.id) {
-        selected.add(item.id);
-        continue;
-      }
-      if (relations(item).some((relation) => text(relation.id) === selection.id)) {
-        selected.add(item.id);
-      }
-    }
-    return Object.freeze({
-      itemIds: Object.freeze([...selected].sort()),
-      relationshipId: selection.id,
-    });
+  for (const item of items) {
+    if (matchesSelection(item, selection)) selected.add(item.id);
   }
+  return Object.freeze({ itemIds: Object.freeze([...selected].sort()), relationshipId });
+}
 
-  if (selection.kind === "entity") {
-    for (const item of items) {
-      if (
-        relations(item).some(
-          (relation) =>
-            text(relation.subjectId) === selection.id || text(relation.objectId) === selection.id,
-        )
-      ) {
-        selected.add(item.id);
-      }
-    }
-  } else {
-    for (const item of items) {
-      if (locationId(item) === selection.id) selected.add(item.id);
-    }
+/** An occurrence with several edge owners has no unique reverse hover target. */
+export function selectionForTimelineItemEmphasis(item: TimelineSelectionItem): ApplicationSelection | null {
+  const owners = [...new Set(relations(item).map((relation) => text(relation.id)).filter(Boolean))];
+  const id = owners.length === 1 ? owners[0] : owners.length === 0 ? text(item.relationshipId) : "";
+  if (id) return Object.freeze({ kind: "relationship", id, itemId: item.id });
+  if (owners.length > 1) return null;
+  const participants = [...new Set(item.participantIds ?? [])];
+  if (participants.length === 1 && participants[0]) {
+    return Object.freeze({ kind: "entity", id: participants[0], itemId: item.id });
   }
-
-  return Object.freeze({
-    itemIds: Object.freeze([...selected].sort()),
-    relationshipId: null,
-  });
+  const placeId = locationId(item);
+  return placeId ? Object.freeze({ kind: "place", id: placeId, itemId: item.id }) : null;
 }

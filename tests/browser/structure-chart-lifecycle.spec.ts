@@ -131,13 +131,11 @@ test("deck structure picks and drags nodes after switching, then returns camera 
     () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
   );
   page.on("dialog", (dialog) => dialog.accept());
-  await page
-    .locator("#import-json")
-    .setInputFiles({
-      name: "structures.lum.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(project)),
-    });
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   await expect(page.locator("#story-chart .story-chart-canvas")).toHaveAttribute(
@@ -229,18 +227,24 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   // Selecting a relationship opens the occurrence composer. Use unobscured
   // canvas space, and verify that the gesture actually targets the graph.
   for (const p of [background, panEnd]) {
-    expect(await surface.evaluate((element, p) =>
-      element.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true);
+    expect(
+      await surface.evaluate(
+        (element, p) => element.contains(document.elementFromPoint(p.x, p.y)),
+        p,
+      ),
+    ).toBe(true);
   }
   if (cdp) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [background] });
     for (let step = 1; step <= 5; step++) {
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{
-          x: background.x + ((panEnd.x - background.x) * step) / 5,
-          y: background.y,
-        }],
+        touchPoints: [
+          {
+            x: background.x + ((panEnd.x - background.x) * step) / 5,
+            y: background.y,
+          },
+        ],
       });
       await page.waitForTimeout(30);
     }
@@ -256,4 +260,445 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   await page.screenshot({ path: testInfo.outputPath("structure-interaction.png") });
   await page.locator("#story-exit").click();
   await expect(chart.locator("canvas")).toHaveCount(0);
+});
+
+test("canonical relationship preview crosses surfaces without changing selection", async ({
+  page,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "emphasis.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const timeline = page.locator("#timeline-view");
+  const world = page.locator("#temporal-graph-view");
+  const eventA = timeline.locator(".timeline-event[data-id='ea']");
+  const eventB = timeline.locator(".timeline-event[data-id='eb']");
+  await expect(eventA).toBeAttached();
+  await expect(eventB).toBeAttached();
+  const intent = { kind: "relationship", id: "ra" };
+  await world.evaluate(
+    (root, selection) =>
+      root.dispatchEvent(
+        new CustomEvent("worldemphasischange", {
+          bubbles: true,
+          cancelable: true,
+          detail: { selection },
+        }),
+      ),
+    intent,
+  );
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await expect(eventB).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  await world.evaluate((root) =>
+    root.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection: null },
+      }),
+    ),
+  );
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  // Observe the actual lazy-loaded renderer, leaving its presentation methods in place.
+  await page.evaluate(async () => {
+    const moduleUrl = "/world/deck-world-surface.ts";
+    const { DeckWorldSurface } = await import(moduleUrl);
+    const prototype = DeckWorldSurface.prototype;
+    const setEmphasis = prototype.setEmphasis;
+    const setSelection = prototype.setSelection;
+    prototype.setEmphasis = function (value: unknown) {
+      setEmphasis.call(this, value);
+      document.documentElement.dataset.testMapEmphasis = JSON.stringify(value);
+    };
+    prototype.setSelection = function (value: unknown) {
+      setSelection.call(this, value);
+      document.documentElement.dataset.testMapSelection = JSON.stringify(value);
+    };
+  });
+  const html = page.locator("html");
+  const semanticA = timeline.locator(".timeline-semantic-occurrence[data-id='ea']");
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("focus")));
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await expect(html).toHaveAttribute("data-test-map-emphasis", JSON.stringify(intent));
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("blur")));
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+  await expect(html).toHaveAttribute("data-test-map-emphasis", "null");
+
+  await semanticA.evaluate((button) => {
+    if (button instanceof HTMLButtonElement) button.click();
+  });
+  await expect(html).toHaveAttribute("data-test-map-selection", JSON.stringify(intent));
+  await expect(eventA).toHaveClass(/is-selected/);
+});
+
+test("standing intervals stay in their structure, not the collapsed master timeline", async ({
+  page,
+}) => {
+  const mixed = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      {
+        id: "standing-ownership",
+        subjectId: "a",
+        predicate: "owns",
+        objectId: "b",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2015-01-01", precision: "day" },
+        },
+      },
+      {
+        id: "linked-ownership",
+        subjectId: "a",
+        predicate: "owns",
+        objectId: "b",
+        itemIds: ["ea"],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2012-01-01", precision: "day" },
+        },
+      },
+      {
+        id: "standing-other",
+        subjectId: "c",
+        predicate: "owns",
+        objectId: "d",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2020-01-01", precision: "day" },
+          end: null,
+          openEnd: true,
+        },
+      },
+      {
+        id: "context-period",
+        subjectId: "a",
+        predicate: "advises",
+        objectId: "c",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-02-01", precision: "day" },
+          end: { value: "2013-01-01", precision: "day" },
+        },
+      },
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "standing.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const card = (id: string) =>
+    page.locator(`.timeline-event[data-id="${id}"], .timeline-range-segment[data-id="${id}"]`);
+  const band = (id: string) =>
+    page.locator(`.timeline-relation-segment[data-relationship-id="${id}"]`);
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
+  await expect(card("ea")).toHaveCount(1);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#toggle-periods").evaluate((el) => (el as HTMLElement).click());
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
+  await expect(card("context-period")).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(card("standing-ownership")).not.toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveAttribute("aria-hidden", "false");
+  await page.locator("#story-chart").evaluate((root) => {
+    root.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection: { kind: "relationship", id: "linked-ownership" } },
+      }),
+    );
+  });
+  await expect(band("linked-ownership")).toHaveClass(/is-emphasized/);
+  await expect(band("linked-ownership")).toHaveAttribute("aria-pressed", "false");
+
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#story-exit").click();
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
+});
+
+test("dense structure rail exposes overflow members without adding hidden periods to master", async ({
+  page,
+}, testInfo) => {
+  const dense = {
+    ...project,
+    // Five distinct chart-owned standing facts, not contextual actions or duplicates.
+    entities: [
+      ...project.entities,
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `rail-target-${index}`,
+        type: "organization",
+        name: `Rail company ${index}`,
+      })),
+    ],
+    stories: project.stories.map((story) =>
+      story.id === "sa"
+        ? {
+            ...story,
+            extensions: {
+              graph: {
+                ...story.extensions.graph,
+                entityIds: [
+                  ...story.extensions.graph.entityIds,
+                  ...Array.from({ length: 5 }, (_, index) => `rail-target-${index}`),
+                ],
+              },
+            },
+          }
+        : story,
+    ),
+    relationships: [
+      ...project.relationships,
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `rail-${index}`,
+        subjectId: "a",
+        predicate: "owns",
+        objectId: `rail-target-${index}`,
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2010-02-01", precision: "day" },
+        },
+      })),
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "rail.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(dense)),
+  });
+  const timeline = page.locator("#timeline-view");
+  await expect(timeline.locator("[data-relationship-overflow]")).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 0) >= 1000) {
+    // At desktop widths the project name and the view navigation should share
+    // the same line, rather than a second overlapping strip.
+    const header = await timeline.evaluate((root) => {
+      const titleElement = root.querySelector(".timeline-project-title");
+      const stripElement = root.querySelector(".story-strip");
+      if (!titleElement || !stripElement) throw new Error("Missing desktop navigation");
+      const title = titleElement.getBoundingClientRect();
+      const strip = stripElement.getBoundingClientRect();
+      return {
+        titleRight: title.right,
+        stripLeft: strip.left,
+        titleTop: title.top,
+        stripBottom: strip.bottom,
+        titleBottom: title.bottom,
+        stripTop: strip.top,
+      };
+    });
+    expect.soft(header.titleRight).toBeLessThanOrEqual(header.stripLeft);
+    expect.soft(header.titleTop).toBeLessThan(header.stripBottom);
+    expect.soft(header.titleBottom).toBeGreaterThan(header.stripTop);
+  }
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  const overflow = timeline.locator("[data-relationship-overflow]").first();
+  await expect(overflow).toBeVisible();
+  // A group covering a long time range is a chooser, not a duration bar.
+  // Zoom until the underlying overlapping interval occupies most of the axis.
+  await timeline.evaluate((root) => {
+    const controller = (
+      root as HTMLElement & {
+        ensureTimelineController(): {
+          viewport: { start: number; end: number };
+          commitInteraction(): void;
+        };
+      }
+    ).ensureTimelineController();
+    controller.viewport = {
+      start: Date.UTC(2009, 11, 26),
+      end: Date.UTC(2010, 1, 7),
+    };
+    controller.commitInteraction();
+  });
+  const chip = await overflow.boundingBox();
+  if (!chip) throw new Error("Missing overflow chip");
+  const landscape = (await timeline.getAttribute("data-orientation")) === "landscape";
+  expect(landscape ? chip.width : chip.height).toBeLessThanOrEqual(45);
+  // Calendar endpoints and the relationship rail occupy separate cross-axis lanes,
+  // even when an overflow group occurs at the first or last visible date.
+  const geometry = await timeline.evaluate((root) => {
+    const railElement = root.querySelector(".timeline-relation-zone");
+    if (!railElement) throw new Error("Missing relationship rail");
+    const rail = railElement.getBoundingClientRect();
+    const anchors = [...root.querySelectorAll(".timeline-viewport-date-anchor")];
+    const horizontal = root.getAttribute("data-orientation") === "landscape";
+    return anchors.map((anchor) => {
+      const r = anchor.getBoundingClientRect();
+      return horizontal ? r.top - rail.bottom : r.left - rail.right;
+    });
+  });
+  expect.soft(geometry.every((gap) => gap >= 2)).toBe(true);
+  if (landscape) {
+    const ticks = await timeline.evaluate((root) => {
+      const rail = root.querySelector(".timeline-relation-zone")?.getBoundingClientRect();
+      if (!rail) throw new Error("Missing rail");
+      return [...root.querySelectorAll(".timeline-tick-label")]
+        .filter(
+          (label) =>
+            label.getClientRects().length > 0 && getComputedStyle(label).visibility !== "hidden",
+        )
+        .map((label) => rail.top - label.getBoundingClientRect().bottom);
+    });
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.min(...ticks)).toBeGreaterThanOrEqual(2);
+  }
+  const access = page.getByRole("button", { name: "Relationships in view", exact: true });
+  await expect(access).toBeVisible();
+  // The compact marker opens the actual members. Where desktop space permits,
+  // the chooser belongs above the occurrence cards, not on top of them.
+  await overflow.click();
+  const groupedMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
+  await expect(groupedMembers).toHaveCount(Number((await overflow.textContent())?.slice(1)));
+  const viewportSize = page.viewportSize();
+  if (viewportSize && viewportSize.width >= 1000 && viewportSize.height >= 650 && landscape) {
+    const cardOverlaps = await page.evaluate(() => {
+      const tray = document.querySelector(".timeline-cluster-members")?.getBoundingClientRect();
+      if (!tray) throw new Error("Missing overflow chooser");
+      return [
+        ...document.querySelectorAll(".timeline-event:not([hidden]) .timeline-event-terminal"),
+      ]
+        .map((card) => card.getBoundingClientRect())
+        .filter(
+          (card) =>
+            card.width > 0 &&
+            card.height > 0 &&
+            card.left < tray.right &&
+            card.right > tray.left &&
+            card.top < tray.bottom &&
+            card.bottom > tray.top,
+        ).length;
+    });
+    expect(cardOverlaps).toBe(0);
+  }
+  await page.keyboard.press("Escape");
+  await expect(overflow).toBeFocused();
+  await access.click();
+  const trayBounds = await page.locator(".timeline-cluster-members").boundingBox();
+  const railBounds = await timeline.locator(".timeline-relation-zone").boundingBox();
+  expect(trayBounds).not.toBeNull();
+  expect(railBounds).not.toBeNull();
+  if (
+    trayBounds &&
+    railBounds &&
+    (await timeline.getAttribute("data-orientation")) === "landscape"
+  ) {
+    expect.soft(trayBounds.y + trayBounds.height).toBeLessThanOrEqual(railBounds.y - 2);
+  }
+  const allMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
+  for (let index = 0; index < 5; index += 1) {
+    await expect(
+      allMembers.and(page.locator(`[data-relationship-member-id="rail-${index}"]`)),
+    ).toHaveCount(1);
+  }
+  // Titles and date notation have distinct typographic roles; preserve the
+  // complete accessible label and a comfortable pointer/touch target.
+  const first = allMembers.and(page.locator('[data-relationship-member-id="rail-0"]'));
+  const name = first.locator(".timeline-member-title");
+  const metadata = first.locator(".timeline-member-meta");
+  await expect(name).toHaveText("Company a owns Rail company 0");
+  await expect(metadata).toContainText("2010-01-01/2010-02-01");
+  const typography = await first.evaluate((row) => {
+    const title = row.querySelector(".timeline-member-title");
+    const date = row.querySelector(".timeline-member-meta");
+    if (!title || !date) throw new Error("Missing relationship member typography");
+    return {
+      title: parseFloat(getComputedStyle(title).fontSize),
+      date: parseFloat(getComputedStyle(date).fontSize),
+      root: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  expect(typography.title).toBeLessThan(typography.root);
+  expect(typography.date).toBeLessThan(typography.title);
+  const firstBounds = await allMembers.first().boundingBox();
+  expect(firstBounds?.height).toBeGreaterThanOrEqual(44);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(allMembers.first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("relationship-access-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape");
+  await expect(access).toBeFocused();
+  await expect(access).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#presentation-stage")).toHaveAttribute(
+    "data-display-mode",
+    "structures",
+  );
+  await overflow.click();
+  const tray = page.locator(".timeline-cluster-members");
+  await expect(tray.locator("[data-relationship-member-id]")).toHaveCount(2);
+  await tray.locator("[data-relationship-member-id]").first().click();
+  await expect(tray).toHaveCount(0);
+});
+
+test("a failed structure surface is disposed and the next structure can recover", async ({ page }) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    document.documentElement.dataset.testBlockGraphics = "true";
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+        if (document.documentElement.dataset.testBlockGraphics && /^(?:experimental-)?webgl2?$/.test(type)) return null;
+        return Reflect.apply(original, this, [type, ...args]);
+      },
+    });
+  });
+  const chart = page.locator("#story-chart");
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "failed");
+  await expect(chart.getByRole("alert")).toContainText("Graphics unavailable");
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await page.locator("#story-exit").click();
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await page.evaluate(() => delete document.documentElement.dataset.testBlockGraphics);
+  await page.getByRole("button", { name: "Structure B", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await expect(page.locator("#timeline-surface")).toBeVisible();
 });

@@ -1,3 +1,5 @@
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -23,7 +25,14 @@ import {
   createWorldTouchDragArbiter,
   WORLD_TOUCH_HOLD_MS,
 } from "../../src/interaction/world-touch-drag-arbiter.ts";
-import { fitWorldCamera, globeOverviewCamera } from "../../src/layout/world-camera-fit.ts";
+import {
+  fitWorldCamera,
+  globeOverviewCamera,
+} from "../../src/layout/world-camera-fit.ts";
+import {
+  overviewClusterGroups,
+  WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS,
+} from "../../src/layout/world-overview-clusters.ts";
 import {
   WORLD_CLUSTER_EDGE_RELEASE_MS,
   WORLD_CLUSTER_SETTLE_MS,
@@ -127,8 +136,14 @@ import {
 } from "./world-basemap.ts";
 import { worldNodeMarker } from "./world-node-marker.ts";
 import { WorldRenderTopologyIndex } from "./world-render-topology.ts";
+import type { WorldRendererState } from "./world-renderer-health.ts";
 
 /** Empty pixels kept between two marker edges by screen-space collision spacing. */
+interface StoryRoutePath {
+  readonly path: StoryRoute["paths"][number];
+  readonly status: StoryRoute["status"];
+}
+
 const WORLD_NODE_SCREEN_GAP_PX = 6;
 
 export const DECK_WORLD_LAYER_IDS = Object.freeze({
@@ -145,6 +160,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   graticule: "lum-world-graticule",
   coastlines: "lum-world-coastlines",
   borders: "lum-world-borders",
+  storyRoutes: "lum-world-story-routes",
 });
 
 interface DeckRuntimeViewState {
@@ -265,6 +281,7 @@ export interface DeckWorldRuntime {
   createMapView?(props: Readonly<Record<string, unknown>>): unknown;
   createScatterplotLayer(props: Readonly<Record<string, unknown>>): unknown;
   createPathLayer(props: Readonly<Record<string, unknown>>): unknown;
+  createPathDashExtension?(): unknown;
   createTextLayer?(props: Readonly<Record<string, unknown>>): unknown;
   createIconLayer?(props: Readonly<Record<string, unknown>>): unknown;
   createSolidPolygonLayer?(props: Readonly<Record<string, unknown>>): unknown;
@@ -763,7 +780,7 @@ export function clusterTargetPlaceIds(
     // floor itself. At detail zoom, permit a modest component to overflow the
     // viewport slightly because the world is pannable. Bound both cardinality
     // and overflow so large graphs do not explode merely because zoom is deep.
-    // Globe overview still obeys the hard three-member minimum.
+    // Globe overview still obeys the minimum member count.
     const requiredWithHysteresis = required * hysteresis;
     const densityReleaseZoom =
       clusterZoomThresholdForPlaceDensity(nodeRadiusPx, memberCount) +
@@ -794,7 +811,7 @@ export function clusterTargetPlaceIds(
  * only; canonical membership remains in each cluster and zooming to a
  * working scale restores the original world instances.
  */
-export const WORLD_CLUSTER_MIN_MEMBER_COUNT = 3;
+export const WORLD_CLUSTER_MIN_MEMBER_COUNT = WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS;
 const DENSE_CLUSTER_ENTITY_THRESHOLD = 25_000;
 const DENSE_CLUSTER_ZOOM_THRESHOLD = 5.5;
 
@@ -806,7 +823,6 @@ const DENSE_CLUSTER_ZOOM_THRESHOLD = 5.5;
  */
 const WORLD_PLACE_ICON_LIFT_PX = 2;
 /** Place pins closer than this remain one aggregate marker even when nodes can expand. */
-const WORLD_PLACE_MARKER_CLUSTER_MERGE_PX = 64;
 /** Pickup feedback is presentation-only and never feeds back into force state. */
 const WORLD_DRAG_PICKUP_FLASH_MS = 160;
 /** Duration of the presentation-zoom ease that follows a camera gesture. */
@@ -1195,13 +1211,19 @@ export interface AccessibleWorldSnapshot {
   readonly selection: WorldSelection | null;
 }
 
-function accessibleSnapshotSummary(snapshot: AccessibleWorldSnapshot): string {
+function accessibleSnapshotSummary(
+  snapshot: AccessibleWorldSnapshot,
+  rendererState: WorldRendererState | null,
+): string {
+  if (rendererState === "initializing") return "World graphics initializing.";
   const parts = [
     `${snapshot.places.length} place${snapshot.places.length === 1 ? "" : "s"}`,
     `${snapshot.relationships.length} relationship${snapshot.relationships.length === 1 ? "" : "s"}`,
     `${snapshot.entities.length} entit${snapshot.entities.length === 1 ? "y" : "ies"}`,
   ];
-  const base = `World view: ${parts.join(", ")} visible.`;
+  const base = rendererState === "failed"
+    ? `World objects: ${parts.join(", ")} available in the outline. Graphics unavailable.`
+    : `World view: ${parts.join(", ")} visible.`;
   const selection = snapshot.selection;
   if (!selection) return `${base} No selection.`;
   const label =
@@ -2661,7 +2683,7 @@ function labelDatums(input: {
 
   const pinnedEntity = (entity: DeckWorldEntityDatum) => focused("entity", entity.entityId);
   const entities = selectPrioritizedLabels(
-    input.entities.filter((entity) => entity.label && !input.clustered),
+    input.entities.filter((entity) => entity.label),
     {
       budget,
       isPinned: pinnedEntity,
@@ -2697,7 +2719,7 @@ function labelDatums(input: {
   const pinnedRelationship = (relationship: DeckWorldRelationshipDatum) =>
     focused("relationship", relationship.relationshipId);
   const relationships = selectPrioritizedLabels(
-    input.relationships.filter((relationship) => relationship.label && !input.clustered),
+    input.relationships.filter((relationship) => relationship.label),
     {
       // Relationship predicates are semantic graph content, but they must
       // obey the same zoom budget at every scale. Dense local graphs otherwise
@@ -3078,6 +3100,14 @@ export class DeckWorldSurface implements WorldSurface {
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
+  #playbackStopFrames = new WeakMap<RouteCoordinate, {
+    viewport: { width: number; height: number };
+    zoom: number;
+    regional: boolean;
+  }>();
+  #storyRoutes: readonly StoryRoutePath[] = [];
+  #storyPlaybackFollowing = false;
+  #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
   #themeQuery: MediaQueryList | null = null;
@@ -3107,6 +3137,8 @@ export class DeckWorldSurface implements WorldSurface {
   #relationshipRouteHints: ReadonlyMap<RelationshipId, WorldRelationshipRouteHint> = new Map();
   #selection: WorldSelection | null = null;
   #hoverSelection: WorldSelection | null = null;
+  #outlineFocusSelection: WorldSelection | null = null;
+  #localHoverSelection: WorldSelection | null = null;
   #contextRelationshipIds: ReadonlySet<RelationshipId> = new Set();
   #hoverClusterId: string | null = null;
   #camera: WorldCameraState;
@@ -3147,6 +3179,10 @@ export class DeckWorldSurface implements WorldSurface {
   #pendingClusterLifecycleSync = false;
   #nodeDragSink: DeckWorldNodeDragSink | null = null;
   #clusterForceSink: DeckWorldClusterForceSink | null = null;
+  #overviewGroups: {
+    topology: WorldRenderTopologyIndex["lanes"];
+    groups: ReadonlyMap<WorldInstanceId, WorldInstanceId>;
+  } | null = null;
   #clusterPhase: WorldClusterLifecyclePhase = "expanded";
   #clusterPlaceIds: readonly PlaceId[] = Object.freeze([]);
   // Explicit multi-place drill-in is presentation state only. It mirrors the
@@ -3218,6 +3254,7 @@ export class DeckWorldSurface implements WorldSurface {
   // (as used by this file's own tests) simply leaves this null and the
   // surface still functions without it.
   readonly #liveRegion: HTMLElement | null;
+  #rendererState: WorldRendererState | null = null;
   // Navigable non-WebGL outline of the same snapshot (issue #445): lists
   // places, directed relationships and canonical entities as buttons that
   // select/focus the canonical object on this surface.
@@ -3246,6 +3283,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handleTouchPointerDown = (event: TouchPointerEvent): void => {
+    this.#clearLocalHover();
     this.#unlockReleasedDragCamera();
     if (typeof event.pointerType === "string") this.#lastPointerType = event.pointerType;
     const touch = touchPointer(event);
@@ -3555,6 +3593,7 @@ export class DeckWorldSurface implements WorldSurface {
   };
 
   readonly #handlePointerCancel = (event: PointerEvent): void => {
+    this.#clearLocalHover();
     if (event.pointerType === "touch") {
       const authoringOwned = this.#authoringContextPointerId === event.pointerId;
       this.#touchTapCandidatePointerId = null;
@@ -3613,9 +3652,9 @@ export class DeckWorldSurface implements WorldSurface {
     const intent =
       this.#hoverClusterId !== null
         ? "cluster"
-        : this.#hoverSelection?.kind === "entity" && this.#nodeDragSink
+        : this.#localHoverSelection?.kind === "entity" && this.#nodeDragSink
           ? "draggable"
-          : this.#hoverSelection
+          : this.#localHoverSelection
             ? "action"
             : "background";
     return surfaceCursor(intent, {
@@ -3654,11 +3693,35 @@ export class DeckWorldSurface implements WorldSurface {
     const nextClusterId = cluster ? clusterIdFromPicking(info) : null;
     const next = cluster ? null : this.#selectionFromPickingInfo(info);
     const selectionUnchanged =
-      next === null ? this.#hoverSelection === null : selectionEquals(next, this.#hoverSelection);
+      next === null ? this.#localHoverSelection === null : selectionEquals(next, this.#localHoverSelection);
     const clusterUnchanged = nextClusterId === this.#hoverClusterId;
     if (selectionUnchanged && clusterUnchanged) return;
-    this.#hoverSelection = next;
+    this.#localHoverSelection = next;
     this.#hoverClusterId = nextClusterId;
+    if (!selectionUnchanged) this.#publishHover(next);
+    this.#scheduleHoverRender();
+  };
+
+  #publishHover(selection: WorldSelection | null, input: "pointer" | "focus" = "pointer"): void {
+    // The application consumes the cancelable intent when mounted. Standalone
+    // world surfaces retain local hover behavior without an application owner.
+    const handled =
+      this.#container.dispatchEvent?.(
+        new CustomEvent("worldemphasischange", {
+          bubbles: true,
+          cancelable: true,
+          detail: { selection, input },
+        }),
+      ) === false;
+    if (!handled)
+      this.setEmphasis(selection ?? this.#outlineFocusSelection ?? this.#localHoverSelection);
+  }
+
+  readonly #clearLocalHover = (): void => {
+    if (!this.#localHoverSelection && !this.#hoverClusterId) return;
+    this.#localHoverSelection = null;
+    this.#hoverClusterId = null;
+    this.#publishHover(null);
     this.#scheduleHoverRender();
   };
 
@@ -3799,6 +3862,11 @@ export class DeckWorldSurface implements WorldSurface {
       onHover: (info: DeckRuntimePickingInfo) => this.#handleDeckHover(info),
       onClick: (info: DeckRuntimePickingInfo) => this.#handleDeckClick(info),
       onAfterRender: () => this.#afterRender(),
+      onRendererStateChange: (state: WorldRendererState) => {
+        this.#rendererState = state;
+        this.#updateLiveRegion();
+      },
+      onBrowseWorldObjects: () => this.#accessibleMirror?.focusFirst(),
       onResize: () => {
         if (!this.#autoFitted || this.#destroyed) return;
         this.#reframe(this.#autoFitMode);
@@ -3926,6 +3994,7 @@ export class DeckWorldSurface implements WorldSurface {
     });
 
     this.#container.addEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.addEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.addEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
@@ -3962,6 +4031,10 @@ export class DeckWorldSurface implements WorldSurface {
     this.#accessibleMirror = this.#liveRegion
       ? WorldAccessibleMirror.create(this.#container, {
           setSelection: (selection) => this.#setUserSelection(selection),
+          previewSelection: (selection) => {
+            this.#outlineFocusSelection = selection;
+            this.#publishHover(selection, "focus");
+          },
           focusSelection: (selection) => {
             if (selection.kind === "entity") this.focusEntity(selection.id);
             else if (selection.kind === "relationship") this.focusOccurrence(selection.id);
@@ -3969,6 +4042,7 @@ export class DeckWorldSurface implements WorldSurface {
           },
         })
       : null;
+    this.#updateLiveRegion();
   }
 
   /**
@@ -4096,27 +4170,27 @@ export class DeckWorldSurface implements WorldSurface {
     return style;
   }
 
-  #edgeStyle(
-    datum: {
-      readonly label?: string;
-      readonly selected: boolean;
-      readonly emphasized?: boolean;
-      readonly style?: WorldPresentationStyle;
-    },
-    fallbackColor?: string,
-  ): WorldEdgeStyle {
-    const subdued = !datum.selected && datum.emphasized !== true;
-    const key = `${datum.label ?? ""}|${datum.selected}|${datum.emphasized === true}|${fallbackColor ?? ""}|${datum.style ? JSON.stringify(datum.style) : ""}`;
+  #edgeStyle(datum: {
+    readonly label?: string;
+    readonly relationshipId: RelationshipId;
+    readonly selected: boolean;
+    readonly emphasized?: boolean;
+    readonly style?: WorldPresentationStyle;
+  }): WorldEdgeStyle {
+    const active =
+      datum.selected ||
+      (datum.emphasized === true && this.#contextRelationshipIds.has(datum.relationshipId));
+    const subdued = !active && datum.emphasized !== true;
+    const key = `${datum.label ?? ""}|${active}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
     let style = this.#edgeStyles.get(key);
     if (!style) {
       style = worldEdgeStyle(
         {
           ...(datum.label === undefined ? {} : { predicate: datum.label }),
           attributes: datum.style ? { style: datum.style } : undefined,
-          selected: datum.selected,
+          selected: active,
           emphasized: datum.emphasized,
           subdued,
-          ...(fallbackColor === undefined ? {} : { fallbackColor }),
         },
         this.#palette,
       );
@@ -4142,6 +4216,7 @@ export class DeckWorldSurface implements WorldSurface {
   setBasemap(basemap: WorldBasemap | null): void {
     this.#assertAlive();
     this.#basemap = basemap;
+    this.#playbackStopFrames = new WeakMap();
     this.#render();
   }
 
@@ -4377,7 +4452,10 @@ export class DeckWorldSurface implements WorldSurface {
       this.#clusterPhase === "expanding"
         ? this.#clusterPlaceIds
         : Object.freeze([] as PlaceId[]);
-    sink.setClusteredPlaceIds(clustered, detached);
+    sink.setClusteredPlaceIds(
+      this.#clusteredForcePlaces(clustered),
+      this.#clusteredForcePlaces(detached),
+    );
   }
 
   #clearClusterTimers(): void {
@@ -4419,9 +4497,44 @@ export class DeckWorldSurface implements WorldSurface {
     }
   }
 
+  #overviewGroupIds(): ReadonlyMap<WorldInstanceId, WorldInstanceId> {
+    const topology = this.#topologyIndex.lanes;
+    if (this.#overviewGroups?.topology !== topology) {
+      this.#overviewGroups = { topology, groups: overviewClusterGroups(this.#projection) };
+    }
+    return this.#overviewGroups.groups;
+  }
+
+  #clusterPresentationDisabled(): boolean {
+    return this.#storyPlaybackFollowing || this.#contextRelationshipIds.size > 0;
+  }
+
+  #clusteredForcePlaces(ids: readonly PlaceId[]): readonly PlaceId[] {
+    if (!ids.length) return ids;
+    const groups = this.#overviewGroupIds();
+    const counts = new Map<PlaceId, number>();
+    const groupByPlace = new Map<PlaceId, WorldInstanceId>();
+    const mixed = new Set<PlaceId>();
+    for (const instance of this.#projection.instances) {
+      const place = instance.geographicAnchors[0]?.placeId;
+      if (!place) continue;
+      const group = groups.get(instance.id);
+      if (!group || (groupByPlace.has(place) && groupByPlace.get(place) !== group)) {
+        mixed.add(place);
+        continue;
+      }
+      groupByPlace.set(place, group);
+      counts.set(place, (counts.get(place) ?? 0) + 1);
+    }
+    return ids.filter(
+      (id) => !mixed.has(id) && (counts.get(id) ?? 0) >= WORLD_CLUSTER_MIN_MEMBER_COUNT,
+    );
+  }
+
   #clusterTargetPlaceIds(): readonly PlaceId[] {
+    const groups = this.#overviewGroupIds();
     const targets = clusterTargetPlaceIds(
-      this.#projection.instances,
+      this.#projection.instances.filter((instance) => groups.has(instance.id)),
       this.#projection.edges,
       this.#camera.zoom,
       this.#clusterEntityFootprintRadiusPx(),
@@ -4455,7 +4568,8 @@ export class DeckWorldSurface implements WorldSurface {
       this.#clusterEdgeReleaseTimer = null;
       if (this.#destroyed || this.#clusterPhase !== "releasing") return;
       this.#clusterPhase = "collapsing";
-      this.#clusterForceSink?.setClusteredPlaceIds(this.#clusterPlaceIds, this.#clusterPlaceIds);
+      const places = this.#clusteredForcePlaces(this.#clusterPlaceIds);
+      this.#clusterForceSink?.setClusteredPlaceIds(places, places);
       this.#render();
       this.#clusterSettleTimer = globalThis.setTimeout(
         () => {
@@ -4486,7 +4600,7 @@ export class DeckWorldSurface implements WorldSurface {
     // this free expansion phase completes.
     this.#clusterForceSink?.setClusteredPlaceIds(
       Object.freeze([] as PlaceId[]),
-      this.#clusterPlaceIds,
+      this.#clusteredForcePlaces(this.#clusterPlaceIds),
     );
     this.#render();
     this.#clusterSettleTimer = globalThis.setTimeout(() => {
@@ -4503,6 +4617,15 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #syncClusterLifecycle(): void {
+    if (this.#clusterPresentationDisabled()) {
+      if (this.#clusterPhase !== "expanded") {
+        this.#clearClusterTimers();
+        this.#clusterPlaceIds = [];
+        this.#clusterPhase = "expanded";
+        this.#clusterForceSink?.setClusteredPlaceIds([], []);
+      }
+      return;
+    }
     if (this.#cameraInteractionActive) {
       this.#pendingClusterLifecycleSync = true;
       return;
@@ -4525,7 +4648,8 @@ export class DeckWorldSurface implements WorldSurface {
     if (!this.#sameClusterPlaces(placeIds)) {
       this.#clusterPlaceIds = Object.freeze([...placeIds]);
       if (this.#clusterPhase === "collapsing" || this.#clusterPhase === "collapsed") {
-        this.#clusterForceSink?.setClusteredPlaceIds(this.#clusterPlaceIds, this.#clusterPlaceIds);
+        const places = this.#clusteredForcePlaces(this.#clusterPlaceIds);
+        this.#clusterForceSink?.setClusteredPlaceIds(places, places);
       }
     }
   }
@@ -4546,6 +4670,72 @@ export class DeckWorldSurface implements WorldSurface {
     this.#relationshipRouteHints = new Map(
       routes.map((route) => [route.relationshipId, route] as const),
     );
+  }
+
+  setStoryRoutes(routes: readonly StoryRoute[]): void {
+    if (!routes.length && !this.#storyRoutes.length) return;
+    this.#storyRoutes = routes
+      .flatMap(({ paths, status }) => paths.map((path) => ({ path, status })))
+      .sort((a, b) => Number(b.status === "missed") - Number(a.status === "missed"));
+    this.#render();
+  }
+
+  fitStoryRoutes(): void {
+    const positions = this.#storyRoutes.flatMap((route) =>
+      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]));
+    this.#focusRegion(positions);
+  }
+
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+    const wasFollowing = this.#storyPlaybackFollowing;
+    this.#storyPlaybackFollowing = position !== null;
+    if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
+      this.#container.dataset.storyPlaybackFollowing = String(this.#storyPlaybackFollowing);
+    }
+    if (wasFollowing !== this.#storyPlaybackFollowing) {
+      this.#syncClusterLifecycle();
+      this.#render();
+    }
+    if (!position) return;
+
+    const [longitude, latitude] = position.coordinate;
+    const viewport = this.#viewportSize();
+    const travel = position.travel;
+    const regional = position.regional ?? false;
+    let zoom: number;
+    if (travel) {
+      const from = this.#playbackStopZoom(travel.from, viewport, regional);
+      const to = this.#playbackStopZoom(travel.to, viewport, regional);
+      const endpointZoom = from + (to - from) * travel.progress;
+      const cruiseZoom = travel.flight
+        ? globeOverviewCamera([], viewport, { ...this.#camera, longitude, latitude }).zoom
+        : Math.min(from, to) - 0.4;
+      zoom = endpointZoom + (Math.min(endpointZoom, cruiseZoom) - endpointZoom) * travel.cruise;
+    } else {
+      zoom = this.#playbackStopZoom(position.coordinate, viewport, regional);
+    }
+    if (position.opening) {
+      zoom = position.opening.zoom + (zoom - position.opening.zoom) * position.opening.progress;
+    }
+    zoom = Math.max(WORLD_CAMERA_MIN_ZOOM, zoom);
+    if (wasFollowing && longitude === this.#camera.longitude &&
+        latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    this.setCamera({ ...this.#camera, longitude, latitude, zoom });
+  }
+
+  #playbackStopZoom(
+    anchor: RouteCoordinate,
+    viewport: { width: number; height: number },
+    regional: boolean,
+  ): number {
+    const frame = this.#playbackStopFrames.get(anchor);
+    if (frame?.viewport === viewport && frame.regional === regional) return frame.zoom;
+    const outline = regional ? [] : this.#basemap?.countryOutlineAt(anchor) ?? [];
+    const point: WorldRenderPosition = [anchor[0], anchor[1], 0];
+    const zoom = fitWorldCamera(outline.length ? outline : [point], viewport, this.#camera, regional ? 18 : 12, anchor)?.zoom
+      ?? WORLD_CAMERA_MIN_ZOOM;
+    this.#playbackStopFrames.set(anchor, { viewport, zoom, regional });
+    return zoom;
   }
 
   setProjection(projection: WorldProjection): void {
@@ -4650,6 +4840,13 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
+  /** Silent counterpart of user hover; no focus, camera or force changes. */
+  setEmphasis(selection: WorldSelection | null): void {
+    if (selection === null ? this.#hoverSelection === null : selectionEquals(selection, this.#hoverSelection)) return;
+    this.#hoverSelection = selection;
+    this.#scheduleHoverRender();
+  }
+
   setContextRelationships(ids: readonly RelationshipId[]): void {
     this.#assertAlive();
     const next = new Set(ids);
@@ -4660,6 +4857,7 @@ export class DeckWorldSurface implements WorldSurface {
       return;
     }
     this.#contextRelationshipIds = next;
+    this.#syncClusterLifecycle();
     this.#render();
   }
 
@@ -5092,6 +5290,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#themeQuery?.removeEventListener?.("change", this.#handleThemeChange);
     this.#themeQuery = null;
     this.#container.removeEventListener?.("pointercancel", this.#handlePointerCancel);
+    this.#container.removeEventListener?.("pointerleave", this.#clearLocalHover);
     this.#container.removeEventListener?.(
       "contextmenu",
       this.#handleTouchContextMenu as EventListener,
@@ -6155,18 +6354,15 @@ export class DeckWorldSurface implements WorldSurface {
 
   #temporalEdgeStyle(
     datum: DeckWorldTemporalRelationshipDatum,
-    fallbackColor?: string,
   ): WorldEdgeStyle {
     const state = this.#temporalRelationshipStateFor(datum);
-    return this.#edgeStyle(
-      {
-        ...(state.edge.label === undefined ? {} : { label: state.edge.label }),
-        ...(state.edge.style === undefined ? {} : { style: state.edge.style }),
-        selected: state.temporalActive && state.edge.selected,
-        emphasized: state.temporalActive && state.edge.emphasized,
-      },
-      fallbackColor,
-    );
+    return this.#edgeStyle({
+      relationshipId: datum.relationshipId,
+      ...(state.edge.label === undefined ? {} : { label: state.edge.label }),
+      ...(state.edge.style === undefined ? {} : { style: state.edge.style }),
+      selected: state.temporalActive && state.edge.selected,
+      emphasized: state.temporalActive && state.edge.emphasized,
+    });
   }
 
   #setLabelFocus(kind: WorldSelection["kind"], id: string): void {
@@ -6203,14 +6399,28 @@ export class DeckWorldSurface implements WorldSurface {
     );
 
     const clusterPlaces = new Set(this.#clusterPlaceIds);
+    const overviewGroups = this.#overviewGroupIds();
+    const clusterDisabled = this.#clusterPresentationDisabled() || this.#temporalPreviewActive;
+    const selectedEdge =
+      this.#selection?.kind === "relationship"
+        ? this.#projection.edges.find((edge) => edge.id === this.#selection?.id)
+        : undefined;
+    const selectedEntityId = this.#selection?.kind === "entity" ? this.#selection.id : null;
     const placeReveal = placeInteractionReveal(this.#projection, this.#selection);
     const candidateMemberIds = new Set<WorldInstanceId>(
-      this.#temporalPreviewActive
+      clusterDisabled
         ? []
         : this.#projection.instances
             .filter((instance) => {
               const placeId = instance.geographicAnchors[0]?.placeId;
-              return placeId !== undefined && clusterPlaces.has(placeId);
+              return (
+                placeId !== undefined &&
+                clusterPlaces.has(placeId) &&
+                overviewGroups.has(instance.id) &&
+                instance.canonicalId !== selectedEntityId &&
+                instance.id !== selectedEdge?.sourceInstanceId &&
+                instance.id !== selectedEdge?.targetInstanceId
+              );
             })
             .map((instance) => instance.id),
     );
@@ -6250,10 +6460,25 @@ export class DeckWorldSurface implements WorldSurface {
         !candidateMemberIds.has(entity.worldInstanceId) ||
         placeReveal.instanceIds.has(entity.worldInstanceId),
     );
-    const placeClusters = clusterEntityDatumsByPlace(
-      clusteredEntitySource,
-      this.#projection.instances,
-      worldPixelsToDegrees(this.#clusterMergeRadiusPx(), presentationZoom),
+    const byGroup = new Map<WorldInstanceId, DeckWorldEntityDatum[]>();
+    for (const datum of clusteredEntitySource) {
+      const group = overviewGroups.get(datum.worldInstanceId);
+      if (group === undefined) continue;
+      const members = byGroup.get(group) ?? [];
+      members.push(datum);
+      byGroup.set(group, members);
+    }
+    const placeClusters = [...byGroup].flatMap(([group, members]) =>
+      clusterEntityDatumsByPlace(
+        members,
+        members.flatMap((member) => {
+          const instance = this.#topologyIndex.instanceById.get(member.worldInstanceId);
+          return instance ? [instance] : [];
+        }),
+        worldPixelsToDegrees(this.#clusterMergeRadiusPx(), presentationZoom),
+      ).map((datum) =>
+        datum.kind === "cluster" ? { ...datum, clusterId: `${datum.clusterId}:${group}` } : datum,
+      ),
     );
     const topologyClusters = placeClusters.filter(
       (datum): datum is DeckWorldClusterDatum => datum.kind === "cluster",
@@ -6290,18 +6515,7 @@ export class DeckWorldSurface implements WorldSurface {
             !this.#contextRelationshipIds.has(relationship.relationshipId),
         )
       : Object.freeze([] as DeckWorldRelationshipDatum[]);
-    const placeMarkerClusters =
-      !this.#temporalPreviewActive &&
-      clusterPhase !== "collapsed" &&
-      presentationZoom < WORLD_CLUSTER_DETAIL_ZOOM_CEILING
-        ? Object.freeze(
-            clusterEntityDatumsByPlace(
-              entityResult.datums,
-              this.#projection.instances,
-              worldPixelsToDegrees(WORLD_PLACE_MARKER_CLUSTER_MERGE_PX, presentationZoom),
-            ).filter((datum): datum is DeckWorldClusterDatum => datum.kind === "cluster"),
-          )
-        : Object.freeze([] as DeckWorldClusterDatum[]);
+    // A summary is drawn only when it replaces actual hidden members.
     const entities: readonly DeckWorldEntityRenderDatum[] =
       clusterPhase === "collapsed"
         ? Object.freeze([...placeClusters, ...unclusteredEntities])
@@ -6309,10 +6523,17 @@ export class DeckWorldSurface implements WorldSurface {
             ...entityResult.datums.filter(
               (entity) => !memberIds.has(entity.worldInstanceId) || showMembers,
             ),
-            ...placeMarkerClusters,
           ]);
-    const renderedPlaceClusters =
-      clusterPhase === "collapsed" ? topologyClusters : placeMarkerClusters;
+    const emphasizedClusterIds = new Set(
+      entities.flatMap((datum) =>
+        datum.kind === "cluster" &&
+        (datum.clusterMembers.some((member) => neighborhood.entityIds.has(member.entityId)) ||
+          datum.placeIds?.some((id) => neighborhood.placeIds.has(id)))
+          ? [datum.clusterId]
+          : [],
+      ),
+    );
+    const renderedPlaceClusters = clusterPhase === "collapsed" ? topologyClusters : [];
     const renderedPlaces = placeDatumsForClusterPresentation(
       places,
       renderedPlaceClusters,
@@ -6390,19 +6611,10 @@ export class DeckWorldSurface implements WorldSurface {
     const renderedEntityRadiusPx = (instanceId: WorldInstanceId): number =>
       visibleEntityRadiusPx(instanceId) *
       (this.#dragFlashInstanceId === instanceId ? WORLD_DRAG_PICKUP_FLASH_SCALE : 1);
-    const edgeFallbackColor = (edge: DeckWorldRelationshipDatum): string | undefined => {
-      const endpointColor = (entity: DeckWorldEntityDatum | undefined): string | undefined => {
-        if (!entity) return undefined;
-        const style = this.#entityStyle(entity);
-        return style.fill === this.#palette.paper ? style.border : style.fill;
-      };
-      return (
-        endpointColor(entityResult.byId.get(edge.sourceInstanceId)) ??
-        endpointColor(entityResult.byId.get(edge.targetInstanceId))
-      );
-    };
-    const edgeAlpha = (edge: Pick<DeckWorldRelationshipDatum, "selected" | "emphasized">): number =>
-      deckGraphEdgeAlpha(edge.selected, edge.emphasized);
+    const edgeAlpha = (edge: DeckWorldRelationshipDatum): number =>
+      !edge.selected && edge.emphasized && this.#contextRelationshipIds.has(edge.relationshipId)
+        ? 242
+        : deckGraphEdgeAlpha(edge.selected, edge.emphasized);
     const visibleDirectionRelationships = relationships.filter(
       (relationship) =>
         edgeHasVisibleEndpoints(relationship) &&
@@ -6448,8 +6660,7 @@ export class DeckWorldSurface implements WorldSurface {
       !placeReveal.instanceIds.has(entity.worldInstanceId)
         ? 0
         : 1;
-    const clusterVisibility =
-      clusterPhase === "collapsed" || placeMarkerClusters.length > 0 ? 1 : 0;
+    const clusterVisibility = clusterPhase === "collapsed" ? 1 : 0;
 
     const labelInteractionKey = [
       this.#selection?.kind ?? "",
@@ -6546,6 +6757,7 @@ export class DeckWorldSurface implements WorldSurface {
         ? entityResult.datums.filter((entity) => !memberIds.has(entity.worldInstanceId))
         : entityResult.datums;
     const tethers = this.#tethers(tetherEntities);
+    this.#pathDashExtension ??= this.#runtime.createPathDashExtension?.();
     const layers = [
       // Earth base: orientation on light and dark hosts, and depth-occludes
       // the far side of the globe. Never pickable.
@@ -6598,6 +6810,27 @@ export class DeckWorldSurface implements WorldSurface {
               : []),
           ]
         : []),
+      ...(this.#storyRoutes.length ? [this.#runtime.createPathLayer({
+        id: DECK_WORLD_LAYER_IDS.storyRoutes,
+        data: this.#storyRoutes,
+        pickable: false,
+        getPath: (route: StoryRoutePath) => route.path,
+        getColor: (route: StoryRoutePath) => worldColorBytes(
+          route.status === "missed" ? this.#palette.muted : route.status === "observed" ? this.#palette.focus : this.#palette.story,
+          route.status === "schematic" ? 205 : 255,
+        ),
+        getWidth: (route: StoryRoutePath) => route.status === "missed" ? 6 : 2.5,
+        widthUnits: "pixels",
+        positionFormat: "XY",
+        wrapLongitude: true,
+        ...(this.#pathDashExtension ? {
+          extensions: [this.#pathDashExtension],
+          dashUnits: "pixels",
+          getDashArray: (route: StoryRoutePath) =>
+            route.status === "missed" ? [5, 6] : route.status === "estimated" ? [2, 4] : [0, 0],
+        } : {}),
+        updateTriggers: { getColor: this.#palette },
+      })] : []),
       this.#runtime.createScatterplotLayer({
         id: DECK_WORLD_LAYER_IDS.places,
         data: renderedPlaces,
@@ -6618,14 +6851,14 @@ export class DeckWorldSurface implements WorldSurface {
             ? this.#theme.hit
             : worldColorBytes(
                 this.#placeStyle(datum).border,
-                datum.selected ? 255 : datum.emphasized ? 242 : 215,
+                datum.selected ? 255 : datum.emphasized ? 229 : 215,
               ),
         getFillColor: (datum: DeckWorldPlaceDatum) =>
           this.#runtime.createIconLayer
             ? this.#theme.hit
             : worldColorBytes(
                 this.#placeStyle(datum).fill,
-                datum.selected ? 255 : datum.emphasized ? 242 : 215,
+                datum.selected ? 255 : datum.emphasized ? 229 : 215,
               ),
         updateTriggers: {
           getRadius: this.#palette,
@@ -6653,7 +6886,7 @@ export class DeckWorldSurface implements WorldSurface {
                 255,
                 255,
                 Math.round(
-                  (datum.selected ? 255 : datum.emphasized ? 242 : 215) *
+                  (datum.selected ? 255 : datum.emphasized ? 229 : 215) *
                     this.#cameraFacingOpacity(datum.position),
                 ),
               ],
@@ -6682,13 +6915,13 @@ export class DeckWorldSurface implements WorldSurface {
         // presentation state here; WorldProjection already contains truth.
         getWidth: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipStateFor(datum);
-          const width = this.#temporalEdgeStyle(datum, edgeFallbackColor(state.edge)).width;
+          const width = this.#temporalEdgeStyle(datum).width;
           return (state.temporalActive ? width : 0) * edgeExpansion(state.edge);
         },
         getColor: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipStateFor(datum);
           return worldColorBytes(
-            this.#temporalEdgeStyle(datum, edgeFallbackColor(state.edge)).color,
+            this.#temporalEdgeStyle(datum).color,
             state.temporalActive
               ? Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge))
               : 0,
@@ -6700,12 +6933,14 @@ export class DeckWorldSurface implements WorldSurface {
             this.#palette,
             this.#temporalRelationshipRevision,
             this.#relationshipStyleRevision,
+            this.#contextRelationshipIds,
             clusterPhase,
           ],
           getColor: [
             this.#palette,
             this.#temporalRelationshipRevision,
             this.#relationshipStyleRevision,
+            this.#contextRelationshipIds,
             clusterPhase,
           ],
         },
@@ -6722,7 +6957,7 @@ export class DeckWorldSurface implements WorldSurface {
               getWidth: (segment: DeckWorldReleasingRelationshipSegment) =>
                 Math.max(
                   1,
-                  this.#edgeStyle(segment.edge, edgeFallbackColor(segment.edge)).width * 0.7,
+                  this.#edgeStyle(segment.edge).width * 0.7,
                 ),
               getColor: () => worldColorBytes(this.#palette.muted, 180),
               updateTriggers: { getColor: this.#palette, getWidth: clusterPhase },
@@ -6763,7 +6998,9 @@ export class DeckWorldSurface implements WorldSurface {
         stroked: true,
         lineWidthUnits: "pixels",
         getLineWidth: (datum: DeckWorldEntityRenderDatum) =>
-          datum.kind === "cluster" ? 1.5 * clusterVisibility : 0,
+          datum.kind === "cluster"
+            ? (emphasizedClusterIds.has(datum.clusterId) ? 2 : 1.5) * clusterVisibility
+            : 0,
         getLineColor: (datum: DeckWorldEntityRenderDatum) =>
           datum.kind === "cluster"
             ? scaleAlpha(this.#theme.clusterBorder, clusterVisibility)
@@ -6773,7 +7010,7 @@ export class DeckWorldSurface implements WorldSurface {
         updateTriggers: {
           getPosition: [this.#dragPresentationRevision],
           getRadius: [this.#palette, clusterPhase],
-          getLineWidth: [clusterPhase],
+          getLineWidth: [clusterPhase, labelInteractionKey],
           getLineColor: [this.#palette, clusterPhase],
           getFillColor: [this.#palette, clusterPhase],
         },
@@ -6879,7 +7116,7 @@ export class DeckWorldSurface implements WorldSurface {
       deckGraphDirection(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationshipDirections,
         data: directionResult.datums.filter(
-          (datum) => this.#edgeStyle(datum.edge, edgeFallbackColor(datum.edge)).arrow,
+          (datum) => this.#edgeStyle(datum.edge).arrow,
         ),
         dataComparator: sameDatumSequence,
         pickable: true,
@@ -6892,12 +7129,12 @@ export class DeckWorldSurface implements WorldSurface {
           worldArrowStrokeWidthPx() * edgeExpansion(datum),
         getColor: (datum: DeckWorldDirectionDatum) =>
           worldColorBytes(
-            this.#edgeStyle(datum.edge, edgeFallbackColor(datum.edge)).color,
+            this.#edgeStyle(datum.edge).color,
             Math.round(edgeAlpha(datum.edge) * edgeExpansion(datum)),
           ),
         updateTriggers: {
           getWidth: [this.#palette, clusterPhase, this.#dragPresentationRevision],
-          getColor: [this.#palette, clusterPhase],
+          getColor: [this.#palette, clusterPhase, this.#contextRelationshipIds],
         },
         parameters: { cullMode: "none" },
       }),
@@ -6937,7 +7174,7 @@ export class DeckWorldSurface implements WorldSurface {
                 if (datum.kind === "relationship-label") {
                   const edge = relationshipResult.byId.get(datum.relationshipId);
                   const edgeColor = edge
-                    ? worldColorBytes(this.#edgeStyle(edge, edgeFallbackColor(edge)).color)
+                    ? worldColorBytes(this.#edgeStyle(edge).color)
                     : this.#theme.labelRelationship;
                   return scaleAlpha(edgeColor, facing * (edge ? edgeExpansion(edge) : 0));
                 }
@@ -7033,7 +7270,7 @@ export class DeckWorldSurface implements WorldSurface {
   #updateLiveRegion(): void {
     if (!this.#liveRegion) return;
     const snapshot = this.getAccessibleSnapshot();
-    this.#liveRegion.textContent = accessibleSnapshotSummary(snapshot);
+    this.#liveRegion.textContent = accessibleSnapshotSummary(snapshot, this.#rendererState);
     this.#accessibleMirror?.sync(buildWorldAccessibleOutline(snapshot));
   }
 
@@ -7054,15 +7291,19 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #focusRegion(positions: readonly WorldRenderPosition[]): void {
+    if (this.#storyPlaybackFollowing) return;
     // A region spans at least 18 degrees with additional viewport padding.
     // Keep multi-country relationships in frame instead of following one city.
+    // A guide can resize its stage and request focus in the same task.
+    // Read the new dimensions before ResizeObserver invalidates the cache.
+    this.#viewport = null;
     const camera = fitWorldCamera(positions, this.#viewportSize(), this.#camera, 18);
     if (camera) this.setCamera(camera);
   }
 
   #focusPosition(position: WorldRenderPosition | null, zoom = this.#detailFocusZoom()): void {
     this.#assertAlive();
-    if (!position) return;
+    if (!position || this.#storyPlaybackFollowing) return;
 
     this.setCamera({
       ...this.#camera,

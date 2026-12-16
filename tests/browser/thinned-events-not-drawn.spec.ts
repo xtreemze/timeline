@@ -1,7 +1,7 @@
 import { devices, expect, test } from "@playwright/test";
 
-// Events that the display plan thins out hold no lane, so they must not be drawn on top of the
-// cards that do. Fictional data only.
+// Clustered events retain identities but must not be double-drawn on top of their
+// aggregate terminals. Fictional data only.
 const items = Array.from({ length: 16 }, (_, index) => ({
   id: `e${index}`,
   kind: "event",
@@ -12,13 +12,15 @@ const items = Array.from({ length: 16 }, (_, index) => ({
 }));
 const project = {
   version: 4,
-  title: "Thinning fixture",
+  title: "Dense events fixture",
   categories: [{ id: "c", name: "Fiction", color: "#7C3AED" }],
   items,
 };
 
 for (const colorScheme of ["light", "dark"] as const) {
-  test(`thinned events are not drawn over visible cards (phone, ${colorScheme})`, async ({ browser }) => {
+  test(`cluster members remain reachable without double-drawing (phone, ${colorScheme})`, async ({
+    browser,
+  }) => {
     const context = await browser.newContext({
       ...devices["Pixel 7"],
       colorScheme,
@@ -31,7 +33,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
     );
     await page.locator("#import-json").setInputFiles({
-      name: "thinning.lum.json",
+      name: "dense-events.lum.json",
       mimeType: "application/json",
       buffer: Buffer.from(JSON.stringify(project)),
     });
@@ -54,7 +56,10 @@ for (const colorScheme of ["light", "dark"] as const) {
     const result = await page.evaluate(() => {
       const controller = (
         document.querySelector("#timeline-view") as HTMLElement & {
-          ensureTimelineController: () => { displayPlan: { visibleIds: Set<string>; hiddenCount: number } };
+          ensureTimelineController: () => {
+            displayPlan: { visibleIds: Set<string>; hiddenCount: number };
+            committedLayout: { clusters: { itemIds: string[] }[] };
+          };
         }
       ).ensureTimelineController();
       const planned = controller.displayPlan;
@@ -65,9 +70,16 @@ for (const colorScheme of ["light", "dark"] as const) {
           return !node.hidden && !!box && box.width > 0 && box.height > 0;
         })
         .map((node) => node.dataset.id as string);
-      return { hiddenCount: planned.hiddenCount, drawnOutsidePlan: drawn.filter((id) => !id.startsWith("cluster:") && !planned.visibleIds.has(id)) };
+      const clustered = controller.committedLayout.clusters.flatMap((cluster) => cluster.itemIds);
+      const individual = drawn.filter((id) => !id.startsWith("cluster:"));
+      return {
+        hiddenCount: planned.hiddenCount,
+        represented: [...new Set([...individual, ...clustered])],
+        doubleDrawn: individual.filter((id) => clustered.includes(id)),
+      };
     });
-    expect(result.hiddenCount).toBeGreaterThan(0);
-    expect(result.drawnOutsidePlan).toEqual([]);
+    expect(result.hiddenCount).toBe(0);
+    expect(result.represented.sort()).toEqual(items.map((item) => item.id).sort());
+    expect(result.doubleDrawn).toEqual([]);
   });
 }
