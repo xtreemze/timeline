@@ -75,7 +75,7 @@ for (const colorScheme of ["light", "dark"] as const) {
           }, { longitude, latitude })).toBe(true);
         };
 
-        await guide.getByRole("button", { name: /Decline/ }).click();
+        await guide.getByRole("button", { name: "Start" }).click();
         await expect(guide.getByText("Survey", { exact: true })).toBeVisible();
         await cameraIsRegionalAt(18.0686, 59.3293);
         await guide.getByRole("button", { name: "Next step" }).click();
@@ -142,14 +142,14 @@ for (const colorScheme of ["light", "dark"] as const) {
           await expect.poll(async () => (await page.locator("#presentation-stage").boundingBox())?.width ?? 0)
             .toBeGreaterThan(viewport.width * 0.9);
         }
-        await guide.getByRole("button", { name: "Chapters" }).click();
+        await guide.getByRole("button", { name: "Stories and structures" }).click();
         await expect.poll(overlap).toBe(0);
       });
     });
   }
 }
 
-test("guide coexists with distinct Stories and Structures display modes", async ({ page }) => {
+test("one guide contains complete stories and distinct structure views", async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/lum/");
   await page.waitForFunction(
@@ -159,18 +159,39 @@ test("guide coexists with distinct Stories and Structures display modes", async 
     ...project,
     entities: [{ id: "parent", type: "organization", name: "Parent" }, { id: "child", type: "organization", name: "Child" }],
     relationships: [{ id: "ownership", subjectId: "parent", predicate: "owns", objectId: "child", itemIds: ["a"] }],
-    stories: [...project.stories, { id: "structure", title: "Ownership", itemIds: ["a"], extensions: { graph: { layout: "generations", entityIds: ["parent", "child"], descent: ["owns"] } } }],
+    stories: [...project.stories, { id: "extra", title: "Complete uncurated story", itemIds: ["b", "a"], extensions: { guide: { skip: true } } }, { id: "structure", title: "Ownership", itemIds: ["a"], extensions: { graph: { layout: "generations", entityIds: ["parent", "child"], descent: ["owns"] } } }],
   };
   await page.locator("#import-json").setInputFiles({
     name: "mixed-guide.lum.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(mixed)),
   });
-  await expect(page.locator("#guide-panel")).toBeVisible();
-  await expect(page.getByRole("group", { name: "Stories", exact: true })).toBeVisible();
-  await page.getByRole("group", { name: "Structures", exact: true }).getByRole("button", { name: "Ownership" }).click();
+  const guide = page.locator("#guide-panel");
+  await expect(guide).toBeVisible();
+  await expect(page.locator("#story-strip")).toBeHidden();
+  await expect(guide.getByRole("group", { name: "Stories", exact: true })).toBeVisible();
+  await guide.getByRole("button", { name: "Complete uncurated story" }).click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "stories");
+  await expect(guide.locator("#story-focus-title")).toHaveText("Complete uncurated story");
+  await expect(guide.locator("#story-focus-position")).toHaveText("1 / 2");
+  await expect(guide.getByText("Funding vote", { exact: false })).toBeVisible();
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect(guide.locator("#story-focus-position")).toHaveText("2 / 2");
+  await expect(guide.getByRole("button", { name: "Next step" })).toBeDisabled();
+  await expect(guide.getByText("Survey", { exact: false })).toBeVisible();
+  await guide.getByRole("button", { name: "Stories and structures" }).click();
+  await guide.getByRole("group", { name: "Structures", exact: true }).getByRole("button", { name: "Ownership" }).click();
   await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "structures");
-  await expect(page.locator("#guide-panel")).toBeHidden();
-  await page.locator("#story-exit").click();
+  await expect(guide).toBeVisible();
+  await expect(guide.locator("#story-next")).toBeHidden();
+  await expect(guide.locator("#story-focus-title")).toHaveText("Ownership");
+  await guide.getByRole("button", { name: "Stories and structures" }).click();
+  await guide.getByRole("button", { name: "Project overview" }).click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "explore");
+  await expect(guide.getByRole("button", { name: "Start" })).toBeVisible();
+  await guide.getByRole("button", { name: "Close guide" }).click();
+  await expect(guide).toBeHidden();
   await expect(page.getByRole("button", { name: "Guide", exact: true })).toBeVisible();
+  // No parallel navigation survives in the light DOM.
+  expect(await page.evaluate(() => document.querySelectorAll(".story-focus-header").length)).toBe(0);
 });

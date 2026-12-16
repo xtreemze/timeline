@@ -223,3 +223,36 @@ export function guideInputSignature(
   }
   return `${canonical.length}:${hash.toString(16)}`;
 }
+
+export interface GuideRoute {
+  readonly id: string;
+  readonly kind: "story" | "structure";
+  readonly title: string;
+  readonly summary: string;
+  readonly eventIds: readonly string[];
+  readonly chapter?: GuideChapter;
+}
+
+/** All selectable views, independent of the highlights chosen for the overview. */
+export function planGuideRoutes(input: GuidedOverviewInput, overview: GuidedOverview): GuideRoute[] {
+  const chapters = new Map(overview.chapters.map((chapter, index) => [chapter.id, { chapter, index }]));
+  const knownIds = new Set(input.occurrences.map((occurrence) => str(occurrence["id"])));
+  const routes = input.stories.flatMap((story): GuideRoute[] => {
+    const eventIds = [...new Set((story.occurrenceIds ?? []).filter((id) => knownIds.has(id)))];
+    const structure = Boolean(rec(story.attributes)["graph"]);
+    if (!structure && !eventIds.length) return [];
+    const chapter = chapters.get(story.id)?.chapter;
+    return [{
+      id: story.id,
+      kind: structure ? "structure" : "story",
+      title: story.title || story.id,
+      summary: chapter?.summary || story.description || "",
+      eventIds,
+      ...(chapter ? { chapter } : {}),
+    }];
+  });
+  return routes.sort((a, b) =>
+    Number(a.kind === "structure") - Number(b.kind === "structure") ||
+    (chapters.get(a.id)?.index ?? Number.MAX_SAFE_INTEGER) - (chapters.get(b.id)?.index ?? Number.MAX_SAFE_INTEGER),
+  );
+}

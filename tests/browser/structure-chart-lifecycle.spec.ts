@@ -1,4 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+async function openGuideCatalog(page: Page) {
+  const panel = page.locator("#guide-panel");
+  if (!(await panel.isVisible())) await page.getByRole("button", { name: "Guide", exact: true }).click();
+  else if (!(await panel.getByRole("group", { name: "Structures", exact: true }).isVisible())) {
+    await panel.getByRole("button", { name: "Stories and structures" }).click();
+  }
+}
 
 // Synthetic structures; the chart renderer must not survive its closed display session.
 const project = {
@@ -46,6 +54,7 @@ test("closing and switching structural charts releases the old interactive canva
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
   const chart = page.locator("#story-chart");
   for (const name of ["Structure A", "Structure B", "Structure A"]) {
+    await openGuideCatalog(page);
     await page.getByRole("button", { name, exact: true }).click();
     await expect(chart).toBeVisible();
     await expect(chart.locator("canvas").first()).toBeVisible();
@@ -100,6 +109,7 @@ test("structures are distinct from narrative stories and keep the interactive ti
   await expect(page.locator("#visible-count")).toHaveText("3 shown");
   const stage = page.locator("#presentation-stage");
   await expect(stage).toHaveAttribute("data-display-mode", "explore");
+  await openGuideCatalog(page);
   await page
     .getByRole("group", { name: "Structures", exact: true })
     .getByRole("button", { name: "Structure A" })
@@ -112,6 +122,7 @@ test("structures are distinct from narrative stories and keep the interactive ti
   await expect(page.locator("#timeline-surface")).toBeVisible();
   await page.locator("#story-exit").click();
   await expect(stage).toHaveAttribute("data-display-mode", "explore");
+  await openGuideCatalog(page);
   await page
     .getByRole("group", { name: "Stories", exact: true })
     .getByRole("button", { name: "Narrative journey" })
@@ -139,12 +150,14 @@ test("deck structure picks and drags nodes after switching, then returns camera 
       buffer: Buffer.from(JSON.stringify(project)),
     });
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await openGuideCatalog(page);
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   await expect(page.locator("#story-chart .story-chart-canvas")).toHaveAttribute(
     "data-world-renderer",
     "webgl",
   );
   await page.locator("#story-exit").click();
+  await openGuideCatalog(page);
   await page.getByRole("button", { name: "Structure B", exact: true }).click();
   const chart = page.locator("#story-chart");
   const surface = chart.locator(".story-chart-canvas");

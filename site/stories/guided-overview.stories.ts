@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 
-import { planGuidedOverview } from "../../src/application/guided-overview.ts";
+import { planGuideRoutes, planGuidedOverview } from "../../src/application/guided-overview.ts";
 import { GuidedOverviewElement } from "../components/reusable/guided-overview.ts";
 
 if (!customElements.get("story-guided-overview")) {
@@ -22,7 +22,7 @@ const occurrences = [
   sourceIds: [],
   attributes: { significance },
 }));
-const plan = planGuidedOverview({
+const input = {
   occurrences,
   stories: [
     {
@@ -38,7 +38,9 @@ const plan = planGuidedOverview({
       occurrenceIds: ["l3", "l4", "l5"],
     },
   ],
-});
+};
+const plan = planGuidedOverview(input);
+const routes = planGuideRoutes(input, plan);
 const labels = Object.fromEntries(
   occurrences.map((o) => [o.id, { title: o.title, when: o.time.start.value as string }]),
 );
@@ -49,6 +51,17 @@ const meta: Meta = {
   render: ({ currentIndex, heading }) => {
     const element = document.createElement("story-guided-overview") as GuidedOverviewElement;
     element.plan = plan;
+    element.routes = routes;
+    element.addEventListener("guide-route", (event) => {
+      const id = (event as CustomEvent<{ id: string | null }>).detail.id;
+      element.activeRoute = routes.find((route) => route.id === id) ?? null;
+      element.routeIndex = 0;
+    });
+    element.addEventListener("guide-focus", (event) => {
+      const { index, routeId } = (event as CustomEvent<{ index: number; routeId?: string }>).detail;
+      if (routeId) element.routeIndex = index;
+      else element.currentIndex = index;
+    });
     element.labels = labels;
     element.heading = heading;
     element.currentIndex = currentIndex;

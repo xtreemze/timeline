@@ -4429,14 +4429,11 @@ body {
   }
 }
 
-/* Stories stay one tap away, under the project title. */
+/* One Guide launcher stays available in every orientation. */
 .story-strip {
   display: flex;
-  gap: 6px;
-  max-width: min(720px, calc(100vw - 32px));
-  margin-top: 6px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  flex: 0 0 auto;
+  align-items: center;
   pointer-events: auto;
 }
 
@@ -4444,21 +4441,9 @@ body {
   display: none;
 }
 
-.story-strip-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: none;
-}
-
-.story-strip-label {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
 .story-strip-chip {
   flex: none;
-  min-height: 36px;
+  min-height: 44px;
   padding: 4px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
@@ -4475,17 +4460,14 @@ body {
   border-color: var(--accent, #2563eb);
 }
 
-.timeline-project-heading:has(.story-strip:not([hidden])) {
-  flex-wrap: wrap;
+.timeline-view[data-orientation="portrait"] .story-strip:not([hidden]) {
+  display: flex;
+  max-inline-size: 44px;
 }
-
-.timeline-project-heading .story-strip {
-  flex: 1 0 100%;
-  margin-top: 2px;
-}
-
-.timeline-view[data-orientation="portrait"] .story-strip {
-  display: none;
+.timeline-view[data-orientation="portrait"] #guide-toggle {
+  min-inline-size: 44px;
+  padding-inline: 3px;
+  font-size: 0.75rem;
 }
 
 .occurrence-reader-footer {

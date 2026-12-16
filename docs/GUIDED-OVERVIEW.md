@@ -9,7 +9,13 @@ A reader who opens a large project should grasp it in a minute and still be able
 3. **Lead event.** The few events that carry a chapter. The stepper walks them from the first chapter to the last, crossing chapter boundaries.
 4. **Detail.** Stepping selects the event and fits the timeline to its precision-aware extent, including the duration of a compound event. The world surface rotates to its geographic context and frames the region at country-border scale. Outside the guide, range-event focus likewise frames the duration rather than its neighbors; instantaneous free-exploration focus retains its local context.
 
-The Close guide icon closes the guide and leaves the selected event and viewport as they are.
+The Close guide icon returns to free exploration. In the overview it leaves the selected event and viewport as they are; in a story or structure it also clears the active view scope.
+
+## One navigator
+
+The Guide is the only presentation navigator. Its catalog lists each full story once, whether or not that story has curated highlights, and lists relationship structures in their own group. The project overview is the optional curated cross-story path; choosing a story gives access to every authored member in narrative order, including events not selected as leads. These are routes within the same Guide, not separate toolbars.
+
+The same previous/next controls (and the presentation keyboard/slideshow commands) use the active route. A structure has no event stepper because it is a topology view, but it uses the same catalog and close action. Opening a story from the project browser activates this same Guide rather than creating another navigation surface. The launcher is available in both phone orientations, and the catalog is independently scrollable. Browser stage-only fullscreen retains the same active route for keyboard and slideshow; opening the Guide launcher returns to its workspace dock rather than introducing a second fullscreen toolbar.
 
 ## How the plan is made
 
@@ -28,12 +34,12 @@ An editor or agent curates by setting `attributes.guide` on a story:
 | `leads` | How many computed leads to keep when `leadIds` is absent. |
 | `skip` | `true` keeps the story out of the tour. |
 
-Once any story carries a `guide`, the tour is exactly the curated stories; the rest stay reachable from the story list. A project with at least one curated story opens on the guide once; other projects show a "Guide" chip first in the story strip.
+Once any story carries a `guide`, the tour is exactly the curated stories; the rest stay reachable from the Guide catalog. A project with at least one curated story opens the Guide once; other projects have a single Guide launcher. `planGuideRoutes` preserves complete story membership and structure reachability independently of curated leads.
 
 ## Design rules
 
 - Facts first. Chapter text states what is recorded; hypotheses and findings stay in their own sections of the event detail.
-- Mobile first: the guide occupies a dedicated layout region above the presentation, or beside it while the chapter list is expanded on short landscape screens. Selecting a chapter collapses the guide into a stepper above the full-width presentation. Controls retain 44px targets; nothing depends on hover.
+- Mobile first: the guide occupies a dedicated layout region above the presentation, or beside it while the chapter list is expanded on short landscape screens. Selecting a story or starting the overview collapses the guide into a stepper above the full-width presentation. Controls retain 44px targets; nothing depends on hover.
 - No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
 - The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.
 
@@ -42,4 +48,4 @@ Once any story carries a `guide`, the tour is exactly the curated stories; the r
 - A waypoint is one step on the path: chapter plus event, with its own index. An event that leads two chapters gets a waypoint in each and is never visited twice in a row. The component tracks the reader's waypoint index, not an event id.
 - Curated `leadIds` count only if the event belongs to that chapter; duplicates are dropped.
 - The host rebuilds the plan when `guideInputSignature` changes. The signature covers titles, times, significance, moments, source counts, story membership and guide data, so same-length edits and project swaps invalidate it.
-- CSS grid reserves non-overlapping space for the guide and the shared presentation stage. Chapter content scrolls within the guide, while the timeline stays visible and interactive. Closing the guide returns its space to the stage.
+- CSS grid reserves non-overlapping space for the guide and the shared presentation stage. The catalog scrolls within the guide, while the timeline stays visible and interactive. Closing the guide returns its space to the stage.
