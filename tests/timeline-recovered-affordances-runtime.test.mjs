@@ -79,7 +79,7 @@ test("direct occurrence and cluster activation preserve mature selection haptics
   );
   assert.ok(viewSource.includes('terminal.addEventListener("click", selectOccurrence);'));
   assert.ok(viewSource.includes(
-    'range.addEventListener("click", () => this.openOccurrenceSpan(record.item.id, selectOccurrence));',
+    'range.addEventListener("click", selectOccurrence);',
   ));
   assert.match(
     viewSource,

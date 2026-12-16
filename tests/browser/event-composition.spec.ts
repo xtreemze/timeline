@@ -86,6 +86,20 @@ async function open(page: Page, value: unknown) {
   await expect(page.locator(".timeline-surface")).toBeVisible();
 }
 
+async function setViewport(page: Page, start: string, end: string) {
+  await page.locator("#timeline-view").evaluate((root, viewport) => {
+    const view = root as HTMLElement & {
+      ensureTimelineController(): {
+        viewport: { start: number; end: number };
+        commitInteraction(): void;
+      };
+    };
+    const controller = view.ensureTimelineController();
+    controller.viewport = viewport;
+    controller.commitInteraction();
+  }, { start: Date.parse(start), end: Date.parse(end) });
+}
+
 const compound = occurrence(
   "compound",
   "Compound event",
@@ -110,32 +124,25 @@ const compound = occurrence(
   },
 );
 
-test("moment ticks open their own context by pointer or keyboard", async ({ page, isMobile }) => {
+test("moment ticks stay inline and the event reader carries their notes", async ({ page, isMobile }) => {
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
   await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
   const moment = page.locator('.timeline-moment-tick[data-moment-id="m2"]');
   if (isMobile) await moment.tap();
   else await moment.click();
-  const context = page.getByRole("dialog", { name: "Moments in Compound event" });
-  await expect(context).toBeVisible();
-  await expect(context.getByText("The report records a separate follow-up.")).toBeVisible();
-  await expect(context.getByText("First moment", { exact: true })).toBeVisible();
-  await context.getByRole("button", { name: "Close" }).click();
-  await expect(context).toBeHidden();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(moment).not.toHaveAttribute("title");
   await moment.focus();
   await moment.press("Enter");
-  await expect(context).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(context).toBeHidden();
   await expect(moment).toBeFocused();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await page.locator('.timeline-event-terminal[data-id="compound"]').click();
-  await page.getByRole("button", { name: "Moments", exact: true }).click();
-  await expect(context.getByText("Last moment", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(context).toBeHidden();
-  await expect(page.getByRole("button", { name: "Moments", exact: true })).toBeFocused();
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.getByText("The report records a separate follow-up.")).toBeVisible();
+  await expect(reader.getByText("Last moment", { exact: true })).toBeVisible();
 });
 
-test("coincident moments open a list without hiding individual context", async ({ page }) => {
+test("coincident moments share an inline mark and remain individually named", async ({ page }) => {
   const packed = {
     ...compound,
     attributes: {
@@ -147,11 +154,10 @@ test("coincident moments open a list without hiding individual context", async (
     },
   };
   await open(page, envelope([packed]));
-  await page.getByRole("button", { name: "Open 2 moments" }).click();
-  const context = page.getByRole("dialog", { name: "Moments in Compound event" });
-  await expect(context.getByText("First record", { exact: true })).toBeVisible();
-  await context.getByText("Second record", { exact: true }).click();
-  await expect(context.getByText("Separate source.")).toBeVisible();
+  const mark = page.locator('.timeline-moment-tick[data-moment-group="2"]');
+  await expect(mark).toHaveAccessibleName(/First record.*Second record/);
+  await mark.click();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
 test("moment circles stay at the recorded start in both orientations", async ({ page }) => {
@@ -162,6 +168,7 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
       await page.locator("#timeline-orientation-toggle").click();
     }
     await expect(view).toHaveAttribute("data-orientation", orientation);
+    await setViewport(page, "2026-03-02T00:00:00Z", "2026-03-04T12:00:00Z");
     const mark = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
     await expect(mark.locator("svg")).toBeVisible();
     await expect.poll(() =>
@@ -175,39 +182,150 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
       }, orientation),
     ).toBeLessThan(1);
   }
-  await page.evaluate(() => {
-    const view = document.querySelector("#timeline-view") as HTMLElement & {
-      ensureTimelineController(): {
-        viewport: { start: number; end: number };
-        commitInteraction(): void;
-      };
-    };
-    const controller = view.ensureTimelineController();
-    controller.viewport = {
-      start: Date.parse("2026-03-03T12:00:00Z"),
-      end: Date.parse("2026-03-05T00:00:00Z"),
-    };
-    controller.commitInteraction();
-  });
+  await setViewport(page, "2026-03-03T12:00:00Z", "2026-03-05T00:00:00Z");
   const clipped = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
   await expect(clipped).toBeVisible();
   await expect(clipped).toHaveAttribute("data-start-clipped", "");
   await expect(clipped.locator("svg")).toBeHidden();
 });
 
-test("a moment label appears when the timeline has room", async ({ page }) => {
-  const followUp = { id: "m2", name: "Second moment", time: day("2026-03-02") };
+test("zoom reveals the full, left-aligned labels of nearby moments", async ({ page }) => {
+  const hour = (value: string) => ({ type: "instant", start: { value, precision: "hour" }, end: null });
   const event = {
     ...compound,
-    attributes: { ...compound.attributes, moments: [followUp] },
+    attributes: {
+      ...compound.attributes,
+      moments: [
+        { id: "check-in", name: "Check-in", time: hour("2026-03-02T10Z") },
+        { id: "follow-up", name: "Follow-up", time: hour("2026-03-02T11Z") },
+      ],
+    },
   };
   await open(page, envelope([event]));
-  const tick = page.locator('.timeline-moment-tick[data-moment-id="m2"]');
-  await expect(tick.locator(".timeline-moment-label")).toHaveText("Second moment");
-  await expect(tick.locator(".timeline-moment-label")).toBeVisible();
+  await setViewport(page, "2026-02-28T00:00:00Z", "2026-03-06T00:00:00Z");
+  await expect(page.locator('.timeline-moment-tick[data-moment-group="2"]')).toBeVisible();
+
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if (await view.getAttribute("data-orientation") !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    await setViewport(page, "2026-03-02T09:00:00Z", "2026-03-02T12:30:00Z");
+    const leftEdges: number[] = [];
+    for (const [id, name] of [["check-in", "Check-in"], ["follow-up", "Follow-up"]] as const) {
+      const label = page.locator(`.timeline-moment-tick[data-moment-id="${id}"] .timeline-moment-label`);
+      await expect(label).toHaveText(name);
+      await expect(label).toBeVisible();
+      await expect(label).toHaveCSS("text-align", "left");
+      const geometry = await label.evaluate((element) => ({
+        left: element.getBoundingClientRect().left,
+        fits: element.clientWidth >= element.scrollWidth,
+      }));
+      expect(geometry.fits).toBe(true);
+      leftEdges.push(geometry.left);
+    }
+    if (orientation === "portrait") expect(Math.max(...leftEdges) - Math.min(...leftEdges)).toBeLessThan(3);
+  }
 });
 
-test("a range opens recorded boundaries and context without its moment ticks", async ({ page, isMobile }) => {
+test("overlapping event ranges share space for moment labels", async ({ page }) => {
+  const withMoment = (id: string, name: string, value: string) => ({
+    ...compound,
+    id,
+    title: id,
+    attributes: {
+      ...compound.attributes,
+      moments: [{ id, name, time: { type: "instant", start: { value, precision: "minute" }, end: null } }],
+    },
+  });
+  await open(page, envelope([
+    withMoment("handoff", "Document handoff to the investigator", "2026-03-02T10:00:00Z"),
+    withMoment("review", "Follow-up review of the submitted documents", "2026-03-02T13:00:00Z"),
+  ]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if (await view.getAttribute("data-orientation") !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    await setViewport(page, "2026-03-01T00:00:00Z", "2026-03-05T00:00:00Z");
+
+    const marks = view.locator(".timeline-moment-tick");
+    await expect(marks).toHaveCount(2);
+    const labels = marks.locator(".timeline-moment-label:visible");
+    await expect(labels.first()).toBeVisible();
+    const rects = await labels.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+        return { left, right, top, bottom };
+      }),
+    );
+    for (const [index, a] of rects.entries()) {
+      for (const b of rects.slice(index + 1)) {
+        expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top).toBe(true);
+      }
+    }
+  }
+});
+
+test("compact cards hug the rail in either orientation", async ({ page }) => {
+  await open(page, envelope([occurrence("probe", "Card", day("2026-03-03"))]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if (await view.getAttribute("data-orientation") !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    const card = view.locator('.timeline-event-terminal[data-id="probe"]');
+    await expect(card).toBeVisible();
+    await expect.poll(() => card.evaluate((element) => element instanceof HTMLElement ? element.offsetHeight : Infinity)).toBeLessThanOrEqual(46);
+    await expect.poll(() => card.evaluate((element, direction) => {
+      const rail = element.closest(".timeline-surface")?.querySelector(".timeline-axis");
+      if (!rail) throw new Error("Missing timeline rail");
+      const railRect = rail.getBoundingClientRect();
+      const cardRect = element.getBoundingClientRect();
+      const gap = direction === "portrait" ? railRect.left - cardRect.right : railRect.top - cardRect.bottom;
+      return gap >= 8 && gap <= 12;
+    }, orientation)).toBe(true);
+  }
+});
+
+test("crowded span labels truncate and reveal their names as the timeline zooms in", async ({ page }) => {
+  const title = "Field review of submitted records";
+  const first = occurrence("first-period", title, {
+    type: "interval",
+    start: { value: "2026-03-02T10:00:00Z", precision: "minute" },
+    end: { value: "2026-03-03T10:00:00Z", precision: "minute" },
+  });
+  const second = occurrence("second-period", "Independent review", {
+    type: "interval",
+    start: { value: "2026-03-02T13:00:00Z", precision: "minute" },
+    end: { value: "2026-03-03T13:00:00Z", precision: "minute" },
+  });
+  await open(page, envelope([first, second]));
+  const view = page.locator("#timeline-view");
+  if (await view.getAttribute("data-orientation") !== "landscape") {
+    await page.locator("#timeline-orientation-toggle").click();
+  }
+  await setViewport(page, "2026-03-02T00:00:00Z", "2026-03-04T00:00:00Z");
+  const range = view.locator('.timeline-range-segment[data-id="first-period"]');
+  const label = range.locator(".timeline-span-label");
+  await expect(label).toHaveText(title);
+  await expect(label).toBeVisible();
+  await expect(label).toHaveCSS("text-overflow", "ellipsis");
+  await expect.poll(() => label.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(range).toHaveAccessibleName(new RegExp(title));
+  await expect(range).not.toHaveAttribute("title");
+
+  await setViewport(page, "2026-03-02T09:00:00Z", "2026-03-02T14:00:00Z");
+  await expect.poll(() => label.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await expect(view.locator('.timeline-range-segment[data-id="second-period"] .timeline-span-label'))
+    .toBeVisible();
+});
+
+test("a range opens the existing event reader with its recorded bounds", async ({ page, isMobile }) => {
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
   const period = occurrence("period", "Documentary period", {
     type: "interval",
     start: { value: "2026-03-01T10:15:12+01:00", precision: "second" },
@@ -218,17 +336,14 @@ test("a range opens recorded boundaries and context without its moment ticks", a
   await range.focus();
   if (isMobile) await range.tap();
   else await range.press("Enter");
-  const detail = page.getByRole("dialog", { name: "Time span for Documentary period" });
-  await expect(detail.getByText("2026-03-01T10:15:12+01:00 · exact", { exact: true })).toBeVisible();
-  await expect(detail.getByText("2026-03-05 · approximate", { exact: true })).toBeVisible();
-  await expect(detail.getByText("These dates bound the available reports.", { exact: true })).toBeVisible();
-  await expect(detail.getByText("Report", { exact: true })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(detail).toBeHidden();
-  await expect(range).toBeFocused();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.getByText(/2026-03-01T10:15:12\+01:00/)).toBeVisible();
+  await expect(reader.getByText(/2026-03-05 · approximate/)).toBeVisible();
+  await expect(reader.getByText("These dates bound the available reports.", { exact: true })).toBeVisible();
 });
 
-test("a relationship period shows its recorded terms and still opens the relationship", async ({ page }) => {
+test("a relationship period selects the relationship directly", async ({ page }) => {
   const value = envelope([{ ...compound, relationshipIds: ["appointment"] }]);
   await open(page, {
     ...value,
@@ -257,12 +372,8 @@ test("a relationship period shows its recorded terms and still opens the relatio
   });
   const band = page.locator('.timeline-relation-segment[data-relationship-id="appointment"]');
   await band.press("Enter");
-  const detail = page.getByRole("dialog", { name: "Time span for Ana leads Agency" });
-  await expect(detail.getByText("2026-03-01 · exact", { exact: true })).toBeVisible();
-  await expect(detail.getByText("2026-03-04 · exact", { exact: true })).toBeVisible();
-  await expect(detail.getByText("The appointment is recorded in the dispatch.")).toBeVisible();
-  await detail.getByRole("button", { name: "Open relationship" }).click();
-  await expect(detail).toBeHidden();
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(band).toHaveAccessibleDescription(/2026-03-01 · exact.*2026-03-04 · exact/);
   await expect(band).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -306,7 +417,7 @@ for (const scheme of ["light", "dark"] as const) {
       const many = Array.from({ length: 40 }, (_, i) =>
         occurrence(
           `e${i}`,
-          `Event ${i}`,
+          `Event ${i} in the densely documented period under review`,
           day(new Date(Date.UTC(2020, 0, 1 + i * 2)).toISOString().slice(0, 10)),
           {
             significance: i % 8 === 0 ? 5 : 1,
@@ -314,7 +425,7 @@ for (const scheme of ["light", "dark"] as const) {
         ),
       );
       await open(page, envelope(many));
-      // Zoom out to the whole range: 40 events over 80 days cannot all be cards on a phone.
+      // Forty full-width cards exceed the lane budget over this entire period.
       await page.evaluate(
         ([start, end]) => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
@@ -362,8 +473,7 @@ for (const scheme of ["light", "dark"] as const) {
         };
         return root.ensureTimelineController().committedLayout.clusters.flatMap((cluster) => cluster.itemIds);
       });
-      // A dense phone viewport cannot fit forty full-size cards. The cluster
-      // must remain accessible instead of collapsing cards onto one lane.
+      // The cluster remains accessible when its cards exceed the lane budget.
       expect(stillClustered.filter((id) => memberIds.includes(id))).toHaveLength(memberIds.length);
       await expect(page.getByRole("button", { name: "Zoom in to separate these events" })).toBeVisible();
       await expect(page.locator(".timeline-cluster-members [data-cluster-member-id]")).toHaveCount(memberIds.length);
