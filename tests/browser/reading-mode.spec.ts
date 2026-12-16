@@ -191,3 +191,37 @@ test("reader presents relationship sources beside the corresponding fact", async
   await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText("No relationship source attached");
   await expect(reader.locator(".occurrence-reader-sources")).toHaveText("Event sources: event-source");
 });
+
+test("readers can open cited PDFs and images from the occurrence", async ({ page, baseURL }, testInfo) => {
+  if (testInfo.project.name === "Mobile Chrome") {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  }
+  const pdf = new URL("/synthetic-exhibit.pdf#page=2", baseURL);
+  const image = new URL("/synthetic-exhibit.png", pdf);
+  await openFixture(page, {
+    version: 4,
+    title: "Synthetic evidence fixture",
+    categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
+    items: [
+      { id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["pdf-a", "image-b", "unresolved"] },
+      { id: "e2", kind: "event", start: "2026-01-02", title: "Follow-up", categoryId: "c" },
+    ],
+    evidence: [
+      { id: "pdf-a", type: "pdf", title: "Filed exhibit", url: pdf.href },
+      { id: "image-b", type: "image", title: "Original scan", url: image.href },
+      { id: "unresolved", type: "note", title: "Metadata without a file" },
+    ],
+  });
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const citations = page.getByRole("complementary", { name: "Event details" }).locator(".occurrence-reader-sources");
+  const pdfLink = citations.getByRole("link", { name: /Filed exhibit/ });
+  await expect(pdfLink).toHaveAttribute("href", pdf.href);
+  await expect(pdfLink).toHaveAttribute("rel", "noopener noreferrer");
+  await expect(citations.getByRole("link", { name: /Original scan/ })).toHaveAttribute("href", image.href);
+  await expect(citations).toContainText("unresolved");
+  await expect(citations.getByRole("link")).toHaveCount(2);
+  await pdfLink.click({ trial: true });
+  if (testInfo.project.name === "Mobile Chrome") {
+    await page.screenshot({ path: testInfo.outputPath("evidence-links-dark.png") });
+  }
+});

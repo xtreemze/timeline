@@ -178,3 +178,20 @@ test("reader retains relationship-scoped provenance without promoting it to even
   ]);
   assert.equal(body.children.find((node) => node.className === "occurrence-reader-sources").textContent, "Event sources: event-source");
 });
+
+test("reader resolves safe links only for evidence cited in the occurrence", () => {
+  const model = occurrenceReaderModel({ ...item, evidenceIds: ["pdf-a", "image-b", "unsafe", "missing"] }, {
+    ...state,
+    evidence: [
+      { id: "pdf-a", title: "Filed exhibit", url: "https://example.test/record.pdf#page=2" },
+      { id: "image-b", title: "Original scan", url: "http://127.0.0.1:8754/image.jpg" },
+      { id: "unsafe", title: "Unsafe link", url: "javascript:alert(1)" },
+      { id: "unrelated", title: "Unrelated exhibit", url: "https://example.test/other.pdf" },
+    ],
+  });
+  assert.deepEqual(model.sourceLinks, new Map([
+    ["pdf-a", { title: "Filed exhibit", url: "https://example.test/record.pdf#page=2" }],
+    ["image-b", { title: "Original scan", url: "http://127.0.0.1:8754/image.jpg" }],
+  ]));
+  assert.deepEqual(model.sources, ["pdf-a", "image-b", "unsafe", "missing"]);
+});
