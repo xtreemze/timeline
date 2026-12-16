@@ -175,6 +175,24 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
       }, orientation),
     ).toBeLessThan(1);
   }
+  await page.evaluate(() => {
+    const view = document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController(): {
+        viewport: { start: number; end: number };
+        commitInteraction(): void;
+      };
+    };
+    const controller = view.ensureTimelineController();
+    controller.viewport = {
+      start: Date.parse("2026-03-03T12:00:00Z"),
+      end: Date.parse("2026-03-05T00:00:00Z"),
+    };
+    controller.commitInteraction();
+  });
+  const clipped = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
+  await expect(clipped).toBeVisible();
+  await expect(clipped).toHaveAttribute("data-start-clipped", "");
+  await expect(clipped.locator("svg")).toBeHidden();
 });
 
 test("a range opens recorded boundaries and context without its moment ticks", async ({ page, isMobile }) => {
