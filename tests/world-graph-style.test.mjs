@@ -115,8 +115,8 @@ test("selection and connected-neighborhood emphasis preserve graph geometry", ()
   assert.notEqual(neighbor.border, ordinary.border);
   assert.equal(neighbor.borderWidth, ordinary.borderWidth);
   assert.equal(neighbor.radius, ordinary.radius);
-  assert.equal(selected.fill, neighbor.fill);
-  assert.equal(selected.border, neighbor.border);
+  assert.notEqual(selected.fill, neighbor.fill);
+  assert.notEqual(selected.border, neighbor.border);
   assert.equal(selected.borderWidth, ordinary.borderWidth);
   assert.equal(selected.radius, ordinary.radius);
   assert.equal(
@@ -136,7 +136,7 @@ test("selection and connected-neighborhood emphasis preserve graph geometry", ()
   assert.notEqual(emphasizedEdge.color, ordinaryEdge.color);
   assertSameHue(emphasizedEdge.color, ordinaryEdge.color);
   assert.equal(emphasizedEdge.width, ordinaryEdge.width);
-  assert.equal(selectedEdge.color, emphasizedEdge.color);
+  assert.notEqual(selectedEdge.color, emphasizedEdge.color);
   assert.equal(selectedEdge.width, ordinaryEdge.width);
 
   const ordinaryPlace = worldPlaceStyle(
@@ -358,7 +358,7 @@ test("edges colour by relationship type unless they carry their own style, inclu
   assert.equal(aliased.width, 3);
 });
 
-test("subdued edges mute while emphasis restores category or endpoint colour", () => {
+test("preview lifts subdued edge colour while selection uses the full semantic colour", () => {
   const subdued = worldEdgeStyle(
     { predicate: "calls", fallbackColor: "#123456", subdued: true },
     WORLD_LIGHT_PALETTE,
@@ -376,7 +376,7 @@ test("subdued edges mute while emphasis restores category or endpoint colour", (
     { predicate: "calls", fallbackColor: "#123456", emphasized: true },
     WORLD_LIGHT_PALETTE,
   );
-  assert.equal(emphasized.color, semanticColorHex("#123456", "light", "active"));
+  assert.equal(emphasized.color, semanticColorHex("#123456", "light", "preview"));
   assert.equal(emphasized.dashed, false);
   assert.equal(emphasized.width, 1);
 
@@ -389,7 +389,7 @@ test("subdued edges mute while emphasis restores category or endpoint colour", (
     },
     WORLD_LIGHT_PALETTE,
   );
-  assert.equal(endpoint.color, semanticColorHex("#123456", "light", "active"));
+  assert.equal(endpoint.color, semanticColorHex("#123456", "light", "preview"));
 
   const category = worldEdgeStyle(
     {
@@ -400,7 +400,7 @@ test("subdued edges mute while emphasis restores category or endpoint colour", (
     },
     WORLD_LIGHT_PALETTE,
   );
-  assert.equal(category.color, semanticColorHex("#aabbcc", "light", "active"));
+  assert.equal(category.color, semanticColorHex("#aabbcc", "light", "preview"));
   assert.equal(category.width, 1);
 });
 

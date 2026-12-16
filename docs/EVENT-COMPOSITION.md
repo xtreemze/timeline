@@ -41,6 +41,7 @@ Rules, enforced as `invalid-moment` errors:
 - A moment lies inside its parent's dates. Hours and minutes are kept when a source gives them.
 - Names follow the node standards: a short noun phrase, no verb. Moments are not graph nodes and carry no relationships; actions between entities stay on edges.
 - A moment may cite its own `sourceIds`; otherwise it inherits the parent's.
+- A moment may specify an `icon` from the [shared semantic vocabulary](ICON-RULES.md). Choose a glyph for the action or record, with labels and dates carrying provenance and precision. Missing or unknown icon names render as plain ticks.
 - Moments do not nest. One level only.
 
 ## Significance

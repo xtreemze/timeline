@@ -14,6 +14,7 @@ import type {
   GraphSurfaceEventListener,
   GraphSurfaceFactory,
 } from "../../src/layout/graph-surface.ts";
+import { separateStructureNodes } from "../../src/layout/structure-collision-layout.ts";
 import type { WorldRenderPosition } from "../../src/layout/world-geographic-position.ts";
 import {
   worldColorBytes,
@@ -140,6 +141,8 @@ export class DeckStructureSurface implements GraphSurface {
   readonly #listener: GraphSurfaceEventListener;
   readonly #arbiter = createWorldTouchDragArbiter();
   readonly #offsets = new Map<EntityId, Point>();
+  #resolvedPositions: ReadonlyMap<string, Point> = new Map();
+  #lastDropped: EntityId | undefined;
   #projection = EMPTY;
   #selection: CanonicalSelection | null = null;
   #hover: CanonicalSelection | null = null;
@@ -265,19 +268,22 @@ export class DeckStructureSurface implements GraphSurface {
     this.#publishCamera();
     this.#render();
   }
-  #position(id: EntityId): Point | null {
+  #preferredPosition(id: EntityId): Point | null {
     const base = this.#projection.positions?.get(id);
     if (!base) return null;
     if (this.#drag?.entityId === id) return this.#drag.position;
     const offset = this.#offsets.get(id);
     return offset ? { x: base.x + offset.x, y: base.y + offset.y } : base;
   }
+  #position(id: EntityId): Point | null {
+    return this.#resolvedPositions.get(id) ?? this.#preferredPosition(id);
+  }
   #fit() {
     this.#fitDimensions = `${this.#container.clientWidth}x${this.#container.clientHeight}`;
     this.#setCamera(
       fitStructureCamera(
         this.#projection.nodes.flatMap((node) => {
-          const p = this.#position(node.id);
+          const p = this.#preferredPosition(node.id);
           return p ? [p] : [];
         }),
         this.#container.clientWidth,
@@ -298,7 +304,7 @@ export class DeckStructureSurface implements GraphSurface {
   #updateProjection(projection: GraphProjection) {
     if (this.#destroyed) return;
     this.#projection = projection;
-    if (this.#drag && !this.#position(this.#drag.entityId)) this.#finishDrag(this.#drag.pointerId);
+    if (this.#drag && !this.#preferredPosition(this.#drag.entityId)) this.#finishDrag(this.#drag.pointerId);
     if (
       !this.#hasFit &&
       projection.nodes.length &&
@@ -397,7 +403,7 @@ export class DeckStructureSurface implements GraphSurface {
       }
     }
     const nodes: NodeDatum[] = this.#projection.nodes.flatMap((node) => {
-      const p = this.#position(node.id);
+      const p = this.#preferredPosition(node.id);
       if (!p) return [];
       const selected = this.#selection?.kind === "entity" && this.#selection.id === node.id;
       const emphasized = activeNodeIds.has(node.id);
@@ -416,6 +422,20 @@ export class DeckStructureSurface implements GraphSurface {
         },
       ];
     });
+    this.#resolvedPositions = separateStructureNodes(
+      nodes.map((node) => ({
+        id: node.id,
+        x: node.position[0],
+        y: node.position[1],
+        radiusPx: worldNodeStyleFootprintRadiusPx(node.style),
+      })),
+      this.#camera.zoom,
+      this.#drag?.entityId ?? this.#lastDropped,
+    );
+    for (const node of nodes) {
+      const p = this.#resolvedPositions.get(node.id);
+      if (p) node.position = [p.x, p.y, 0];
+    }
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const edges: EdgeDatum[] = this.#projection.edges.flatMap((edge) => {
       const source = nodeById.get(edge.sourceId),
@@ -651,7 +671,10 @@ export class DeckStructureSurface implements GraphSurface {
     // The hierarchy is presentation data and may change while a node is held.
     // Store the drop against the latest slot, not the slot at pickup.
     const base = this.#projection.positions?.get(entityId);
-    if (base) this.#offsets.set(entityId, { x: position.x - base.x, y: position.y - base.y });
+    if (base) {
+      this.#offsets.set(entityId, { x: position.x - base.x, y: position.y - base.y });
+      this.#lastDropped = entityId;
+    }
     this.#drag = null;
     delete this.#container.dataset.worldTouchDrag;
     try {

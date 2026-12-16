@@ -46,7 +46,9 @@ test("footer view-control groups keep intrinsic width instead of overlapping", a
       const viewRect = element.getBoundingClientRect();
       const groups = [...element.children]
         .filter(
-          (child) => child instanceof HTMLElement && child.classList.contains("view-control-group"),
+          (child) => child instanceof HTMLElement &&
+            child.classList.contains("view-control-group") &&
+            child.getBoundingClientRect().width > 0,
         )
         .map((group) => {
           const rect = group.getBoundingClientRect();

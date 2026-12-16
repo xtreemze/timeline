@@ -312,10 +312,10 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
     page.evaluate(() => {
       const footer = document.querySelector<HTMLElement>(".app-footer-bar");
       const composer = document.querySelector<HTMLElement>("#occurrence-composer");
-      const shell = composer?.shadowRoot?.querySelector<HTMLElement>(".input-shell");
+      const lane = composer?.shadowRoot?.querySelector<HTMLElement>(".input-row");
       const panel = composer?.shadowRoot?.querySelector<HTMLElement>(".completion-panel");
-      if (!footer || !shell || !panel) throw new Error("mobile composer geometry unavailable");
-      const shellRect = shell.getBoundingClientRect();
+      if (!footer || !lane || !panel) throw new Error("mobile composer geometry unavailable");
+      const laneRect = lane.getBoundingClientRect();
       const panelRect = panel.getBoundingClientRect();
       const viewportLeft = window.visualViewport?.offsetLeft ?? 0;
       const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
@@ -327,11 +327,11 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
         footerClientWidth: footer.clientWidth,
         footerScrollWidth: footer.scrollWidth,
         footerScrollLeft: footer.scrollLeft,
-        shellLeft: shellRect.left,
-        shellCenter: shellRect.left + shellRect.width / 2,
-        shellWidth: shellRect.width,
-        shellSnapAlign: getComputedStyle(shell).scrollSnapAlign,
-        shellSnapStop: getComputedStyle(shell).scrollSnapStop,
+        laneLeft: laneRect.left,
+        laneCenter: laneRect.left + laneRect.width / 2,
+        laneWidth: laneRect.width,
+        laneSnapAlign: getComputedStyle(lane).scrollSnapAlign,
+        laneSnapStop: getComputedStyle(lane).scrollSnapStop,
         panelLeft: panelRect.left,
         panelCenter: panelRect.left + panelRect.width / 2,
         panelWidth: panelRect.width,
@@ -341,13 +341,13 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
   const initial = await geometry();
   expect(initial.footerOverflowX).toMatch(/auto|scroll/);
   expect(initial.footerSnapType).toMatch(/^x(?: proximity)?$/);
-  expect(initial.shellSnapAlign).toContain("center");
-  expect(initial.shellSnapStop).toBe("always");
+  expect(initial.laneSnapAlign).toContain("center");
+  expect(initial.laneSnapStop).toBe("always");
   expect(initial.footerScrollWidth).toBeGreaterThan(initial.footerClientWidth);
-  expect(Math.abs(initial.shellWidth - initial.viewportWidth)).toBeLessThanOrEqual(2);
+  expect(Math.abs(initial.laneWidth - initial.viewportWidth)).toBeLessThanOrEqual(2);
   expect(Math.abs(initial.panelWidth - initial.viewportWidth)).toBeLessThanOrEqual(2);
-  expect(Math.abs(initial.panelLeft - initial.shellLeft)).toBeLessThanOrEqual(2);
-  expect(Math.abs(initial.shellCenter - initial.viewportCenter)).toBeLessThanOrEqual(2);
+  expect(Math.abs(initial.panelLeft - initial.laneLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(initial.laneCenter - initial.viewportCenter)).toBeLessThanOrEqual(2);
   expect(Math.abs(initial.panelCenter - initial.viewportCenter)).toBeLessThanOrEqual(2);
 
   await footer.evaluate((element: HTMLElement) => {
@@ -358,14 +358,14 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
     const available = element.scrollWidth - element.clientWidth;
     element.scrollLeft = Math.min(available, element.scrollLeft + Math.min(96, available));
   });
-  await expect.poll(async () => (await geometry()).shellLeft).toBeLessThan(initial.shellLeft - 1);
-  // The completion panel repositions on its own frame after the shell moves.
+  await expect.poll(async () => (await geometry()).laneLeft).toBeLessThan(initial.laneLeft - 1);
+  // The completion panel repositions on its own frame after the lane moves.
   await expect.poll(async () => (await geometry()).panelLeft).toBeLessThan(initial.panelLeft - 1);
 
   const panned = await geometry();
   expect(panned.footerScrollLeft).toBeGreaterThan(0);
   expect(panned.panelLeft).toBeLessThan(initial.panelLeft - 1);
-  expect(Math.abs(panned.panelLeft - panned.shellLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(panned.panelLeft - panned.laneLeft)).toBeLessThanOrEqual(2);
 
   await footer.evaluate((element: HTMLElement) => {
     element.style.removeProperty("scroll-snap-type");
@@ -377,7 +377,7 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
     .poll(async () => {
       const centered = await geometry();
       return Math.max(
-        Math.abs(centered.shellCenter - centered.viewportCenter),
+        Math.abs(centered.laneCenter - centered.viewportCenter),
         Math.abs(centered.panelCenter - centered.viewportCenter),
       );
     })
@@ -385,7 +385,7 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
 
   const snapped = await geometry();
   expect(Math.abs(snapped.panelCenter - snapped.viewportCenter)).toBeLessThanOrEqual(2);
-  expect(Math.abs(snapped.panelLeft - snapped.shellLeft)).toBeLessThanOrEqual(2);
+  expect(Math.abs(snapped.panelLeft - snapped.laneLeft)).toBeLessThanOrEqual(2);
 
   // Android keyboard geometry may change after focus. Lifting the footer must not
   // lose the horizontally centered composer lane.
@@ -402,7 +402,7 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
     })
     .toBe(128);
   const lifted = await geometry();
-  expect(Math.abs(lifted.shellCenter - lifted.viewportCenter)).toBeLessThanOrEqual(2);
+  expect(Math.abs(lifted.laneCenter - lifted.viewportCenter)).toBeLessThanOrEqual(2);
   expect(Math.abs(lifted.panelCenter - lifted.viewportCenter)).toBeLessThanOrEqual(2);
   await expect(composer.locator('input[role="combobox"]')).toBeFocused();
   await expect(composer.locator('input[role="combobox"]')).toBeVisible();
@@ -410,9 +410,21 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
     document.documentElement.style.removeProperty("--app-visual-viewport-bottom");
   });
 
-  const approve = composer.getByRole("button", { name: "Approve occurrence" });
-  await approve.scrollIntoViewIfNeeded();
-  await expect(approve).toBeVisible();
+  // The full lane, including both actions, must already fit without Playwright
+  // scrolling a previously offscreen button into view.
+  for (const name of ["Close occurrence composer", "Approve occurrence"]) {
+    const control = composer.getByRole("button", { name });
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box).not.toBeNull();
+    if (!box) throw new Error(`${name} geometry unavailable`);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(-1);
+    expect(box.x + box.width).toBeLessThanOrEqual(391);
+    expect(box.y).toBeGreaterThanOrEqual(-1);
+    expect(box.y + box.height).toBeLessThanOrEqual(845);
+  }
 });
 
 test("closing the mobile composer returns the dock to its first controls", async ({ page }) => {

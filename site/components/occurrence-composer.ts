@@ -303,7 +303,6 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border: 1px solid var(--line, #d1ccc4);
       border-radius: var(--toolbar-control-radius, 0.58rem);
       background: color-mix(in srgb, var(--paper, #fff) 92%, transparent);
-      anchor-name: --occurrence-composer-input;
     }
 
     .input-decoration {
@@ -949,16 +948,18 @@ export class LuumOccurrenceComposerElement extends LitElement {
       }
 
       .input-row {
-        grid-template-columns: 100dvi auto auto;
-        inline-size: max-content;
-        max-inline-size: none;
+        /* The complete lane, not just its input, must fit on screen. */
+        grid-template-columns: minmax(0, 1fr) 44px 44px;
+        inline-size: 100%;
+        max-inline-size: 100%;
+        anchor-name: --occurrence-composer-lane;
+        scroll-snap-align: center;
+        scroll-snap-stop: always;
       }
 
       .input-shell {
-        inline-size: 100dvi;
-        max-inline-size: 100dvi;
-        scroll-snap-align: center;
-        scroll-snap-stop: always;
+        inline-size: 100%;
+        max-inline-size: 100%;
       }
 
       .stage {
@@ -967,7 +968,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
       .completion-panel {
         position: fixed;
-        position-anchor: --occurrence-composer-input;
+        position-anchor: --occurrence-composer-lane;
         inset-inline-start: auto;
         inset-inline-end: auto;
         left: anchor(center);
@@ -992,13 +993,19 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .listbox {
       display: grid;
       min-block-size: 0;
-      max-block-size: min(14rem, 34dvh);
+      max-block-size: min(var(--composer-suggestions-max-height, 14rem), 34dvh);
       overflow-y: auto;
       overscroll-behavior: contain;
       border-block-start: 1px solid var(--line-strong, #b8b1a5);
       background: color-mix(in srgb, var(--paper, #fff) 99%, transparent);
       box-shadow: 0 -8px 18px color-mix(in srgb, #000 8%, transparent);
       scrollbar-gutter: stable;
+    }
+
+    @media (max-width: 699px), (max-width: 1024px) and (max-height: 500px) and (pointer: coarse) {
+      .listbox {
+        --composer-suggestions-max-height: 132px;
+      }
     }
 
     .option {
@@ -1453,16 +1460,16 @@ export class LuumOccurrenceComposerElement extends LitElement {
   revealMobileInputLane(): void {
     if (!this.active) return;
     const footer = this.closest<HTMLElement>(".app-footer-bar");
-    const shell = this.renderRoot.querySelector<HTMLElement>(".input-shell");
-    if (!(footer && shell)) return;
+    const lane = this.renderRoot.querySelector<HTMLElement>(".input-row");
+    if (!(footer && lane)) return;
     // Responsive composition stays in CSS; measured overflow is the semantic signal that
     // this footer needs horizontal lane recentring.
     if (footer.scrollWidth <= footer.clientWidth) return;
     const visualViewport = window.visualViewport;
     const viewportLeft = visualViewport?.offsetLeft ?? 0;
     const viewportWidth = visualViewport?.width ?? window.innerWidth;
-    const shellRect = shell.getBoundingClientRect();
-    const delta = shellRect.left + shellRect.width / 2 - (viewportLeft + viewportWidth / 2);
+    const laneRect = lane.getBoundingClientRect();
+    const delta = laneRect.left + laneRect.width / 2 - (viewportLeft + viewportWidth / 2);
     const maximum = Math.max(0, footer.scrollWidth - footer.clientWidth);
     footer.scrollTo({
       left: Math.max(0, Math.min(maximum, footer.scrollLeft + delta)),

@@ -1,3 +1,5 @@
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import { entityId, type PlaceId, placeId, relationshipId } from "../../src/domain/ids.ts";
 import { D3WorldForceSimulation } from "../../src/layout/d3-world-force-simulation.ts";
@@ -31,6 +33,9 @@ export interface WorldFrameScheduler {
 
 export interface WorldApplicationView {
   setModel(model: WorldViewModel): void;
+  setStoryRoutes(routes: readonly StoryRoute[]): void;
+  fitStoryRoutes(): void;
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -131,6 +136,18 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#schedule();
   }
 
+  setStoryRoutes(routes: readonly StoryRoute[]): void {
+    this.#surface.setStoryRoutes(routes);
+  }
+
+  fitStoryRoutes(): void {
+    this.#surface.fitStoryRoutes();
+  }
+
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+    this.#surface.setStoryPlaybackPosition(position);
+  }
+
   setWindow(viewport: WorldViewViewport | null): void {
     this.#assertAlive();
     if (!this.#view.setWindow(viewport)) return;
@@ -146,6 +163,8 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#assertAlive();
     this.#view.previewWindow(viewport);
   }
+
+
 
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
@@ -327,9 +346,27 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
   }
 }
 
+/** Reveal the initial World zoom without focusing it or scrolling the page.
+ * The view group scrolls on wider layouts; the complete dock scrolls on phones.
+ */
+function revealInitialWorldZoom(controls: HTMLElement): void {
+  const zoom = controls.querySelector<HTMLElement>('[aria-label="World zoom"]');
+  if (!zoom) return;
+  for (const selector of [".app-footer-view", ".app-footer-bar"]) {
+    const scroller = controls.closest<HTMLElement>(selector);
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) continue;
+    const target = zoom.getBoundingClientRect();
+    const bounds = scroller.getBoundingClientRect();
+    if (target.left >= bounds.left && target.right <= bounds.right) continue;
+    const delta = (target.left + target.right - bounds.left - bounds.right) / 2;
+    scroller.scrollBy({ left: delta, behavior: "instant" });
+  }
+}
+
 export function createWorldViewFactory(options: WorldViewFactoryOptions): WorldViewFactory {
   const scheduler = options.scheduler ?? browserScheduler();
   const deckRuntime = createDeckWorldRuntime(options.bindings);
+  let initialDockPositioned = false;
 
   return Object.freeze({
     create(root: HTMLElement | null): WorldApplicationView | null {
@@ -348,6 +385,12 @@ export function createWorldViewFactory(options: WorldViewFactoryOptions): WorldV
       if (controls && footerSlot) {
         controls.classList.add("is-footer-control");
         footerSlot.appendChild(controls);
+        if (!initialDockPositioned) {
+          initialDockPositioned = true;
+          root.ownerDocument.defaultView?.requestAnimationFrame(() => {
+            if (controls.isConnected) revealInitialWorldZoom(controls);
+          });
+        }
       }
       loadWorldBasemap()
         .then((basemap) => {

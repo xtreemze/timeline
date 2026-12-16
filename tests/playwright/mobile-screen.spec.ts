@@ -57,8 +57,11 @@ test.describe("Narrow mobile screen contracts", () => {
             async () =>
               zoom.evaluate((element) => {
                 const rect = element.getBoundingClientRect();
-                const footer = element.closest(".app-footer-bar")!.getBoundingClientRect();
-                const controls = element.closest(".app-footer-view")!.getBoundingClientRect();
+                const footerElement = element.closest(".app-footer-bar");
+                const controlsElement = element.closest(".app-footer-view");
+                if (!footerElement || !controlsElement) return false;
+                const footer = footerElement.getBoundingClientRect();
+                const controls = controlsElement.getBoundingClientRect();
                 const left = Math.max(0, footer.left, controls.left);
                 const right = Math.min(window.innerWidth, footer.right, controls.right);
                 return (

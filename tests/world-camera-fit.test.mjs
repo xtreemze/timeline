@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, onTestFinished } from "vite-plus/test";
+import { test, onTestFinished, vi } from "vite-plus/test";
 
 import { DeckWorldSurface } from "../site/world/deck-world-surface.ts";
 import { fitWorldCamera } from "../src/layout/world-camera-fit.ts";
@@ -26,6 +26,16 @@ test("fit centres on content, keeps bearing/pitch, and zooms to its extent", () 
   assert.equal(camera.bearing, 10);
   assert.equal(camera.pitch, 20);
   assert.ok(camera.zoom > 2 && camera.zoom < 6, `zoom ${camera.zoom}`);
+});
+
+test("a country fit keeps the airport centred with room for its farthest border", () => {
+  const airport = [-79.38, 9.07];
+  const phone = { width: 393, height: 500 };
+  const extent = [[-83.05, 8.04, 0], [-77.16, 9.63, 0]];
+  const camera = fitWorldCamera(extent, phone, CURRENT, 10, airport);
+  assert.deepEqual([camera.longitude, camera.latitude], airport);
+  const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
+  assert.ok((airport[0] - extent[0][0]) * pixelsPerDegree < phone.width * 0.35);
 });
 
 test("fit takes the short way around the antimeridian", () => {
@@ -342,6 +352,36 @@ test("regional story focus frames a country and its neighbors without changing d
     assert.ok(surface.getCamera().zoom > regional.zoom, "explicit detail focus remains available");
     surface.destroy();
   }
+});
+
+test("regional focus measures a resized stage before ResizeObserver delivery", () => {
+  vi.stubGlobal("ResizeObserver", class {
+    observe() {}
+    disconnect() {}
+  });
+  const viewport = { clientWidth: 570, clientHeight: 338 };
+  const surface = new DeckWorldSurface(viewport, runtime(), CURRENT);
+  onTestFinished(() => {
+    surface.destroy();
+    vi.unstubAllGlobals();
+  });
+  const longitude = 18.0686;
+  const latitude = 59.3293;
+  surface.setProjection(placed(longitude, latitude));
+  surface.focusEntity(`e-${longitude}`, "regional");
+
+  // Collapsing the chapter dock changes both stage dimensions in one layout update.
+  viewport.clientWidth = 844;
+  viewport.clientHeight = 260;
+  surface.focusEntity(`e-${longitude}`, "regional");
+
+  const expected = fitWorldCamera(
+    [[longitude, latitude, 0]],
+    { width: viewport.clientWidth, height: viewport.clientHeight },
+    CURRENT,
+    18,
+  );
+  assert.equal(surface.getCamera().zoom, expected.zoom);
 });
 
 test("passive deck startup feedback cannot steal the first content fit", () => {

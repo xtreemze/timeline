@@ -210,6 +210,7 @@ export function buildWorldAccessibleOutline(snapshot: WorldOutlineSnapshot): Wor
 
 export interface WorldOutlineTarget {
   setSelection(selection: WorldSelection | null): void;
+  previewSelection(selection: WorldSelection | null): void;
   focusSelection(selection: WorldSelection): void;
 }
 
@@ -339,9 +340,15 @@ export class WorldAccessibleMirror {
 
     for (const [key, entry] of this.#entries) {
       if (seen.has(key)) continue;
+      if (this.#doc.activeElement === entry.button) this.#target.previewSelection(null);
       entry.li.remove();
       this.#entries.delete(key);
     }
+  }
+
+  /** Enter the existing semantic outline from the degraded graphics notice. */
+  focusFirst(): void {
+    this.#root.querySelector("button")?.focus();
   }
 
   /** True when a DOM event target lies inside this outline. */
@@ -374,6 +381,8 @@ export class WorldAccessibleMirror {
     button.type = "button";
     li.append(button);
     const node = { li, button, item: entry };
+    button.addEventListener("focus", () => this.#target.previewSelection(node.item.selection));
+    button.addEventListener("blur", () => this.#target.previewSelection(null));
     button.addEventListener("click", () => {
       this.#target.setSelection(node.item.selection);
       this.#target.focusSelection(node.item.selection);

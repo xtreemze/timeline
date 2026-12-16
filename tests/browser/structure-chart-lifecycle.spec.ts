@@ -310,12 +310,36 @@ test("canonical relationship preview crosses surfaces without changing selection
   await expect(eventA).not.toHaveClass(/is-emphasized/);
   await expect(eventA).not.toHaveClass(/is-selected/);
 
+  // Observe the actual lazy-loaded renderer, leaving its presentation methods in place.
+  await page.evaluate(async () => {
+    const moduleUrl = "/world/deck-world-surface.ts";
+    const { DeckWorldSurface } = await import(moduleUrl);
+    const prototype = DeckWorldSurface.prototype;
+    const setEmphasis = prototype.setEmphasis;
+    const setSelection = prototype.setSelection;
+    prototype.setEmphasis = function (value: unknown) {
+      setEmphasis.call(this, value);
+      document.documentElement.dataset.testMapEmphasis = JSON.stringify(value);
+    };
+    prototype.setSelection = function (value: unknown) {
+      setSelection.call(this, value);
+      document.documentElement.dataset.testMapSelection = JSON.stringify(value);
+    };
+  });
+  const html = page.locator("html");
   const semanticA = timeline.locator(".timeline-semantic-occurrence[data-id='ea']");
-  // Focus the existing accessible chronology target, not a second navigator.
   await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("focus")));
   await expect(eventA).toHaveClass(/is-emphasized/);
+  await expect(html).toHaveAttribute("data-test-map-emphasis", JSON.stringify(intent));
   await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("blur")));
   await expect(eventA).not.toHaveClass(/is-emphasized/);
+  await expect(html).toHaveAttribute("data-test-map-emphasis", "null");
+
+  await semanticA.evaluate((button) => {
+    if (button instanceof HTMLButtonElement) button.click();
+  });
+  await expect(html).toHaveAttribute("data-test-map-selection", JSON.stringify(intent));
+  await expect(eventA).toHaveClass(/is-selected/);
 });
 
 test("standing intervals stay in their structure, not the collapsed master timeline", async ({
@@ -404,6 +428,18 @@ test("standing intervals stay in their structure, not the collapsed master timel
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   await expect(card("standing-ownership")).not.toHaveCount(0);
   await expect(band("linked-ownership")).toHaveAttribute("aria-hidden", "false");
+  await page.locator("#story-chart").evaluate((root) => {
+    root.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection: { kind: "relationship", id: "linked-ownership" } },
+      }),
+    );
+  });
+  await expect(band("linked-ownership")).toHaveClass(/is-emphasized/);
+  await expect(band("linked-ownership")).toHaveAttribute("aria-pressed", "false");
+
   await expect(card("standing-other")).toHaveCount(0);
   await expect(card("context-period")).toHaveCount(0);
   await page.locator("#story-exit").click();
@@ -628,4 +664,41 @@ test("dense structure rail exposes overflow members without adding hidden period
   await expect(tray.locator("[data-relationship-member-id]")).toHaveCount(2);
   await tray.locator("[data-relationship-member-id]").first().click();
   await expect(tray).toHaveCount(0);
+});
+
+test("a failed structure surface is disposed and the next structure can recover", async ({ page }) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    document.documentElement.dataset.testBlockGraphics = "true";
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+        if (document.documentElement.dataset.testBlockGraphics && /^(?:experimental-)?webgl2?$/.test(type)) return null;
+        return Reflect.apply(original, this, [type, ...args]);
+      },
+    });
+  });
+  const chart = page.locator("#story-chart");
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "failed");
+  await expect(chart.getByRole("alert")).toContainText("Graphics unavailable");
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await page.locator("#story-exit").click();
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await page.evaluate(() => delete document.documentElement.dataset.testBlockGraphics);
+  await page.getByRole("button", { name: "Structure B", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await expect(page.locator("#timeline-surface")).toBeVisible();
 });
