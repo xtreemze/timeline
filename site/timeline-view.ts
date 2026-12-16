@@ -7,6 +7,7 @@
  */
 
 import {
+  type FlatItem,
   type ItemDisplayPlan,
   planItemDisplay,
   splitClusterMembers,
@@ -183,7 +184,7 @@ interface TimelineItem {
   /** 1 (minor) to 5 (defining); ranks the members of a cluster. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: Array<{ id: string; name: string; start: number }>;
+  moments?: FlatItem["moments"];
 }
 
 interface SemanticTickSpec {
@@ -4347,7 +4348,7 @@ export class TimelineViewController {
   /** One tick per moment along an expanded compound event's range; none when collapsed. */
   syncMomentTicks(
     range: HTMLButtonElement,
-    moments: readonly { id: string; name: string; start: number }[] | undefined,
+    moments: FlatItem["moments"],
     offsetFor: (time: number) => number,
   ): void {
     const wanted = moments ?? [];
@@ -4366,6 +4367,15 @@ export class TimelineViewController {
         tick.title = moment.name;
         tick.setAttribute("aria-label", moment.name);
         range.append(tick);
+      }
+      if (tick.dataset.momentIcon !== moment.icon) {
+        if (moment.icon) {
+          tick.dataset.momentIcon = moment.icon;
+          tick.replaceChildren(presentation.createIcon(moment.icon, { size: 16 }));
+        } else {
+          delete tick.dataset.momentIcon;
+          tick.replaceChildren();
+        }
       }
       tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
     }

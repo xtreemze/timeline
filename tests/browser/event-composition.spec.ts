@@ -96,9 +96,10 @@ const compound = occurrence(
   {
     significance: 5,
     moments: [
-      { id: "m1", name: "First moment", time: day("2026-03-01") },
+      { id: "m1", name: "First moment", time: day("2026-03-01"), icon: "flight" },
       { id: "m2", name: "Second moment", time: day("2026-03-02") },
-      { id: "m3", name: "Last moment", time: day("2026-03-04") },
+      { id: "phone-call", name: "Telephone call", time: day("2026-03-03"), icon: "phone" },
+      { id: "m3", name: "Last moment", time: day("2026-03-04"), icon: "telephone-unknown" },
     ],
   },
 );
@@ -114,7 +115,15 @@ for (const scheme of ["light", "dark"] as const) {
         page,
         envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]),
       );
-      await expect(page.locator(".timeline-range-segment .timeline-moment-tick")).toHaveCount(3);
+      await expect(page.locator(".timeline-range-segment .timeline-moment-tick")).toHaveCount(4);
+      const authored = page.locator('.timeline-moment-tick[data-moment-id="m1"]');
+      await expect(authored).toHaveAttribute("data-moment-icon", "flight");
+      await expect(authored.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
+      const call = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
+      await expect(call).toHaveAttribute("data-moment-icon", "call");
+      await expect(call.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
+      await expect(page.locator('.timeline-moment-tick[data-moment-id="m2"] svg')).toHaveCount(0);
+      await expect(page.locator('.timeline-moment-tick[data-moment-id="m3"] svg')).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`moments-${scheme}.png`) });
     });
 

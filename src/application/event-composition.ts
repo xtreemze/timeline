@@ -9,6 +9,7 @@
  *    into their moments. Density never removes an event from the available chronology.
  */
 
+import type { SemanticIconName } from "../presentation/semantic-icons.ts";
 import type { AuditFinding } from "./project-fact-audit.ts";
 import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
@@ -362,6 +363,7 @@ export interface FlatItem {
     readonly id: string;
     readonly name: string;
     readonly start: number;
+    readonly icon?: SemanticIconName;
   }[];
 }
 export interface ItemDisplayPlan {

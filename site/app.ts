@@ -1399,6 +1399,7 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
       id: String(moment.id),
       name: String(moment.name ?? ""),
       start: temporal.sortKey(moment.time?.start),
+      icon: normalizeSemanticIconName(moment.icon) ?? undefined,
     }))
     .filter((moment) => moment.id && Number.isFinite(moment.start));
   return {
