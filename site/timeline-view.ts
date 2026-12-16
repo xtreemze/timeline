@@ -4406,6 +4406,7 @@ export class TimelineViewController {
     window: TemporalWindow,
     offsetFor: (time: number) => number,
   ): void {
+    if (!moments?.length && !range.classList.contains("has-moments")) return;
     const wanted = contextualMomentMarks(moments ?? [], window);
     const clippedStarts = new Set((moments ?? []).filter((moment) => moment.start < window.start).map(({ id }) => id));
     const groups: (typeof wanted)[] = [];
