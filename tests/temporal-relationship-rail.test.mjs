@@ -123,3 +123,29 @@ test("overflow chips stay compact, merge pixel collisions and list only actual i
   }
   assert.ok(plan[0].position + plan[0].length + 4 <= plan[1].position);
 });
+
+test("contextual moment marks use inclusive intersection and clip only visible temporal extents", () => {
+  const moments = [
+    { id: "past", name: "Past", start: 0, end: 9, kind: "precision-window", label: "day only" },
+    {
+      id: "window",
+      name: "Window",
+      start: 5,
+      end: 15,
+      kind: "precision-window",
+      label: "day only",
+    },
+    { id: "point", name: "Point", start: 20, end: 20, kind: "point", label: "exact" },
+    { id: "later", name: "Later", start: 21, end: 30, kind: "interval", label: "period" },
+  ];
+  const marks = rail.contextualMomentMarks(moments, { start: 10, end: 20 });
+  assert.deepEqual(
+    marks.map(({ id, start, end, kind }) => ({ id, start, end, kind })),
+    [
+      { id: "window", start: 10, end: 15, kind: "precision-window" },
+      { id: "point", start: 20, end: 20, kind: "point" },
+    ],
+  );
+  assert.equal(marks[0].label, "day only");
+  assert.equal(moments[1].start, 5);
+});

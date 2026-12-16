@@ -43,6 +43,7 @@ import {
 } from "../src/presentation/semantic-icons.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import { guideRailContext, relationshipRailMark } from "../src/layout/temporal-relationship-rail.ts";
+import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
 import { WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE, worldEdgeStyle } from "../src/layout/world-graph-style.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
@@ -1394,13 +1395,45 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
         ? { group: `part:${item.id}`, lead: true }
         : {};
   if (!composition) return group;
-  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
-    .map((moment) => ({
-      id: String(moment.id),
-      name: String(moment.name ?? ""),
-      start: temporal.sortKey(moment.time?.start),
-    }))
-    .filter((moment) => moment.id && Number.isFinite(moment.start));
+  const moments = (Array.isArray(composition.moments) ? composition.moments : []).flatMap(
+    (moment) => {
+      const bounds = temporal.extentBounds(moment.time);
+      if (
+        !moment.id ||
+        !bounds.locatable ||
+        !Number.isFinite(bounds.start) ||
+        !Number.isFinite(bounds.end)
+      )
+        return [];
+      const kind =
+        moment.time?.type === "interval"
+          ? ("interval" as const)
+          : bounds.start === bounds.end
+            ? ("point" as const)
+            : ("precision-window" as const);
+      const notation = describeTemporalExtent(moment.time);
+      const timeLabel = ["day", "month", "year"].includes(notation.precision ?? "")
+        ? notation.edtf
+        : temporal.intervalRepresentation(moment.time);
+      const label = [
+        timeLabel,
+        moment.time?.start?.certainty,
+        kind === "precision-window" ? "Time precision window, not duration" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return [
+        {
+          id: String(moment.id),
+          name: String(moment.name ?? ""),
+          start: bounds.start,
+          end: bounds.end,
+          kind,
+          label,
+        },
+      ];
+    },
+  );
   return {
     ...group,
     ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),
