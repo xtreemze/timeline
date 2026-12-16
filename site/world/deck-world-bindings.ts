@@ -17,7 +17,7 @@ import {
   MapView,
   OrthographicView,
 } from "@deck.gl/core";
-import { CollisionFilterExtension } from "@deck.gl/extensions";
+import { CollisionFilterExtension, PathStyleExtension } from "@deck.gl/extensions";
 import {
   IconLayer,
   PathLayer,
@@ -402,6 +402,9 @@ function createRealDeckWorldBindings(webgpuAdapter?: WebGpuAdapter): DeckWorldBi
     ...(webgpuAdapter
       ? {}
       : {
+          pathDashExtension() {
+            return new PathStyleExtension({ dashMode: "path" });
+          },
           collisionFilterExtension() {
             return new CollisionFilterExtension();
           },
