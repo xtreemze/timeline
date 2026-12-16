@@ -19,6 +19,13 @@ import {
 } from "../src/application/event-assessments.ts";
 import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
 
+interface ReaderMoment {
+  readonly name: string;
+  readonly label?: string;
+  readonly description?: string;
+  readonly start: number;
+}
+
 export interface ReaderItem {
   readonly id?: string;
   readonly kind?: string;
@@ -27,6 +34,8 @@ export interface ReaderItem {
   readonly time?: { readonly start?: ReaderTimePoint | null; readonly end?: ReaderTimePoint | null } | null;
   readonly title?: string;
   readonly description?: string;
+  readonly recordedRange?: string;
+  readonly moments?: readonly ReaderMoment[];
   readonly categoryId?: string;
   readonly placeId?: string | null;
   readonly tags?: readonly ({ readonly label?: string } | string)[];
@@ -86,6 +95,7 @@ export interface OccurrenceReaderModel {
   readonly category: { readonly name: string; readonly color: string } | null;
   readonly tags: readonly string[];
   readonly paragraphs: readonly string[];
+  readonly moments: readonly ReaderMoment[];
   readonly facts: readonly ReaderRelationshipFact[];
   readonly sources: readonly string[];
   readonly sourceLinks: ReadonlyMap<string, { readonly title: string; readonly url: string }>;
@@ -179,7 +189,8 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
   return {
     id,
     title: item.title?.trim() || "Untitled event",
-    dateLabel: occurrenceDateLabel(item),
+    dateLabel: item.recordedRange || occurrenceDateLabel(item),
+    moments: [...(item.moments ?? [])].sort((a, b) => a.start - b.start),
     placeName: place?.name ?? null,
     category: category ? { name: category.name ?? category.id, color: category.color ?? "#64748B" } : null,
     tags: (item.tags ?? [])
@@ -266,6 +277,22 @@ export function renderOccurrenceReader(
     body.append(flag);
   }
   for (const paragraph of model.paragraphs) body.append(element(doc, "p", "occurrence-reader-text", paragraph));
+  if (model.moments.length) {
+    const moments = element(doc, "ul", "occurrence-reader-facts");
+    moments.setAttribute("aria-label", "Moments");
+    for (const moment of model.moments) {
+      const row = element(doc, "li");
+      row.append(element(doc, "strong", undefined, moment.name));
+      if (moment.label) {
+        row.append(element(doc, "p", "occurrence-reader-assessment-trail", moment.label));
+      }
+      if (moment.description) {
+        row.append(element(doc, "p", "occurrence-reader-text", moment.description));
+      }
+      moments.append(row);
+    }
+    body.append(moments);
+  }
   if (model.facts.length) {
     const facts = element(doc, "ul", "occurrence-reader-facts");
     facts.setAttribute("aria-label", "Who did what");

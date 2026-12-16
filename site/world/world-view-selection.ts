@@ -16,6 +16,7 @@ export interface CompatibleSpatialView {
   setEmphasis?(selection: ApplicationSelection | null): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
+  fitToContent?(): void;
   fitContext?(): boolean;
   zoomContext?(): boolean;
   focusEntity?(id: string): void;

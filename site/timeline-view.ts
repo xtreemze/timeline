@@ -26,7 +26,7 @@ import {
   geometryMeasurementKey,
   planAggregateLanes,
   planCommittedTemporalLayout,
-  planLaneCrossOffsets,
+  planCardCrossOffsets,
   type TemporalCommittedLayoutPlan,
   type TemporalLayoutCluster,
   type TemporalLayoutMeasurement,
@@ -109,28 +109,26 @@ const CLICK_SUPPRESSION_MS = 450;
 const TOUCH_LONG_PRESS_MS = 480;
 const CONNECTOR_ROUTE_OFFSET_PX = 22;
 const CONNECTOR_ROUTE_EDGE_INSET_PX = 32;
-const TIMELINE_CARD_AXIS_OFFSET_PX = 44;
-const TIMELINE_CARD_LANE_GAP_PX = 16;
+const TIMELINE_CARD_AXIS_OFFSET_PX = 34;
+const TIMELINE_CARD_LANE_GAP_PX = 8;
 const TIMELINE_CARD_ROUTING_SLACK_PX = CONNECTOR_ROUTE_OFFSET_PX * 2;
 // Fallback geometry is used by overscan/retained records that are deliberately
 // materialized before they participate in the committed layout plan. A single
 // 240 px fallback treated horizontal card height like portrait card width and
 // could push a buffered third lane more than 600 px away from the axis.
-const TIMELINE_CARD_DEFAULT_HORIZONTAL_CROSS_SIZE_PX = 64;
-const TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX = 240;
+const TIMELINE_CARD_DEFAULT_HORIZONTAL_CROSS_SIZE_PX = 48;
+const TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX = 200;
 const MAX_COMMITTED_LANES = 3;
 const COMPACT_HORIZONTAL_RAIL_MAX_PX = 300;
 const COMPACT_HORIZONTAL_MAX_LANES = 2;
 /** Distance from a horizontal card's near edge to its time anchor. */
-const HORIZONTAL_CARD_ANCHOR_INSET_PX = 32;
+const HORIZONTAL_CARD_ANCHOR_INSET_PX = 24;
 const CLUSTER_ENTER_PX = 80;
 const CLUSTER_EXIT_PX = 120;
 const CLUSTER_DEFAULT_PRIMARY_SIZE_PX = 180;
 const CLUSTER_DEFAULT_CROSS_SIZE_PX = 56;
 const TEMPORAL_LABEL_GAP_PX = 10;
 const GEOMETRY_EPSILON_PX = 0.75;
-const LABEL_BEFORE_ENTER_RATIO = 0.64;
-const LABEL_BEFORE_EXIT_RATIO = 0.36;
 const LAYOUT_CORRECTION_DURATION_MS = 140;
 const LAYOUT_CORRECTION_EPSILON_PX = 0.75;
 const EDGE_ACCENT_HORIZONTAL_MIN_GAP_PX = 96;
@@ -188,6 +186,14 @@ interface TimelineItem {
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
   moments?: FlatItem["moments"];
+}
+
+interface RailLabelCandidate {
+  label: HTMLElement;
+  position: number;
+  inset: number;
+  end: number;
+  current?: boolean;
 }
 
 interface PositionedDetailTick {
@@ -250,6 +256,7 @@ interface SceneRecord {
   connector: HTMLElement | null;
   connectorTurn: HTMLElement | null;
   range: HTMLButtonElement | null;
+  rangeLabel: HTMLElement | null;
   momentTicks: Map<string, HTMLButtonElement>;
   contentRevision: string;
   contentEpoch: number;
@@ -324,7 +331,7 @@ function axisCrossFromCss(value: string, crossExtent: number, fallbackRatio: num
 
   const parsed = Number.parseFloat(normalized);
   if (!Number.isFinite(parsed)) return fallback;
-  if (normalized.endsWith("%")) return clamp((parsed / 100) * extent, 0, extent);
+  if (normalized.endsWith("%")) return clamp((parsed * extent) / 100, 0, extent);
   if (normalized.endsWith("px") || /^-?\d+(?:\.\d+)?$/.test(normalized)) {
     return clamp(parsed, 0, extent);
   }
@@ -486,8 +493,6 @@ function labelBeforeForPosition(
 ): boolean {
   const ratio = clamp((primary - padding) / Math.max(1, usable), 0, 1);
   if (previous !== null && interacting) return previous;
-  if (previous === true) return ratio > LABEL_BEFORE_EXIT_RATIO;
-  if (previous === false) return ratio >= LABEL_BEFORE_ENTER_RATIO;
   return ratio > 0.5;
 }
 
@@ -738,7 +743,9 @@ export class TimelineViewController {
     clusters: Object.freeze([]),
     placements: Object.freeze([]),
   };
-  committedLaneCrossOffsets: Readonly<Record<number, number>> = Object.freeze({});
+  committedCardPrimaryOffsets = new Map<string, number>();
+  railLabels: RailLabelCandidate[] = [];
+  committedCardCrossOffsets: Readonly<Record<string, number>> = Object.freeze({});
   committedClusterByItem = new Map<string, string>();
   clusterScene = new Map<string, ClusterSceneRecord>();
   expandedClusterItemIds = new Set<string>();
@@ -788,6 +795,7 @@ export class TimelineViewController {
   wheelPanCoordinate = 0;
   wheelPanUsableLength = 1;
   viewportInitialized = false;
+  private zoomedOutSinceCommit = false;
   reducedMotionQuery: MediaQueryList | null =
     typeof globalThis.matchMedia === "function"
       ? globalThis.matchMedia("(prefers-reduced-motion: reduce)")
@@ -922,6 +930,7 @@ export class TimelineViewController {
           const factor = wheelZoomFactor(input.deltaPixels);
           const currentSpan = this.viewport.end - this.viewport.start;
           const span = Math.max(MIN_SPAN_MS, currentSpan * factor);
+          this.zoomedOutSinceCommit ||= span > currentSpan;
           const anchor = this.viewport.start + currentSpan * ratio;
           this.viewport = {
             start: anchor - span * ratio,
@@ -1302,6 +1311,7 @@ export class TimelineViewController {
           void motion.pulseHaptic("tick");
         }
         const start = this.pinch.anchorTime - nextSpan * geometry.ratio;
+        this.zoomedOutSinceCommit ||= nextSpan > this.viewport.end - this.viewport.start;
         this.viewport = { start, end: start + nextSpan };
         this.interactionVelocity = 0;
         this.markInputForNextRender();
@@ -1441,13 +1451,16 @@ export class TimelineViewController {
       if (event.key === "Home") {
         event.preventDefault();
         this.cancelInertia();
+        this.clearSelection({ transition: false });
         event.shiftKey ? this.fitAll() : this.fitVisible();
+        this.emitOverview();
         return;
       }
       const applyKeyboardZoom = (zoomIn: boolean): void => {
         const factor = zoomIn ? KEYBOARD_ZOOM_IN_FACTOR : KEYBOARD_ZOOM_OUT_FACTOR;
         const center = (this.viewport.start + this.viewport.end) / 2;
         const span = Math.max(MIN_SPAN_MS, (this.viewport.end - this.viewport.start) * factor);
+        this.zoomedOutSinceCommit = !zoomIn;
         this.viewport = { start: center - span / 2, end: center + span / 2 };
         this.commitInteraction();
       };
@@ -2004,10 +2017,16 @@ export class TimelineViewController {
       this.zoomSlider.title = label;
     }
     if (commit) {
+      if (normalized === 0) this.clearSelection({ transition: false });
       this.commitInteraction();
+      if (normalized === 0) this.emitOverview();
     } else {
       this.scheduleInteractionRender();
     }
+  }
+
+  emitOverview(): void {
+    this.root.dispatchEvent(new CustomEvent("timelineoverview", { bubbles: true }));
   }
 
   semanticZoomValueForSpan(
@@ -2470,28 +2489,10 @@ export class TimelineViewController {
   }
 
   activateRelationshipBand(id: string): void {
-    const select = () => {
-      const selection: ApplicationSelection = { kind: "relationship", id };
-      this.root.dispatchEvent(
-        new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }),
-      );
-    };
-    const period = this.relationshipBandPresentation.get(id);
-    if (!period || period.kind === "point") {
-      select();
-      return;
-    }
-    const content = this.createSpanContext({
-      start: period.recordedStartLabel,
-      end: period.recordedEndLabel,
-      description: period.context,
-      precision: period.meaning,
-      sources: period.sourceTitles,
-    });
-    this.openTimelineContextDialog(`Time span for ${period.name}`, content, {
-      label: "Open relationship",
-      activate: select,
-    });
+    const selection: ApplicationSelection = { kind: "relationship", id };
+    this.root.dispatchEvent(
+      new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }),
+    );
   }
 
   openRelationshipMembers(memberIds: readonly string[], anchor: HTMLElement, label: string): void {
@@ -2616,11 +2617,21 @@ export class TimelineViewController {
       const title = overflow
         ? `${relationship.memberIds!.length} grouped relationships – open list`
         : presentation?.title || "Temporal relationship";
-      segment.title = title;
       segment.setAttribute("aria-label", title);
+      if (overflow || presentation?.kind === "point") segment.title = title;
+      else segment.removeAttribute("title");
       segment.dataset.railKind = overflow ? "overflow" : presentation?.kind || "interval";
-      if (!overflow && presentation?.kind !== "point") segment.setAttribute("aria-haspopup", "dialog");
-      else segment.removeAttribute("aria-haspopup");
+      if (presentation && !overflow && presentation.kind !== "point") {
+        const description = [
+          presentation.recordedStartLabel,
+          presentation.recordedEndLabel,
+          presentation.context,
+          presentation.sourceTitles?.join(", "),
+        ].filter(Boolean).join("; ");
+        segment.setAttribute("aria-description", description);
+      } else {
+        segment.removeAttribute("aria-description");
+      }
       segment.textContent = overflow ? `+${relationship.memberIds!.length}` : "";
       segment.style.setProperty("--relation-lane-offset", `${relationship.lane * 6}px`);
       const color = !overflow ? presentation?.color : null;
@@ -2832,6 +2843,12 @@ export class TimelineViewController {
   }
 
   commitInteraction(): void {
+    const overview =
+      this.zoomedOutSinceCommit &&
+      (this.focusedId !== null || this.pickedIds.size > 0) &&
+      this.allCoordinates.length > 0 &&
+      this.allCoordinates.every((time) => time >= this.viewport.start && time <= this.viewport.end);
+    this.zoomedOutSinceCommit = false;
     this.playbackPreview = false;
     this.cancelWheelGesture();
     const hadRetainedScene = this.retention.active;
@@ -2856,6 +2873,10 @@ export class TimelineViewController {
     this.geometryReflowPending = false;
     this.renderWindow = createRenderWindow(this.viewport, { overscanRatio: OVERSCAN_RATIO });
     this.retention = commitRetention(this.renderWindow);
+    if (overview) {
+      this.setPicked(new Set());
+      this.clearFocusedItem();
+    }
     this.root.dataset.sceneState = this.focusedId
       ? "focused"
       : this.items.length
@@ -2872,6 +2893,7 @@ export class TimelineViewController {
       this.render();
     }
     this.emitViewport(true);
+    if (overview) this.emitOverview();
   }
 
   scheduleInteractionRender(): void {
@@ -2942,7 +2964,7 @@ export class TimelineViewController {
     this.layoutCorrectionAnimations.clear();
   }
 
-  resolvedAxisCross(crossExtent: number, surfaceRect?: DOMRectReadOnly): number {
+  resolvedAxisCross(crossExtent: number): number {
     if (
       this.retention.active &&
       this.lastRenderedAxisCross !== null &&
@@ -2955,9 +2977,11 @@ export class TimelineViewController {
     // expressions that the lightweight CSS parser below cannot resolve, so
     // derive the cross coordinate from the actual laid-out axis before falling
     // back to simple percentage/pixel custom-property values.
-    const surfaceGeometry = surfaceRect ?? this.surface.getBoundingClientRect();
+    // The stage and its axis share the structural layout animation. Measure the
+    // axis relative to that stage so its animated screen position cannot feed
+    // back into the committed card and connector geometry.
     const renderedCross = axisCrossFromRects(
-      surfaceGeometry,
+      this.stage.getBoundingClientRect(),
       this.axis.getBoundingClientRect(),
       this.orientation,
     );
@@ -3055,9 +3079,6 @@ export class TimelineViewController {
 
   crossDistanceForLaneIndex(laneIndex: number, connectorRouting = "straight"): number {
     const normalized = Math.max(0, Math.trunc(laneIndex));
-    const committed = this.committedLaneCrossOffsets[normalized];
-    if (Number.isFinite(committed)) return Number(committed);
-
     // Buffered overscan records are rendered before they are members of the
     // committed viewport plan. Keep their fallback lane pitch representative of
     // the cross-axis dimension: card height for horizontal time, card width for
@@ -3134,16 +3155,16 @@ export class TimelineViewController {
 
       const wasHidden = record.node.hidden;
       if (wasHidden) record.node.hidden = false;
-      const rect = record.terminal.getBoundingClientRect();
+      const { offsetWidth: width, offsetHeight: height } = record.terminal;
       if (wasHidden) record.node.hidden = true;
-      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (width <= 0 || height <= 0) continue;
 
       this.pendingDirtyMeasurements += 1;
       this.geometryMeasurements.set(record.item.id, {
         key,
         measurement: {
-          inlineSize: this.orientation === "horizontal" ? rect.width : rect.height,
-          blockSize: this.orientation === "horizontal" ? rect.height : rect.width,
+          inlineSize: this.orientation === "horizontal" ? width : height,
+          blockSize: this.orientation === "horizontal" ? height : width,
         },
       });
     }
@@ -3199,6 +3220,8 @@ export class TimelineViewController {
       occurrences,
       pixelLength: usable,
       maxLanes,
+      laneGapPx: TIMELINE_CARD_LANE_GAP_PX,
+      allowPrimaryShift: true,
       unclusteredIds: this.expandedClusterItemIds,
       // Horizontal cards hang to one side of their anchor, so pack them by
       // that real extent rather than as if they were centred on it.
@@ -3236,6 +3259,7 @@ export class TimelineViewController {
       clusters,
       placements: planned.placements,
     };
+    this.committedCardPrimaryOffsets = new Map(planned.placements.map(({ id, primaryOffset }) => [id, primaryOffset]));
     this.committedClusterByItem.clear();
     for (const cluster of clusters) {
       for (const itemId of cluster.itemIds) {
@@ -3259,38 +3283,24 @@ export class TimelineViewController {
         if (!item) return placement;
         const routedPlacement = {
           ...placement,
-          blockSize:
-            placement.blockSize +
-            (item.connectorRouting === "orthogonal" ? TIMELINE_CARD_ROUTING_SLACK_PX : 0),
+          routingOffsetPx: item.connectorRouting === "orthogonal" ? CONNECTOR_ROUTE_OFFSET_PX : 0,
         };
         if (!Number.isInteger(item.lane)) return routedPlacement;
         return {
           ...routedPlacement,
           lane: Math.max(0, Math.abs(Number(item.lane)) - 1),
+          fixedLane: true,
         };
       });
 
     const clusterMeasurements = new Map<string, TemporalLayoutMeasurement>();
     const clusterAggregates = clusters.map((cluster) => {
       const record = this.clusterScene.get(cluster.id);
-      const rect = record?.terminal.getBoundingClientRect();
       const horizontal = this.orientation === "horizontal";
-      const inlineSize =
-        rect && rect.width > 0 && rect.height > 0
-          ? horizontal
-            ? rect.width
-            : rect.height
-          : horizontal
-            ? CLUSTER_DEFAULT_PRIMARY_SIZE_PX
-            : CLUSTER_DEFAULT_CROSS_SIZE_PX;
-      const blockSize =
-        rect && rect.width > 0 && rect.height > 0
-          ? horizontal
-            ? rect.height
-            : rect.width
-          : horizontal
-            ? CLUSTER_DEFAULT_CROSS_SIZE_PX
-            : CLUSTER_DEFAULT_PRIMARY_SIZE_PX;
+      const inlineSize = (horizontal ? record?.terminal.offsetWidth : record?.terminal.offsetHeight) ||
+        (horizontal ? CLUSTER_DEFAULT_PRIMARY_SIZE_PX : CLUSTER_DEFAULT_CROSS_SIZE_PX);
+      const blockSize = (horizontal ? record?.terminal.offsetHeight : record?.terminal.offsetWidth) ||
+        (horizontal ? CLUSTER_DEFAULT_CROSS_SIZE_PX : CLUSTER_DEFAULT_PRIMARY_SIZE_PX);
       clusterMeasurements.set(cluster.id, { inlineSize, blockSize });
       const anchor = cluster.anchorTime;
       return {
@@ -3306,6 +3316,7 @@ export class TimelineViewController {
         lane: placement.lane,
         position: placement.position,
         inlineSize: placement.inlineSize,
+        primaryOffset: placement.primaryOffset,
       })),
       {
         // A compact rail caps cards at two lanes; a cluster that fits nowhere
@@ -3318,9 +3329,9 @@ export class TimelineViewController {
       },
     );
 
-    const clusterCrossAxisPlacements = clusters.map((cluster) => {
-      const lane = clusterLanes[cluster.id] ?? 0;
-      const record = this.clusterScene.get(cluster.id);
+    const clusterCrossAxisPlacements = clusterAggregates.map((aggregate) => {
+      const lane = clusterLanes[aggregate.id] ?? 0;
+      const record = this.clusterScene.get(aggregate.id);
       if (record) {
         // Visual lanes are one-based and inward/negative; aggregate lane
         // planning is zero-based.
@@ -3329,20 +3340,20 @@ export class TimelineViewController {
         record.connectorGeometryDirty = true;
       }
       return {
+        ...aggregate,
         lane,
-        blockSize: clusterMeasurements.get(cluster.id)?.blockSize ?? CLUSTER_DEFAULT_CROSS_SIZE_PX,
+        blockSize: clusterMeasurements.get(aggregate.id)?.blockSize ?? CLUSTER_DEFAULT_CROSS_SIZE_PX,
       };
     });
 
-    this.committedLaneCrossOffsets = planLaneCrossOffsets(
+    this.committedCardCrossOffsets = planCardCrossOffsets(
       [...visiblePlacements, ...clusterCrossAxisPlacements],
       {
         axisOffsetPx: TIMELINE_CARD_AXIS_OFFSET_PX,
         laneGapPx: TIMELINE_CARD_LANE_GAP_PX,
-        // Routing clearance is folded only into placements that actually use
-        // orthogonal connectors; applying it to every lane made straight cards
-        // drift progressively farther from the chronology rail.
-        routingSlackPx: 0,
+        crossAlignment: this.orientation === "horizontal" ? "center" : "end",
+        pixelLength: usable,
+        ...(this.orientation === "horizontal" ? { cardAnchorInsetPx: HORIZONTAL_CARD_ANCHOR_INSET_PX } : {}),
       },
     );
 
@@ -3530,7 +3541,8 @@ export class TimelineViewController {
       const primary = padding + scale.coordinateFor(anchor, this.viewport, usable);
       const lane = record.lane;
       const laneIndex = Math.max(0, Math.abs(lane) - 1);
-      const laneDistance = this.crossDistanceForLaneIndex(laneIndex);
+      const laneDistance = this.committedCardCrossOffsets[cluster.id] ??
+        this.crossDistanceForLaneIndex(laneIndex);
       const terminalCross = axisCross - laneDistance;
       const segment = connectorSegment(axisCross, terminalCross);
 
@@ -3566,14 +3578,6 @@ export class TimelineViewController {
         node.style.transform = `translate3d(${primary}px, ${terminalCross}px, 0)`;
       } else {
         node.style.transform = `translate3d(${terminalCross}px, ${primary}px, 0)`;
-      }
-      if (!this.retention.active && previousCrossPosition !== null && crossGeometryChanged) {
-        const crossDelta = previousCrossPosition - terminalCross;
-        this.animateLayoutCorrection(
-          node,
-          this.orientation === "horizontal" ? 0 : crossDelta,
-          this.orientation === "horizontal" ? crossDelta : 0,
-        );
       }
       if (sideCorrectionStart) {
         const sideCorrectionEnd = terminal.getBoundingClientRect();
@@ -3872,6 +3876,7 @@ export class TimelineViewController {
   }
 
   renderScene(): void {
+    this.railLabels.length = 0;
     const empty = !this.items.length;
     const emptyState = empty ? "true" : "false";
     if (this.root.dataset.empty !== emptyState) this.root.dataset.empty = emptyState;
@@ -3916,7 +3921,8 @@ export class TimelineViewController {
         clusters: Object.freeze([]),
         placements: Object.freeze([]),
       };
-      this.committedLaneCrossOffsets = Object.freeze({});
+      this.committedCardPrimaryOffsets.clear();
+      this.committedCardCrossOffsets = Object.freeze({});
       this.committedTickSpecKey = "";
       this.committedTickSpec = null;
       this.syncZoomSlider();
@@ -3930,7 +3936,7 @@ export class TimelineViewController {
     const height = Math.max(1, rect.height || this.surface.clientHeight || 480);
     const primaryLength = this.orientation === "horizontal" ? width : height;
     const crossExtent = this.orientation === "horizontal" ? height : width;
-    const axisCross = this.resolvedAxisCross(crossExtent, rect);
+    const axisCross = this.resolvedAxisCross(crossExtent);
     const padding = this.axisPadding(primaryLength);
     const usable = Math.max(1, primaryLength - padding * 2);
     this.stabilizeStructuralAxisCross(axisCross);
@@ -3988,6 +3994,7 @@ export class TimelineViewController {
     }
 
     this.positionCommittedClusters(padding, usable, axisCross);
+    this.positionRailLabels(padding + usable);
 
     if (!this.retention.active) {
       for (const [key, record] of this.scene) {
@@ -4043,13 +4050,18 @@ export class TimelineViewController {
     terminal.addEventListener("click", selectOccurrence);
 
     let range: HTMLButtonElement | null = null;
+    let rangeLabel: HTMLElement | null = null;
     if (Number.isFinite(item.end)) {
       range = document.createElement("button");
       range.type = "button";
       range.className = "timeline-range-segment";
       range.dataset.id = item.id;
-      range.setAttribute("aria-haspopup", "dialog");
-      range.addEventListener("click", () => this.openOccurrenceSpan(record.item.id, selectOccurrence));
+      rangeLabel = document.createElement("span");
+      rangeLabel.className = "timeline-span-label";
+      rangeLabel.hidden = true;
+      rangeLabel.setAttribute("aria-hidden", "true");
+      range.append(rangeLabel);
+      range.addEventListener("click", selectOccurrence);
       const track = document.createElement("div");
       track.className = "timeline-range-track";
       track.append(range);
@@ -4064,6 +4076,7 @@ export class TimelineViewController {
       connector,
       connectorTurn,
       range,
+      rangeLabel,
       momentTicks: new Map(),
       contentRevision: "",
       contentEpoch: -1,
@@ -4115,19 +4128,19 @@ export class TimelineViewController {
   }
 
   updateRecordContent(record: SceneRecord): void {
-    const { item, node, range } = record;
+    const { item, node, range, rangeLabel } = record;
     const revision = this.itemContentRevision(item);
     if (record.contentRevision !== revision) {
       node.setSemanticItem(item);
       record.contentRevision = revision;
       record.connectorGeometryDirty = true;
-      if (range) {
+      if (range && rangeLabel) {
         range.style.setProperty("--event-color", item.color || "var(--accent)");
-        const rangeLabel = `${item.title || item.id} · ${item.recordedStartLabel || item.startLabel || item.start} → ${item.recordedEndLabel || item.endLabel || item.end}`;
-        range.dataset.rangeLabel = rangeLabel;
-        range.dataset.tooltip = rangeLabel;
-        range.title = rangeLabel;
-        range.setAttribute("aria-label", rangeLabel);
+        const name = item.title || item.id;
+        const accessibleName = `${name} · ${item.recordedStartLabel || item.startLabel || item.start} → ${item.recordedEndLabel || item.endLabel || item.end}`;
+        rangeLabel.textContent = name;
+        range.dataset.rangeLabel = accessibleName;
+        range.setAttribute("aria-label", accessibleName);
       }
     }
     record.contentEpoch = this.itemEpoch;
@@ -4388,7 +4401,7 @@ export class TimelineViewController {
       node.hidden = hiddenByCluster;
     }
     if (range && range.hidden !== hiddenByCluster) range.hidden = hiddenByCluster;
-    const laneDistance = this.crossDistanceForLaneIndex(
+    const laneDistance = this.committedCardCrossOffsets[item.id] ?? this.crossDistanceForLaneIndex(
       laneIndex,
       item.connectorRouting || "straight",
     );
@@ -4413,13 +4426,16 @@ export class TimelineViewController {
             this.retention.active,
           )
         : true;
+    const plannedOffset = this.committedCardPrimaryOffsets.get(item.id);
+    const offset = plannedOffset === undefined ? "" : `${plannedOffset}px`;
+    const offsetChanged = terminal.style.getPropertyValue("--terminal-primary-offset") !== offset;
     const sideCorrectionStart =
       !this.retention.active &&
-      this.orientation === "horizontal" &&
       previousLabelBefore !== null &&
-      previousLabelBefore !== labelBefore
+      (offsetChanged || (this.orientation === "horizontal" && previousLabelBefore !== labelBefore))
         ? terminal.getBoundingClientRect()
         : null;
+    if (offsetChanged) terminal.style.setProperty("--terminal-primary-offset", offset);
     const crossGeometryChanged =
       previousCrossPosition === null ||
       Math.abs(previousCrossPosition - shiftedCross) > LAYOUT_CORRECTION_EPSILON_PX;
@@ -4445,17 +4461,13 @@ export class TimelineViewController {
     } else {
       node.style.transform = `translate3d(${shiftedCross}px, ${primary}px, 0)`;
     }
-    if (!this.retention.active && previousCrossPosition !== null && crossGeometryChanged) {
-      const crossDelta = previousCrossPosition - shiftedCross;
-      this.animateLayoutCorrection(
-        node,
-        this.orientation === "horizontal" ? 0 : crossDelta,
-        this.orientation === "horizontal" ? crossDelta : 0,
-      );
-    }
     if (sideCorrectionStart) {
       const sideCorrectionEnd = terminal.getBoundingClientRect();
-      this.animateLayoutCorrection(terminal, sideCorrectionStart.left - sideCorrectionEnd.left, 0);
+      this.animateLayoutCorrection(
+        terminal,
+        this.orientation === "horizontal" ? sideCorrectionStart.left - sideCorrectionEnd.left : 0,
+        this.orientation === "vertical" ? sideCorrectionStart.top - sideCorrectionEnd.top : 0,
+      );
     }
 
     const terminalTabIndex = visible ? 0 : -1;
@@ -4507,6 +4519,7 @@ export class TimelineViewController {
         track.style.height = `${length}px`;
         track.style.width = "";
       }
+      const firstMomentIndex = this.railLabels.length;
       this.syncMomentTicks(
         record,
         track,
@@ -4517,7 +4530,28 @@ export class TimelineViewController {
           end: Math.min(this.viewport.end, Number(item.end)),
         },
         (time) => Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+        startPosition,
       );
+      const { rangeLabel } = record;
+      if (rangeLabel) {
+        if (visible && !hiddenByCluster) {
+          let position = coordinate(Math.max(item.start, this.viewport.start));
+          const end = coordinate(Math.min(Number(item.end), this.viewport.end));
+          const horizontal = this.orientation === "horizontal";
+          const inset = horizontal ? 4 : 7;
+          const firstMoment = this.railLabels[firstMomentIndex];
+          if (firstMoment && firstMoment.position - position < 16) {
+            // Give the start marker its own label when the span has room farther along the rail.
+            const nextMark = this.railLabels[firstMomentIndex + 1]?.position ?? end;
+            const gap = Math.min(end, nextMark) - firstMoment.position;
+            if (gap >= (horizontal ? 72 : 40)) position = firstMoment.position + gap / 2;
+          }
+          rangeLabel.style.setProperty("--span-label-offset", `${position - startPosition + inset}px`);
+          this.railLabels.push({ label: rangeLabel, position, inset, end });
+        } else {
+          rangeLabel.hidden = true;
+        }
+      }
     }
   }
 
@@ -4587,6 +4621,7 @@ export class TimelineViewController {
     moments: FlatItem["moments"],
     window: TemporalWindow,
     offsetFor: (time: number) => number,
+    trackStart: number,
   ): void {
     if (!moments?.length && record.momentTicks.size === 0) return;
     const itemId = record.item.id;
@@ -4605,7 +4640,7 @@ export class TimelineViewController {
 
     const existing = record.momentTicks;
     const keep = new Set<string>();
-    for (const [index, group] of groups.entries()) {
+    for (const group of groups) {
       const [moment] = group;
       if (!moment) continue;
       const grouped = group.length > 1;
@@ -4617,14 +4652,12 @@ export class TimelineViewController {
         tick.type = "button";
         tick.className = "timeline-moment-tick";
         tick.dataset.momentKey = key;
-        tick.setAttribute("aria-haspopup", "dialog");
         this.bindEmphasisTarget(tick, () => this.relationshipForItem(record.item));
         tick.addEventListener("click", () => {
           this.root.dispatchEvent(new CustomEvent("timelinemomentactivate", {
             bubbles: true,
             detail: { selection: this.relationshipForItem(record.item) },
           }));
-          this.openOccurrenceMoments(record.item.id, grouped ? undefined : moment.id);
         });
         existing.set(key, tick);
         track.append(tick);
@@ -4637,42 +4670,32 @@ export class TimelineViewController {
         : undefined;
       if (current) tick.dataset.playbackMomentId = current.id;
       else delete tick.dataset.playbackMomentId;
-      if (grouped) {
-        const label = `Open ${group.length} moments`;
-        tick.dataset.momentGroup = String(group.length);
-        tick.textContent = String(group.length);
-        tick.title = label;
-        tick.setAttribute("aria-label", label);
-        if (current) {
-          tick.setAttribute("aria-current", "time");
-        } else {
-          tick.removeAttribute("aria-current");
-        }
-        tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
-        continue;
-      }
-      tick.dataset.momentId = moment.id;
-      const title = [moment.name, moment.label].filter(Boolean).join(" · ");
-      tick.title = [title, moment.description].filter(Boolean).join("\n");
+      if (current) tick.setAttribute("aria-current", "time");
+      else tick.removeAttribute("aria-current");
+      const title = group.map(({ name, label }) => [name, label].filter(Boolean).join(" · ")).join("; ");
       tick.setAttribute("aria-label", title);
-      tick.dataset.momentKind = moment.kind ?? "point";
-      tick.toggleAttribute("data-start-clipped", clippedStarts.has(moment.id));
-      if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
-        tick.setAttribute("aria-current", "time");
+      const note = group.map(({ description }) => description).filter(Boolean).join(" ");
+      if (note) tick.setAttribute("aria-description", note);
+      else tick.removeAttribute("aria-description");
+      const offset = offsetFor(moment.start);
+      if (grouped) {
+        tick.dataset.momentGroup = String(group.length);
+        if (!tick.firstChild) tick.append(document.createTextNode(String(group.length)));
       } else {
-        tick.removeAttribute("aria-current");
-      }
-      if (tick.dataset.momentIcon !== moment.icon) {
-        if (moment.icon) {
-          tick.dataset.momentIcon = moment.icon;
-          tick.replaceChildren(presentation.createIcon(moment.icon, { size: 16 }));
-        } else {
-          delete tick.dataset.momentIcon;
-          tick.replaceChildren();
+        tick.dataset.momentId = moment.id;
+        tick.dataset.momentKind = moment.kind ?? "point";
+        tick.toggleAttribute("data-start-clipped", clippedStarts.has(moment.id));
+        if (tick.dataset.momentIcon !== moment.icon) {
+          if (moment.icon) {
+            tick.dataset.momentIcon = moment.icon;
+            tick.replaceChildren(presentation.createIcon(moment.icon, { size: 12 }));
+          } else {
+            delete tick.dataset.momentIcon;
+            tick.replaceChildren();
+          }
         }
+        tick.style.setProperty("--moment-length", `${Math.max(3, offsetFor(moment.end) - offset)}px`);
       }
-      const next = groups[index + 1]?.[0]?.start ?? window.end;
-      const labelRoom = offsetFor(next) - offsetFor(moment.start) - 18;
       let label = tick.querySelector<HTMLElement>(".timeline-moment-label");
       if (!label) {
         label = document.createElement("span");
@@ -4680,14 +4703,19 @@ export class TimelineViewController {
         label.setAttribute("aria-hidden", "true");
         tick.append(label);
       }
-      if (label.textContent !== moment.name) label.textContent = moment.name;
-      label.hidden = clippedStarts.has(moment.id) || labelRoom < (this.orientation === "horizontal" ? 66 : 22);
-      tick.style.setProperty("--moment-label-size", `${this.orientation === "horizontal" ? Math.min(160, labelRoom) : 132}px`);
-      tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
-      tick.style.setProperty(
-        "--moment-length",
-        `${Math.max(3, offsetFor(moment.end) - offsetFor(moment.start))}px`,
-      );
+      const inlineName = group.map(({ name }) => name).filter(Boolean).join(" / ");
+      if (label.textContent !== inlineName) label.textContent = inlineName;
+      const horizontal = this.orientation === "horizontal";
+      const inset = horizontal ? (grouped ? 10.5 : 12) : 7;
+      const position = trackStart + offset;
+      this.railLabels.push({
+        label,
+        position,
+        inset,
+        end: clippedStarts.has(moment.id) || !inlineName ? position : Infinity,
+        current: Boolean(current),
+      });
+      tick.style.setProperty("--moment-offset", `${offset}px`);
     }
     for (const [key, tick] of existing) {
       if (!keep.has(key)) {
@@ -4705,136 +4733,28 @@ export class TimelineViewController {
     ]
       .filter(Boolean)
       .join("\n");
-    if (range.dataset.tooltip !== summary) {
-      range.dataset.tooltip = summary;
-      range.title = summary;
+    if (range.getAttribute("aria-label") !== summary) {
       range.setAttribute("aria-label", summary);
     }
-    range.classList.toggle("has-moments", wanted.length > 0);
   }
 
-  openOccurrenceMoments(id: string, selectedMomentId?: string): void {
-    const item = this.items.find((candidate) => candidate.id === id);
-    if (!item?.moments?.length) return;
-    const list = document.createElement("div");
-    list.className = "timeline-moment-dialog-list";
-    let active: HTMLDetailsElement | undefined;
-    for (const moment of [...item.moments].sort((a, b) => a.start - b.start)) {
-      const row = document.createElement("details");
-      const summary = document.createElement("summary");
-      const name = document.createElement("strong");
-      name.textContent = moment.name;
-      const time = document.createElement("small");
-      time.textContent = moment.label ?? "";
-      const description = document.createElement("p");
-      description.textContent = moment.description || "This moment has no separate note. See the event context.";
-      summary.append(name, time);
-      row.append(summary, description);
-      if (moment.id === selectedMomentId) {
-        row.open = true;
-        active = row;
-      }
-      list.append(row);
-    }
-    this.openTimelineContextDialog(`Moments in ${item.title || item.id}`, list);
-    active?.scrollIntoView({ block: "nearest", behavior: "instant" });
-  }
-
-  openOccurrenceSpan(id: string, openEvent?: () => void): void {
-    const item = this.items.find((candidate) => candidate.id === id);
-    if (!item || !Number.isFinite(item.end)) return;
-    const content = this.createSpanContext({
-      start: item.recordedStartLabel ?? item.startLabel,
-      end: item.recordedEndLabel ?? item.endLabel,
-      description: item.description,
-      precision: describePrecisionReasons(item.precisionReasons ?? []),
-      sources: (item.evidence ?? []).filter(isRecord).map((source) => recordString(source, "title")),
-    });
-    this.openTimelineContextDialog(
-      `Time span for ${item.title || item.id}`,
-      content,
-      openEvent ? { label: "Open event", activate: openEvent } : undefined,
+  positionRailLabels(end: number): void {
+    // All occurrence bands share the same label row. Stop each label before the
+    // next mark or its own span boundary, even when bands overlap.
+    const candidates = this.railLabels;
+    candidates.sort(
+      (a, b) => a.position - b.position || Number(a.current ?? false) - Number(b.current ?? false),
     );
-  }
-
-  createSpanContext({ start, end, description, precision, sources = [] }: {
-    start?: string;
-    end?: string;
-    description?: string;
-    precision?: string;
-    sources?: string[];
-  }): HTMLElement {
-    const content = document.createElement("div");
-    content.className = "timeline-span-context";
-    const bounds = document.createElement("dl");
-    const entries = [
-      ["Recorded start", start || "Unknown"],
-      ["Recorded end", end || "Unknown"],
-    ] as const;
-    for (const [label, value] of entries) {
-      const term = document.createElement("dt");
-      term.textContent = label;
-      const definition = document.createElement("dd");
-      definition.textContent = value;
-      bounds.append(term, definition);
-    }
-    content.append(bounds);
-    for (const text of [precision, description]) {
-      if (!text?.trim()) continue;
-      const paragraph = document.createElement("p");
-      paragraph.textContent = text;
-      content.append(paragraph);
-    }
-    const titles = [...new Set(sources.filter(Boolean))];
-    if (titles.length) {
-      const heading = document.createElement("h3");
-      heading.textContent = "Sources";
-      const list = document.createElement("ul");
-      for (const title of titles) {
-        const entry = document.createElement("li");
-        entry.textContent = title;
-        list.append(entry);
+    const horizontal = this.orientation === "horizontal";
+    for (const [index, candidate] of candidates.entries()) {
+      const start = candidate.position + candidate.inset;
+      const limit = Math.min(candidate.end, end, (candidates[index + 1]?.position ?? end) - 4);
+      const available = limit - start;
+      candidate.label.hidden = available < (horizontal ? 10 : 12);
+      if (!candidate.label.hidden) {
+        candidate.label.style.setProperty("--rail-label-size", horizontal ? `${available}px` : "112px");
       }
-      content.append(heading, list);
     }
-    return content;
-  }
-
-  openTimelineContextDialog(
-    label: string,
-    content: HTMLElement,
-    action?: { label: string; activate: () => void },
-  ): void {
-    const dialog = document.createElement("dialog");
-    dialog.className = "timeline-moment-dialog";
-    const title = document.createElement("h2");
-    title.textContent = label;
-    dialog.setAttribute("aria-label", title.textContent);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "button secondary";
-    close.textContent = "Close";
-    close.addEventListener("click", () => dialog.close());
-    const header = document.createElement("header");
-    header.append(title, close);
-    dialog.append(header, content);
-    if (action) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "button secondary";
-      button.textContent = action.label;
-      button.addEventListener("click", () => {
-        dialog.close();
-        action.activate();
-      });
-      dialog.append(button);
-    }
-    dialog.addEventListener("close", () => dialog.remove(), { once: true });
-    dialog.addEventListener("keydown", (event) => {
-      if (event.key === "Escape") event.stopPropagation();
-    });
-    this.root.append(dialog);
-    dialog.showModal();
   }
 
   animateEntry(record: SceneRecord): void {
@@ -4980,6 +4900,7 @@ export class TimelineViewController {
    * not run while the reader steps between events.
    */
   runStructuralTransaction(update: () => void, options: { viewTransition?: boolean } = {}): void {
+    this.zoomedOutSinceCommit = false;
     this.cancelWheelGesture();
     this.cancelInertia();
     this.beginInteraction();
@@ -5685,42 +5606,44 @@ export class TimelineViewController {
   }
 
   /** Back to the overview: nothing open, nothing picked. */
-  clearSelection(): void {
+  clearSelection(options: { transition?: boolean } = {}): void {
     this.setPicked(new Set());
-    this.closeFocus();
+    this.closeFocus(options);
   }
 
-  closeFocus(): void {
+  closeFocus(options: { transition?: boolean } = {}): void {
     if (!this.focusedId) return;
+    this.runStructuralTransaction(() => this.clearFocusedItem(), { viewTransition: options.transition });
+  }
+
+  private clearFocusedItem(): void {
     const previous = this.focusedId;
-    const update = () => {
-      const record = this.scene.get(occurrenceSceneKey(previous));
-      record?.node.setExpanded(false);
-      this.focusedId = null;
-      this.focusedMomentId = null;
-      this.explicitDetailOpen = false;
-      this.interactionSession = createOccurrenceInteractionSession();
-      this.lastFocusPresentation = "resting";
-      this.syncSemanticChronologySelection();
-      this.root.classList.remove("is-event-card-focused");
-      this.root.dataset.sceneState = this.items.length ? "populated" : "empty";
-      delete this.root.dataset.focusPresentation;
-      this.hideLegacyFocusView(true);
-      this.focusView.style.removeProperty("--event-color");
-      this.focusView.removeAttribute("aria-labelledby");
-      delete this.focusView.dataset.layout;
-      delete this.focusView.dataset.activeTab;
-      this.focusTab = "overview";
-      this.focusMediaIndex = 0;
-      this.render();
-      this.root.dispatchEvent(
-        new CustomEvent("timelinefocuschange", {
-          bubbles: true,
-          detail: { focused: false, id: previous, presentationSurface: "card" },
-        }),
-      );
-    };
-    this.runStructuralTransaction(update);
+    if (!previous) return;
+    const record = this.scene.get(occurrenceSceneKey(previous));
+    record?.node.setExpanded(false);
+    this.focusedId = null;
+    this.focusedMomentId = null;
+    this.explicitDetailOpen = false;
+    this.interactionSession = createOccurrenceInteractionSession();
+    this.lastFocusPresentation = "resting";
+    this.syncSemanticChronologySelection();
+    this.root.classList.remove("is-event-card-focused");
+    this.root.dataset.sceneState = this.items.length ? "populated" : "empty";
+    delete this.root.dataset.focusPresentation;
+    this.hideLegacyFocusView(true);
+    this.focusView.style.removeProperty("--event-color");
+    this.focusView.removeAttribute("aria-labelledby");
+    delete this.focusView.dataset.layout;
+    delete this.focusView.dataset.activeTab;
+    this.focusTab = "overview";
+    this.focusMediaIndex = 0;
+    this.render();
+    this.root.dispatchEvent(
+      new CustomEvent("timelinefocuschange", {
+        bubbles: true,
+        detail: { focused: false, id: previous, presentationSurface: "card" },
+      }),
+    );
   }
 
   unfocus(): void {

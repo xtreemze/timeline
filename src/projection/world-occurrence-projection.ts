@@ -27,6 +27,7 @@ export interface WorldOccurrenceProjectionOptions<Id extends string = CanonicalO
   readonly temporalWeights?: ReadonlyMap<Id, number>;
   readonly visualWeights?: ReadonlyMap<Id, number>;
   readonly retainedOccurrenceIds?: ReadonlySet<Id>;
+  readonly relationshipNodesOnly?: boolean;
 }
 
 function relationshipStyle(
@@ -152,6 +153,7 @@ export function projectCanonicalWorldOccurrences(
   );
   const instancesById = new Map<WorldInstanceId, WorldInstanceAccumulator>();
   const edgesById = new Map<RelationshipId, ProjectedWorldEdge>();
+  const placeAnchors: SpatialAnchor[] = [];
 
   const activeIds = [...new Set(activeOccurrenceIds)].sort((left, right) =>
     String(left).localeCompare(String(right)),
@@ -170,16 +172,28 @@ export function projectCanonicalWorldOccurrences(
     const anchor = spatialAnchors.anchorForOccurrence(occurrenceId);
     const geographicAnchors = anchor ? Object.freeze([anchor]) : Object.freeze([]);
 
-    const entityIds = standalone
-      ? occurrenceParticipantEntityIds(standalone, project.relationships)
-      : relationship
-        ? Object.freeze([relationship.subjectId, relationship.objectId])
-        : Object.freeze([]);
     const relationshipIds = standalone
       ? standalone.relationshipIds
       : relationship
         ? Object.freeze([relationship.id])
         : Object.freeze([]);
+    const entityIds = new Set(
+      standalone && !options.relationshipNodesOnly
+        ? occurrenceParticipantEntityIds(standalone, project.relationships)
+        : [],
+    );
+    const edgeRelationships = relationshipIds.map((id) => {
+      const edgeRelationship = relationshipsById.get(id);
+      if (!edgeRelationship) {
+        throw new Error(
+          `Canonical occurrence ${String(occurrenceId)} references missing relationship ${String(id)}.`,
+        );
+      }
+      entityIds.add(edgeRelationship.subjectId);
+      entityIds.add(edgeRelationship.objectId);
+      return edgeRelationship;
+    });
+    if (entityIds.size === 0 && anchor) mergeGeographicAnchors(placeAnchors, [anchor]);
 
     for (const entity of entityIds) {
       accumulateInstance(
@@ -211,14 +225,7 @@ export function projectCanonicalWorldOccurrences(
       );
     }
 
-    for (const relationshipId of relationshipIds) {
-      const edgeRelationship = relationshipsById.get(relationshipId);
-      if (!edgeRelationship) {
-        throw new Error(
-          `Canonical occurrence ${String(occurrenceId)} references missing relationship ${String(relationshipId)}.`,
-        );
-      }
-
+    for (const edgeRelationship of edgeRelationships) {
       const sourceInstanceId = canonicalWorldInstanceId(edgeRelationship.subjectId);
       const targetInstanceId = canonicalWorldInstanceId(edgeRelationship.objectId);
       const existing = edgesById.get(edgeRelationship.id);
@@ -277,6 +284,7 @@ export function projectCanonicalWorldOccurrences(
   return createWorldProjection({
     instances,
     edges: [...edgesById.values()],
+    placeAnchors,
   });
 }
 

@@ -232,5 +232,5 @@ export function preserveWorldProjectionRenderContinuity(
     return rebased;
   });
 
-  return changed ? createWorldProjection({ instances, edges: next.edges }) : next;
+  return changed ? createWorldProjection({ ...next, instances }) : next;
 }

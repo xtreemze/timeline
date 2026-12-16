@@ -53,6 +53,8 @@ export interface TemporalCommittedLayoutInput {
    * of being centred on it.
    */
   readonly cardAnchorInsetPx?: number;
+  /** Cards can slide along the rail while their time anchor stays inside the card. */
+  readonly allowPrimaryShift?: boolean;
   /** Pixels one member of an authored group needs to stand as its own card. Default 120. */
   readonly groupMemberPx?: number;
   /** Explicitly expanded members participate in card packing, not clustering. */
@@ -100,6 +102,7 @@ export interface TemporalLayoutPlacement {
   readonly lane: number;
   readonly position: number;
   readonly anchorRatio: number;
+  readonly primaryOffset: number;
   readonly inlineSize: number;
   readonly blockSize: number;
   readonly clustered: boolean;
@@ -162,67 +165,107 @@ export function clusterMembershipWithHysteresis(
   return wasClustered ? distance <= normalized.exitPx : distance < normalized.enterPx;
 }
 
-export function chooseStableLane(
-  previousLane: number | null | undefined,
-  legalLanes: readonly number[],
-): number {
-  const legal = [...new Set(legalLanes.filter(Number.isInteger))].sort(
-    (left, right) => left - right,
-  );
-  if (!legal.length) return 0;
-  if (Number.isInteger(previousLane) && legal.includes(Number(previousLane))) {
-    return Number(previousLane);
-  }
-  return legal[0] ?? 0;
-}
-
 export interface TemporalLaneCrossOffsetsOptions {
   readonly axisOffsetPx?: number;
   readonly laneGapPx?: number;
   readonly routingSlackPx?: number;
+  /** Portrait cards share a trailing-edge inset. Landscape cards are centered across the rail. */
+  readonly crossAlignment?: "center" | "end";
+}
+
+interface LaneCrossPlacement {
+  readonly lane: number;
+  readonly blockSize: number;
+  readonly routingOffsetPx?: number;
+}
+
+function cardCrossEdges(placement: LaneCrossPlacement, alignment: "center" | "end" = "center") {
+  const size = Math.max(1, finite(placement.blockSize, 1));
+  const nearSize = alignment === "end" ? 0 : size / 2;
+  const route = Math.max(0, finite(placement.routingOffsetPx, 0));
+  return { near: nearSize + route, far: size - nearSize + route };
 }
 
 /**
  * Packs zero-based temporal lanes away from their shared axis.
  *
  * The planner keeps lane identity stable; this helper turns those identities into
- * measured cross-axis offsets. Adjacent lanes are separated by the larger of their
- * measured cross extents, so cards cannot overlap even when their widths/heights
- * differ. Routing slack reserves room for orthogonal connector bends without
- * forcing terminals to swap sides.
+ * measured cross-axis offsets. The distance between lanes follows the measured
+ * card edges and includes space for any connector bends.
  */
 export function planLaneCrossOffsets(
-  placements: readonly Pick<TemporalLayoutPlacement, "lane" | "blockSize">[],
+  placements: readonly LaneCrossPlacement[],
   options: TemporalLaneCrossOffsetsOptions = {},
 ): Readonly<Record<number, number>> {
   const axisOffsetPx = Math.max(0, finite(options.axisOffsetPx, 0));
   const laneGapPx = Math.max(0, finite(options.laneGapPx, DEFAULT_LANE_GAP_PX));
   const routingSlackPx = Math.max(0, finite(options.routingSlackPx, 0));
-  const laneSizes = new Map<number, number>();
+  const laneEdges = new Map<number, { near: number; far: number }>();
 
   for (const placement of placements) {
     const lane = Math.trunc(finite(placement.lane, -1));
     if (lane < 0) continue;
-    const size = Math.max(1, finite(placement.blockSize, 1));
-    laneSizes.set(lane, Math.max(laneSizes.get(lane) ?? 0, size));
+    const edges = laneEdges.get(lane);
+    const card = cardCrossEdges(placement, options.crossAlignment);
+    laneEdges.set(lane, {
+      near: Math.max(edges?.near ?? 0, card.near),
+      far: Math.max(edges?.far ?? 0, card.far),
+    });
   }
 
-  const occupiedLanes = [...laneSizes.keys()].sort((left, right) => left - right);
-  if (!occupiedLanes.length) return Object.freeze({});
-
+  const occupiedLanes = [...laneEdges].sort(([left], [right]) => left - right);
   const offsets: Record<number, number> = {};
   let offset = axisOffsetPx;
-  let previousLane: number | null = null;
-  for (const lane of occupiedLanes) {
-    if (previousLane !== null) {
-      const previousSize = laneSizes.get(previousLane) ?? 0;
-      const currentSize = laneSizes.get(lane) ?? previousSize;
-      offset += Math.max(previousSize, currentSize) + laneGapPx + routingSlackPx;
+  let previousEdges: { near: number; far: number } | undefined;
+  for (const [lane, edges] of occupiedLanes) {
+    if (previousEdges) {
+      offset += previousEdges.far + edges.near + laneGapPx + routingSlackPx;
     }
     offsets[lane] = offset;
-    previousLane = lane;
+    previousEdges = edges;
   }
 
+  return Object.freeze(offsets);
+}
+
+interface CardCrossPlacement extends LaneCrossPlacement {
+  readonly id: string;
+  readonly position: number;
+  readonly inlineSize: number;
+  readonly primaryOffset?: number;
+  readonly fixedLane?: boolean;
+}
+
+/** Give cards cross-axis clearance only from cards occupying the same part of the rail. */
+export function planCardCrossOffsets(
+  placements: readonly CardCrossPlacement[],
+  options: TemporalLaneCrossOffsetsOptions & { pixelLength: number; cardAnchorInsetPx?: number },
+): Readonly<Record<string, number>> {
+  const axisOffset = Math.max(0, finite(options.axisOffsetPx, 0));
+  const gap = Math.max(0, finite(options.laneGapPx, DEFAULT_LANE_GAP_PX));
+  const extentOf = cardExtentFor(options.pixelLength, options.cardAnchorInsetPx ?? null);
+  const fixedOffsets = placements.some((placement) => placement.fixedLane)
+    ? planLaneCrossOffsets(placements, options)
+    : {};
+  const offsets: Record<string, number> = {};
+  const occupied: { lane: number; interval: CardInterval; farEdge: number }[] = [];
+  const order = [...placements].sort((a, b) => a.lane - b.lane || a.position - b.position);
+
+  for (const placement of order) {
+    const start = placement.position + (placement.primaryOffset ?? 0);
+    const interval = placement.primaryOffset === undefined
+      ? extentOf(placement.position, placement.inlineSize)
+      : { start, end: start + placement.inlineSize };
+    const edges = cardCrossEdges(placement, options.crossAlignment);
+    let offset = placement.fixedLane ? fixedOffsets[placement.lane] ?? axisOffset : axisOffset;
+    for (const obstacle of occupied) {
+      if (obstacle.lane < placement.lane && cardOverlaps(interval, obstacle.interval, gap)) {
+        offset = Math.max(offset, obstacle.farEdge + gap + edges.near);
+      }
+    }
+    offsets[placement.id] = offset;
+    occupied.push({ lane: placement.lane, interval, farEdge: offset + edges.far });
+  }
   return Object.freeze(offsets);
 }
 
@@ -239,6 +282,7 @@ export interface TemporalAggregateLaneObstacle {
   readonly lane: number;
   readonly position: number;
   readonly inlineSize: number;
+  readonly primaryOffset?: number;
 }
 
 export interface TemporalAggregateLaneOptions {
@@ -286,7 +330,12 @@ export function planAggregateLanes(
   for (const obstacle of obstacles) {
     const lane = Math.trunc(finite(obstacle.lane, -1));
     if (lane < 0 || lane >= laneIntervals.length) continue;
-    laneIntervals[lane]?.push(normalizedInterval(obstacle.position, obstacle.inlineSize));
+    const start = obstacle.position + (obstacle.primaryOffset ?? 0);
+    laneIntervals[lane]?.push(
+      obstacle.primaryOffset === undefined
+        ? normalizedInterval(obstacle.position, obstacle.inlineSize)
+        : { start, end: start + obstacle.inlineSize },
+    );
   }
 
   const result: Record<string, number> = {};
@@ -377,11 +426,7 @@ function projectedPosition(
   return ((anchor - viewport.start) / (viewport.end - viewport.start)) * pixelLength;
 }
 
-interface TemporalAnchorObstacle {
-  readonly id: string;
-  readonly position: number;
-  readonly inlineSize: number;
-}
+type CardInterval = ReturnType<CardExtent>;
 
 function stableRangeSide(id: string): number {
   let hash = 2166136261;
@@ -393,47 +438,36 @@ function stableRangeSide(id: string): number {
 }
 
 function collisionPressure(
-  position: number,
-  inlineSize: number,
-  obstacles: readonly TemporalAnchorObstacle[],
+  card: CardInterval,
+  obstacles: readonly CardInterval[],
   gapPx: number,
 ): number {
   let pressure = 0;
   for (const obstacle of obstacles) {
-    const required =
-      Math.max(1, inlineSize) / 2 + Math.max(1, obstacle.inlineSize) / 2 + Math.max(0, gapPx);
-    pressure += Math.max(0, required - Math.abs(position - obstacle.position));
+    const clearance = Math.min(card.end - obstacle.start, obstacle.end - card.start);
+    pressure += Math.max(0, clearance + gapPx);
   }
   return pressure;
 }
 
-function anchorCandidateScore(
+function scoreAnchorCandidate(
   ratio: number,
   occurrence: TemporalLayoutOccurrence,
   viewport: TemporalLayoutWindow,
   pixelLength: number,
   measurement: TemporalLayoutMeasurement,
-  pointObstacles: readonly TemporalAnchorObstacle[],
-  rangeObstacles: readonly TemporalAnchorObstacle[],
+  extentOf: CardExtent,
+  pointObstacles: readonly CardInterval[],
+  rangeObstacles: readonly CardInterval[],
   laneGapPx: number,
   offCenterEligible: boolean,
   preferredSide: number,
-): number {
+) {
   const position = projectedPosition(occurrence, viewport, pixelLength, ratio);
-  const half = measurement.inlineSize / 2;
-  const overflow = Math.max(0, half - position) + Math.max(0, position + half - pixelLength);
-  const pointPressure = collisionPressure(
-    position,
-    measurement.inlineSize,
-    pointObstacles,
-    laneGapPx,
-  );
-  const rangePressure = collisionPressure(
-    position,
-    measurement.inlineSize,
-    rangeObstacles,
-    laneGapPx,
-  );
+  const card = extentOf(position, measurement.inlineSize);
+  const overflow = Math.max(0, -card.start) + Math.max(0, card.end - pixelLength);
+  const pointPressure = collisionPressure(card, pointObstacles, laneGapPx);
+  const rangePressure = collisionPressure(card, rangeObstacles, laneGapPx);
   const centerPenalty =
     offCenterEligible && Math.abs(ratio - RANGE_ANCHOR_CENTER_RATIO) < 0.01
       ? Math.min(56, measurement.inlineSize * 0.3)
@@ -447,7 +481,11 @@ function anchorCandidateScore(
 
   // Exact instants are the scarce coordinates in the chronology, so collisions
   // with them carry much more weight than collisions between flexible ranges.
-  return overflow * 20 + pointPressure * 8 + rangePressure * 3 + centerPenalty + stableSidePenalty;
+  return {
+    ratio,
+    fits: overflow === 0 && pointPressure === 0 && rangePressure === 0,
+    score: overflow * 20 + pointPressure * 8 + rangePressure * 3 + centerPenalty + stableSidePenalty,
+  };
 }
 
 function planAnchorRatios(
@@ -457,9 +495,10 @@ function planAnchorRatios(
   measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
   previous: TemporalLayoutPrevious | undefined,
   laneGapPx: number,
+  extentOf: CardExtent,
 ): Readonly<Record<string, number>> {
   const anchorRatios: Record<string, number> = {};
-  const pointObstacles: TemporalAnchorObstacle[] = [];
+  const pointObstacles: CardInterval[] = [];
   const ranges: TemporalLayoutOccurrence[] = [];
 
   for (const occurrence of occurrences) {
@@ -475,11 +514,7 @@ function planAnchorRatios(
       RANGE_ANCHOR_CENTER_RATIO,
     );
     anchorRatios[occurrence.id] = RANGE_ANCHOR_CENTER_RATIO;
-    pointObstacles.push({
-      id: occurrence.id,
-      position,
-      inlineSize: measurement.inlineSize,
-    });
+    pointObstacles.push(extentOf(position, measurement.inlineSize));
   }
 
   // Shorter ranges have less freedom, so reserve their useful positions first;
@@ -492,7 +527,7 @@ function planAnchorRatios(
     return leftSpan - rightSpan || left.start - right.start || left.id.localeCompare(right.id);
   });
 
-  const rangeObstacles: TemporalAnchorObstacle[] = [];
+  const rangeObstacles: CardInterval[] = [];
   for (const occurrence of ranges) {
     const measurement = measurementFor(occurrence.id, measurements);
     const visible = visibleExtent(occurrence, viewport);
@@ -515,23 +550,25 @@ function planAnchorRatios(
       : [RANGE_ANCHOR_CENTER_RATIO];
 
     const scored = candidates
-      .map((ratio) => ({
-        ratio,
-        score: anchorCandidateScore(
+      .map((ratio) =>
+        scoreAnchorCandidate(
           ratio,
           occurrence,
           viewport,
           pixelLength,
           measurement,
+          extentOf,
           pointObstacles,
           rangeObstacles,
           laneGapPx,
           offCenterEligible,
           preferredSide,
         ),
-      }))
-      .sort((left, right) => left.score - right.score || left.ratio - right.ratio);
-    const best = scored[0] ?? { ratio: RANGE_ANCHOR_CENTER_RATIO, score: 0 };
+      )
+      .sort((left, right) =>
+        Number(right.fits) - Number(left.fits) || left.score - right.score || left.ratio - right.ratio,
+      );
+    const best = scored[0] ?? { ratio: RANGE_ANCHOR_CENTER_RATIO, fits: false, score: 0 };
 
     const previousRatio = previous?.anchorRatios?.[occurrence.id];
     const previousCandidate = scored.find(
@@ -540,17 +577,15 @@ function planAnchorRatios(
     );
     const selected =
       previousCandidate &&
+      previousCandidate.fits === best.fits &&
       previousCandidate.score <=
         best.score * RANGE_ANCHOR_HYSTERESIS_SCORE_RATIO + RANGE_ANCHOR_HYSTERESIS_ALLOWANCE_PX
         ? previousCandidate
         : best;
 
     anchorRatios[occurrence.id] = selected.ratio;
-    rangeObstacles.push({
-      id: occurrence.id,
-      position: projectedPosition(occurrence, viewport, pixelLength, selected.ratio),
-      inlineSize: measurement.inlineSize,
-    });
+    const position = projectedPosition(occurrence, viewport, pixelLength, selected.ratio);
+    rangeObstacles.push(extentOf(position, measurement.inlineSize));
   }
 
   return Object.freeze({ ...anchorRatios });
@@ -567,13 +602,80 @@ function measurementFor(
   };
 }
 
+function cardOverlaps(card: CardInterval, obstacle: CardInterval, gap: number): boolean {
+  return card.end + gap > obstacle.start && card.start < obstacle.end + gap;
+}
+
+/** Find the closest legal leading edge in this lane while keeping the stem under the card. */
+function fitCardInLane(
+  preferred: CardInterval,
+  obstacles: readonly CardInterval[],
+  gap: number,
+  anchor: number,
+  railLength: number | null,
+): CardInterval | null {
+  if (obstacles.every((obstacle) => !cardOverlaps(preferred, obstacle, gap))) return preferred;
+  if (railLength === null) return null;
+
+  const size = preferred.end - preferred.start;
+  const anchorInset = Math.min(8, size / 2);
+  const minStart = Math.max(0, anchor - size + anchorInset);
+  const maxStart = Math.min(anchor - anchorInset, railLength - size);
+  let nearest: CardInterval | null = null;
+  let distance = Number.POSITIVE_INFINITY;
+  let left = minStart;
+  for (const obstacle of [...obstacles].sort((a, b) => a.start - b.start)) {
+    const right = Math.min(maxStart, obstacle.start - gap - size);
+    if (left <= right) {
+      const start = Math.max(left, Math.min(preferred.start, right));
+      const shift = Math.abs(start - preferred.start);
+      if (shift < distance) {
+        nearest = { start, end: start + size };
+        distance = shift;
+      }
+    }
+    left = Math.max(left, obstacle.end + gap);
+    if (left > maxStart) return nearest;
+  }
+  const last = Math.max(left, Math.min(preferred.start, maxStart));
+  return left <= maxStart && Math.abs(last - preferred.start) < distance
+    ? { start: last, end: last + size }
+    : nearest;
+}
+
+function nearestCardLane(
+  lanes: readonly (readonly CardInterval[])[],
+  preferred: CardInterval,
+  gap: number,
+  anchor: number,
+  railLength: number | null,
+): { lane: number; interval: CardInterval } | null {
+  for (const [lane, intervals] of lanes.entries()) {
+    const interval = fitCardInLane(preferred, intervals, gap, anchor, railLength);
+    if (interval) return { lane, interval };
+  }
+  return null;
+}
+
 function requiredLaneCount(
   group: readonly TemporalLayoutOccurrence[],
   positions: ReadonlyMap<string, number>,
   measurements: Readonly<Record<string, TemporalLayoutMeasurement>> | undefined,
   laneGapPx: number,
   extentOf: CardExtent,
+  shiftRailLength: number | null,
 ): number {
+  if (shiftRailLength !== null) {
+    const lanes: CardInterval[][] = [];
+    for (const occurrence of laneClaimOrder(group, positions)) {
+      const position = positions.get(occurrence.id) ?? 0;
+      const preferred = extentOf(position, measurementFor(occurrence.id, measurements).inlineSize);
+      const placement = nearestCardLane(lanes, preferred, laneGapPx, position, shiftRailLength);
+      if (placement) lanes[placement.lane]?.push(placement.interval);
+      else lanes.push([preferred]);
+    }
+    return lanes.length;
+  }
   const intervals = group
     .map((occurrence) => {
       const measurement = measurementFor(occurrence.id, measurements);
@@ -627,29 +729,24 @@ function overflowGroups(
   laneCapacity: number,
   laneGapPx: number,
   extentOf: CardExtent,
+  shiftRailLength: number | null,
 ): TemporalLayoutOccurrence[][] {
   type Claim = { occurrence: TemporalLayoutOccurrence; start: number; end: number };
   const lanes: Claim[][] = Array.from({ length: laneCapacity }, () => []);
   const groupOf = new Map<string, TemporalLayoutOccurrence[]>();
   const groups: TemporalLayoutOccurrence[][] = [];
-  const fits = (lane: readonly Claim[], start: number, end: number): boolean =>
-    lane.every((claim) => end + laneGapPx <= claim.start || start >= claim.end + laneGapPx);
-
   for (const occurrence of laneClaimOrder(occurrences, positions)) {
     const position = positions.get(occurrence.id) ?? 0;
-    const { start, end } = extentOf(
-      position,
-      measurementFor(occurrence.id, measurements).inlineSize,
-    );
-    const free = lanes.find((lane) => fits(lane, start, end));
-    if (free) {
-      free.push({ occurrence, start, end });
+    const preferred = extentOf(position, measurementFor(occurrence.id, measurements).inlineSize);
+    const placement = nearestCardLane(lanes, preferred, laneGapPx, position, shiftRailLength);
+    if (placement) {
+      lanes[placement.lane]?.push({ occurrence, ...placement.interval });
       continue;
     }
 
     const blockers = lanes
       .flat()
-      .filter((claim) => !(end + laneGapPx <= claim.start || start >= claim.end + laneGapPx))
+      .filter((claim) => cardOverlaps(preferred, claim, laneGapPx))
       .sort(
         (left, right) =>
           Math.abs((positions.get(left.occurrence.id) ?? 0) - position) -
@@ -691,6 +788,7 @@ function clusterGroups(
   extentOf: CardExtent,
   viewport: TemporalLayoutWindow,
   pixelLength: number,
+  shiftRailLength: number | null,
 ): TemporalLayoutCluster[] {
   const previousPairs = previousClusterPairs(previous);
   const groups: TemporalLayoutOccurrence[][] = [];
@@ -736,7 +834,7 @@ function clusterGroups(
       );
       if (retainedByHysteresis) return true;
 
-      return requiredLaneCount(group, positions, measurements, laneGapPx, extentOf) > maxLanes;
+      return requiredLaneCount(group, positions, measurements, laneGapPx, extentOf, shiftRailLength) > maxLanes;
     });
   const thresholdIds = new Set(thresholdGroups.flat().map((occurrence) => occurrence.id));
   const overflow = overflowGroups(
@@ -746,6 +844,7 @@ function clusterGroups(
     Math.max(maxLanes, coincidentLaneCapacityOf(occurrences)),
     laneGapPx,
     extentOf,
+    shiftRailLength,
   );
 
   return [...thresholdGroups, ...overflow].map((group) =>
@@ -900,6 +999,7 @@ export function planCommittedTemporalLayout(
     input.measurements,
     input.previous,
     laneGapPx,
+    extentOf,
   );
   const positions = new Map(
     occurrences.map((occurrence) => [
@@ -927,21 +1027,23 @@ export function planCommittedTemporalLayout(
     Math.max(1, finite(input.groupMemberPx, 120)),
   );
   const forcedIds = new Set(forced.flatMap((group) => group.map((occurrence) => occurrence.id)));
+  const shiftRailLength = input.allowPrimaryShift ? pixelLength : null;
   const clusters = withStableClusterIds(
     [
       ...forced.map((group) => buildCluster(group, positions, viewport, pixelLength, true)),
       ...clusterGroups(
-    clusterCandidates.filter((occurrence) => !forcedIds.has(occurrence.id)),
-    positions,
-    input.previous,
-    thresholds,
-    maxLanes,
-    input.measurements,
-    laneGapPx,
-    extentOf,
-    viewport,
-    pixelLength,
-    ),
+        clusterCandidates.filter((occurrence) => !forcedIds.has(occurrence.id)),
+        positions,
+        input.previous,
+        thresholds,
+        maxLanes,
+        input.measurements,
+        laneGapPx,
+        extentOf,
+        viewport,
+        pixelLength,
+        shiftRailLength,
+      ),
     ],
     input.previous?.clusters,
   );
@@ -968,49 +1070,35 @@ export function planCommittedTemporalLayout(
   for (const occurrence of placementOrder) {
     const measurement = measurementFor(occurrence.id, input.measurements);
     const position = positions.get(occurrence.id) ?? 0;
-    const { start: startPx, end: endPx } = extentOf(position, measurement.inlineSize);
-    const legalLanes = laneIntervals
-      .map((intervals, lane) => ({ intervals, lane }))
-      .filter(({ intervals }) =>
-        intervals.every(
-          (interval) => endPx + laneGapPx <= interval.start || startPx >= interval.end + laneGapPx,
-        ),
-      )
-      .map(({ lane }) => lane);
-
-    const previousLane = input.previous?.lanes?.[occurrence.id];
-    const isRange = Number.isFinite(occurrence.end) && Number(occurrence.end) > occurrence.start;
+    const preferred = extentOf(position, measurement.inlineSize);
+    const nearest = nearestCardLane(laneIntervals, preferred, laneGapPx, position, shiftRailLength);
+    const interval = nearest?.interval ?? preferred;
     // A card that fits no lane opens one more lane rather than sitting on another card.
     // A clustered card is drawn in its tile, so it holds no lane and may reuse any.
     const needsNewLane =
-      !legalLanes.length &&
+      !nearest &&
       !clusteredIds.has(occurrence.id) &&
       laneIntervals.length < laneCapacity + EXTRA_AGGREGATE_LANES;
     // Expansion is optional presentation. If the bounded lane budget cannot
     // fit every card, retain its accessible aggregate instead of overlapping.
-    if (!legalLanes.length && !needsNewLane && !clusteredIds.has(occurrence.id) && input.unclusteredIds?.size) {
+    if (!nearest && !needsNewLane && !clusteredIds.has(occurrence.id) && input.unclusteredIds?.size) {
       return planCommittedTemporalLayout({ ...input, unclusteredIds: undefined });
     }
     if (needsNewLane) laneIntervals.push([]);
+    const fallbackLane = input.previous?.lanes?.[occurrence.id] ?? 0;
     const lane = needsNewLane
       ? laneIntervals.length - 1
-      : !isRange && legalLanes.includes(0)
-        ? 0
-        : chooseStableLane(
-            previousLane,
-            legalLanes.length
-              ? legalLanes
-              : Array.from({ length: laneIntervals.length }, (_, index) => index),
-          );
+      : nearest?.lane ?? Math.min(Math.max(0, fallbackLane), laneIntervals.length - 1);
     lanes[occurrence.id] = lane;
     // A clustered card is drawn as part of its tile, so it holds no lane.
-    if (!clusteredIds.has(occurrence.id)) laneIntervals[lane]?.push({ start: startPx, end: endPx });
+    if (!clusteredIds.has(occurrence.id)) laneIntervals[lane]?.push(interval);
     placements.push(
       Object.freeze({
         id: occurrence.id,
         lane,
         position,
         anchorRatio: anchorRatios[occurrence.id] ?? RANGE_ANCHOR_CENTER_RATIO,
+        primaryOffset: interval.start - position,
         inlineSize: measurement.inlineSize,
         blockSize: measurement.blockSize,
         clustered: clusteredIds.has(occurrence.id),
