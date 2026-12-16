@@ -13,6 +13,7 @@ interface MapPlace {
 }
 
 export interface StoryPlaybackCamera {
+  readonly regional?: boolean;
   readonly coordinate: RouteCoordinate;
   readonly travel?: {
     readonly from: RouteCoordinate;
@@ -60,7 +61,7 @@ export interface StoryPlaybackMap {
 
 const ZOOM_TRANSITION_FRACTION = 0.34;
 
-function pointPlace(place: MapPlace): StoryPlaybackPosition | null {
+export function storyPlaybackStop(place: MapPlace): StoryPlaybackPosition | null {
   const coordinates = place.geometry?.coordinates;
   if (place.geometry?.type !== "Point" || !Array.isArray(coordinates)) return null;
   const [longitude, latitude] = coordinates;
@@ -71,6 +72,25 @@ function pointPlace(place: MapPlace): StoryPlaybackPosition | null {
 
 function wrapLongitude(value: number): number {
   return value >= -180 && value <= 180 ? value : ((value + 540) % 360) - 180;
+}
+
+/** Move the viewport between known stops without drawing or claiming a route. */
+export function previewPlaybackStops(
+  from: RouteCoordinate | undefined,
+  to: RouteCoordinate | undefined,
+  progress: number,
+): StoryPlaybackCamera | null {
+  if (!from) return null;
+  if (!to || progress === 0) return { coordinate: from, regional: true };
+  const [longitude, latitude] = from;
+  return {
+    regional: true,
+    coordinate: [
+      wrapLongitude(longitude + wrapLongitude(to[0] - longitude) * progress),
+      latitude + (to[1] - latitude) * progress,
+    ],
+    travel: { from, to, flight: false, progress, cruise: 0 },
+  };
 }
 
 function angularDistance(from: RouteCoordinate, to: RouteCoordinate): number {
@@ -115,7 +135,7 @@ export function storyPlaybackMap(
   authoredLegs: unknown,
   intervals: readonly PlaybackInterval[],
 ): StoryPlaybackMap {
-  const stops = new Map(places.map((place) => [place.id, pointPlace(place)]));
+  const stops = new Map(places.map((place) => [place.id, storyPlaybackStop(place)]));
   const routesById = new Map(routes.map((route) => [route.id, route]));
   const legs: MapLeg[] = [];
   if (Array.isArray(authoredLegs)) {

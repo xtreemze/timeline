@@ -1,8 +1,9 @@
+import { previewPlaybackStops } from "../src/projection/story-playback-map.ts";
 import { storyRoutes } from "../src/projection/story-routes.ts";
 import { storyPlaybackMap, storyPlaybackPosition } from "../src/projection/story-playback-map.ts";
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { playbackGap, playbackIntervals, timelinePlayback } from "../src/projection/timeline-playback.ts";
+import { guidedTimelinePlayback, playbackGap, playbackIntervals, timelinePlayback } from "../src/projection/timeline-playback.ts";
 
 const point = (value, precision = "minute") => ({ value, precision });
 const event = (id, value, precision) => ({ id, title: id, point: point(value, precision) });
@@ -264,4 +265,46 @@ test("story map flags observation gaps and takes the short way across the antime
   assert.equal(midpoint.mode, "gap");
   assert.equal(Math.abs(midpoint.coordinate[0]), 180);
   assert.equal(midpoint.coordinate[1], 0);
+});
+
+test("guided playback preserves waypoint order and plays each lead's moments together", () => {
+  const opening = {
+    ...event("opening", "2025-06-30T12:00Z"),
+    moments: [moment("follow-up", "2025-06-30T12:30Z"), moment("start", "2025-06-30T12:00Z")],
+  };
+  const earlier = event("earlier", "2025-06-30T11:00Z");
+  const steps = guidedTimelinePlayback(
+    [earlier, opening],
+    [
+      { eventId: "opening", index: 0 },
+      { eventId: "filtered", index: 1 },
+      { eventId: "earlier", index: 2 },
+      { eventId: "opening", index: 3 },
+    ],
+  );
+  assert.deepEqual(
+    steps.map((step) => [step.waypointIndex, step.momentId ?? step.occurrenceId]),
+    [
+      [0, "start"],
+      [0, "follow-up"],
+      [2, "earlier"],
+      [3, "start"],
+      [3, "follow-up"],
+    ],
+  );
+});
+
+
+test("map preview crosses the antimeridian between known stops without drawing a route", () => {
+  assert.deepEqual(previewPlaybackStops([179, 20], [-179, 30], 0), {
+    coordinate: [179, 20],
+    regional: true,
+  });
+  const preview = previewPlaybackStops([179, 20], [-179, 30], 0.5);
+  assert.equal(Math.abs(preview.coordinate[0]), 180);
+  assert.equal(preview.coordinate[1], 25);
+  assert.equal(preview.travel.progress, 0.5);
+  assert.equal(preview.travel.cruise, 0);
+  assert.equal(previewPlaybackStops(undefined, [-179, 30], 0.5), null);
+  assert.deepEqual(previewPlaybackStops([179, 20], undefined, 0.5)?.coordinate, [179, 20]);
 });

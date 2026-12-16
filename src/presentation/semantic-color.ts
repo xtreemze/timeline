@@ -1,5 +1,5 @@
 export type SemanticColorTheme = "light" | "dark";
-export type SemanticColorState = "subdued" | "ambient" | "active";
+export type SemanticColorState = "subdued" | "ambient" | "preview" | "active";
 export type SemanticColorSource = string | number;
 
 interface SemanticColorProfile {
@@ -13,11 +13,13 @@ const PROFILES: Readonly<
   light: Object.freeze({
     subdued: Object.freeze({ saturation: 18, lightness: 56 }),
     ambient: Object.freeze({ saturation: 36, lightness: 44 }),
+    preview: Object.freeze({ saturation: 43, lightness: 44 }),
     active: Object.freeze({ saturation: 70, lightness: 36 }),
   }),
   dark: Object.freeze({
     subdued: Object.freeze({ saturation: 18, lightness: 50 }),
     ambient: Object.freeze({ saturation: 40, lightness: 64 }),
+    preview: Object.freeze({ saturation: 46, lightness: 64 }),
     active: Object.freeze({ saturation: 72, lightness: 72 }),
   }),
 });

@@ -14,10 +14,11 @@ import {
   verifyStagedProjectImport,
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
-import { storyRoutes } from "../src/projection/story-routes.ts";
-import { storyPlaybackMap, storyPlaybackPosition, type StoryPlaybackMap } from "../src/projection/story-playback-map.ts";
+import { storyRoutes, type RouteCoordinate } from "../src/projection/story-routes.ts";
+import { previewPlaybackStops, storyPlaybackMap, storyPlaybackPosition, storyPlaybackStop, type StoryPlaybackMap } from "../src/projection/story-playback-map.ts";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
+  guidedTimelinePlayback,
   playbackEase,
   playbackIntervals,
   playbackReferenceClock,
@@ -133,6 +134,7 @@ import {
 } from "./components/reusable/guided-overview.ts";
 import {
   guideInputSignature,
+  guideWaypointIndex,
   planGuidedOverview,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
@@ -146,7 +148,10 @@ import {
   type ResourceKind,
   resolveResourceLink,
 } from "../src/application/resource-link.ts";
-import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-reader.ts";
+import {
+  occurrenceReaderModel,
+  renderOccurrenceReader,
+} from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
 import { TimelineView } from "./timeline-view.ts";
@@ -321,6 +326,7 @@ interface AutoAdvanceState {
 }
 
 interface AutoAdvanceController {
+  readonly intervalMs: number;
   running: boolean;
   paused: boolean;
   state(): AutoAdvanceState;
@@ -838,6 +844,7 @@ let playback: {
   readonly scope: string;
   readonly items: TimelineItemRecord[];
   readonly map: StoryPlaybackMap;
+  readonly stops: readonly (RouteCoordinate | undefined)[];
   initialMapZoom?: number;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
@@ -956,6 +963,7 @@ function syncStoryChart(): void {
   if (storyChartModel) storyChartView.setModel(storyChartModel);
   storyChartView.setWindow(storyChartViewport);
   storyChartView.setSelection(applicationSelection.current);
+  storyChartView.setEmphasis(applicationEmphasis.current?.selection ?? null);
   storyChartView.refreshLayout();
 }
 
@@ -973,9 +981,15 @@ applicationEmphasis.subscribe((value) => {
 function bindWorldEmphasis(root: HTMLElement, source: "world" | "structure"): void {
   root.addEventListener("worldemphasischange", (event) => {
     event.preventDefault();
-    const selection = (event as CustomEvent<{ selection: ApplicationSelection | null }>).detail.selection;
-    if (selection) applicationEmphasis.preview(selection, source);
-    else applicationEmphasis.clear(source);
+    const { selection, input } = (
+      event as CustomEvent<{
+        selection: ApplicationSelection | null;
+        input?: "pointer" | "focus";
+      }>
+    ).detail;
+    const owner = source === "world" && input === "focus" ? "world-focus" : source;
+    if (selection) applicationEmphasis.preview(selection, owner);
+    else applicationEmphasis.clear(owner);
   });
   for (const type of ["pointerleave", "pointercancel", "lostpointercapture", "pointerdown"]) {
     root.addEventListener(type, () => applicationEmphasis.clear(source));
@@ -3219,19 +3233,39 @@ document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
   }
   syncGuide();
 });
-document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
-  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
-  const panel = event.currentTarget as GuidedOverviewElement;
+async function focusGuideWaypoint(
+  panel: GuidedOverviewElement,
+  eventId: string,
+  index: number,
+): Promise<void> {
   const waypoint = guideUi.plan?.path[index];
   if (!waypoint || waypoint.eventId !== eventId) return;
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
   panel.currentIndex = index;
   guideUi.currentEventId = eventId;
+  // The chapter list collapses through Lit. Fit the waypoint after that update
+  // has given the map its compact guide layout, even with reduced motion.
+  await panel.updateComplete;
+  if (!guideUi.open || panel.currentIndex !== index || guideUi.plan?.path[index] !== waypoint)
+    return;
   timelineView?.setGuideContext(guideRailContext(guideUi.plan, index));
   timelineView?.focusItem(eventId, {
     direction,
     extent: { start: waypoint.extent.from, end: waypoint.extent.to },
   });
+}
+
+document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
+  const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
+  void focusGuideWaypoint(event.currentTarget as GuidedOverviewElement, eventId, index);
+});
+
+els.timelineViewRoot.addEventListener("timelineguideactivate", (event) => {
+  const { eventId, chapterId } = (event as CustomEvent<{ eventId: string; chapterId: string }>)
+    .detail;
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (!panel || !guideUi.open || !guideUi.plan) return;
+  void focusGuideWaypoint(panel, eventId, guideWaypointIndex(guideUi.plan, eventId, chapterId));
 });
 
 function renderTimeline() {
@@ -6148,34 +6182,52 @@ function authoredPlaybackMoments(item: TimelineItemRecord): unknown[] {
 function prepareTimelinePlayback(): boolean {
   const activeStory = getStory(ui.activeStoryId);
   const selectedId = timelineView?.focusedItemId();
-  if (navigationController?.auto.paused && playback && playback.scope === playbackScope() &&
-      playback.steps[playback.index]?.occurrenceId === selectedId) return true;
+  const waypoints = guideUi.open ? guideUi.plan?.path : undefined;
+  const guidePanel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const waypointIndex = waypoints?.length ? guidePanel?.currentIndex : undefined;
+  const pausedStep = playback?.steps[playback.index];
+  if (
+    navigationController?.auto.paused &&
+    playback?.scope === playbackScope() &&
+    pausedStep?.occurrenceId === selectedId &&
+    pausedStep?.waypointIndex === (waypointIndex ?? undefined)
+  )
+    return true;
 
   let items = getVisibleItems();
-  const waypoints = guideUi.open ? guideUi.plan?.path : undefined;
   if (waypoints?.length) {
     const waypointIds = new Set(waypoints.map((waypoint) => waypoint.eventId));
     items = items.filter((item) => waypointIds.has(item.id));
   }
   const selected = items.find((item) => item.id === selectedId);
-  if (!activeStory && !waypoints?.length && selected &&
-      authoredPlaybackMoments(selected).length) items = [selected];
+  if (!activeStory && !waypoints?.length && selected && authoredPlaybackMoments(selected).length)
+    items = [selected];
 
-  const steps = timelinePlayback(items.flatMap((item) => {
+  const occurrences = items.flatMap((item) => {
     const point = playbackPoint(item.time?.start);
     if (!point) return [];
     const moments = authoredPlaybackMoments(item).flatMap((moment) => {
-      if (!moment || typeof moment !== "object" || !("time" in moment) ||
-          !("id" in moment) || !("name" in moment)) return [];
-      const start = moment.time && typeof moment.time === "object" && "start" in moment.time
-        ? playbackPoint(moment.time.start)
-        : null;
+      if (
+        !moment ||
+        typeof moment !== "object" ||
+        !("time" in moment) ||
+        !("id" in moment) ||
+        !("name" in moment)
+      )
+        return [];
+      const start =
+        moment.time && typeof moment.time === "object" && "start" in moment.time
+          ? playbackPoint(moment.time.start)
+          : null;
       return start && typeof moment.id === "string" && typeof moment.name === "string"
         ? [{ id: moment.id, name: moment.name, point: start }]
         : [];
     });
     return [{ id: item.id, title: item.title, point, moments }];
-  }));
+  });
+  const steps = waypoints?.length
+    ? guidedTimelinePlayback(occurrences, waypoints)
+    : timelinePlayback(occurrences);
   if (!steps.length) return false;
 
   const selectedMoment = timelineView?.focusedMomentId;
@@ -6187,7 +6239,10 @@ function prepareTimelinePlayback(): boolean {
   const storyPreview = activeStory && ui.storyCursor === 0 && activeStory.itemIds[0] === selectedId &&
     !selectedMoment && readerItemId !== selectedId;
   let start = 0;
-  if (!waypoints?.length && !replaying && !storyPreview) {
+  if (waypoints?.length) {
+    start = steps.findIndex((step) => (step.waypointIndex ?? -1) >= (waypointIndex ?? 0));
+    if (start < 0) return false;
+  } else if (!replaying && !storyPreview) {
     const selectedStep = steps.findIndex((step) =>
       step.occurrenceId === selectedId && step.momentId === selectedMoment);
     start = selectedStep >= 0
@@ -6195,9 +6250,16 @@ function prepareTimelinePlayback(): boolean {
       : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
   }
   const intervals = playbackIntervals(steps, activeStory?.extensions?.playbackIntervals);
+  const placeByOccurrence = new Map(
+    canonicalProjectionOccurrences().map(({ id, placeId }) => [id, placeId]),
+  );
+  const stopsByPlace = new Map(
+    state.places.map((place) => [place.id, storyPlaybackStop(place)?.coordinate]),
+  );
   playback = {
     steps,
     intervals,
+    stops: steps.map(({ occurrenceId }) => stopsByPlace.get(placeByOccurrence.get(occurrenceId) ?? "")),
     map: storyPlaybackMap(
       steps,
       storyRoutes(state.places, activeStory?.placeIds ?? []),
@@ -6224,13 +6286,10 @@ function focusPlaybackStep(index: number): boolean {
     els.storyNext.disabled = storyIndex === story.itemIds.length - 1;
   }
   const guidePanel = document.querySelector<GuidedOverviewElement>("#guide-panel");
-  if (guideUi.open && guidePanel) {
-    const waypoint = guideUi.plan?.path.findIndex((entry) => entry.eventId === step.occurrenceId) ?? -1;
-    if (waypoint >= 0) {
-      guidePanel.currentIndex = waypoint;
-      guideUi.currentEventId = step.occurrenceId;
-      timelineView?.setGuideContext(guideRailContext(guideUi.plan, waypoint));
-    }
+  if (guideUi.open && guidePanel && step.waypointIndex !== undefined) {
+    guidePanel.currentIndex = step.waypointIndex;
+    guideUi.currentEventId = step.occurrenceId;
+    timelineView?.setGuideContext(guideRailContext(guideUi.plan, step.waypointIndex));
   }
   if (!timelineView?.focusItem(step.occurrenceId, {
     momentId: step.momentId,
@@ -6349,7 +6408,12 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
 
     const reducedMotion = playbackReducedMotion.matches;
     const mapInstant = reducedMotion ? current.instant : candidateTime ?? current.instant;
-    const position = storyPlaybackPosition(session.map, mapInstant);
+    const authoredPosition = storyPlaybackPosition(session.map, mapInstant);
+    const position = authoredPosition ?? previewPlaybackStops(
+      session.stops[stepIndex],
+      session.stops[stepIndex + 1],
+      reducedMotion ? 0 : transition?.ratio ?? 0,
+    );
     if (state.running && !state.paused) {
       if (position && openingAtOrigin && !reducedMotion && progress < PLAYBACK_DWELL_FRACTION) {
         session.initialMapZoom ??= temporalGraphView?.getCamera?.()?.zoom;
@@ -6361,7 +6425,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
         temporalGraphView?.setStoryPlaybackPosition?.(position);
       }
     }
-    const mapStatus = position?.mode === "gap" ? "Track coverage gap" : "";
+    const mapStatus = authoredPosition?.mode === "gap" ? "Track coverage gap" : "";
     if (els.playbackMapStatus.textContent !== mapStatus) els.playbackMapStatus.textContent = mapStatus;
     els.playbackMapStatus.hidden = !mapStatus;
 
@@ -7674,11 +7738,14 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   const cardFocused = focused && event.detail?.presentationSurface === "card";
   let focusSelection: ReturnType<typeof selectionForTimelineFocus> | null = null;
   if (focused) {
-    focusSelection = selectionForTimelineFocus(
-      event.detail?.id,
-      state.relationships,
-      event.detail?.relationshipId,
-    );
+    focusSelection =
+      selectionForTimelineFocus(
+        event.detail?.id,
+        state.relationships,
+        event.detail?.relationshipId,
+      ) ??
+      event.detail?.selection ??
+      null;
     applicationSelection.select(focusSelection, "timeline");
   }
   if (focused && ui.mode === "edit") {
@@ -7764,6 +7831,13 @@ function openOccurrenceReader(id: string): void {
   syncTimelineContextControls();
   surfaceHistory?.sync();
 }
+
+els.timelineViewRoot.addEventListener("timelinemomentactivate", (event) => {
+  const { selection } = (
+    event as CustomEvent<{ selection: ApplicationSelection | null }>
+  ).detail;
+  if (selection) applicationSelection.select(selection, "app");
+});
 
 function closeOccurrenceReader(): void {
   if (els.occurrenceReader.hidden) return;
@@ -8089,16 +8163,22 @@ els.readingHintDismiss.addEventListener("click", () => {
 applyReadingMode();
 
 els.timelineViewRoot.addEventListener("timelineoccurrenceeditrequest", (event) => {
-  const { id, relationshipId, field } =
-    (
-      event as CustomEvent<{
-        id?: string;
-        relationshipId?: string;
-        field?: "subject" | "predicate" | "object" | "place" | "time" | "category" | "tag";
-      }>
-    ).detail ?? {};
+  const {
+    id,
+    relationshipId,
+    field,
+    selection: itemSelection,
+  } = (
+    event as CustomEvent<{
+      id?: string;
+      selection?: ApplicationSelection | null;
+      relationshipId?: string;
+      field?: "subject" | "predicate" | "object" | "place" | "time" | "category" | "tag";
+    }>
+  ).detail ?? {};
   if (!id) return;
-  const selection = selectionForTimelineFocus(id, state.relationships, relationshipId);
+  const selection =
+    selectionForTimelineFocus(id, state.relationships, relationshipId) ?? itemSelection ?? null;
   applicationSelection.select(selection, "timeline");
   if (readingMode) {
     openOccurrenceReader(id);

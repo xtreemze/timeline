@@ -120,6 +120,7 @@ const READING_CHROME = [
   ".app-browser-panel",
   "#guide-panel",
   "#timeline-playback-progress",
+  "#journey-routes",
   ".timeline-cluster-members",
   ".world-renderer-notice",
 ].join(", ");

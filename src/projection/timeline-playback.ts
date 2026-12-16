@@ -20,6 +20,7 @@ export interface PlaybackOccurrence {
 export interface PlaybackStep {
   readonly occurrenceId: string;
   readonly momentId?: string;
+  readonly waypointIndex?: number;
   readonly title: string;
   readonly point: PlaybackPoint;
   readonly instant: number;
@@ -63,6 +64,19 @@ export function timelinePlayback(occurrences: readonly PlaybackOccurrence[]): Pl
       return [...opening, ...children];
     })
     .sort((a, b) => a.instant - b.instant);
+}
+
+export function guidedTimelinePlayback(
+  occurrences: readonly PlaybackOccurrence[],
+  path: readonly { readonly eventId: string; readonly index: number }[],
+): PlaybackStep[] {
+  const occurrenceById = new Map(occurrences.map((entry) => [entry.id, entry]));
+  return path.flatMap(({ eventId, index }) => {
+    const occurrence = occurrenceById.get(eventId);
+    return occurrence
+      ? timelinePlayback([occurrence]).map((step) => ({ ...step, waypointIndex: index }))
+      : [];
+  });
 }
 
 function durationLabel(minutes: number): string {

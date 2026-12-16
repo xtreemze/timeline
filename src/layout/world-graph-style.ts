@@ -143,7 +143,8 @@ function semanticState(
   emphasized: boolean | undefined,
   subdued = false,
 ): SemanticColorState {
-  if (selected || emphasized) return "active";
+  if (selected) return "active";
+  if (emphasized) return "preview";
   return subdued ? "subdued" : "ambient";
 }
 
@@ -286,7 +287,7 @@ export function worldNodeStyle(
   const border = semanticPresentationColor(
     borderSource,
     palette,
-    state === "active" ? "active" : "subdued",
+    state === "active" ? "active" : input.emphasized ? "ambient" : "subdued",
     fillHue,
   );
   return Object.freeze({
@@ -384,7 +385,7 @@ export function worldPlaceStyle(
     border: semanticPresentationColor(
       borderSource,
       palette,
-      state === "active" ? "active" : "subdued",
+      state === "active" ? "active" : emphasized ? "ambient" : "subdued",
       fillHue,
     ),
     foreground: state === "active" ? palette.paper : palette.line,

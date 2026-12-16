@@ -57,3 +57,29 @@ test("composite event preview does not guess among multiple canonical edge owner
     id: "ambiguous", relationshipId: "edge-1", relations: [{ id: "edge-1" }, { id: "edge-2" }],
   }), null);
 });
+
+test("timeline projection joins derived cards and standalone participants by canonical identity", () => {
+  const derived = { id: "derived-card", relationshipId: "edge-1" };
+  const standalone = { id: "solo", participantIds: ["a"], location: { id: "place-a" } };
+  assert.deepEqual(projectTimelineSelection(edge, [derived]).itemIds, ["derived-card"]);
+  assert.deepEqual(projectTimelineSelection({ kind: "entity", id: "a" }, [standalone]).itemIds, [
+    "solo",
+  ]);
+  const contextual = timelineSelection.selectionForTimelineItemEmphasis(standalone);
+  assert.deepEqual(contextual, { kind: "entity", id: "a", itemId: "solo" });
+  const selected = selection.createApplicationSelectionController();
+  selected.select(contextual, "timeline");
+  assert.deepEqual(projectTimelineSelection(selected.current, [standalone, ...items]).itemIds, [
+    "solo",
+  ]);
+});
+
+test("leaving a pointer preview restores an entry that still has keyboard focus", () => {
+  const emphasis = selection.createApplicationEmphasisController();
+  emphasis.preview(edge, "timeline-focus");
+  emphasis.preview(sibling, "world");
+  assert.equal(emphasis.clear("world"), true);
+  assert.deepEqual(emphasis.current, { selection: edge, source: "timeline-focus" });
+  assert.equal(emphasis.clear("timeline-focus"), true);
+  assert.equal(emphasis.current, null);
+});
