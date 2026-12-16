@@ -5,14 +5,14 @@ import { test } from "vite-plus/test";
 test("focus and orientation share the retained structural transaction boundary", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
-  assert.match(source, /runStructuralTransaction\(update: \(\) => void\)/);
+  assert.match(source, /runStructuralTransaction\(update: \(\) => void, options: \{ viewTransition\?: boolean \} = \{\}\)/);
   assert.match(source, /this\.beginInteraction\(\)/);
   assert.match(source, /this\.root\.dataset\.sceneState = "settling"/);
   assert.match(source, /document\.startViewTransition\(commit\)/);
   assert.match(source, /update\(\);\s*this\.commitInteraction\(\)/);
   assert.match(source, /activeElement\.focus\(\{ preventScroll: true \}\)/);
   assert.match(source, /setOrientation[\s\S]*this\.runStructuralTransaction\(\(\) => \{/);
-  assert.match(source, /focusItem[\s\S]*this\.runStructuralTransaction\(update\)/);
+  assert.match(source, /this\.runStructuralTransaction\(update, \{ viewTransition: this\.focusedId === null \}\)/);
   assert.match(source, /closeFocus[\s\S]*this\.runStructuralTransaction\(update\)/);
 });
 
