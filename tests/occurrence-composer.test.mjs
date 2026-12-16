@@ -1286,7 +1286,7 @@ test("application keeps timeline and World live while composer uses their center
 
 test("occurrence composer stays visibly integrated into the stable footer", async () => {
   const [markup, shellStyles] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/spatial-shell.css", import.meta.url), "utf8"),
   ]);
 

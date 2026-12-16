@@ -216,7 +216,7 @@ test("focused event navigation keeps chronological adjacency instead of re-evalu
 
 test("selected events use a shell-owned detail surface without changing footer controls", async () => {
   const [html, js, css] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/spatial-shell.css", import.meta.url), "utf8"),
   ]);
@@ -350,7 +350,7 @@ test("long visible ranges trace from the midpoint of their visible portion", () 
 test("Browse overlays without workspace reflow and Edit becomes a bounded desktop panel", async () => {
   const [css, html, architecture] = await Promise.all([
     readFile(new URL("../site/spatial-shell.css", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../docs/TIMELINE-V3-ARCHITECTURE.md", import.meta.url), "utf8"),
   ]);
 
