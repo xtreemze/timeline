@@ -1150,6 +1150,9 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
       extensions: {
         lumProject: {
           origin,
+          ...(Array.isArray(attributes.reviewedEvidence)
+            ? { reviewedEvidence: structuredClone(attributes.reviewedEvidence) }
+            : {}),
           // An occurrence with no relationship keeps its own place and participants, so the
           // map can still place it.
           ...(placement.placeId ? { placeId: placement.placeId } : {}),
