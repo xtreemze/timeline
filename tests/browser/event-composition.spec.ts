@@ -324,6 +324,28 @@ test("crowded span labels truncate and reveal their names as the timeline zooms 
     .toBeVisible();
 });
 
+test("a span and a moment that start together can both show labels", async ({ page }) => {
+  await open(page, envelope([compound]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if (await view.getAttribute("data-orientation") !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await setViewport(page, "2026-02-28T18:00:00Z", "2026-03-02T18:00:00Z");
+    const span = view.locator('.timeline-range-segment[data-id="compound"] .timeline-span-label');
+    const moment = view.locator('.timeline-moment-tick[data-moment-id="m1"] .timeline-moment-label');
+    await expect(span).toBeVisible();
+    await expect(moment).toBeVisible();
+    const [spanBounds, momentBounds] = await Promise.all([span.boundingBox(), moment.boundingBox()]);
+    expect(spanBounds).not.toBeNull();
+    expect(momentBounds).not.toBeNull();
+    if (spanBounds && momentBounds) {
+      if (orientation === "landscape") expect(momentBounds.x + momentBounds.width).toBeLessThanOrEqual(spanBounds.x);
+      else expect(momentBounds.y + momentBounds.height).toBeLessThanOrEqual(spanBounds.y);
+    }
+  }
+});
+
 test("a range opens the existing event reader with its recorded bounds", async ({ page, isMobile }) => {
   await page.addInitScript(() => localStorage.removeItem("lum:editing"));
   const period = occurrence("period", "Documentary period", {
@@ -333,8 +355,7 @@ test("a range opens the existing event reader with its recorded bounds", async (
   }, { description: "These dates bound the available reports." });
   await open(page, envelope([period]));
   const range = page.locator('.timeline-range-segment[data-id="period"]');
-  await range.focus();
-  if (isMobile) await range.tap();
+  if (isMobile) await range.locator(".timeline-span-label").tap();
   else await range.press("Enter");
   await expect(page.locator("dialog[open]")).toHaveCount(0);
   const reader = page.getByRole("complementary", { name: "Event details" });
