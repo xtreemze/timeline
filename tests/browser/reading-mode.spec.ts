@@ -45,7 +45,7 @@ async function openFixture(page: Page, fixture: unknown = project) {
 const terminal = (page: Page, id: string) =>
   page.locator(`.timeline-event-terminal[data-id='${id}']`).first();
 
-test("selecting an event opens a read-only details panel, not the editor", async ({ page }) => {
+test("selecting an event opens a compact read-only detail panel", async ({ page }, testInfo) => {
   await openFixture(page);
   await expect(page.locator("#editor-toggle")).toBeHidden();
   await expect(page.locator("#occurrence-composer")).toBeHidden();
@@ -57,6 +57,34 @@ test("selecting an event opens a read-only details panel, not the editor", async
   await expect(reader).toContainText("4 May 2010 · Tegucigalpa");
   await expect(reader).toContainText("GEAS rescues Fernando Velasco Laínez");
   await expect(page.locator("[data-composer-open='true']")).toHaveCount(0);
+
+  const chrome = await reader.evaluate((panel) => {
+    const header = panel.querySelector(".occurrence-reader-header")?.getBoundingClientRect();
+    const footer = panel.querySelector(".occurrence-reader-footer")?.getBoundingClientRect();
+    const buttons = [...panel.querySelectorAll(".occurrence-reader-footer button")]
+      .map((button) => button.getBoundingClientRect());
+    const title = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
+    const dock = document.querySelector(".app-footer-bar")?.getBoundingClientRect();
+    const bounds = panel.getBoundingClientRect();
+    return {
+      rows: new Set(buttons.map(({ top }) => Math.round(top))).size,
+      targets: buttons.map(({ width, height }) => Math.min(width, height)),
+      footerHeight: footer?.height ?? 0,
+      headerHeight: header?.height ?? 0,
+      belowTitle: bounds.top >= (title?.bottom ?? 0),
+      aboveDock: bounds.bottom <= (dock?.top ?? window.innerHeight),
+    };
+  });
+  expect(chrome.rows).toBe(1);
+  expect(chrome.targets).toHaveLength(5);
+  expect(Math.min(...chrome.targets)).toBeGreaterThanOrEqual(44);
+  expect(chrome.footerHeight).toBeLessThanOrEqual(56);
+  expect(chrome.headerHeight).toBeLessThanOrEqual(64);
+  expect(chrome.belowTitle).toBe(true);
+  expect(chrome.aboveDock).toBe(true);
+  await expect(reader.getByRole("button", { name: "Copy link" })).toBeVisible();
+  await expect(reader.getByRole("button", { name: "Edit event" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("event-details.png") });
 
   await page.goBack();
   await expect(reader).toBeHidden();
@@ -74,9 +102,9 @@ test("Edit event turns editing on and opens the editor for that event", async ({
 
 test("stories are listed in the header without opening search", async ({ page }) => {
   await openFixture(page);
-  const strip = page.getByRole("navigation", { name: "Stories" });
+  const strip = page.getByRole("navigation", { name: "Display views" });
   await expect(strip).toBeVisible();
-  await strip.getByRole("button", { name: "May 2010 rescue" }).click();
+  await strip.getByRole("group", { name: "Stories" }).getByRole("button", { name: "May 2010 rescue" }).click();
   await expect(page.locator("#story-focus-title")).toHaveText("May 2010 rescue");
 });
 
@@ -109,8 +137,22 @@ test("reading mode keeps the toolbar to what a reader needs", async ({ page }) =
   await openFixture(page);
   await expect(page.getByRole("button", { name: "Arrange relationships" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Settle relationships" })).toBeHidden();
-  await expect(page.locator("#timeline-auto-seconds")).toBeHidden();
+  await expect(page.locator("#timeline-auto-seconds")).toBeVisible();
   await expect(page.getByRole("button", { name: "Zoom timeline out" })).toBeVisible();
+  const dock = await page.locator(".app-footer-bar").evaluate((element) => {
+    const bounds = element.getBoundingClientRect();
+    const play = element.querySelector("#timeline-auto-toggle")?.getBoundingClientRect();
+    const rate = element.querySelector("#timeline-auto-seconds")?.getBoundingClientRect();
+    const actions = element.querySelector(".app-footer-actions")?.getBoundingClientRect();
+    return {
+      height: bounds.height,
+      playbackVisible: Boolean(play && rate && play.left >= bounds.left && rate.right <= bounds.right),
+      playbackGap: play && actions ? play.left - actions.right : Infinity,
+    };
+  });
+  expect(dock.height).toBeLessThanOrEqual(56);
+  expect(dock.playbackVisible).toBe(true);
+  expect(dock.playbackGap).toBeLessThanOrEqual(16);
 });
 
 test("a first-visit hint explains how to read, and stays dismissed", async ({ page }) => {

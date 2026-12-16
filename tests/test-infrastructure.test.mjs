@@ -50,6 +50,7 @@ function assertFatalGate(workflow, lane, commands) {
   const block = workflow.slice(start + lane.length + 5).split(/\n {2}[a-z][a-z0-9-]*:/)[0];
   assert.doesNotMatch(block, /continue-on-error:\s*true/, `${lane} must fail on errors`);
   for (const command of commands) assert.ok(block.includes(command), `${lane} missing ${command}`);
+  return block;
 }
 
 function assertAuthoritativeGates(workflow) {
@@ -68,7 +69,8 @@ function assertAuthoritativeGates(workflow) {
     "world-dag-performance": ["pnpm benchmark:world-dag -- --check"],
     "dense-world-force-performance": ["pnpm benchmark:world-force:dense"],
     "production-d3-performance": ["pnpm benchmark:world-force:d3 -- --check"],
-    "world-surface-certification-browser": ["world-interaction-coverage.spec.ts", "world-performance-certification.spec.ts"],
+    "world-surface-certification-browser": ["world-app-visibility.spec.ts", "world-renderer-health.spec.ts", "world-interaction-coverage.spec.ts", "world-performance-certification.spec.ts"],
+    "world-webgpu-certification-browser": ["world-webgpu.spec.ts"],
     "pages-runtime-browser": ["playwright.pages.config.ts"],
     "contextual-authoring-browser": ["pnpm test:contextual-authoring-browser"],
     "project-import-review-browser": ["pnpm test:project-import-review-browser"],
@@ -88,4 +90,6 @@ function assertAuthoritativeGates(workflow) {
 test("authoritative CI lanes run independently and fail on errors", async () => {
   const workflow = await readFile(path.join(root, ".github/workflows/timeline-view.yml"), "utf8");
   assertAuthoritativeGates(workflow);
+  const productionWorld = assertFatalGate(workflow, "world-surface-certification-browser", []);
+  assert.doesNotMatch(productionWorld, /world-webgpu\.spec\.ts/, "experimental WebGPU must not block production world interaction certification");
 });

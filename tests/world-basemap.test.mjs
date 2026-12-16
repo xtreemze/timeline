@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 
-import { clipWorldLines, worldGraticule } from "../site/world/world-basemap.ts";
+import { clipWorldLines, loadWorldBasemap, worldGraticule } from "../site/world/world-basemap.ts";
 
 test("graticule lines are densified so chords hug the sphere", () => {
   const lines = worldGraticule(30);
@@ -43,4 +43,17 @@ test("clipping handles a view that straddles the antimeridian", () => {
   const clipped = clipWorldLines([line], { west: 175, east: -175, south: -5, north: 5 });
   assert.equal(clipped.length, 1);
   assert.equal(clipped[0].length, 4);
+});
+
+test("the basemap finds the mainland borders around Central American airport stops", async () => {
+  const basemap = await loadWorldBasemap();
+  for (const [airport, west, east] of [
+    [[-79.38, 9.07], -82.9, -77.3],
+    [[-87.92, 15.45], -89.0, -83.3],
+  ]) {
+    const outline = basemap.countryOutlineAt(airport);
+    assert.ok(outline.some(([longitude]) => longitude <= west));
+    assert.ok(outline.some(([longitude]) => longitude >= east));
+  }
+  assert.deepEqual(basemap.countryOutlineAt([-45, 28]), []);
 });

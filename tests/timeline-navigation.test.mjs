@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vite-plus/test";
+import { test, vi } from "vite-plus/test";
 
 class FakeElement {
   constructor({ navigation = false, tagName = "DIV" } = {}) {
@@ -69,4 +69,40 @@ test("auto advance intervals are bounded", () => {
   assert.equal(navigation.clampInterval(100), 2000);
   assert.equal(navigation.clampInterval(10_000), 10_000);
   assert.equal(navigation.clampInterval(9_000_000), 3_600_000);
+});
+
+test("pause, resume and a speed change keep the fraction of the current step", () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  vi.stubGlobal("window", Object.assign(new EventTarget(), { setTimeout }));
+  vi.stubGlobal("document", new EventTarget());
+  try {
+    let advances = 0;
+    const { auto } = navigation.create({
+      root: new EventTarget(),
+      auto: {
+        intervalMs: 2000,
+        advance: () => {
+          advances += 1;
+        },
+      },
+    });
+    auto.start();
+    vi.advanceTimersByTime(800);
+    assert.equal(auto.state().progress, 0.4);
+    auto.pause();
+    vi.advanceTimersByTime(900);
+    assert.equal(auto.state().progress, 0.4);
+    auto.setIntervalMs(4000);
+    auto.resume();
+    assert.equal(auto.state().progress, 0.4);
+    vi.advanceTimersByTime(2399);
+    assert.equal(advances, 0);
+    vi.advanceTimersByTime(1);
+    assert.equal(advances, 1);
+    assert.equal(auto.state().progress, 0);
+    auto.stop();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
 });

@@ -461,6 +461,41 @@ function knownSortKey(value: string): number {
   return timestamp;
 }
 
+/** Precision is a calendar knowledge window; a known second/millisecond remains a point. */
+function calendarPointBounds(
+  value: string,
+  precision?: string | null,
+): { start: number; end: number } {
+  const parsed = parse(value);
+  if (!parsed) return { start: Number.NaN, end: Number.NaN };
+  const ranks = ["year", "month", "day", "hour", "minute", "second", "millisecond"];
+  const stated = ranks.indexOf(precision ?? "");
+  const available = ranks.indexOf(parsed.precision);
+  const rank = stated < 0 ? available : Math.min(stated, available);
+  const probe = new Date(0);
+  probe.setUTCFullYear(
+    parsed.year,
+    rank >= 1 ? (parsed.month ?? 1) - 1 : 0,
+    rank >= 2 ? (parsed.day ?? 1) : 1,
+  );
+  probe.setUTCHours(
+    rank >= 3 ? (parsed.hour ?? 0) : 0,
+    rank >= 4 ? (parsed.minute ?? 0) : 0,
+    rank >= 5 ? (parsed.second ?? 0) : 0,
+    rank >= 6 ? parsed.millisecond : 0,
+  );
+  const raw = probe.getTime();
+  const offset = knownSortKey(value) - knownSortKey(value.replace(/(?:Z|[+-]\d{2}:\d{2})$/, ""));
+  const start = raw + offset;
+  if (rank >= 5) return { start, end: start };
+  if (rank === 0) probe.setUTCFullYear(probe.getUTCFullYear() + 1);
+  else if (rank === 1) probe.setUTCMonth(probe.getUTCMonth() + 1);
+  else if (rank === 2) probe.setUTCDate(probe.getUTCDate() + 1);
+  else if (rank === 3) probe.setUTCHours(probe.getUTCHours() + 1);
+  else if (rank === 4) probe.setUTCMinutes(probe.getUTCMinutes() + 1);
+  return { start, end: probe.getTime() + offset - 1 };
+}
+
 export function endpointBounds(endpointOrValue: unknown): Bounds {
   const endpoint =
     typeof endpointOrValue === "string"
@@ -469,11 +504,14 @@ export function endpointBounds(endpointOrValue: unknown): Bounds {
   if (!endpoint || typeof endpoint !== "object") {
     return { start: Number.NaN, end: Number.NaN, locatable: false };
   }
-  const value = typeof endpoint.value === "string" ? knownSortKey(endpoint.value) : Number.NaN;
-  const earliest = endpoint.earliest ? knownSortKey(endpoint.earliest) : Number.NaN;
-  const latest = endpoint.latest ? knownSortKey(endpoint.latest) : Number.NaN;
-  let start = Number.isFinite(earliest) ? earliest : value;
-  let end = Number.isFinite(latest) ? latest : value;
+  const value =
+    typeof endpoint.value === "string"
+      ? calendarPointBounds(endpoint.value, endpoint.precision)
+      : { start: Number.NaN, end: Number.NaN };
+  const earliest = endpoint.earliest ? calendarPointBounds(endpoint.earliest).start : Number.NaN;
+  const latest = endpoint.latest ? calendarPointBounds(endpoint.latest).end : Number.NaN;
+  let start = Number.isFinite(earliest) ? earliest : value.start;
+  let end = Number.isFinite(latest) ? latest : value.end;
   if (!Number.isFinite(start) && Number.isFinite(end)) start = end;
   if (!Number.isFinite(end) && Number.isFinite(start)) end = start;
   return {

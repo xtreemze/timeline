@@ -10,6 +10,7 @@ export interface DeckWorldBindings {
   readonly mapView?: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly scatterplotLayer: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly pathLayer: (props: Readonly<Record<string, unknown>>) => unknown;
+  readonly pathDashExtension?: () => unknown;
   readonly textLayer?: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly iconLayer?: (props: Readonly<Record<string, unknown>>) => unknown;
   readonly solidPolygonLayer?: (props: Readonly<Record<string, unknown>>) => unknown;
@@ -65,6 +66,7 @@ export function createDeckWorldRuntime(bindings: DeckWorldBindings): DeckWorldRu
     createPathLayer(props) {
       return bindings.pathLayer(props);
     },
+    ...(bindings.pathDashExtension ? { createPathDashExtension: bindings.pathDashExtension } : {}),
     ...(bindings.solidPolygonLayer
       ? {
           createSolidPolygonLayer(props: Readonly<Record<string, unknown>>) {

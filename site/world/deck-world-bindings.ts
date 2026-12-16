@@ -9,6 +9,7 @@
  */
 import {
   Deck,
+  type LayersList,
   FlyToInterpolator,
   _GlobeController as GlobeController,
   _GlobeView as GlobeView,
@@ -16,7 +17,7 @@ import {
   MapView,
   OrthographicView,
 } from "@deck.gl/core";
-import { CollisionFilterExtension } from "@deck.gl/extensions";
+import { CollisionFilterExtension, PathStyleExtension } from "@deck.gl/extensions";
 import {
   IconLayer,
   PathLayer,
@@ -28,36 +29,132 @@ import { webgl2Adapter } from "@luma.gl/webgl";
 import { TimelineMotion } from "../timeline-motion.ts";
 import type { DeckWorldBindings } from "./deck-world-runtime.ts";
 import type { DeckRuntimeInstance, DeckRuntimePickingInfo } from "./deck-world-surface.ts";
+import { WorldRendererHealth, type WorldRendererState } from "./world-renderer-health.ts";
 
-function wrapDeckInstance(deck: InstanceType<typeof Deck>): DeckRuntimeInstance {
+type WebGpuAdapter = typeof import("@luma.gl/webgpu")["webgpuAdapter"];
+type RealDeckProps = ConstructorParameters<typeof Deck>[0];
+
+// A layer instance owns device-specific resources. Rebuild the same layer
+// definitions on a new Deck rather than transferring finalized GPU state.
+function cloneLayers(layers: LayersList): LayersList {
+  return layers.map((layer) =>
+    Array.isArray(layer) ? cloneLayers(layer) : layer ? layer.clone({}) : layer,
+  );
+}
+
+function createManagedDeck(
+  initial: RealDeckProps,
+  webgpuAdapter: WebGpuAdapter | undefined,
+  health: WorldRendererHealth,
+): DeckRuntimeInstance {
+  const parent = initial.parent ?? undefined;
+  let latest = { ...initial };
+  let deck: InstanceType<typeof Deck> | null = null;
+  let generation = 0;
+  let disposed = false;
+  let recovering = false;
+
+  function start(adapter?: WebGpuAdapter): void {
+    const epoch = ++generation;
+    let backend: "webgpu" | "webgl" | null = null;
+    const current = () => !disposed && generation === epoch;
+    const fail = (): void => {
+      if (!current()) return;
+      if (!adapter || backend === "webgl") {
+        health.fail();
+        return;
+      }
+      // A WebGPU loss is terminal for that canvas. Keep projection/camera
+      // ownership in the existing WorldSurface and rebuild only Deck, once.
+      const recoveryEpoch = ++generation;
+      recovering = true;
+      health.recover();
+      queueMicrotask(() => {
+        if (disposed || generation !== recoveryEpoch) return;
+        const previous = deck;
+        deck = null;
+        try {
+          previous?.finalize();
+        } catch (error) {
+          // Never leave an indefinitely initializing surface if teardown
+          // itself fails, and never run two renderers in the same container.
+          recovering = false;
+          health.fail();
+          console.error(error);
+          return;
+        }
+        latest = { ...latest, layers: cloneLayers(latest.layers ?? []) };
+        // Controlled viewState is the current camera; don't reintroduce the
+        // constructor's original automatic camera during device recovery.
+        if (latest.viewState) delete latest.initialViewState;
+        recovering = false;
+        start();
+      });
+    };
+    deck = new Deck({
+      ...latest,
+      deviceProps: worldDeviceProps(adapter),
+      onDeviceInitialized(device) {
+        if (!current()) return;
+        backend = device.type === "webgpu" ? "webgpu" : "webgl";
+        parent?.setAttribute("data-world-renderer", device.type);
+        latest.onDeviceInitialized?.(device);
+        void device.lost.then(fail);
+      },
+      onAfterRender(context) {
+        if (!current()) return;
+        if (context.device.isLost) {
+          fail();
+          return;
+        }
+        health.ready();
+        latest.onAfterRender?.(context);
+      },
+      onError(error, layer) {
+        if (!current()) return;
+        if (!layer) fail();
+        if (latest.onError) latest.onError(error, layer);
+        else console.error(error);
+      },
+    });
+  }
+  start(webgpuAdapter);
+
   return Object.freeze({
     setProps(props) {
-      deck.setProps(props as Parameters<typeof deck.setProps>[0]);
+      if (disposed) return;
+      const next = props as RealDeckProps;
+      latest = { ...latest, ...next };
+      if (!recovering) deck?.setProps(next);
     },
     pickObject(options) {
-      return (deck.pickObject(options as Parameters<typeof deck.pickObject>[0]) ??
-        null) as DeckRuntimePickingInfo | null;
+      if (recovering || !deck) return null;
+      return (deck.pickObject(options as Parameters<typeof deck.pickObject>[0]) ?? null) as DeckRuntimePickingInfo | null;
     },
     async pickObjectAsync(options) {
-      return (await deck.pickObjectAsync(
-        options as Parameters<typeof deck.pickObjectAsync>[0],
-      )) as DeckRuntimePickingInfo | null;
+      if (recovering || !deck) return null;
+      const epoch = generation;
+      const picked = await deck.pickObjectAsync(options as Parameters<typeof deck.pickObjectAsync>[0]);
+      return disposed || epoch !== generation ? null : (picked ?? null) as DeckRuntimePickingInfo | null;
     },
     getViewports(rect) {
-      // Asynchronous graphics-device setup can leave the view manager absent
-      // while the application is already replaying its initial projection.
-      return deck.isInitialized ? deck.getViewports(rect as Parameters<typeof deck.getViewports>[0]) : [];
+      return !recovering && deck?.isInitialized ? deck.getViewports(rect as Parameters<typeof deck.getViewports>[0]) : [];
     },
     redraw(force) {
-      deck.redraw(force);
+      if (!recovering) deck?.redraw(force);
     },
     finalize() {
-      deck.finalize();
+      if (disposed) return;
+      disposed = true;
+      generation += 1;
+      health.dispose();
+      const previous = deck;
+      deck = null;
+      latest = {};
+      previous?.finalize();
     },
   });
 }
-
-type WebGpuAdapter = typeof import("@luma.gl/webgpu")["webgpuAdapter"];
 
 const WEIGHTED_GLOBE_DECAY = 5;
 const WEIGHTED_GLOBE_NORMALIZATION = 1 / (1 - Math.exp(-WEIGHTED_GLOBE_DECAY));
@@ -257,17 +354,14 @@ export function worldDeviceProps(webgpuAdapter?: WebGpuAdapter) {
 function createRealDeckWorldBindings(webgpuAdapter?: WebGpuAdapter): DeckWorldBindings {
   return Object.freeze({
     deck(props) {
-      return wrapDeckInstance(
-        new Deck({
-          ...(props as ConstructorParameters<typeof Deck>[0]),
-          deviceProps: worldDeviceProps(webgpuAdapter),
-          // Exposes the negotiated backend ("webgpu" | "webgl") to CSS/tests.
-          onDeviceInitialized: (device) => {
-            const parent = (props as { parent?: HTMLElement }).parent;
-            parent?.setAttribute?.("data-world-renderer", device.type);
-          },
-        }),
-      );
+      const { onRendererStateChange, onBrowseWorldObjects, ...deckProps } = props as
+        ConstructorParameters<typeof Deck>[0] & {
+          onRendererStateChange?: (state: WorldRendererState) => void;
+          onBrowseWorldObjects?: () => void;
+        };
+      const parent = deckProps.parent ?? undefined;
+      const health = new WorldRendererHealth(parent, onRendererStateChange, onBrowseWorldObjects);
+      return createManagedDeck(deckProps, webgpuAdapter, health);
     },
     globeView(props) {
       return new GlobeView(props as ConstructorParameters<typeof GlobeView>[0]);
@@ -308,6 +402,9 @@ function createRealDeckWorldBindings(webgpuAdapter?: WebGpuAdapter): DeckWorldBi
     ...(webgpuAdapter
       ? {}
       : {
+          pathDashExtension() {
+            return new PathStyleExtension({ dashMode: "path" });
+          },
           collisionFilterExtension() {
             return new CollisionFilterExtension();
           },
