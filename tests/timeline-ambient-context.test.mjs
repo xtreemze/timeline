@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 
-import { compactTickLabel, planTemporalAccents, temporalContextLabel } from "../site/timeline-clustering.ts";
+import * as context from "../site/timeline-clustering.ts";
+const { compactTickLabel, planTemporalAccents, temporalContextLabel } = context;
 
 function utc(year, month, day, hour = 0) {
   const date = new Date(0);
@@ -106,4 +107,40 @@ test("the context label names the coarser calendar unit above the tick unit", ()
     "31 DEC 2010 → 1 JAN 2011",
   );
   assert.equal(temporalContextLabel(mid(0, 1000), null), "");
+});
+
+// Both displayed endpoints name the actual camera boundary, including the
+// tick visible exactly at the right boundary.
+
+test("anchored viewport dates deduplicate shared calendar units without losing boundary years", () => {
+  const plan = (start, end, unit = "day") => {
+    assert.equal(typeof context.planViewportDateLabels, "function", "viewport date slots must be planned independently of events");
+    const { left, right } = context.planViewportDateLabels({ start, end }, { unit });
+    return [left, right];
+  };
+  assert.deepEqual(plan(utc(2010, 8, 1), utc(2010, 8, 6)), [
+    { day: "1", month: "", year: "" }, { day: "6", month: "SEP", year: "2010" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 8, 30), utc(2010, 9, 2)), [
+    { day: "30", month: "SEP", year: "" }, { day: "2", month: "OCT", year: "2010" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 11, 31), utc(2011, 0, 1)), [
+    { day: "31", month: "DEC", year: "2010" }, { day: "1", month: "JAN", year: "2011" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 8, 1, 6), utc(2010, 8, 1, 18), "hour"), [
+    { day: "", month: "", year: "" }, { day: "1", month: "SEP", year: "2010" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 8, 1), utc(2010, 9, 31), "month"), [
+    { day: "", month: "SEP", year: "" }, { day: "", month: "OCT", year: "2010" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 0, 1), utc(2014, 0, 1), "year"), [
+    { day: "", month: "", year: "2010" }, { day: "", month: "", year: "2014" },
+  ]);
+  assert.deepEqual(plan(utc(0, 11, 31), utc(1, 0, 1)), [
+    { day: "31", month: "DEC", year: "1 BCE" }, { day: "1", month: "JAN", year: "1" },
+  ]);
+  assert.deepEqual(plan(utc(2010, 8, 1), utc(2011, 8, 1)), [
+    { day: "1", month: "SEP", year: "2010" }, { day: "1", month: "SEP", year: "2011" },
+  ]);
+  assert.equal(context.planViewportDateLabels({ start: NaN, end: 0 }, { unit: "day" }), null);
 });

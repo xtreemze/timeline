@@ -38,7 +38,6 @@ import {
   relationshipBandSceneKey,
   type TemporalRetentionState,
   type TemporalWindow,
-  temporalAccentSceneKey,
   tickSceneKey,
   visibleIntervalAnchor,
 } from "../src/projection/temporal-scene.ts";
@@ -65,6 +64,7 @@ import { planItemDisplay, splitClusterMembers, type ItemDisplayPlan } from "../s
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
+import { TimelineViewportDates } from "./timeline-viewport-dates.ts";
 
 const scale = TimelineScale;
 const presentation = TimelinePresentation;
@@ -644,7 +644,7 @@ export class TimelineViewController {
   zoomSlider: HTMLInputElement | null;
   zoomInButton: HTMLButtonElement | null;
   stage: HTMLDivElement;
-  contextLabel: HTMLDivElement;
+  viewportDates: TimelineViewportDates;
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
@@ -673,7 +673,6 @@ export class TimelineViewController {
   scene = new Map<string, SceneRecord>();
   tickScene = new Map<string, HTMLDivElement>();
   tickLabelScene = new Map<string, HTMLSpanElement>();
-  accentScene = new Map<string, HTMLDivElement>();
   relationshipBandScene = new Map<string, HTMLDivElement>();
   relationshipBandPresentation = new Map<string, RelationshipBandPresentation>();
   relationshipBandZone: HTMLDivElement | null = null;
@@ -692,7 +691,6 @@ export class TimelineViewController {
   geometryMeasurements = new Map<string, CachedGeometryMeasurement>();
   committedTickSpecKey = "";
   committedTickSpec: SemanticTickSpec | null = null;
-  edgeAccentCount = 1;
   performanceMetrics = createRetainedTimelineMetrics();
   frameCreatedObjects = 0;
   frameDestroyedObjects = 0;
@@ -776,10 +774,8 @@ export class TimelineViewController {
     this.axis = document.createElement("div");
     this.axis.className = "timeline-axis";
     this.stage.append(this.axis);
-    this.contextLabel = document.createElement("div");
-    this.contextLabel.className = "timeline-context-label";
-    this.contextLabel.setAttribute("aria-hidden", "true");
-    this.stage.append(this.contextLabel);
+    this.viewportDates = new TimelineViewportDates(root.ownerDocument);
+    this.stage.append(this.viewportDates.root);
     this.surface.replaceChildren(this.stage);
 
     this.semanticList = document.createElement("ol");
@@ -1932,7 +1928,6 @@ export class TimelineViewController {
       this.scene.size +
       ranges +
       this.tickScene.size +
-      this.accentScene.size +
       this.relationshipBandScene.size +
       this.clusterScene.size
     );
@@ -2001,55 +1996,9 @@ export class TimelineViewController {
     );
   }
 
-  updateEdgeAccentLabel(node: HTMLElement, label: string, animateChanges: boolean): void {
-    const target = String(label || "");
-    const slots = Array.from(node.querySelectorAll<HTMLElement>(".timeline-edge-date-character"));
-
-    while (slots.length < target.length) {
-      const slot = document.createElement("span");
-      slot.className = "timeline-edge-date-character";
-      node.append(slot);
-      slots.push(slot);
-    }
-    while (slots.length > target.length) {
-      slots.pop()?.remove();
-    }
-
-    for (let index = 0; index < target.length; index += 1) {
-      const slot = slots[index];
-      const next = target[index] || "";
-      if (!slot) continue;
-      const previous = slot.textContent || "";
-      if (previous === next) continue;
-
-      slot.textContent = next;
-      const numericReplacement = /\d/.test(previous) && /\d/.test(next);
-      if (
-        !animateChanges ||
-        !numericReplacement ||
-        this.reducedMotionQuery?.matches ||
-        typeof slot.animate !== "function"
-      ) {
-        continue;
-      }
-
-      for (const animation of slot.getAnimations()) animation.cancel();
-      const direction = Number(next) >= Number(previous) ? 1 : -1;
-      const animation = slot.animate(
-        [
-          { opacity: 0.28, transform: `translateY(${direction * 0.42}em)` },
-          { opacity: 1, transform: "translateY(0)" },
-        ],
-        { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-      );
-      animation.addEventListener("finish", () => animation.cancel(), { once: true });
-    }
-  }
-
   materializeTickHierarchy(
     spec: SemanticTickSpec,
     extent: TemporalWindow,
-    accentPlan: ReturnType<typeof clustering.planTemporalAccents>,
     padding: number,
     usable: number,
     incoming: boolean,
@@ -2093,89 +2042,13 @@ export class TimelineViewController {
 
       if (label) {
         const nextLabel =
-          clustering.compactTickLabel(tick.value, tick.spec, accentPlan.hasAmbientContext) ??
+          clustering.compactTickLabel(tick.value, tick.spec) ??
           tick.label;
         if (label.textContent !== nextLabel) label.textContent = nextLabel;
       }
       this.positionTemporalNode(node, tick.value, padding, usable);
     }
 
-    return keep;
-  }
-
-  materializeTemporalAccents(
-    accentPlan: ReturnType<typeof clustering.planTemporalAccents>,
-    padding: number,
-    usable: number,
-    incoming: boolean,
-    edgeAccentLimit: number,
-  ): Set<string> {
-    const keep = new Set<string>();
-    const boundedEdgeAccents = selectEdgeAccents(
-      accentPlan.edgeAccents,
-      edgeAccentLimit,
-      this.orientation,
-      this.edgeAccentCount,
-    );
-    this.edgeAccentCount = boundedEdgeAccents.length;
-    const materialize = (
-      accent: (typeof accentPlan.edgeAccents)[number] | (typeof accentPlan.axisMonths)[number],
-      axis: boolean,
-      slot: number = 0,
-    ): void => {
-      const key = axis
-        ? temporalAccentSceneKey({
-            kind: String(accent.kind || "axis"),
-            time: Number(accent.sceneTime ?? accent.time),
-          })
-        : `edge-slot:${slot}`;
-      keep.add(key);
-
-      let node = this.accentScene.get(key);
-      const created = !node;
-      const className = axis
-        ? "timeline-axis-month-label"
-        : accent.kind === "year"
-          ? "timeline-month-accent timeline-year-accent timeline-edge-date"
-          : "timeline-month-accent timeline-edge-date";
-
-      if (!node) {
-        node = document.createElement("div");
-        node.className = className;
-        this.accentScene.set(key, node);
-        this.stage.append(node);
-        this.frameCreatedObjects += 1;
-      } else {
-        node.className = className;
-      }
-      node.hidden = false;
-
-      node.dataset.time = String(accent.time);
-      node.dataset.temporalAccent = String(accent.kind || "");
-      node.classList.toggle("is-incoming-hierarchy", incoming && created);
-      if (incoming && created) {
-        node.dataset.pendingHierarchy = "true";
-        node.style.opacity = "0.35";
-      }
-
-      const label = String(accent.label || "");
-      if (axis) {
-        delete node.dataset.temporalAccentSlot;
-        node.textContent = label;
-      } else {
-        node.dataset.temporalAccentSlot = String(slot);
-        this.updateEdgeAccentLabel(node, label, !created);
-      }
-
-      node.dataset.count = String(accent.count || 0);
-      this.positionTemporalNode(node, Number(accent.time), padding, usable);
-    };
-
-    boundedEdgeAccents.forEach((accent, index) => {
-      materialize(accent, false, index);
-    });
-    this.stage.dataset.edgeDateCount = String(boundedEdgeAccents.length);
-    for (const accent of accentPlan.axisMonths) materialize(accent, true);
     return keep;
   }
 
@@ -2199,42 +2072,15 @@ export class TimelineViewController {
       this.committedTickSpecKey = selectedKey;
     }
 
-    const contextItems = this.measuredQueryOccurrences(this.items, this.viewport);
-    const windowSpan = Math.max(
-      MIN_SPAN_MS,
-      this.retention.extent.end - this.retention.extent.start,
-    );
-    const viewportSpan = Math.max(MIN_SPAN_MS, this.viewport.end - this.viewport.start);
-    const virtualLength = usable * (windowSpan / viewportSpan);
-
     const authoritativeSpec = this.retention.active
       ? this.committedTickSpec || selectedSpec
       : selectedSpec;
-    const authoritativeAccentPlan = clustering.planTemporalAccents(contextItems, {
-      viewport: this.viewport,
-      pixelLength: usable,
-      padding,
-      orientation: this.orientation,
-      spec: authoritativeSpec,
-      maxItemsPerMonth: 3,
-      limit: 18,
-      minimumEdgeAccents: this.retention.active ? 2 : 1,
-    });
     const keepTicks = this.materializeTickHierarchy(
       authoritativeSpec,
       this.retention.extent,
-      authoritativeAccentPlan,
       padding,
       usable,
       false,
-    );
-    // Month names are tick labels now, so the separate axis month labels would repeat them.
-    const keepAccents = this.materializeTemporalAccents(
-      { ...authoritativeAccentPlan, axisMonths: [] },
-      padding,
-      usable,
-      false,
-      this.retention.active ? 2 : 1,
     );
 
     if (incomingHierarchy) {
@@ -2249,20 +2095,13 @@ export class TimelineViewController {
     }
 
     this.resolveTickLabelCollisions(keepTicks, padding, usable);
-    const contextText = clustering.temporalContextLabel(this.viewport, authoritativeSpec);
-    if (this.contextLabel.textContent !== contextText) this.contextLabel.textContent = contextText;
-
-    // Edge dates are viewport references rather than retained chronology objects.
-    // During interaction, keep obsolete slots materialized but hidden so the retained
-    // scene never destroys DOM nodes mid-gesture. A later frame can reuse the same slot;
-    // committed cleanup removes anything that remains stale.
-    if (this.retention.active) {
-      for (const [key, node] of this.accentScene) {
-        if (!key.startsWith("edge-slot:") || keepAccents.has(key)) continue;
-        for (const animation of node.getAnimations()) animation.cancel();
-        node.hidden = true;
-      }
-    }
+    // The only ambient calendar context is the fixed viewport edge display.
+    // It owns six stable slots and never follows projected occurrence positions.
+    this.viewportDates.update(
+      clustering.planViewportDateLabels(this.viewport, authoritativeSpec),
+      this.viewport,
+      Boolean(this.reducedMotionQuery?.matches),
+    );
 
     if (!this.retention.active) {
       for (const [key, node] of this.tickScene) {
@@ -2281,24 +2120,7 @@ export class TimelineViewController {
         if (hierarchyChangedOnCommit) node.remove();
         else this.retireTemporalContextNode(node);
       }
-      for (const [key, node] of this.accentScene) {
-        if (keepAccents.has(key)) {
-          if (node.dataset.pendingHierarchy) {
-            delete node.dataset.pendingHierarchy;
-            node.classList.remove("is-incoming-hierarchy");
-            node.style.opacity = "";
-            this.animateTemporalContextEntry(node);
-          }
-          continue;
-        }
-        this.accentScene.delete(key);
-        this.frameDestroyedObjects += 1;
-        if (key.startsWith("edge-slot:") || hierarchyChangedOnCommit) node.remove();
-        else this.retireTemporalContextNode(node);
-      }
     }
-
-    if (virtualLength <= 0) return;
   }
 
   relationshipBandLane(id: string): number {
@@ -3529,14 +3351,12 @@ export class TimelineViewController {
       this.scene.clear();
       this.frameDestroyedObjects +=
         this.tickScene.size +
-        this.accentScene.size +
         this.relationshipBandScene.size +
         this.clusterScene.size;
       for (const node of this.tickScene.values()) node.remove();
-      for (const node of this.accentScene.values()) node.remove();
       this.tickScene.clear();
       this.tickLabelScene.clear();
-      this.accentScene.clear();
+      this.viewportDates.update(null, this.viewport, true);
       for (const node of this.relationshipBandScene.values()) node.remove();
       this.relationshipBandScene.clear();
       this.relationshipBandZone?.remove();
@@ -3553,7 +3373,6 @@ export class TimelineViewController {
       this.committedLaneCrossOffsets = Object.freeze({});
       this.committedTickSpecKey = "";
       this.committedTickSpec = null;
-      this.edgeAccentCount = 1;
       this.syncZoomSlider();
       return;
     }
@@ -4226,7 +4045,6 @@ export class TimelineViewController {
         saveViewPreferences({ orientation: normalized });
       }
       this.geometryMeasurements.clear();
-      this.edgeAccentCount = 1;
       this.lastRenderedAxisCross = null;
       this.lastRenderedAxisOrientation = null;
       for (const record of this.scene.values()) {
@@ -5022,17 +4840,17 @@ export class TimelineViewController {
     const start = new Date(this.viewport.start);
     const end = new Date(this.viewport.end);
     const key = [
-      start.getFullYear(),
-      start.getMonth(),
-      start.getDate(),
-      end.getFullYear(),
-      end.getMonth(),
-      end.getDate(),
+      start.getUTCFullYear(),
+      start.getUTCMonth(),
+      start.getUTCDate(),
+      end.getUTCFullYear(),
+      end.getUTCMonth(),
+      end.getUTCDate(),
     ].join(":");
     if (key === this.lastReadoutKey) return;
 
     this.lastReadoutKey = key;
-    const text = `${start.toLocaleDateString()} — ${end.toLocaleDateString()}`;
+    const text = `${start.toLocaleDateString(undefined, { timeZone: "UTC" })} — ${end.toLocaleDateString(undefined, { timeZone: "UTC" })}`;
     if (this.readout.textContent !== text) this.readout.textContent = text;
   }
 }

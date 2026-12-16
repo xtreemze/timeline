@@ -108,7 +108,7 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
 
 const READING_CHROME = [
   ".timeline-project-heading",
-  ".timeline-context-label",
+  ".timeline-viewport-dates",
   "#reading-hint",
   "#occurrence-reader",
   ".app-tool-dock",

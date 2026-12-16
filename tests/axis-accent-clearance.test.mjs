@@ -10,9 +10,10 @@ function block(selector) {
   return css.slice(start, css.indexOf("}", start));
 }
 
-test("year and month watermarks start beside their tick instead of centring on the event dots", () => {
-  assert.doesNotMatch(block(".is-landscape .timeline-month-accent"), /translateX\(-50%\)/);
-  assert.match(block(".is-landscape .timeline-month-accent"), /translateX\(0\.6rem\)/);
-  assert.doesNotMatch(block(".is-portrait .timeline-month-accent"), /translateY\(-50%\)/);
-  assert.match(block(".is-portrait .timeline-month-accent"), /translateY\(0\.6rem\)/);
+test("calendar watermarks are anchored to the viewport rather than moving with timeline events", () => {
+  assert.match(block(".is-landscape .timeline-viewport-date-anchor"), /inset-block-end: 8px/);
+  assert.match(block(".is-portrait .timeline-viewport-date-anchor"), /inset-block-start: 8px/);
+  assert.match(block('.timeline-viewport-date-anchor[data-date-edge="left"]'), /inset-inline-start: 8px/);
+  assert.match(block('.timeline-viewport-date-anchor[data-date-edge="right"]'), /inset-inline-end: 8px/);
+  assert.doesNotMatch(block(".timeline-viewport-date-anchor"), /transform|translate/);
 });

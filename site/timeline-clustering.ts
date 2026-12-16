@@ -1067,6 +1067,45 @@ export function temporalContextLabel(
     : `${dayMonth(first)} ${year(first)} → ${dayMonth(last)} ${year(last)}`;
 }
 
+export interface ViewportDateFields {
+  day: string;
+  month: string;
+  year: string;
+}
+
+/** The one calendar context for the actual visible endpoints, independent of events.
+ * Collapse shared enclosing units only: September in different years is not
+ * the same calendar month. Coarse zoom levels omit unnecessary finer units.
+ */
+export function planViewportDateLabels(
+  viewport: Viewport,
+  spec: TemporalSpec | null,
+): { left: ViewportDateFields; right: ViewportDateFields; showDay: boolean; showMonth: boolean } | null {
+  if (!spec?.unit || viewport.end <= viewport.start) return null;
+  const first = new Date(viewport.start);
+  const last = new Date(viewport.end);
+  if (!Number.isFinite(first.getTime()) || !Number.isFinite(last.getTime())) return null;
+  const showMonth = spec.unit !== "year";
+  const showDay = showMonth && spec.unit !== "month";
+  const sameYear = first.getUTCFullYear() === last.getUTCFullYear();
+  const sameMonth = sameYear && first.getUTCMonth() === last.getUTCMonth();
+  const sameDay = sameMonth && first.getUTCDate() === last.getUTCDate();
+  return {
+    left: {
+      day: showDay && !sameDay ? String(first.getUTCDate()) : "",
+      month: showMonth && !sameMonth ? monthLabelForTime(first.getTime()) : "",
+      year: sameYear ? "" : yearLabelForTime(first.getTime()),
+    },
+    right: {
+      day: showDay ? String(last.getUTCDate()) : "",
+      month: showMonth ? monthLabelForTime(last.getTime()) : "",
+      year: yearLabelForTime(last.getTime()),
+    },
+    showDay,
+    showMonth,
+  };
+}
+
 function monthKey(timeMs: number): string | null {
   return getMonthKey(timeMs);
 }
@@ -1076,6 +1115,7 @@ const TimelineClusteringObj = {
   clusterExpansionViewport,
   compactTickLabel,
   temporalContextLabel,
+  planViewportDateLabels,
   dayAccents,
   dayKey,
   formatDayMonthYear,
