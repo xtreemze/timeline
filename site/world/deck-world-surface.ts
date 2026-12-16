@@ -1,3 +1,5 @@
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -129,6 +131,11 @@ import { worldNodeMarker } from "./world-node-marker.ts";
 import { WorldRenderTopologyIndex } from "./world-render-topology.ts";
 
 /** Empty pixels kept between two marker edges by screen-space collision spacing. */
+interface StoryRoutePath {
+  readonly path: StoryRoute["paths"][number];
+  readonly status: StoryRoute["status"];
+}
+
 const WORLD_NODE_SCREEN_GAP_PX = 6;
 
 export const DECK_WORLD_LAYER_IDS = Object.freeze({
@@ -145,6 +152,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   graticule: "lum-world-graticule",
   coastlines: "lum-world-coastlines",
   borders: "lum-world-borders",
+  storyRoutes: "lum-world-story-routes",
 });
 
 interface DeckRuntimeViewState {
@@ -265,6 +273,7 @@ export interface DeckWorldRuntime {
   createMapView?(props: Readonly<Record<string, unknown>>): unknown;
   createScatterplotLayer(props: Readonly<Record<string, unknown>>): unknown;
   createPathLayer(props: Readonly<Record<string, unknown>>): unknown;
+  createPathDashExtension?(): unknown;
   createTextLayer?(props: Readonly<Record<string, unknown>>): unknown;
   createIconLayer?(props: Readonly<Record<string, unknown>>): unknown;
   createSolidPolygonLayer?(props: Readonly<Record<string, unknown>>): unknown;
@@ -3078,6 +3087,13 @@ export class DeckWorldSurface implements WorldSurface {
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
+  #playbackStopFrames = new WeakMap<RouteCoordinate, {
+    viewport: { width: number; height: number };
+    zoom: number;
+  }>();
+  #storyRoutes: readonly StoryRoutePath[] = [];
+  #storyPlaybackFollowing = false;
+  #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
   #themeQuery: MediaQueryList | null = null;
@@ -4162,6 +4178,7 @@ export class DeckWorldSurface implements WorldSurface {
   setBasemap(basemap: WorldBasemap | null): void {
     this.#assertAlive();
     this.#basemap = basemap;
+    this.#playbackStopFrames = new WeakMap();
     this.#render();
   }
 
@@ -4566,6 +4583,63 @@ export class DeckWorldSurface implements WorldSurface {
     this.#relationshipRouteHints = new Map(
       routes.map((route) => [route.relationshipId, route] as const),
     );
+  }
+
+  setStoryRoutes(routes: readonly StoryRoute[]): void {
+    if (!routes.length && !this.#storyRoutes.length) return;
+    this.#storyRoutes = routes
+      .flatMap(({ paths, status }) => paths.map((path) => ({ path, status })))
+      .sort((a, b) => Number(b.status === "missed") - Number(a.status === "missed"));
+    this.#render();
+  }
+
+  fitStoryRoutes(): void {
+    const positions = this.#storyRoutes.flatMap((route) =>
+      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]));
+    this.#focusRegion(positions);
+  }
+
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+    const wasFollowing = this.#storyPlaybackFollowing;
+    this.#storyPlaybackFollowing = position !== null;
+    if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
+      this.#container.dataset.storyPlaybackFollowing = String(this.#storyPlaybackFollowing);
+    }
+    if (!position) return;
+
+    const [longitude, latitude] = position.coordinate;
+    const viewport = this.#viewportSize();
+    const travel = position.travel;
+    let zoom: number;
+    if (travel) {
+      const from = this.#playbackStopZoom(travel.from, viewport);
+      const to = this.#playbackStopZoom(travel.to, viewport);
+      const endpointZoom = from + (to - from) * travel.progress;
+      const cruiseZoom = travel.flight
+        ? globeOverviewCamera([], viewport, { ...this.#camera, longitude, latitude }).zoom
+        : Math.min(from, to) - 0.4;
+      zoom = endpointZoom + (Math.min(endpointZoom, cruiseZoom) - endpointZoom) * travel.cruise;
+    } else {
+      zoom = this.#playbackStopZoom(position.coordinate, viewport);
+    }
+    if (position.opening) {
+      zoom = position.opening.zoom + (zoom - position.opening.zoom) * position.opening.progress;
+    }
+    zoom = Math.max(WORLD_CAMERA_MIN_ZOOM, zoom);
+    if (wasFollowing && longitude === this.#camera.longitude &&
+        latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    this.setCamera({ ...this.#camera, longitude, latitude, zoom });
+  }
+
+  #playbackStopZoom(anchor: RouteCoordinate, viewport: { width: number; height: number }): number {
+    const frame = this.#playbackStopFrames.get(anchor);
+    if (frame?.viewport === viewport) return frame.zoom;
+    const outline = this.#basemap?.countryOutlineAt(anchor) ?? [];
+    const point: WorldRenderPosition = [anchor[0], anchor[1], 0];
+    const zoom = fitWorldCamera(outline.length ? outline : [point], viewport, this.#camera, 12, anchor)?.zoom
+      ?? WORLD_CAMERA_MIN_ZOOM;
+    this.#playbackStopFrames.set(anchor, { viewport, zoom });
+    return zoom;
   }
 
   setProjection(projection: WorldProjection): void {
@@ -6561,6 +6635,7 @@ export class DeckWorldSurface implements WorldSurface {
         ? entityResult.datums.filter((entity) => !memberIds.has(entity.worldInstanceId))
         : entityResult.datums;
     const tethers = this.#tethers(tetherEntities);
+    this.#pathDashExtension ??= this.#runtime.createPathDashExtension?.();
     const layers = [
       // Earth base: orientation on light and dark hosts, and depth-occludes
       // the far side of the globe. Never pickable.
@@ -6613,6 +6688,27 @@ export class DeckWorldSurface implements WorldSurface {
               : []),
           ]
         : []),
+      ...(this.#storyRoutes.length ? [this.#runtime.createPathLayer({
+        id: DECK_WORLD_LAYER_IDS.storyRoutes,
+        data: this.#storyRoutes,
+        pickable: false,
+        getPath: (route: StoryRoutePath) => route.path,
+        getColor: (route: StoryRoutePath) => worldColorBytes(
+          route.status === "missed" ? this.#palette.muted : route.status === "observed" ? this.#palette.focus : this.#palette.story,
+          route.status === "schematic" ? 205 : 255,
+        ),
+        getWidth: (route: StoryRoutePath) => route.status === "missed" ? 6 : 2.5,
+        widthUnits: "pixels",
+        positionFormat: "XY",
+        wrapLongitude: true,
+        ...(this.#pathDashExtension ? {
+          extensions: [this.#pathDashExtension],
+          dashUnits: "pixels",
+          getDashArray: (route: StoryRoutePath) =>
+            route.status === "missed" ? [5, 6] : route.status === "estimated" ? [2, 4] : [0, 0],
+        } : {}),
+        updateTriggers: { getColor: this.#palette },
+      })] : []),
       this.#runtime.createScatterplotLayer({
         id: DECK_WORLD_LAYER_IDS.places,
         data: renderedPlaces,
@@ -7069,6 +7165,7 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #focusRegion(positions: readonly WorldRenderPosition[]): void {
+    if (this.#storyPlaybackFollowing) return;
     // A region spans at least 18 degrees with additional viewport padding.
     // Keep multi-country relationships in frame instead of following one city.
     const camera = fitWorldCamera(positions, this.#viewportSize(), this.#camera, 18);
@@ -7077,7 +7174,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   #focusPosition(position: WorldRenderPosition | null, zoom = this.#detailFocusZoom()): void {
     this.#assertAlive();
-    if (!position) return;
+    if (!position || this.#storyPlaybackFollowing) return;
 
     this.setCamera({
       ...this.#camera,

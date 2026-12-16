@@ -685,6 +685,7 @@ export class TimelineViewController {
   renderWindow: TemporalWindow = { start: 0, end: DEFAULT_SPAN_MS };
   retention: TemporalRetentionState = commitRetention(this.renderWindow);
   focusedId: string | null = null;
+  focusedMomentId: string | null = null;
   interactionSession = createOccurrenceInteractionSession();
   explicitDetailOpen = false;
   lastFocusPresentation: "resting" | "selected" | "focused" | "expanded" = "resting";
@@ -1551,6 +1552,7 @@ export class TimelineViewController {
       this.lastClusterHapticAt = 0;
       this.geometryMeasurements.clear();
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";
@@ -2708,6 +2710,7 @@ export class TimelineViewController {
   }
 
   commitInteraction(): void {
+    this.playbackPreview = false;
     this.cancelWheelGesture();
     const hadRetainedScene = this.retention.active;
     const hadPendingInteractionRender = hadRetainedScene && Boolean(this.renderFrame);
@@ -4380,6 +4383,11 @@ export class TimelineViewController {
       tick.setAttribute("aria-label", title);
       tick.setAttribute("role", "img");
       tick.dataset.momentKind = moment.kind ?? "point";
+      if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
+        tick.setAttribute("aria-current", "time");
+      } else {
+        tick.removeAttribute("aria-current");
+      }
       if (tick.dataset.momentIcon !== moment.icon) {
         if (moment.icon) {
           tick.dataset.momentIcon = moment.icon;
@@ -5103,6 +5111,45 @@ export class TimelineViewController {
     return true;
   }
 
+  focusViewport(id: string, extent?: TemporalWindow): TemporalWindow | null {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item) return null;
+    // Keep compound events in one frame unless the caller supplied a specific moment.
+    const range = extent ?? (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
+      ? { start: item.start, end: item.end }
+      : undefined);
+    const sorted = range ? [] : [...this.items].sort((a, b) => a.start - b.start);
+    const index = sorted.indexOf(item);
+    const neighborhood = sorted.slice(Math.max(0, index - 1), index + 2);
+    const raw = range
+      ? normalizedViewport(range.start, range.end)
+      : normalizedViewport(
+        Math.min(...neighborhood.map(({ start }) => start)),
+        Math.max(...neighborhood.map(({ start, end }) => Number.isFinite(end) ? Number(end) : start)),
+      );
+    const span = Math.max(range ? DEFAULT_SPAN_MS : DEFAULT_SPAN_MS / 24, raw.end - raw.start);
+    const center = raw.start + (raw.end - raw.start) / 2;
+    return { start: center - span * 0.6, end: center + span * 0.6 };
+  }
+
+  private playbackPreview = false;
+
+  previewPlaybackViewport(from: TemporalWindow, to: TemporalWindow, ratio: number): void {
+    if (this.reducedMotionQuery?.matches || ratio <= 0) return;
+    if (from.start === to.start && from.end === to.end) return;
+    if (!this.playbackPreview) {
+      this.beginInteraction();
+      this.playbackPreview = true;
+    }
+    this.viewport = this.interpolateSemanticViewport(from, to, ratio);
+    // Keep the visual pan in the retained scene. The next selection commits activation.
+    this.scheduleRender();
+  }
+
+  finishPlaybackPreview(): void {
+    if (this.playbackPreview) this.commitInteraction();
+  }
+
   // Keep this signature stable while callers migrate: focusItem(id, options = {})
   focusItem(
     id: string,
@@ -5110,6 +5157,8 @@ export class TimelineViewController {
       moveViewport?: boolean;
       direction?: number;
       detail?: "auto" | "open";
+      momentId?: string;
+      transition?: boolean;
       extent?: TemporalWindow;
     } = {},
   ) {
@@ -5141,6 +5190,7 @@ export class TimelineViewController {
 
     const update = () => {
       this.focusedId = id;
+      this.focusedMomentId = options.momentId ?? null;
       const selection = switchOccurrenceSelection(this.interactionSession, id, {
         dirtyDraftPolicy: "preserve",
       });
@@ -5150,33 +5200,8 @@ export class TimelineViewController {
       this.root.dataset.sceneState = "focused";
       this.hideLegacyFocusView(true);
 
-      // Ranges are a single occurrence, even when they contain multiple moments.
-      // Keep instant-card neighborhood framing outside the guide, but do not
-      // let distant neighboring events shrink a selected range to a sliver.
-      const extent =
-        options.extent ??
-        (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
-          ? { start: item.start, end: item.end }
-          : undefined);
-      if (moveViewport && extent) {
-        const raw = normalizedViewport(extent.start, extent.end);
-        const span = Math.max(DEFAULT_SPAN_MS, raw.end - raw.start);
-        const center = raw.start + (raw.end - raw.start) / 2;
-        this.viewport = { start: center - span * 0.6, end: center + span * 0.6 };
-      } else if (moveViewport) {
-        const sorted = [...this.items].sort((left, right) => left.start - right.start);
-        const index = sorted.findIndex((candidate) => candidate.id === id);
-        const local = sorted.slice(Math.max(0, index - 1), Math.min(sorted.length, index + 2));
-        const localStart = Math.min(...local.map((candidate) => candidate.start));
-        const localEnd = Math.max(
-          ...local.map((candidate) =>
-            Number.isFinite(candidate.end) ? Number(candidate.end) : candidate.start,
-          ),
-        );
-        const raw = normalizedViewport(localStart, localEnd);
-        const span = Math.max(DEFAULT_SPAN_MS / 24, raw.end - raw.start);
-        const center = (raw.start + raw.end) / 2;
-        this.viewport = { start: center - span * 0.6, end: center + span * 0.6 };
+      if (moveViewport) {
+        this.viewport = this.focusViewport(id, options.extent) ?? this.viewport;
       }
 
       this.root.dispatchEvent(
@@ -5193,7 +5218,9 @@ export class TimelineViewController {
     };
 
     // Opening from nothing may animate; stepping between events must not (see runStructuralTransaction).
-    this.runStructuralTransaction(update, { viewTransition: this.focusedId === null });
+    this.runStructuralTransaction(update, {
+      viewTransition: options.transition !== false && this.focusedId === null,
+    });
     return true;
   }
 
@@ -5247,6 +5274,7 @@ export class TimelineViewController {
       const record = this.scene.get(occurrenceSceneKey(previous));
       record?.node.setExpanded(false);
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";

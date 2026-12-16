@@ -8,9 +8,9 @@ test.beforeEach(async ({ page }) => {
 const visibleItems = (page: import("@playwright/test").Page) =>
   page.locator("#project-menu [role=menuitem]:visible");
 
-test("opening the project menu moves focus to its first item and keeps one tab stop", async ({
+test("the project menu keeps compact rows with visible keyboard focus", async ({
   page,
-}) => {
+}, testInfo) => {
   const toggle = page.locator("#project-menu-toggle");
   await toggle.click();
   const items = visibleItems(page);
@@ -21,6 +21,15 @@ test("opening the project menu moves focus to its first item and keeps one tab s
     .locator("#project-menu [role=menuitem]")
     .evaluateAll((nodes) => nodes.filter((node) => (node as HTMLElement).tabIndex === 0).length);
   expect(tabStops).toBe(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(items.nth(1)).toBeFocused();
+  const rowHeights = await items.evaluateAll((entries) =>
+    entries.map((entry) => entry.getBoundingClientRect().height),
+  );
+  expect(Math.min(...rowHeights)).toBeGreaterThanOrEqual(44);
+  expect(Math.max(...rowHeights)).toBeLessThanOrEqual(56);
+  expect(await items.nth(1).evaluate((entry) => getComputedStyle(entry).outlineStyle)).toBe("solid");
+  await page.screenshot({ path: testInfo.outputPath("project-menu.png") });
 });
 
 test("arrow keys, Home and End move through menu items and wrap", async ({ page }) => {
