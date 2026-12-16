@@ -196,7 +196,7 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
 });
 
 test("a moment label appears when the timeline has room", async ({ page }) => {
-  const followUp = compound.attributes.moments[1];
+  const followUp = { id: "m2", name: "Second moment", time: day("2026-03-02") };
   const event = {
     ...compound,
     attributes: { ...compound.attributes, moments: [followUp] },
