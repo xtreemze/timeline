@@ -222,7 +222,7 @@ A cycle is not intrinsically invalid. Two opposite-direction edges are allowed w
 The deck.gl WorldSurface is the exploratory geographic renderer. The structure lens (`site/temporal-graph-view.ts`) passes canonical graph projections to `DeckStructureSurface`, using deck.gl's orthographic view and shared semantic marker, edge, arrow and label presentation.
 
 - Persistent relations remain visible; timed relations follow the timeline viewport and event-driven relation state.
-- Structure hierarchy slots are derived presentation coordinates, not geography.
+- Structure hierarchy slots are derived presentation coordinates, not geography. Screen-space marker separation moves automatic nodes horizontally without changing their rows; a held or last-dropped node takes priority. Zooming into a chart relaxes collision displacement back toward preferred slots. The layout and manual offsets never rewrite the canonical graph.
 - Timeline navigation changes edge state without rebuilding unchanged topology.
 - Canonical selection is shared with the application; pan, zoom and node drag do not mutate authored entities, relations, dates or anchors.
 - WorldView remains the sole geographic renderer; deployment requires a supported deck.gl graphics backend.
