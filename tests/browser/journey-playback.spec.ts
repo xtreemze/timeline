@@ -149,9 +149,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
         dataset.testFollowedBend = "true";
         dataset.testRoadZoom = String(Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom));
       }
-      if (step === "Scheduled departure" && dataset.testWorldCenter === "15,50" &&
-          camera.zoom > 5 && camera.zoom < 8) {
-        dataset.testEasedInAtOrigin = "true";
+      if (step === "Scheduled departure" && dataset.testWorldCenter === "15,50") {
+        dataset.testOriginZoom ??= String(camera.zoom);
+        if (String(camera.zoom) !== dataset.testOriginZoom) dataset.testEasedInAtOrigin = "true";
       }
       if (step === "Replacement departure" && camera.longitude < 10 && camera.longitude > -12) {
         dataset.testFlightZoom = String(Math.min(Number(dataset.testFlightZoom ?? Infinity), camera.zoom));
@@ -209,7 +209,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(wait).toContainText("Overnight wait at the airport · 6h");
   await expect(progress).not.toContainText("Map · Wait airport");
   const airportZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
-  expect(airportZoom).toBeGreaterThan(7.5);
+  expect(airportZoom).toBeLessThan(5);
   await page.clock.runFor(2000);
   await expect(progress).toContainText("Report from the airport");
   await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
@@ -245,7 +245,8 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("5 / 5");
   await expect(progress).toContainText("Arrival");
   await expect(pageState).toHaveAttribute("data-test-world-center", "-12,55");
-  await expect(pageState).toHaveAttribute("data-test-world-zoom", String(airportZoom));
+  const arrivalZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
+  expect(arrivalZoom).toBeLessThan(5);
   await expect(pageState).not.toHaveAttribute("data-test-moved-during-wait", "true");
   if (testInfo.project.use.reducedMotion === "reduce") {
     await expect(pageState).not.toHaveAttribute("data-test-flight-zoom", /.+/);
@@ -255,7 +256,19 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     expect(roadZoom).toBeLessThan(airportZoom);
     expect(flightZoom).toBeGreaterThan(0);
     expect(flightZoom).toBeLessThan(roadZoom);
+    expect(flightZoom).toBeLessThan(2);
+    expect(arrivalZoom).toBeGreaterThan(flightZoom);
   }
   await page.clock.runFor(2000);
   await expect(progress).toContainText("Complete");
+
+  // A reader who selects an event inside a story should be able to start there.
+  await page.getByRole("button", { name: "Next story occurrence" }).click();
+  await page.getByRole("button", { name: "Next story occurrence" }).click();
+  await interval.fill("4");
+  await interval.press("Tab");
+  await page.getByRole("button", { name: "Play slideshow" }).click();
+  await expect(progress).toContainText("Report from the airport", { timeout: 1_500 });
+  await expect(wait).toContainText("Overnight wait at the airport");
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
 });
