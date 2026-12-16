@@ -77,9 +77,10 @@ test("direct occurrence and cluster activation preserve mature selection haptics
     viewSource,
     /const selectOccurrence = \(\): void => \{\s*if \(this\.focusedId !== item\.id\) \{\s*this\.focusItem\(item\.id, \{ moveViewport: false \}\);\s*void motion\.pulseHaptic\("selection"\);/,
   );
-  for (const target of ["terminal", "range"]) {
-    assert.ok(viewSource.includes(`${target}.addEventListener("click", selectOccurrence);`));
-  }
+  assert.ok(viewSource.includes('terminal.addEventListener("click", selectOccurrence);'));
+  assert.ok(viewSource.includes(
+    'range.addEventListener("click", () => this.openOccurrenceSpan(item.id, selectOccurrence));',
+  ));
   assert.match(
     viewSource,
     /activateCommittedCluster\([\s\S]{0,1600}motion\.pulseHaptic\("selection"\)/,

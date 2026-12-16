@@ -524,6 +524,8 @@ const els = {
   occurrenceReaderTitle: requiredElement<HTMLElement>("#occurrence-reader-title"),
   occurrenceReaderBody: requiredElement<HTMLElement>("#occurrence-reader-body"),
   occurrenceReaderClose: requiredElement<HTMLButtonElement>("#occurrence-reader-close"),
+  occurrenceReaderMoments: requiredElement<HTMLButtonElement>("#occurrence-reader-moments"),
+  occurrenceReaderSpan: requiredElement<HTMLButtonElement>("#occurrence-reader-span"),
   occurrenceReaderPrev: requiredElement<HTMLButtonElement>("#occurrence-reader-prev"),
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
@@ -1463,6 +1465,9 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
         {
           id: String(moment.id),
           name: String(moment.name ?? ""),
+          ...(typeof moment.description === "string" && moment.description.trim()
+            ? { description: moment.description.trim() }
+            : {}),
           start: bounds.start,
           end: bounds.end,
           kind,
@@ -1527,6 +1532,18 @@ function formatDateParts(value) {
 function formatDateInline(value) {
   const parts = formatDateParts(value);
   return parts.time ? `${parts.date}, ${parts.time}` : parts.date;
+}
+
+function hasAuthoredMoments(composition: unknown): boolean {
+  return Boolean(composition && typeof composition === "object" &&
+    "moments" in composition && Array.isArray(composition.moments) && composition.moments.length);
+}
+
+function recordedBoundary(
+  point: { value?: string | null; certainty?: string } | null | undefined,
+  fallback?: string | null,
+): string | undefined {
+  return [point?.value || fallback, point?.certainty].filter(Boolean).join(" · ") || undefined;
 }
 
 function normalizeColor(value, fallback = "#667085") {
@@ -2165,6 +2182,12 @@ function syncTimelineContextControls() {
   const navigation = focused ? timelineView?.focusNavigationState?.() : null;
   const slot = els.timelineViewRoot.querySelector<HTMLElement>("[data-focus-context-actions]");
   const source = document.querySelector<HTMLElement>("#timeline-focus-context-controls");
+  const moments = document.querySelector<HTMLButtonElement>("#timeline-focus-moments");
+  if (moments) {
+    const item = focused ? getItem(timelineView?.focusedItemId?.() ?? "") : null;
+    moments.hidden = !els.occurrenceReader.hidden || !hasAuthoredMoments(item?.extensions?.eventComposition);
+    moments.onclick = item ? () => timelineView?.openOccurrenceMoments(item.id) : null;
+  }
   const controls = [els.focusPrev, els.focusNext, els.relatedZoom, els.relatedFit];
 
   if (focused && slot) {
@@ -3270,6 +3293,7 @@ function renderTimeline() {
     state.relationships.map((relationship) => [relationship.id, relationship]),
   );
   const entityById = new Map(state.entities.map((entity) => [entity.id, entity]));
+  const evidenceById = new Map(state.evidence.map((record) => [record.id, record.title]));
   const representedRelationshipIds = new Set(
     state.relationships
       .filter((relationship) =>
@@ -3400,6 +3424,8 @@ function renderTimeline() {
             end: item.end ? temporal.sortKey(item.time?.end || item.end) : null,
             startLabel: formatDateInline(item.start),
             endLabel: item.end ? formatDateInline(item.end) : "",
+            recordedStartLabel: recordedBoundary(item.time?.start, item.start),
+            recordedEndLabel: item.time?.openEnd ? undefined : recordedBoundary(item.time?.end, item.end),
             locationName:
               placeForItem(item.id)?.name || placeForItem(item.id)?.geographicIdentifier || "",
             location: placeForItem(item.id) || null,
@@ -3478,6 +3504,8 @@ function renderTimeline() {
             end: occurrence.end,
             startLabel: occurrence.startLabel,
             endLabel: occurrence.endLabel,
+            recordedStartLabel: recordedBoundary(relationship?.time?.start, occurrence.startLabel),
+            recordedEndLabel: relationship?.time?.openEnd ? undefined : recordedBoundary(relationship?.time?.end, occurrence.endLabel),
             locationName: place?.name || place?.geographicIdentifier || "",
             location: place,
             media: [],
@@ -3543,6 +3571,14 @@ function renderTimeline() {
                   ...band,
                   mark,
                   title: [subject, relationship.predicate, object].join(" "),
+                  context: [relationship.attributes?.description, relationship.attributes?.note, relationship.role]
+                    .find((value): value is string => typeof value === "string" && Boolean(value.trim())),
+                  recordedStartLabel: recordedBoundary(relationship.time?.start),
+                  recordedEndLabel: relationship.time?.openEnd ? undefined : recordedBoundary(relationship.time?.end),
+                  sourceTitles: (relationship.sourceIds ?? []).flatMap((id) => {
+                    const title = evidenceById.get(id);
+                    return title ? [title] : [];
+                  }),
                   color: `light-dark(${light}, ${dark})`,
                 }];
               });
@@ -6386,7 +6422,7 @@ function advancePresentation(delta: number, options: { focusEvent?: boolean } = 
 }
 
 function handlePresentationCommand(command: string, meta: PresentationCommandMeta = {}): boolean {
-  if (!navigationController) return false;
+  if (!navigationController || document.querySelector(".timeline-moment-dialog[open]")) return false;
   if (command === "toggle-auto") {
     if (!navigationController.auto.running || navigationController.auto.paused) {
       if (!prepareTimelinePlayback()) {
@@ -7720,7 +7756,12 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderPrev.disabled = index <= 0;
   els.occurrenceReaderNext.disabled = index < 0 || index >= sequence.length - 1;
   els.occurrenceReaderPosition.textContent = index >= 0 ? `${index + 1} of ${sequence.length}` : "";
+  els.occurrenceReaderSpan.hidden = item.kind !== "range" || !item.end;
+  els.occurrenceReaderSpan.onclick = () => timelineView?.openOccurrenceSpan(id);
+  els.occurrenceReaderMoments.hidden = !hasAuthoredMoments(item.extensions?.eventComposition);
+  els.occurrenceReaderMoments.onclick = () => timelineView?.openOccurrenceMoments(id);
   els.occurrenceReader.hidden = false;
+  syncTimelineContextControls();
   surfaceHistory?.sync();
 }
 
@@ -7728,6 +7769,7 @@ function closeOccurrenceReader(): void {
   if (els.occurrenceReader.hidden) return;
   els.occurrenceReader.hidden = true;
   readerItemId = null;
+  syncTimelineContextControls();
   surfaceHistory?.sync();
 }
 
