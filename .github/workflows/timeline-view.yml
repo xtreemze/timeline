@@ -97,6 +97,7 @@ on:
       - 'tests/playwright-certification-config.test.mjs'
       - 'tests/browser/project-import-review.spec.ts'
       - 'tests/browser/world-app-visibility.spec.ts'
+      - 'tests/browser/world-renderer-health.spec.ts'
       - 'tests/browser/world-webgpu.spec.ts'
       - 'tests/browser/world-performance-certification.spec.ts'
       - 'tests/browser/fixtures/world-performance-baseline.json'
@@ -598,6 +599,24 @@ jobs:
           grep -F '[Reduced Motion]' /tmp/timeline-continuity-list.txt
       - run: pnpm test:timeline-continuity-browser
 
+  # Native experimental-backend certification must not prevent the
+  # production WebGL2 interaction and performance suites from executing.
+  world-webgpu-certification-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
+        run: |
+          pnpm exec playwright test --config=playwright.config.ts \
+            tests/browser/world-webgpu.spec.ts \
+            --project="Desktop Chrome"
+
   world-surface-certification-browser:
     runs-on: ubuntu-latest
     steps:
@@ -612,14 +631,10 @@ jobs:
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-app-visibility.spec.ts \
+            tests/browser/world-renderer-health.spec.ts \
             --project="Desktop Chrome" \
             --project="Mobile Chrome" \
             --project="Tablet Touch"
-      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
-        run: |
-          pnpm exec playwright test --config=playwright.config.ts \
-            tests/browser/world-webgpu.spec.ts \
-            --project="Desktop Chrome"
       - name: Run WorldSurface interaction certification
         run: |
           pnpm exec playwright test --config=playwright.config.ts \

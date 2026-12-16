@@ -118,6 +118,7 @@ const READING_CHROME = [
   ".app-tool-dock",
   "#guide-panel",
   ".timeline-cluster-members",
+  ".world-renderer-notice",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {
