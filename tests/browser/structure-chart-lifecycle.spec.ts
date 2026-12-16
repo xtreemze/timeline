@@ -469,18 +469,84 @@ test("dense structure rail exposes overflow members without adding hidden period
   });
   const timeline = page.locator("#timeline-view");
   await expect(timeline.locator("[data-relationship-overflow]")).toHaveCount(0);
+  if ((page.viewportSize()?.width ?? 0) >= 1000) {
+    // At desktop widths the project name and the view navigation should share
+    // the same line, rather than a second overlapping strip.
+    const header = await timeline.evaluate((root) => {
+      const titleElement = root.querySelector(".timeline-project-title");
+      const stripElement = root.querySelector(".story-strip");
+      if (!titleElement || !stripElement) throw new Error("Missing desktop navigation");
+      const title = titleElement.getBoundingClientRect();
+      const strip = stripElement.getBoundingClientRect();
+      return {
+        titleRight: title.right,
+        stripLeft: strip.left,
+        titleTop: title.top,
+        stripBottom: strip.bottom,
+        titleBottom: title.bottom,
+        stripTop: strip.top,
+      };
+    });
+    expect.soft(header.titleRight).toBeLessThanOrEqual(header.stripLeft);
+    expect.soft(header.titleTop).toBeLessThan(header.stripBottom);
+    expect.soft(header.titleBottom).toBeGreaterThan(header.stripTop);
+  }
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   const overflow = timeline.locator("[data-relationship-overflow]").first();
   await expect(overflow).toBeVisible();
+  // Calendar endpoints and the relationship rail occupy separate cross-axis lanes,
+  // even when an overflow group occurs at the first or last visible date.
+  const geometry = await timeline.evaluate((root) => {
+    const railElement = root.querySelector(".timeline-relation-zone");
+    if (!railElement) throw new Error("Missing relationship rail");
+    const rail = railElement.getBoundingClientRect();
+    const anchors = [...root.querySelectorAll(".timeline-viewport-date-anchor")];
+    const horizontal = root.getAttribute("data-orientation") === "landscape";
+    return anchors.map((anchor) => {
+      const r = anchor.getBoundingClientRect();
+      return horizontal ? r.top - rail.bottom : r.left - rail.right;
+    });
+  });
+  expect.soft(geometry.every((gap) => gap >= 2)).toBe(true);
   const access = page.getByRole("button", { name: "Relationships in view", exact: true });
   await expect(access).toBeVisible();
   await access.click();
+  const trayBounds = await page.locator(".timeline-cluster-members").boundingBox();
+  const railBounds = await timeline.locator(".timeline-relation-zone").boundingBox();
+  expect(trayBounds).not.toBeNull();
+  expect(railBounds).not.toBeNull();
+  if (
+    trayBounds &&
+    railBounds &&
+    (await timeline.getAttribute("data-orientation")) === "landscape"
+  ) {
+    expect.soft(trayBounds.y + trayBounds.height).toBeLessThanOrEqual(railBounds.y - 2);
+  }
   const allMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
   for (let index = 0; index < 5; index += 1) {
     await expect(
       allMembers.and(page.locator(`[data-relationship-member-id="rail-${index}"]`)),
     ).toHaveCount(1);
   }
+  // Titles and date notation have distinct typographic roles; preserve the
+  // complete accessible label and a comfortable pointer/touch target.
+  const first = allMembers.and(page.locator('[data-relationship-member-id="rail-0"]'));
+  const name = first.locator(".timeline-member-title");
+  const metadata = first.locator(".timeline-member-meta");
+  await expect(name).toHaveText("Company a owns Rail company 0");
+  await expect(metadata).toContainText("2010-01-01/2010-02-01");
+  const typography = await first.evaluate((row) => {
+    const title = row.querySelector(".timeline-member-title");
+    const date = row.querySelector(".timeline-member-meta");
+    if (!title || !date) throw new Error("Missing relationship member typography");
+    return {
+      title: parseFloat(getComputedStyle(title).fontSize),
+      date: parseFloat(getComputedStyle(date).fontSize),
+      root: parseFloat(getComputedStyle(document.documentElement).fontSize),
+    };
+  });
+  expect(typography.title).toBeLessThan(typography.root);
+  expect(typography.date).toBeLessThan(typography.title);
   const firstBounds = await allMembers.first().boundingBox();
   expect(firstBounds?.height).toBeGreaterThanOrEqual(44);
   await page.emulateMedia({ colorScheme: "dark" });
