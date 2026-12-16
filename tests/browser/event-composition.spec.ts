@@ -331,6 +331,11 @@ test("a span and a moment that start together can both show labels", async ({ pa
     if (await view.getAttribute("data-orientation") !== orientation) {
       await page.locator("#timeline-orientation-toggle").click();
     }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    await view.evaluate(async (element) => {
+      const transition = Reflect.get(element.ownerDocument, "activeViewTransition") as ViewTransition | null;
+      await transition?.finished;
+    });
     await setViewport(page, "2026-02-28T18:00:00Z", "2026-03-02T18:00:00Z");
     const span = view.locator('.timeline-range-segment[data-id="compound"] .timeline-span-label');
     const moment = view.locator('.timeline-moment-tick[data-moment-id="m1"] .timeline-moment-label');
