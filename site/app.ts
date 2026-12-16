@@ -114,7 +114,7 @@ import {
 } from "./platform-capabilities.ts";
 import { combineSelectedProjectFiles } from "./module-selection.ts";
 import { installProjectSourcePanel } from "./project-source-panel.ts";
-import { createPortableProjectFile, PORTABLE_PROJECT_MIME, readPortableProjectFile } from "./portable-project-file.ts";
+import { assertPortableSourceChecksum, createPortableProjectFile, PORTABLE_PROJECT_MIME, readPortableProjectFile } from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
@@ -9049,6 +9049,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported", source?:
         for (const id of asset.sourceIds) {
           const record = records.get(id);
           if (!record) throw new Error(`The portable project references an unknown evidence source (${id}).`);
+          assertPortableSourceChecksum(record, asset.sha256);
           records.set(id, { ...record, file });
         }
       }
