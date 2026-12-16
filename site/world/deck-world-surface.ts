@@ -1,4 +1,5 @@
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -27,7 +28,6 @@ import {
 import {
   fitWorldCamera,
   globeOverviewCamera,
-  interpolateWorldCamera,
 } from "../../src/layout/world-camera-fit.ts";
 import {
   overviewClusterGroups,
@@ -3093,7 +3093,13 @@ export class DeckWorldSurface implements WorldSurface {
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
+  #playbackStopFrames = new WeakMap<RouteCoordinate, {
+    viewport: { width: number; height: number };
+    zoom: number;
+    regional: boolean;
+  }>();
   #storyRoutes: readonly StoryRoutePath[] = [];
+  #storyPlaybackFollowing = false;
   #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
@@ -3166,8 +3172,6 @@ export class DeckWorldSurface implements WorldSurface {
   #pendingClusterLifecycleSync = false;
   #nodeDragSink: DeckWorldNodeDragSink | null = null;
   #clusterForceSink: DeckWorldClusterForceSink | null = null;
-  #playbackCamera: { from: WorldCameraState; to: WorldCameraState | null; moving: boolean } | null =
-    null;
   #overviewGroups: {
     topology: WorldRenderTopologyIndex["lanes"];
     groups: ReadonlyMap<WorldInstanceId, WorldInstanceId>;
@@ -4198,6 +4202,7 @@ export class DeckWorldSurface implements WorldSurface {
   setBasemap(basemap: WorldBasemap | null): void {
     this.#assertAlive();
     this.#basemap = basemap;
+    this.#playbackStopFrames = new WeakMap();
     this.#render();
   }
 
@@ -4487,7 +4492,7 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #clusterPresentationDisabled(): boolean {
-    return this.#playbackCamera !== null || this.#contextRelationshipIds.size > 0;
+    return this.#storyPlaybackFollowing || this.#contextRelationshipIds.size > 0;
   }
 
   #clusteredForcePlaces(ids: readonly PlaceId[]): readonly PlaceId[] {
@@ -4663,9 +4668,60 @@ export class DeckWorldSurface implements WorldSurface {
 
   fitStoryRoutes(): void {
     const positions = this.#storyRoutes.flatMap((route) =>
-      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]),
-    );
+      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]));
     this.#focusRegion(positions);
+  }
+
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+    const wasFollowing = this.#storyPlaybackFollowing;
+    this.#storyPlaybackFollowing = position !== null;
+    if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
+      this.#container.dataset.storyPlaybackFollowing = String(this.#storyPlaybackFollowing);
+    }
+    if (wasFollowing !== this.#storyPlaybackFollowing) {
+      this.#syncClusterLifecycle();
+      this.#render();
+    }
+    if (!position) return;
+
+    const [longitude, latitude] = position.coordinate;
+    const viewport = this.#viewportSize();
+    const travel = position.travel;
+    const regional = position.regional ?? false;
+    let zoom: number;
+    if (travel) {
+      const from = this.#playbackStopZoom(travel.from, viewport, regional);
+      const to = this.#playbackStopZoom(travel.to, viewport, regional);
+      const endpointZoom = from + (to - from) * travel.progress;
+      const cruiseZoom = travel.flight
+        ? globeOverviewCamera([], viewport, { ...this.#camera, longitude, latitude }).zoom
+        : Math.min(from, to) - 0.4;
+      zoom = endpointZoom + (Math.min(endpointZoom, cruiseZoom) - endpointZoom) * travel.cruise;
+    } else {
+      zoom = this.#playbackStopZoom(position.coordinate, viewport, regional);
+    }
+    if (position.opening) {
+      zoom = position.opening.zoom + (zoom - position.opening.zoom) * position.opening.progress;
+    }
+    zoom = Math.max(WORLD_CAMERA_MIN_ZOOM, zoom);
+    if (wasFollowing && longitude === this.#camera.longitude &&
+        latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    this.setCamera({ ...this.#camera, longitude, latitude, zoom });
+  }
+
+  #playbackStopZoom(
+    anchor: RouteCoordinate,
+    viewport: { width: number; height: number },
+    regional: boolean,
+  ): number {
+    const frame = this.#playbackStopFrames.get(anchor);
+    if (frame?.viewport === viewport && frame.regional === regional) return frame.zoom;
+    const outline = regional ? [] : this.#basemap?.countryOutlineAt(anchor) ?? [];
+    const point: WorldRenderPosition = [anchor[0], anchor[1], 0];
+    const zoom = fitWorldCamera(outline.length ? outline : [point], viewport, this.#camera, regional ? 18 : 12, anchor)?.zoom
+      ?? WORLD_CAMERA_MIN_ZOOM;
+    this.#playbackStopFrames.set(anchor, { viewport, zoom, regional });
+    return zoom;
   }
 
   setProjection(projection: WorldProjection): void {
@@ -6740,42 +6796,27 @@ export class DeckWorldSurface implements WorldSurface {
               : []),
           ]
         : []),
-      ...(this.#storyRoutes.length
-        ? [
-            this.#runtime.createPathLayer({
-              id: DECK_WORLD_LAYER_IDS.storyRoutes,
-              data: this.#storyRoutes,
-              pickable: false,
-              getPath: (route: StoryRoutePath) => route.path,
-              getColor: (route: StoryRoutePath) =>
-                worldColorBytes(
-                  route.status === "missed"
-                    ? this.#palette.muted
-                    : route.status === "observed"
-                      ? this.#palette.focus
-                      : this.#palette.story,
-                  route.status === "schematic" ? 205 : 255,
-                ),
-              getWidth: (route: StoryRoutePath) => (route.status === "missed" ? 6 : 2.5),
-              widthUnits: "pixels",
-              positionFormat: "XY",
-              wrapLongitude: true,
-              ...(this.#pathDashExtension
-                ? {
-                    extensions: [this.#pathDashExtension],
-                    dashUnits: "pixels",
-                    getDashArray: (route: StoryRoutePath) =>
-                      route.status === "missed"
-                        ? [5, 6]
-                        : route.status === "estimated"
-                          ? [2, 4]
-                          : [0, 0],
-                  }
-                : {}),
-              updateTriggers: { getColor: this.#palette },
-            }),
-          ]
-        : []),
+      ...(this.#storyRoutes.length ? [this.#runtime.createPathLayer({
+        id: DECK_WORLD_LAYER_IDS.storyRoutes,
+        data: this.#storyRoutes,
+        pickable: false,
+        getPath: (route: StoryRoutePath) => route.path,
+        getColor: (route: StoryRoutePath) => worldColorBytes(
+          route.status === "missed" ? this.#palette.muted : route.status === "observed" ? this.#palette.focus : this.#palette.story,
+          route.status === "schematic" ? 205 : 255,
+        ),
+        getWidth: (route: StoryRoutePath) => route.status === "missed" ? 6 : 2.5,
+        widthUnits: "pixels",
+        positionFormat: "XY",
+        wrapLongitude: true,
+        ...(this.#pathDashExtension ? {
+          extensions: [this.#pathDashExtension],
+          dashUnits: "pixels",
+          getDashArray: (route: StoryRoutePath) =>
+            route.status === "missed" ? [5, 6] : route.status === "estimated" ? [2, 4] : [0, 0],
+        } : {}),
+        updateTriggers: { getColor: this.#palette },
+      })] : []),
       this.#runtime.createScatterplotLayer({
         id: DECK_WORLD_LAYER_IDS.places,
         data: renderedPlaces,
@@ -7235,60 +7276,22 @@ export class DeckWorldSurface implements WorldSurface {
     );
   }
 
-  beginPlaybackCamera(): void {
-    this.#playbackCamera = { from: this.#camera, to: null, moving: false };
-    this.#syncClusterLifecycle();
-    this.#render();
-  }
-
-  setPlaybackCameraProgress(progress: number | null): void {
-    const playback = this.#playbackCamera;
-    if (!playback) return;
-    if (progress === null) {
-      this.#playbackCamera = null;
-      this.#syncClusterLifecycle();
-      this.#render();
-      return;
-    }
-    if (!playback.to) return;
-    playback.moving = true;
-    const sample = interpolateWorldCamera(playback.from, playback.to, progress);
-    const current = this.#camera;
-    if (
-      sample.longitude === current.longitude &&
-      sample.latitude === current.latitude &&
-      sample.zoom === current.zoom &&
-      sample.bearing === current.bearing &&
-      sample.pitch === current.pitch
-    )
-      return;
-    this.setCamera(sample);
-  }
-
-  #requestFocusCamera(camera: WorldCameraState): void {
-    if (this.#playbackCamera) {
-      if (!this.#playbackCamera.moving || !this.#playbackCamera.to)
-        this.#playbackCamera.to = camera;
-      return;
-    }
-    this.setCamera(camera);
-  }
-
   #focusRegion(positions: readonly WorldRenderPosition[]): void {
+    if (this.#storyPlaybackFollowing) return;
     // A region spans at least 18 degrees with additional viewport padding.
     // Keep multi-country relationships in frame instead of following one city.
     // A guide can resize its stage and request focus in the same task.
     // Read the new dimensions before ResizeObserver invalidates the cache.
     this.#viewport = null;
     const camera = fitWorldCamera(positions, this.#viewportSize(), this.#camera, 18);
-    if (camera) this.#requestFocusCamera(camera);
+    if (camera) this.setCamera(camera);
   }
 
   #focusPosition(position: WorldRenderPosition | null, zoom = this.#detailFocusZoom()): void {
     this.#assertAlive();
-    if (!position) return;
+    if (!position || this.#storyPlaybackFollowing) return;
 
-    this.#requestFocusCamera({
+    this.setCamera({
       ...this.#camera,
       longitude: position[0],
       latitude: position[1],

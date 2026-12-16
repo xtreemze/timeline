@@ -50,7 +50,8 @@ export function relationshipRailMark(
   start: number,
   end: number,
 ): RelationshipRailMark | null {
-  if (!value || typeof value !== "object" || !Number.isFinite(start) || !Number.isFinite(end)) return null;
+  if (!value || typeof value !== "object" || !Number.isFinite(start) || !Number.isFinite(end))
+    return null;
   const raw = value as Record<string, unknown>;
   if (raw["openStart"] === true) return null;
   const first = point(raw["start"]);
@@ -71,7 +72,9 @@ export function relationshipRailMark(
       : { kind: "interval", start, end, label };
   }
   if (raw["type"] !== "instant") return null;
-  const coarse = description.precision !== null && precisionRank(description.precision) < precisionRank("second");
+  const coarse =
+    description.precision !== null &&
+    precisionRank(description.precision) < precisionRank("second");
   const qualified = first.certainty === "approximate" || first.certainty === "uncertain";
   if (coarse || qualified) {
     // Measure the stated calendar bucket, then anchor it to the existing
@@ -86,6 +89,31 @@ export function relationshipRailMark(
     };
   }
   return { kind: "point", start, end: start, label };
+}
+
+export interface ContextualMoment {
+  readonly id: string;
+  readonly name: string;
+  readonly start: number;
+  readonly end?: number;
+  readonly kind?: RelationshipRailKind;
+  readonly label?: string;
+}
+
+/** Contextual ticks never pin an offscreen moment to the nearest visible boundary. */
+export function contextualMomentMarks<Moment extends ContextualMoment>(
+  moments: readonly Moment[],
+  window: Pick<RailExtent, "start" | "end">,
+): (Moment & { readonly end: number })[] {
+  return moments
+    .flatMap((moment) => {
+      const end = moment.end ?? moment.start;
+      if (moment.start > window.end || end < window.start || end < moment.start) return [];
+      return [
+        { ...moment, start: Math.max(moment.start, window.start), end: Math.min(end, window.end) },
+      ];
+    })
+    .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
 }
 
 export interface RailBand extends RailExtent {

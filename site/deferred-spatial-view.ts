@@ -1,15 +1,16 @@
 import type { ApplicationSelection } from "../src/application/selection.ts";
+import type { StoryPlaybackCamera } from "../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../src/projection/story-routes.ts";
-import type { WorldFocusFraming } from "../src/layout/world-surface.ts";
+import type { WorldCameraState, WorldFocusFraming } from "../src/layout/world-surface.ts";
 
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
   setStoryRoutes?(routes: readonly StoryRoute[]): void;
   fitStoryRoutes?(): void;
+  setStoryPlaybackPosition?(position: StoryPlaybackCamera | null): void;
+  getCamera?(): WorldCameraState | undefined;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
-  beginPlaybackCamera?(): void;
-  setPlaybackCameraProgress?(progress: number | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setSelection?(selection: ApplicationSelection | null): void;
   setEmphasis?(selection: ApplicationSelection | null): void;
@@ -63,11 +64,11 @@ export function createDeferredSpatialViewFactory(
       let delegate: DeferredSpatialView | null = null;
       let destroyed = false;
       let routes: readonly StoryRoute[] = [];
+      let playbackPosition: StoryPlaybackCamera | null = null;
       let hasModel = false;
       let model: unknown;
       let hasWindow = false;
       let viewport: unknown;
-      let playbackProgress: number | null = null;
       let hasFocus = false;
       let focus: string | number | null = null;
       let focusFraming: WorldFocusFraming | undefined;
@@ -89,14 +90,13 @@ export function createDeferredSpatialViewFactory(
         if (hasModel) delegate.setModel(model);
         if (routes.length) delegate.setStoryRoutes?.(routes);
         if (hasWindow) delegate.setWindow(viewport);
-        if (playbackProgress !== null) delegate.beginPlaybackCamera?.();
         if (hasFocus) delegate.setFocus(focus, focusFraming);
         if (selection !== undefined) delegate.setSelection?.(selection);
         if (emphasis !== undefined) delegate.setEmphasis?.(emphasis);
         if (pickedIds !== undefined) delegate.setPicked?.(pickedIds);
-        if (playbackProgress !== null) delegate.setPlaybackCameraProgress?.(playbackProgress);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
+        if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
       }
 
       void loadFactory()
@@ -129,6 +129,13 @@ export function createDeferredSpatialViewFactory(
         fitStoryRoutes(): void {
           delegate?.fitStoryRoutes?.();
         },
+        setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+          playbackPosition = position;
+          delegate?.setStoryPlaybackPosition?.(position);
+        },
+        getCamera(): WorldCameraState | undefined {
+          return delegate?.getCamera?.();
+        },
         setWindow(next: unknown): void {
           hasWindow = true;
           viewport = next;
@@ -136,14 +143,6 @@ export function createDeferredSpatialViewFactory(
         },
         previewWindow(next: unknown): void {
           delegate?.previewWindow?.(next);
-        },
-        beginPlaybackCamera(): void {
-          playbackProgress = 0;
-          delegate?.beginPlaybackCamera?.();
-        },
-        setPlaybackCameraProgress(progress: number | null): void {
-          playbackProgress = progress;
-          delegate?.setPlaybackCameraProgress?.(progress);
         },
         setFocus(next: string | number | null, framing?: WorldFocusFraming): void {
           hasFocus = true;

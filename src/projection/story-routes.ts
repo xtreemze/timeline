@@ -1,4 +1,4 @@
-type RouteCoordinate = readonly [longitude: number, latitude: number];
+export type RouteCoordinate = readonly [longitude: number, latitude: number];
 
 export interface StoryRoute {
   readonly id: string;

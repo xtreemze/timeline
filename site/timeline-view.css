@@ -35,11 +35,10 @@
   gap: 0.28rem;
   max-width: min(52rem, calc(100% - 1rem));
   padding: 0.18rem 0.22rem;
-  border: 1px solid color-mix(in srgb, var(--line) 54%, transparent);
-  border-radius: 0.68rem;
-  background: color-mix(in srgb, var(--paper) 78%, transparent);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--ink) 4%, transparent);
-  backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
   pointer-events: auto;
 }
 .timeline-project-title {
@@ -57,7 +56,7 @@
   margin: 0;
   padding: 0.28rem 0.35rem;
   border: 0;
-  border-radius: 0.42rem;
+  border-radius: var(--radius-control);
   outline: 0;
   background: transparent;
   color: var(--ink);
@@ -67,7 +66,8 @@
   text-overflow: ellipsis;
 }
 .timeline-project-title input:focus-visible {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--focus) 58%, transparent);
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 .timeline-project-stats {
   display: none;
@@ -127,6 +127,15 @@
   min-width: 30px;
   height: 30px;
   min-height: 30px;
+}
+
+@media (pointer: coarse) {
+  .timeline-view[data-orientation="portrait"] .story-nav-button {
+    width: var(--size-control);
+    min-width: var(--size-control);
+    height: var(--size-control);
+    min-height: var(--size-control);
+  }
 }
 
 .timeline-view-toolbar {
@@ -3640,31 +3649,29 @@ luum-occurrence-deck {
 .timeline-focus-view[popover] {
   --focus-chrome-color: var(--event-color, var(--accent));
   --focus-chrome-contrast: contrast-color(var(--focus-chrome-color));
-  border-color: color-mix(in srgb, var(--focus-chrome-color) 72%, var(--line-strong));
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--focus-chrome-color) 7%, var(--paper)) 0%,
-    var(--paper) 42%,
-    color-mix(in srgb, var(--focus-chrome-color) 4%, var(--paper)) 100%
-  );
+  border-color: color-mix(in srgb, var(--focus-chrome-color) 42%, var(--line));
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
   box-shadow:
     inset 0 3px 0 var(--focus-chrome-color),
-    0 3px 12px color-mix(in srgb, var(--focus-chrome-color) 11%, transparent);
+    var(--shadow);
 }
 
 .timeline-focus-view[popover]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--focus-chrome-color) 76%, white);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
 .timeline-focus-view[popover] .timeline-focus-tabs {
-  border-color: color-mix(in srgb, var(--focus-chrome-color) 34%, var(--line));
-  background: color-mix(in srgb, var(--focus-chrome-color) 6%, var(--paper));
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .timeline-focus-view[popover] .timeline-focus-tab:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--focus-chrome-color) 12%, var(--paper));
-  color: color-mix(in srgb, var(--focus-chrome-color) 72%, var(--ink));
+  background: var(--panel);
+  color: var(--ink);
 }
 
 .timeline-focus-view[popover] .timeline-focus-tab.is-active {
@@ -3675,7 +3682,7 @@ luum-occurrence-deck {
 .timeline-focus-view[popover] .timeline-focus-tab:focus-visible,
 .timeline-focus-view[popover] :is(.button, a):focus-visible,
 .timeline-focus-tab:focus-visible {
-  outline-color: var(--focus-chrome-color);
+  outline-color: var(--focus);
 }
 
 .timeline-focus-view[popover] .timeline-focus-close.button.primary {
@@ -3706,7 +3713,7 @@ luum-occurrence-deck {
 
 .timeline-focus-view[popover] .timeline-focus-section-heading,
 .timeline-focus-view[popover] .timeline-focus-evidence-type {
-  color: color-mix(in srgb, var(--focus-chrome-color) 74%, var(--ink));
+  color: var(--ink);
 }
 
 /* Narrow-screen control composition: mobile is the constrained baseline, not a wrapped desktop toolbar. */
@@ -4371,7 +4378,6 @@ luum-occurrence-deck {
 /* Touch ergonomics for small/coarse-pointer devices.
    Rendered icons can remain compact; the interactive box must not. */
 @media (pointer: coarse) {
-  .story-nav-button,
   .view-icon-button {
     width: 44px;
     min-width: 44px;
@@ -5557,6 +5563,8 @@ luum-occurrence-deck {
   max-width: calc(100% - 1rem);
   max-height: var(--workspace-title-block-size, 42px);
   margin: 0;
+  padding-block: 0;
+  padding-inline: 0.25rem 0;
   transform: translateX(-50%);
 }
 
@@ -5769,7 +5777,7 @@ luum-occurrence-deck {
 
 .timeline-focus-view[popover] .timeline-focus-tab:focus-visible,
 .timeline-focus-view[popover] :is(.button, a):focus-visible {
-  outline-color: var(--focus-chrome-color);
+  outline-color: var(--focus);
 }
 
 .timeline-focus-section[role="tabpanel"]:focus-visible {
@@ -5788,12 +5796,12 @@ luum-occurrence-deck {
     0 6px 18px color-mix(in srgb, var(--event-color) 14%, transparent);
 }
 
-/* Story titlebar context keeps the active story name visible in both timeline orientations. */
+/* Use one title and one row of controls for the selected view. */
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .timeline-project-heading:has(.story-focus:not([hidden])) {
-  inline-size: min(46rem, calc(100% - 1rem));
+  inline-size: min(var(--workspace-story-chrome-max-inline-size), calc(100% - 1rem));
 }
 
 #app-shell
@@ -5801,9 +5809,13 @@ luum-occurrence-deck {
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .timeline-project-heading:has(.story-focus:not([hidden]))
   .timeline-project-title {
-  flex: 1 1 16rem;
+  flex: 0 1 28%;
   min-inline-size: 0;
-  max-inline-size: 18rem;
+}
+
+#app-shell[data-reading="true"] .timeline-project-heading:has(.story-focus:not([hidden]))
+  > .timeline-project-title {
+  display: none;
 }
 
 #app-shell
@@ -5811,14 +5823,13 @@ luum-occurrence-deck {
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .story-focus-header:not([hidden]) {
   display: flex;
-  flex: 1 1 20rem;
+  flex: 1 1 0;
   flex-direction: row;
   align-items: center;
-  min-inline-size: 14rem;
-  max-inline-size: 60cqi;
-  padding: 0 0 0 0.34rem;
-  border-top: 0;
-  border-inline-start: 1px solid color-mix(in srgb, var(--story) 42%, var(--line));
+  min-inline-size: 0;
+  max-inline-size: none;
+  padding: 0 0 0 0.375rem;
+  border: 0;
 }
 
 #app-shell
@@ -5836,7 +5847,8 @@ luum-occurrence-deck {
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   #story-focus-title {
   display: block;
-  min-inline-size: 4rem;
+  min-inline-size: 0;
+  font-size: 0.875rem;
 }
 
 #app-shell
@@ -5844,6 +5856,11 @@ luum-occurrence-deck {
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .story-focus-controls {
   flex-direction: row;
+  gap: 0;
+}
+
+#presentation-stage:has(#timeline-playback-progress:not([hidden])) #story-focus-position {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -5854,21 +5871,26 @@ luum-occurrence-deck {
   }
 }
 
-/* Phones: the story bar gets its own row under the project title, so the story
-   title is never drawn over its position counter and controls. */
+/* Keep the editable project title reachable above the story at narrow widths. */
 @media (max-width: 600px) {
-  .timeline-project-heading:has(.story-focus:not([hidden])) {
+  :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden])) {
+    --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
+  }
+
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden])) {
     flex-wrap: wrap;
   }
 
-  #app-shell
+  #app-shell[data-reading="false"]
     #presentation-stage
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-    .story-focus-header:not([hidden]) {
+    :is(.story-focus-header:not([hidden]), .timeline-project-heading:has(.story-focus:not([hidden])) > .timeline-project-title) {
     flex: 1 0 100%;
-    min-inline-size: 0;
-    max-inline-size: none;
-    padding-inline-start: 0.5rem;
+  }
+
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden])) .timeline-project-title input {
+    min-block-size: var(--size-control);
+    min-height: var(--size-control);
   }
 }
 
@@ -5941,6 +5963,37 @@ luum-occurrence-deck {
 }
 .is-portrait .timeline-moment-tick.is-grouped::before {
   block-size: 7px;
+}
+.timeline-detail-tick[data-moment-icon] > .semantic-icon {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  translate: -50% -50%;
+  box-sizing: content-box;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* A precision window indicates uncertainty around the moment's time. */
+.timeline-moment-tick:is([data-moment-kind="precision-window"], [data-moment-kind="interval"])::before {
+  position: absolute;
+}
+.is-landscape .timeline-moment-tick:is([data-moment-kind="precision-window"], [data-moment-kind="interval"])::before {
+  inset-inline-start: 50%;
+  inline-size: var(--timeline-moment-length);
+  block-size: 7px;
+}
+.is-portrait .timeline-moment-tick:is([data-moment-kind="precision-window"], [data-moment-kind="interval"])::before {
+  inset-block-start: 50%;
+  block-size: var(--timeline-moment-length);
+  inline-size: 7px;
+}
+.timeline-moment-tick[data-moment-kind="precision-window"]::before {
+  background: repeating-linear-gradient(135deg, var(--tick-color) 0 1px, var(--paper) 1px 3px);
+  outline: 1px dashed var(--tick-color);
 }
 .timeline-detail-tick .timeline-moment-label,
 .timeline-detail-tick .timeline-moment-tooltip {
@@ -6061,117 +6114,126 @@ luum-occurrence-deck {
   text-transform: uppercase;
 }
 
-/* On desktop the project name and the view switcher share a single, wide
-   header. The story strip itself remains scrollable and keyboard reachable. */
-@media (min-width: 1000px) {
-  #app-shell
-    #presentation-stage
-    > #timeline-view[data-orientation="landscape"]
-    .timeline-project-heading:has(.story-strip:not([hidden])):not(
-      :has(.story-focus:not([hidden]))
-    ) {
-    inline-size: min(72rem, calc(100% - 2rem));
-    flex-wrap: nowrap;
-    gap: 0.6rem;
-  }
+#app-shell #presentation-stage > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+  .timeline-project-heading:has(.story-strip:not([hidden])) {
+  inline-size: min(72rem, calc(100% - 1rem));
+}
 
-  #app-shell
-    #presentation-stage
-    > #timeline-view[data-orientation="landscape"]
-    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
-    .timeline-project-title {
-    flex: 0 1 24rem;
-    inline-size: auto;
-    max-inline-size: 34%;
-  }
+.timeline-project-heading:has(.story-strip:not([hidden])) .timeline-project-title {
+  flex: 0 1 clamp(7rem, 27vw, 24rem);
+}
 
-  #app-shell
-    #presentation-stage
-    > #timeline-view[data-orientation="landscape"]
-    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
-    .story-strip {
-    flex: 1 1 0;
-    min-inline-size: 0;
-    max-inline-size: none;
-    margin: 0;
-    border-inline-start: 1px solid var(--line);
-    padding-inline-start: 0.4rem;
-    scrollbar-width: thin;
-    scrollbar-color: var(--line) transparent;
-  }
+.timeline-project-heading > .story-strip {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  max-inline-size: none;
+  margin: 0;
+  border-inline-start: 1px solid var(--line);
+  padding-inline: 0.375rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
 
-  #app-shell
-    #presentation-stage
-    > #timeline-view[data-orientation="landscape"]
-    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
-    .story-strip-chip {
-    min-block-size: 30px;
-    padding-block: 0.25rem;
+@media (pointer: coarse) {
+  .timeline-project-heading .story-strip-chip {
+    min-block-size: var(--size-control);
   }
 }
 
 .journey-playback-overlay {
   position: absolute;
   z-index: 1061;
-  inset-block-start: max(6.5rem, calc(env(safe-area-inset-top) + 5.5rem));
-  inset-inline: 0.5rem;
+  inset-block-start: calc(max(0.5rem, env(safe-area-inset-top)) + var(--workspace-title-block-size) + 0.25rem);
+  inset-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: 0.35rem;
   pointer-events: none;
 }
 
-@media (min-width: 700px) {
-  .journey-playback-overlay {
-    inset-block-start: max(3.55rem, calc(env(safe-area-inset-top) + 3rem));
-  }
+#presentation-stage[data-display-mode="stories"] > .journey-playback-overlay {
+  max-inline-size: var(--workspace-story-chrome-max-inline-size);
+  margin-inline: auto;
+}
+
+#presentation-stage[data-display-mode="stories"] #timeline-playback-progress {
+  inline-size: 100%;
+}
+
+#timeline-playback-progress:not([hidden]),
+.journey-route-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.3;
 }
 
 #timeline-playback-progress:not([hidden]) {
   display: grid;
-  gap: 0.15rem;
+  gap: 0.125rem;
   inline-size: max-content;
   max-inline-size: 100%;
-  min-inline-size: 0;
-  box-sizing: border-box;
+  padding: 0.3rem 0.625rem;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-  padding: 0.45rem 0.8rem;
-  border: 1px solid var(--line);
-  border-radius: 0.65rem;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 0.8rem;
-  line-height: 1.3;
-  text-align: center;
-  pointer-events: none;
 }
 
-#journey-routes:not([hidden]) {
-  justify-self: end;
+#timeline-playback-step,
+.playback-clocks,
+#timeline-playback-interval:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+  row-gap: 0.125rem;
+}
+
+#timeline-playback-step > strong {
+  flex: 1 1 8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#timeline-playback-step > span,
+.playback-clocks {
+  color: var(--muted);
+}
+
+#timeline-playback-interval:not([hidden]) {
+  margin-block-start: 0.125rem;
+  border-inline-start: 2px solid var(--accent);
+  padding-inline-start: 0.375rem;
+}
+
+#journey-routes > summary {
+  list-style: none;
+  touch-action: manipulation;
+}
+
+#journey-routes > summary::-webkit-details-marker {
+  display: none;
+}
+
+#journey-routes[open] > summary {
+  background: var(--panel);
+  color: var(--ink);
+}
+
+.journey-route-panel {
+  position: absolute;
+  inset-block-start: calc(100% + 0.25rem);
+  inset-inline-end: 0;
   max-inline-size: min(20rem, 100%);
-  min-inline-size: 0;
-  box-sizing: border-box;
-  overflow-wrap: anywhere;
-  pointer-events: auto;
-  padding: 0.4rem 0.55rem;
-  border: 1px solid var(--line);
-  border-radius: 0.5rem;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 0.8rem;
-}
-
-#journey-routes summary {
-  display: list-item;
-  min-block-size: 2rem;
-  align-content: center;
-  cursor: pointer;
+  padding: 0.5rem;
+  box-shadow: var(--shadow);
 }
 
 #journey-route-list {
   display: grid;
-  gap: 0.3rem;
-  margin: 0.45rem 0;
+  gap: 0.375rem;
+  margin: 0 0 0.5rem;
   padding-inline-start: 1rem;
 }

@@ -87,6 +87,8 @@ on:
       - 'tests/browser/world-interaction-coverage.spec.ts'
       - 'tests/browser/contextual-authoring.spec.ts'
       - 'tests/browser/guided-overview.spec.ts'
+      - 'tests/browser/event-composition.spec.ts'
+      - 'tests/browser/journey-playback.spec.ts'
       - 'tests/browser/anchored-viewport-dates.spec.ts'
       - 'tests/browser/deep-zoom-labels.spec.ts'
       - 'tests/browser/colour-scheme-contrast.spec.ts'
@@ -424,6 +426,11 @@ jobs:
         run: >-
           pnpm exec playwright test --config=playwright.config.ts
           tests/browser/guided-overview.spec.ts --project="Mobile Chrome"
+      - name: Certify journey playback and moment icons
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/journey-playback.spec.ts tests/browser/event-composition.spec.ts
+          --project="Desktop Chrome" --project="Mobile Chrome" --project="Reduced Motion"
 
   viewport-date-browser:
     runs-on: ubuntu-latest

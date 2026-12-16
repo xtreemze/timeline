@@ -43,15 +43,15 @@
   block-size: 100%;
   min-inline-size: 0;
   min-block-size: 0;
-  padding: max(0.35rem, env(safe-area-inset-top)) 0.7rem max(0.7rem, env(safe-area-inset-bottom));
+  padding: max(0.25rem, env(safe-area-inset-top)) 0.625rem max(0.5rem, env(safe-area-inset-bottom));
   overflow-x: clip;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
-  border-inline-start: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
-  background: color-mix(in srgb, var(--paper) 97%, transparent);
-  box-shadow: -8px 0 28px color-mix(in srgb, var(--ink) 12%, transparent);
-  backdrop-filter: blur(18px);
+  border-inline-start: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
   container: utility-sidebar / inline-size;
 }
 
@@ -60,7 +60,7 @@
 }
 
 .app-browser-panel .timeline-toolbar {
-  top: 54px;
+  top: var(--workspace-surface-header-block-size);
 }
 
 #app-shell:has(#timeline-view[data-orientation="landscape"]) .app-browser-sheet,
@@ -99,10 +99,9 @@
     block-size: auto;
     max-inline-size: calc(100% - 1.3rem);
     max-block-size: none;
-    border: 1px solid color-mix(in srgb, var(--line-strong) 84%, transparent);
-    border-radius: 1rem;
-    box-shadow: 0 10px 36px color-mix(in srgb, var(--ink) 12%, transparent);
-    backdrop-filter: blur(18px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    box-shadow: var(--shadow);
   }
 }
 
@@ -371,9 +370,20 @@
    Every direct command and compound input uses the same target, surface,
    icon, focus, active and disabled language. */
 .app-footer-bar {
-  --toolbar-control-size: 44px;
-  --toolbar-control-radius: 0.58rem;
+  --toolbar-control-size: var(--size-control);
+  --toolbar-control-radius: var(--radius-button);
   --toolbar-control-gap: 0.14rem;
+}
+
+@media (min-width: 700px) {
+  #app-shell[data-reading="true"] > .app-tool-dock.app-footer-bar,
+  #app-shell[data-reading="true"] #presentation-stage:fullscreen > .app-tool-dock.app-footer-bar {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  #app-shell[data-reading="true"] .app-footer-bar > .app-footer-view {
+    grid-column: 2;
+  }
 }
 
 .app-footer-zone,
@@ -505,6 +515,9 @@
   grid-template-columns:
     var(--toolbar-control-size) minmax(72px, 96px)
     var(--toolbar-control-size);
+  grid-template-rows: var(--toolbar-control-size);
+  gap: 0;
+  align-content: center;
   align-items: center;
   flex: 0 0 auto;
   min-inline-size: calc((2 * var(--toolbar-control-size)) + 72px);
@@ -563,7 +576,7 @@
   margin: 0;
   border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
   border-radius: var(--toolbar-control-radius);
-  background: color-mix(in srgb, var(--paper) 82%, transparent);
+  background: var(--paper);
   color: var(--ink);
   box-shadow: none;
 }
@@ -571,7 +584,9 @@
 .app-footer-bar .toolbar-control {
   appearance: none;
   display: grid;
+  grid-template: 1fr / 1fr;
   place-items: center;
+  gap: 0;
   flex: 0 0 var(--toolbar-control-size);
   inline-size: var(--toolbar-control-size);
   min-inline-size: var(--toolbar-control-size);
@@ -922,12 +937,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid color-mix(in srgb, var(--event-color, var(--accent)) 46%, var(--line-strong));
-  border-radius: 0.82rem;
-  background: color-mix(in srgb, var(--paper) 96%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
   box-shadow:
     inset 0 3px 0 color-mix(in srgb, var(--event-color, var(--accent)) 72%, transparent),
-    0 10px 30px color-mix(in srgb, var(--ink) 14%, transparent);
-  backdrop-filter: blur(18px);
+    var(--shadow);
   transform: none;
   container-type: inline-size;
 }
@@ -956,10 +971,10 @@
   margin: -0.42rem -0.42rem 0;
   padding: 0.28rem 0.36rem;
   border: 0;
-  border-block-end: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
-  border-radius: 0.78rem 0.78rem 0 0;
-  background: color-mix(in srgb, var(--paper) 96%, transparent);
-  backdrop-filter: blur(16px);
+  border-block-end: 1px solid var(--line);
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  background: var(--paper);
+  color: var(--ink);
 }
 
 #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-tabs {
@@ -969,8 +984,14 @@
 #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-tab {
   min-block-size: 30px;
   padding: 0.34rem 0.5rem;
-  border-radius: 0.46rem;
+  border-radius: var(--radius-button);
   font-size: 0.66rem;
+}
+
+@media (pointer: coarse) {
+  #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-tab {
+    min-block-size: var(--size-control);
+  }
 }
 
 #app-shell.is-event-focused

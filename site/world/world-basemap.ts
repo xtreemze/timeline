@@ -10,6 +10,7 @@ import type { WorldRenderPosition } from "../../src/layout/world-geographic-posi
 export interface WorldBasemap {
   readonly coastlines: readonly (readonly WorldRenderPosition[])[];
   readonly borders: readonly (readonly WorldRenderPosition[])[];
+  countryOutlineAt(coordinate: readonly [number, number]): readonly WorldRenderPosition[];
 }
 
 /** Line altitude just above the earth fill so lines are not z-fought. */
@@ -63,12 +64,25 @@ export function worldGraticule(stepDegrees = 15): readonly (readonly WorldRender
   return Object.freeze(lines);
 }
 
+function containsPoint(ring: readonly WorldRenderPosition[], longitude: number, latitude: number): boolean {
+  let inside = false;
+  let previous = ring.at(-1);
+  for (const point of ring) {
+    if (previous && (point[1] > latitude) !== (previous[1] > latitude) &&
+        longitude < point[0] + (previous[0] - point[0]) * (latitude - point[1]) / (previous[1] - point[1])) {
+      inside = !inside;
+    }
+    previous = point;
+  }
+  return inside;
+}
+
 /**
  * Loads Natural Earth 1:110m coastlines and borders (public domain, via
  * world-atlas) on demand so the data stays out of the initial bundle.
  */
 export async function loadWorldBasemap(): Promise<WorldBasemap> {
-  const [{ mesh }, atlas] = await Promise.all([
+  const [{ feature, mesh }, atlas] = await Promise.all([
     import("topojson-client"),
     import("world-atlas/countries-110m.json"),
   ]);
@@ -84,7 +98,23 @@ export async function loadWorldBasemap(): Promise<WorldBasemap> {
         ),
       ),
     );
+  const countryOutlines = feature(topology, countries).features.map(({ geometry }) => {
+    const polygons = geometry.type === "Polygon" ? [geometry.coordinates]
+      : geometry.type === "MultiPolygon" ? geometry.coordinates : [];
+    return polygons.flatMap(([outer]) => outer ? [outer.map(
+      ([longitude, latitude]): WorldRenderPosition => [longitude ?? 0, latitude ?? 0, 0],
+    )] : []);
+  });
+  const countryOutlineAt = ([longitude, latitude]: readonly [number, number]) => {
+    const country = countryOutlines.find((rings) => rings.some((ring) => containsPoint(ring, longitude, latitude)));
+    // Include nearby islands while omitting distant overseas territories.
+    return country?.filter((ring) => ring.some((point) =>
+      Math.abs((point[0] - longitude + 540) % 360 - 180) <= 15 &&
+      Math.abs(point[1] - latitude) <= 15,
+    )).flat() ?? [];
+  };
   return Object.freeze({
+    countryOutlineAt,
     coastlines: toLines(mesh(topology, countries, (a, b) => a === b)),
     borders: toLines(mesh(topology, countries, (a, b) => a !== b)),
   });

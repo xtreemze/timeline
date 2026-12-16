@@ -4322,31 +4322,11 @@ test("canonical edge hover publishes transient intent without changing selection
 test("selected story lines reach deck.gl without adding pickable historical occurrences", () => {
   const { calls, runtime } = harness();
   const surface = new DeckWorldSurface({}, runtime);
-  const missed = {
-    id: "missed",
-    name: "Intended route",
-    status: "missed",
-    paths: [
-      [
-        [-5, 49],
-        [3, 54],
-      ],
-    ],
-  };
-  const connection = {
-    id: "connection",
-    name: "Connection",
-    status: "schematic",
-    paths: missed.paths,
-  };
+  const missed = { id: "missed", name: "Intended route", status: "missed", paths: [[[-5, 49], [3, 54]]] };
+  const connection = { id: "connection", name: "Connection", status: "schematic", paths: missed.paths };
   surface.setStoryRoutes([connection, missed]);
-  const layer = calls.pathLayers.findLast(
-    ({ props }) => props.id === DECK_WORLD_LAYER_IDS.storyRoutes,
-  );
-  assert.deepEqual(
-    layer.props.data.map(({ status }) => status),
-    ["missed", "schematic"],
-  );
+  const layer = calls.pathLayers.findLast(({ props }) => props.id === DECK_WORLD_LAYER_IDS.storyRoutes);
+  assert.deepEqual(layer.props.data.map(({ status }) => status), ["missed", "schematic"]);
   assert.deepEqual(layer.props.getPath(layer.props.data[1]), connection.paths[0]);
   assert.equal(layer.props.pickable, false);
   assert.ok(layer.props.getWidth(missed) > layer.props.getWidth(connection));
@@ -4394,7 +4374,7 @@ test("overview keeps five connected representatives and playback restores the re
     id: worldInstanceId("unconnected"),
     canonicalId: "unconnected",
   });
-  const surface = new DeckWorldSurface({}, runtime, {
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
     longitude: 18,
     latitude: 59,
     zoom: 0.6,
@@ -4423,7 +4403,7 @@ test("overview keeps five connected representatives and playback restores the re
   );
   assert.equal(overview.edges.data.filter((datum) => overview.edges.getWidth(datum) > 0).length, 4);
 
-  surface.beginPlaybackCamera();
+  surface.setStoryPlaybackPosition({ coordinate: [18, 59], regional: true });
   const playback = layers();
   assert.equal(playback.nodes.data.filter((datum) => datum.kind === "cluster").length, 0);
   assert.equal(
@@ -4436,35 +4416,5 @@ test("overview keeps five connected representatives and playback restores the re
     playback.edges.data.filter((datum) => playback.edges.getWidth(datum) > 0).length,
     edges.length,
   );
-  surface.destroy();
-});
-
-test("playback camera keeps the origin until the shared clock advances", () => {
-  const { runtime } = harness();
-  const surface = new DeckWorldSurface({}, runtime, {
-    longitude: 179,
-    latitude: 10,
-    zoom: 2,
-    bearing: 0,
-    pitch: 0,
-  });
-  const place = createProjectedWorldInstance({
-    ...projection().instances[0],
-    geographicAnchors: [{ placeId: "destination", longitude: -179, latitude: 30, influence: 1 }],
-  });
-  surface.setProjection(createWorldProjection({ instances: [place], edges: [] }));
-  const origin = surface.getCamera();
-  surface.beginPlaybackCamera?.();
-  surface.focusPlace("destination", "regional");
-  assert.deepEqual(surface.getCamera(), origin);
-  surface.setPlaybackCameraProgress(0.5);
-  assert.ok(Math.abs(surface.getCamera().longitude) > 179);
-  assert.ok(Math.abs(surface.getCamera().latitude - 20) < 0.001);
-  const midpointZoom = surface.getCamera().zoom;
-  surface.setPlaybackCameraProgress(1);
-  assert.ok(Math.abs(surface.getCamera().zoom - origin.zoom) > 0.01);
-  assert.ok(Math.abs(midpointZoom - (surface.getCamera().zoom + origin.zoom) / 2) < 0.001);
-  assert.ok(Math.abs(surface.getCamera().longitude + 179) < 0.001);
-  assert.ok(Math.abs(surface.getCamera().latitude - 30) < 0.001);
   surface.destroy();
 });

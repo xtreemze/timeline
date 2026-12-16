@@ -7,6 +7,7 @@
  */
 
 import {
+  type FlatItem,
   type ItemDisplayPlan,
   planItemDisplay,
   splitClusterMembers,
@@ -35,6 +36,7 @@ import {
   packRelationshipRail,
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
+  contextualMomentMarks,
   type RelationshipRailKind,
   type RelationshipRailMark,
   type RelationshipRailPlan,
@@ -184,15 +186,10 @@ interface TimelineItem {
   /** 1 (minor) to 5 (defining); ranks the members of a cluster. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: TimelineMoment[];
+  moments?: FlatItem["moments"];
 }
 
-interface TimelineMoment {
-  id: string;
-  name: string;
-  start: number;
-  dateLabel?: string;
-}
+type TimelineMoment = NonNullable<FlatItem["moments"]>[number];
 
 interface PositionedDetailTick {
   tick: HTMLElement;
@@ -2807,6 +2804,7 @@ export class TimelineViewController {
   }
 
   commitInteraction(): void {
+    this.playbackPreview = false;
     this.cancelWheelGesture();
     const hadRetainedScene = this.retention.active;
     const hadPendingInteractionRender = hadRetainedScene && Boolean(this.renderFrame);
@@ -4078,6 +4076,7 @@ export class TimelineViewController {
       if (range) {
         range.style.setProperty("--event-color", item.color || "var(--accent)");
         const rangeLabel = `${item.title || item.id} · ${item.startLabel || item.start} → ${item.endLabel || item.end}`;
+        range.dataset.rangeLabel = rangeLabel;
         range.dataset.tooltip = rangeLabel;
         range.title = rangeLabel;
         range.setAttribute("aria-label", rangeLabel);
@@ -4463,6 +4462,7 @@ export class TimelineViewController {
       this.syncMomentTicks(
         record,
         hiddenByCluster ? undefined : this.displayPlan?.expanded.get(item.id),
+        { start: Math.max(item.start, this.viewport.start), end: Math.min(Number(item.end), this.viewport.end) },
         coordinate,
         visibleMoments,
       );
@@ -4563,7 +4563,7 @@ export class TimelineViewController {
       const name = document.createElement("strong");
       name.textContent = moment.name;
       const date = document.createElement("span");
-      date.textContent = moment.dateLabel ?? "";
+      date.textContent = moment.label ?? "";
       button.append(name, date);
       this.bindEmphasisTarget(button, () => this.relationshipForItem(item));
       button.addEventListener("click", () => {
@@ -4580,12 +4580,12 @@ export class TimelineViewController {
   syncMomentTicks(
     record: SceneRecord,
     expanded: readonly TimelineMoment[] | undefined,
+    window: TemporalWindow,
     coordinate: (time: number) => number,
     entries: PositionedDetailTick[],
   ): void {
     const groups: { position: number; lastPosition: number; moments: TimelineMoment[] }[] = [];
-    for (const moment of expanded ?? []) {
-      if (moment.start < this.viewport.start || moment.start > this.viewport.end) continue;
+    for (const moment of contextualMomentMarks(expanded ?? [], window)) {
       const position = coordinate(moment.start);
       const group = groups.at(-1);
       if (group && position - group.lastPosition < MOMENT_TICK_MIN_SEPARATION_PX) {
@@ -4633,15 +4633,30 @@ export class TimelineViewController {
         tick.removeAttribute("aria-current");
         delete tick.dataset.playbackMomentId;
       }
+      const icon = moments.length === 1 ? moment.icon : undefined;
+      if (tick.dataset.momentIcon !== icon) {
+        tick.querySelector(":scope > .semantic-icon")?.remove();
+        if (icon) {
+          tick.dataset.momentIcon = icon;
+          tick.insertBefore(presentation.createIcon(icon, { size: 16 }), tick.lastElementChild);
+        } else {
+          delete tick.dataset.momentIcon;
+        }
+      }
+      tick.dataset.momentKind = moments.length > 1 ? "group" : moment.kind ?? "point";
+      tick.style.setProperty(
+        "--timeline-moment-length",
+        `${Math.max(3, coordinate(moment.end ?? moment.start) - position)}px`,
+      );
       const grouped = moments.length > 1;
       tick.classList.toggle("is-grouped", grouped);
       if (grouped) {
         const label = `${moments.length} moments`;
-        const detail = current ? [current.name, current.dateLabel].filter(Boolean).join(" · ") : (record.item.title || record.item.id);
+        const detail = current ? [current.name, current.label].filter(Boolean).join(" · ") : (record.item.title || record.item.id);
         this.syncTimelineTickText(tick, label, detail);
         tick.setAttribute("aria-expanded", String(this.clusterMembersAnchor === tick));
       } else {
-        this.syncTimelineTickText(tick, moment.name, moment.dateLabel ?? "");
+        this.syncTimelineTickText(tick, moment.name, moment.label ?? "");
         if (this.clusterMembersAnchor === tick) this.closeClusterMembers();
         tick.removeAttribute("aria-expanded");
       }
@@ -4650,6 +4665,19 @@ export class TimelineViewController {
       tick.classList.toggle("is-emphasized", this.emphasizedItemIds.has(record.item.id));
       entries.push({ tick, position: (position + lastPosition) / 2 });
     }
+
+    const summary = [
+      record.range?.dataset.rangeLabel,
+      ...groups.flatMap(({ moments }) =>
+        moments.map(({ name, label }) => [name, label].filter(Boolean).join(" · ")),
+      ),
+    ].filter(Boolean).join("\n");
+    if (record.range && record.range.dataset.tooltip !== summary) {
+      record.range.dataset.tooltip = summary;
+      record.range.title = summary;
+      record.range.setAttribute("aria-label", summary);
+    }
+    record.range?.classList.toggle("has-moments", groups.length > 0);
 
     const keep = new Set((expanded ?? []).map(({ id }) => id));
     for (const [id, tick] of record.momentTicks) {
@@ -5368,37 +5396,43 @@ export class TimelineViewController {
     return true;
   }
 
-  viewportForFocus(id: string, requestedExtent?: TemporalWindow): TemporalWindow {
+  focusViewport(id: string, extent?: TemporalWindow): TemporalWindow | null {
     const item = this.items.find((candidate) => candidate.id === id);
-    if (!item) return this.getViewport();
-    const extent =
-      requestedExtent ??
-      (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
-        ? { start: item.start, end: item.end }
-        : undefined);
-    const sorted = extent ? [] : [...this.items].sort((left, right) => left.start - right.start);
+    if (!item) return null;
+    // Keep compound events in one frame unless the caller supplied a specific moment.
+    const range = extent ?? (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
+      ? { start: item.start, end: item.end }
+      : undefined);
+    const sorted = range ? [] : [...this.items].sort((a, b) => a.start - b.start);
     const index = sorted.indexOf(item);
-    const local = sorted.slice(Math.max(0, index - 1), index + 2);
-    const raw = extent
-      ? normalizedViewport(extent.start, extent.end)
+    const neighborhood = sorted.slice(Math.max(0, index - 1), index + 2);
+    const raw = range
+      ? normalizedViewport(range.start, range.end)
       : normalizedViewport(
-          Math.min(...local.map((candidate) => candidate.start)),
-          Math.max(
-            ...local.map((candidate) =>
-              Number.isFinite(candidate.end) ? Number(candidate.end) : candidate.start,
-            ),
-          ),
-        );
-    const span = Math.max(extent ? DEFAULT_SPAN_MS : DEFAULT_SPAN_MS / 24, raw.end - raw.start);
+        Math.min(...neighborhood.map(({ start }) => start)),
+        Math.max(...neighborhood.map(({ start, end }) => Number.isFinite(end) ? Number(end) : start)),
+      );
+    const span = Math.max(range ? DEFAULT_SPAN_MS : DEFAULT_SPAN_MS / 24, raw.end - raw.start);
     const center = raw.start + (raw.end - raw.start) / 2;
     return { start: center - span * 0.6, end: center + span * 0.6 };
   }
 
-  showPlaybackViewport(viewport: TemporalWindow, settled: boolean): void {
-    if (!settled && !this.retention.active) this.beginInteraction();
-    this.viewport = viewport;
-    if (settled) this.commitInteraction();
-    else this.render();
+  private playbackPreview = false;
+
+  previewPlaybackViewport(from: TemporalWindow, to: TemporalWindow, ratio: number): void {
+    if (this.reducedMotionQuery?.matches || ratio <= 0) return;
+    if (from.start === to.start && from.end === to.end) return;
+    if (!this.playbackPreview) {
+      this.beginInteraction();
+      this.playbackPreview = true;
+    }
+    this.viewport = this.interpolateSemanticViewport(from, to, ratio);
+    // Keep the visual pan in the retained scene. The next selection commits activation.
+    this.scheduleRender();
+  }
+
+  finishPlaybackPreview(): void {
+    if (this.playbackPreview) this.commitInteraction();
   }
 
   // Keep this signature stable while callers migrate: focusItem(id, options = {})
@@ -5409,7 +5443,7 @@ export class TimelineViewController {
       direction?: number;
       detail?: "auto" | "open";
       momentId?: string;
-      playback?: boolean;
+      transition?: boolean;
       extent?: TemporalWindow;
     } = {},
   ) {
@@ -5451,7 +5485,9 @@ export class TimelineViewController {
       this.root.dataset.sceneState = "focused";
       this.hideLegacyFocusView(true);
 
-      if (moveViewport) this.viewport = this.viewportForFocus(id, options.extent);
+      if (moveViewport) {
+        this.viewport = this.focusViewport(id, options.extent) ?? this.viewport;
+      }
 
       this.root.dispatchEvent(
         new CustomEvent("timelinefocuschange", {
@@ -5459,7 +5495,6 @@ export class TimelineViewController {
           detail: {
             focused: true,
             id,
-            playback: options.playback === true,
             relationshipId: item.relationshipId,
             selection: this.relationshipForItem(item),
             presentationSurface: "card",
@@ -5470,7 +5505,7 @@ export class TimelineViewController {
 
     // Opening from nothing may animate; stepping between events must not (see runStructuralTransaction).
     this.runStructuralTransaction(update, {
-      viewTransition: !options.playback && this.focusedId === null,
+      viewTransition: options.transition !== false && this.focusedId === null,
     });
     return true;
   }

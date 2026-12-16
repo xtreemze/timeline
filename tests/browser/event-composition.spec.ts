@@ -96,9 +96,10 @@ const compound = occurrence(
   {
     significance: 5,
     moments: [
-      { id: "m1", name: "First moment", time: day("2026-03-01") },
+      { id: "m1", name: "First moment", time: day("2026-03-01"), icon: "flight" },
       { id: "m2", name: "Second moment", time: day("2026-03-02") },
-      { id: "m3", name: "Last moment", time: day("2026-03-04") },
+      { id: "phone-call", name: "Telephone call", time: day("2026-03-03"), icon: "phone" },
+      { id: "m3", name: "Last moment", time: day("2026-03-04"), icon: "telephone-unknown" },
     ],
   },
 );
@@ -114,8 +115,23 @@ for (const scheme of ["light", "dark"] as const) {
         page,
         envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]),
       );
-      await expect(page.locator(".timeline-moment-tick")).toHaveCount(3);
-      const moment = page.getByRole("button", { name: /Second moment.*2 March 2026/ });
+      const marks = page.locator(".timeline-moment-tick");
+      await expect(marks).toHaveCount(4);
+      const authored = marks.filter({ has: page.locator("svg") });
+      await expect(authored).toHaveCount(2);
+      const first = marks.and(page.locator('[data-moment-id="m1"]'));
+      await expect(first).toHaveAttribute("data-moment-kind", "precision-window");
+      await expect(first).toHaveAttribute("data-moment-icon", "flight");
+      await expect(first).toHaveAccessibleName(/Time precision window, not duration/);
+      await expect(first.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
+      const call = marks.and(page.locator('[data-moment-id="phone-call"]'));
+      await expect(call).toHaveAttribute("data-moment-icon", "call");
+      await expect(call.locator("svg")).toBeVisible();
+      await expect(page.locator(".timeline-range-segment").first()).toHaveAttribute(
+        "aria-label",
+        /First moment/,
+      );
+      const moment = marks.and(page.getByRole("button", { name: /^Second moment.*Time precision window/ }));
       await expect(moment).toBeVisible();
       await expect(moment.locator(".timeline-moment-label")).toHaveText("Second moment");
       await expect(moment.locator(".timeline-moment-label")).toBeVisible();
@@ -132,7 +148,7 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(page.locator('.timeline-event[data-id="compound"]')).toHaveClass(/is-selected/);
       await expect(page.locator('.timeline-event[data-id="after"]')).not.toHaveClass(/is-selected/);
       await expect(reader.getByRole("list", { name: "Moments" }).getByRole("listitem")).toHaveCount(
-        3,
+        4,
       );
       await expect(reader.locator("[data-moment-id='m2']")).toBeFocused();
       await expect(reader.locator("[data-moment-id='m2']")).toContainText("2 March 2026");

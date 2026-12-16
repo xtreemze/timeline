@@ -161,7 +161,7 @@ test("timeline occurrence points and ranges share selection and zoom gesture sem
   );
   assert.match(
     view,
-    /const selectOccurrence[\s\S]*focusItem\(item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
+    /const selectOccurrence[\s\S]*focusItem\(record\.item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
 });

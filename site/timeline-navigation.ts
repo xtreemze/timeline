@@ -85,6 +85,7 @@ interface AutoAdvanceState {
   intervalMs: number;
   pauseReason: string;
   deadline: number;
+  progress: number;
 }
 
 interface AutoAdvanceOptions {
@@ -102,6 +103,7 @@ class AutoAdvanceController {
   pauseReason: string;
   timer: number;
   deadline: number;
+  private elapsedFraction = 0;
 
   constructor(options: AutoAdvanceOptions) {
     this.advance = options.advance;
@@ -122,6 +124,9 @@ class AutoAdvanceController {
       intervalMs: this.intervalMs,
       pauseReason: this.pauseReason,
       deadline: this.deadline,
+      progress: this.deadline
+        ? Math.max(this.elapsedFraction, Math.min(1, 1 - (this.deadline - performance.now()) / this.intervalMs))
+        : this.elapsedFraction,
     };
   }
 
@@ -130,8 +135,9 @@ class AutoAdvanceController {
   }
 
   setIntervalMs(value: unknown): void {
+    const progress = this.state().progress;
     this.intervalMs = clampInterval(value);
-    if (this.running && !this.paused) this.schedule();
+    if (this.running && !this.paused) this.schedule(progress);
     else this.emit();
   }
 
@@ -147,13 +153,15 @@ class AutoAdvanceController {
       this.start();
       return;
     }
+    if (!this.paused) return;
     this.paused = false;
     this.pauseReason = "";
-    this.schedule();
+    this.schedule(this.elapsedFraction);
   }
 
   pause(reason: string = "manual"): void {
     if (!this.running || this.paused) return;
+    this.elapsedFraction = this.state().progress;
     this.paused = true;
     this.pauseReason = reason;
     this.clearTimer();
@@ -164,6 +172,7 @@ class AutoAdvanceController {
     this.running = false;
     this.paused = false;
     this.pauseReason = "";
+    this.elapsedFraction = 0;
     this.clearTimer();
     this.emit();
   }
@@ -184,13 +193,15 @@ class AutoAdvanceController {
     this.deadline = 0;
   }
 
-  private schedule(): void {
+  private schedule(progress = 0): void {
     this.clearTimer();
+    this.elapsedFraction = progress;
     if (!this.running || this.paused) {
       this.emit();
       return;
     }
-    this.deadline = Date.now() + this.intervalMs;
+    const delay = this.intervalMs * (1 - progress);
+    this.deadline = performance.now() + delay;
     this.timer = window.setTimeout(() => {
       this.timer = 0;
       this.deadline = 0;
@@ -200,7 +211,7 @@ class AutoAdvanceController {
         return;
       }
       this.schedule();
-    }, this.intervalMs);
+    }, delay);
     this.emit();
   }
 }

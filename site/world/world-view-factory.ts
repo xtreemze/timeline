@@ -1,3 +1,4 @@
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import { entityId, type PlaceId, placeId, relationshipId } from "../../src/domain/ids.ts";
@@ -34,10 +35,9 @@ export interface WorldApplicationView {
   setModel(model: WorldViewModel): void;
   setStoryRoutes(routes: readonly StoryRoute[]): void;
   fitStoryRoutes(): void;
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
-  beginPlaybackCamera(): void;
-  setPlaybackCameraProgress(progress: number | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setPicked?(ids: readonly string[]): void;
   setSelection(selection: ApplicationSelection | null): void;
@@ -144,6 +144,10 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#surface.fitStoryRoutes();
   }
 
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+    this.#surface.setStoryPlaybackPosition(position);
+  }
+
   setWindow(viewport: WorldViewViewport | null): void {
     this.#assertAlive();
     if (!this.#view.setWindow(viewport)) return;
@@ -160,15 +164,7 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#view.previewWindow(viewport);
   }
 
-  beginPlaybackCamera(): void {
-    this.#assertAlive();
-    this.#surface.beginPlaybackCamera();
-  }
 
-  setPlaybackCameraProgress(progress: number | null): void {
-    this.#assertAlive();
-    this.#surface.setPlaybackCameraProgress(progress);
-  }
 
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
