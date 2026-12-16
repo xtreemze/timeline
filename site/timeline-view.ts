@@ -3876,6 +3876,7 @@ export class TimelineViewController {
   }
 
   renderScene(): void {
+    this.railLabels.length = 0;
     const empty = !this.items.length;
     const emptyState = empty ? "true" : "false";
     if (this.root.dataset.empty !== emptyState) this.root.dataset.empty = emptyState;
@@ -3961,7 +3962,6 @@ export class TimelineViewController {
     this.renderTemporalContext(padding, usable);
     this.renderRelationshipBands(padding, usable);
 
-    this.railLabels.length = 0;
     const membershipWindow = this.retention.extent;
     const candidates = this.measuredQueryOccurrences(this.items, membershipWindow);
     const focused = this.focusedId
@@ -4519,6 +4519,7 @@ export class TimelineViewController {
         track.style.height = `${length}px`;
         track.style.width = "";
       }
+      const firstMomentIndex = this.railLabels.length;
       this.syncMomentTicks(
         record,
         track,
@@ -4534,10 +4535,19 @@ export class TimelineViewController {
       const { rangeLabel } = record;
       if (rangeLabel) {
         if (visible && !hiddenByCluster) {
-          const position = coordinate(Math.max(item.start, this.viewport.start));
+          let position = coordinate(Math.max(item.start, this.viewport.start));
           const end = coordinate(Math.min(Number(item.end), this.viewport.end));
-          rangeLabel.style.setProperty("--span-label-offset", `${position - startPosition + 4}px`);
-          this.railLabels.push({ label: rangeLabel, position, inset: 4, end });
+          const horizontal = this.orientation === "horizontal";
+          const inset = horizontal ? 4 : 7;
+          const firstMoment = this.railLabels[firstMomentIndex];
+          if (firstMoment && firstMoment.position - position < 16) {
+            // Give the start marker its own label when the span has room farther along the rail.
+            const nextMark = this.railLabels[firstMomentIndex + 1]?.position ?? end;
+            const gap = Math.min(end, nextMark) - firstMoment.position;
+            if (gap >= (horizontal ? 72 : 40)) position = firstMoment.position + gap / 2;
+          }
+          rangeLabel.style.setProperty("--span-label-offset", `${position - startPosition + inset}px`);
+          this.railLabels.push({ label: rangeLabel, position, inset, end });
         } else {
           rangeLabel.hidden = true;
         }
@@ -4732,7 +4742,9 @@ export class TimelineViewController {
     // All occurrence bands share the same label row. Stop each label before the
     // next mark or its own span boundary, even when bands overlap.
     const candidates = this.railLabels;
-    candidates.sort((a, b) => a.position - b.position || Number(Boolean(a.current)) - Number(Boolean(b.current)));
+    candidates.sort(
+      (a, b) => a.position - b.position || Number(a.current ?? false) - Number(b.current ?? false),
+    );
     const horizontal = this.orientation === "horizontal";
     for (const [index, candidate] of candidates.entries()) {
       const start = candidate.position + candidate.inset;
