@@ -106,7 +106,10 @@ test("structure projection preserves node style but relationship hue is independ
         id: "r", start: "a", end: "b", label: "owns", temporalState: "active",
         properties: { attributes: { label: "owns a controlling interest in" } },
       },
-      { id: "s", start: "b", end: "c", label: "owns", temporalState: "active" },
+      {
+        id: "s", start: "c", end: "b", label: "manages", temporalState: "active",
+        properties: { attributes: { label: "serves as manager of", inverseLabel: "has as manager" } },
+      },
     ],
   };
   vi.stubGlobal("TimelineGraph", {
@@ -133,7 +136,7 @@ test("structure projection preserves node style but relationship hue is independ
       layout: "generations",
       entityIds: ["a", "b", "c"],
       descent: ["owns"],
-      descentInverse: [],
+      descentInverse: ["manages"],
       peer: [],
     });
     view.setModel(model);
@@ -141,6 +144,10 @@ test("structure projection preserves node style but relationship hue is independ
     assert.equal(projection.edges[0].label, "owns a controlling interest in");
     assert.equal(projection.edges[0].predicate, "owns");
     assert.ok(projection.positions.get("a").y < projection.positions.get("b").y);
+    assert.equal(projection.edges[1].sourceId, "b");
+    assert.equal(projection.edges[1].targetId, "c");
+    assert.equal(projection.edges[1].label, "has as manager");
+    assert.equal(projection.edges[1].predicate, "manages");
     const a = projection.nodes.find((node) => node.id === "a");
     const b = projection.nodes.find((node) => node.id === "b");
     const c = projection.nodes.find((node) => node.id === "c");
