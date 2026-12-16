@@ -50,6 +50,7 @@ export interface WorldProjectionRuntime {
   focusEntity(id: EntityId, framing?: WorldFocusFraming): void;
   focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void;
   focusPlace(id: PlaceId, framing?: WorldFocusFraming): void;
+  clearFocus?(): void;
   fitToContent(): boolean;
   zoomToContent(): boolean;
   refresh(): void;
@@ -349,9 +350,8 @@ function canonicalOccurrences(
       .filter((id) => relationshipIds.has(id))
       .map(relationshipId);
 
-    if (participantContexts.length === 0 && linkedRelationshipIds.length === 0) continue;
-
     const rawPlaceId = text(raw.placeId);
+    if (!renderablePlaceIds.has(rawPlaceId) && participantContexts.length === 0 && linkedRelationshipIds.length === 0) continue;
     const attributes = isRecord(raw.attributes)
       ? Object.freeze({ ...raw.attributes })
       : Object.freeze({});
@@ -401,6 +401,7 @@ export class WorldProjectionView {
   #entityPresentation = new Map<EntityId, WorldEntityPresentation>();
   #nodeSemanticStyleByRelationshipId = new Map<RelationshipId, OccurrenceNodeSemanticStyle>();
   #placeIds = new Set<string>();
+  #itemIds = new Set<string>();
   #relationshipIdsByItem = new Map<string, readonly RelationshipId[]>();
 
   constructor(runtime: WorldProjectionRuntime) {
@@ -432,6 +433,7 @@ export class WorldProjectionView {
         .filter((entry): entry is readonly [EntityId, WorldEntityPresentation] => entry !== null),
     );
     this.#placeIds = new Set(places.map((place) => String(place.id)));
+    this.#itemIds = new Set((model.items ?? []).map((item) => text(item.id)).filter(Boolean));
 
     const { nodeSemanticStyleByRelationshipId } =
       relationshipOccurrenceSemanticStyles(
@@ -583,17 +585,30 @@ export class WorldProjectionView {
     return true;
   }
 
-  setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
+  setFocus(id: string | number | null, framing?: WorldFocusFraming): boolean {
     const next = id === null || id === undefined ? null : String(id);
-    if (next === this.#focusId && framing === this.#focusFraming) return;
+    if (next === this.#focusId && framing === this.#focusFraming) return false;
     this.#focusFraming = framing;
-    const previousContextual = Boolean(
-      this.#focusId && (this.#relationshipIdsByItem.has(this.#focusId) || this.#occurrenceByStringId.has(this.#focusId)),
-    );
-    const nextContextual = Boolean(next && (this.#relationshipIdsByItem.has(next) || this.#occurrenceByStringId.has(next)));
+    const previousContextual = this.#contextRelationships(this.#focusId) !== undefined;
     this.#focusId = next;
-    if (previousContextual || nextContextual) this.#render();
-    else this.#focusCurrent();
+    if (!next) this.#runtime.clearFocus?.();
+    if (previousContextual || this.#contextRelationships(next) !== undefined) {
+      this.#render();
+      return true;
+    }
+    this.#focusCurrent();
+    return false;
+  }
+
+  #contextRelationships(id: string | null): readonly RelationshipId[] | undefined {
+    if (!id) return undefined;
+    const occurrence = this.#occurrenceByStringId.get(id);
+    if (occurrence) return occurrence.relationshipIds;
+    const linked = this.#relationshipIdsByItem.get(id);
+    if (linked) return linked.filter((relationship) => this.#relationshipById.has(relationship));
+    const relationship = relationshipId(id);
+    if (this.#relationshipById.has(relationship)) return [relationship];
+    return this.#itemIds.has(id) ? [] : undefined;
   }
 
   /**
@@ -670,9 +685,7 @@ export class WorldProjectionView {
     const base = sharedActiveIds
       ? this.#sharedActivation(sharedActiveIds, viewport)
       : this.#standaloneActivation(viewport);
-    const contextualIds = this.#focusId
-      ? this.#relationshipIdsByItem.get(this.#focusId)
-      : undefined;
+    const contextualIds = this.#contextRelationships(this.#focusId);
     const contextualOccurrence = this.#focusId
       ? this.#occurrenceByStringId.get(this.#focusId)
       : undefined;
@@ -681,11 +694,10 @@ export class WorldProjectionView {
       ? this.#pickedIds
       : contextualOccurrence
         ? Object.freeze([contextualOccurrence.id])
-        : contextualIds?.length
-          ? Object.freeze(contextualIds.filter((id) => this.#relationshipById.has(id)))
-          : base.activeIds;
+        : contextualIds ?? base.activeIds;
+    const isolated = picked || contextualIds !== undefined;
     const weights =
-      picked || contextualOccurrence || contextualIds?.length
+      isolated
         ? new Map(activeIds.map((id) => [id, base.weights.get(id) ?? 1] as const))
         : base.weights;
     const pickedRelationshipIds = picked
@@ -701,6 +713,16 @@ export class WorldProjectionView {
         )
       : undefined;
 
+    const visualWeights = isolated ? undefined : new Map(activeIds.map((id) => {
+      const attributes = this.#occurrenceByStringId.get(String(id))?.attributes ??
+        this.#relationshipById.get(id as RelationshipId)?.attributes;
+      const significance = attributes?.["significance"];
+      const weight = typeof significance === "number" && Number.isFinite(significance)
+        ? Math.min(5, Math.max(1, significance)) / 5
+        : 0.6;
+      return [id, weight] as const;
+    }));
+
     return Object.freeze({
       projection: projectCanonicalWorldOccurrences(
         {
@@ -715,6 +737,8 @@ export class WorldProjectionView {
             pickedRelationshipIds ?? contextualIds,
           ),
           temporalWeights: weights,
+          ...(visualWeights ? { visualWeights } : {}),
+          relationshipNodesOnly: true,
         },
       ),
       contextualIds: pickedRelationshipIds ?? contextualIds,
@@ -848,7 +872,11 @@ export class WorldProjectionView {
     }
     const standalone = this.#occurrenceByStringId.get(this.#focusId);
     if (standalone) {
-      this.#runtime.focusOccurrence(standalone.id, this.#focusFraming);
+      if (standalone.relationshipIds.length > 0) {
+        this.#runtime.focusOccurrence(standalone.id, this.#focusFraming);
+      } else if (standalone.placeId) {
+        this.#runtime.focusPlace(standalone.placeId, this.#focusFraming);
+      }
       return;
     }
 

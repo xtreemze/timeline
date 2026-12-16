@@ -447,13 +447,11 @@ test("a guided chapter links moment ticks and map edges through journey playback
     await moment.tap();
   } else {
     await moment.hover();
-    await expect(moment).toHaveAttribute("title", /Aircraft departure/);
+    await expect(moment).toHaveAccessibleName(/Aircraft departure/);
     await moment.press("Enter");
   }
-  const context = page.getByRole("dialog", { name: "Moments in Departure episode" });
-  await expect(context.locator("details[open]")).toContainText("Aircraft departure");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
   await expect(edge).toHaveAttribute("aria-pressed", "true");
-  await context.getByRole("button", { name: "Close" }).click();
   await expect(moment).toBeFocused();
   const interval = page.locator("#timeline-auto-seconds");
   await interval.fill("2");
