@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test, onTestFinished } from "vite-plus/test";
+import { test, onTestFinished, vi } from "vite-plus/test";
 import { TimelineMotion } from "../site/timeline-motion.ts";
 import {
   CLUSTER_ZOOM_THRESHOLD,
@@ -199,7 +199,7 @@ test("clustering ends before maximum zoom at the local-detail handoff", () => {
 });
 
 test("cluster target decisions preserve collapse/expand hysteresis at one zoom", () => {
-  const instances = Array.from({ length: 3 }, (_, index) =>
+  const instances = Array.from({ length: 5 }, (_, index) =>
     createProjectedWorldInstance({
       id: worldInstanceId(`hysteresis-${index}`, `occ-hysteresis-${index}`),
       canonicalId: `hysteresis-${index}`,
@@ -219,7 +219,8 @@ test("cluster target decisions preserve collapse/expand hysteresis at one zoom",
     }),
   );
   const zoom = CLUSTER_ZOOM_THRESHOLD + 0.09;
-  const availableRadiusPx = 165;
+  const availableRadiusPx =
+    clusterRequiredLocalRadiusPx(DEFAULT_CLUSTER_NODE_RADIUS_PX, instances.length, 0) * 1.03;
 
   assert.deepEqual(
     clusterTargetPlaceIds(
@@ -2120,7 +2121,12 @@ test("hover and selection emphasize without changing graph geometry, and repeate
     initialPlaceGeometry,
   );
   assert.equal(relationshipsLayer.props.getWidth(relationship), initialRelationshipWidth);
-  assert.ok(relationshipsLayer.props.getColor(relationship)[3] > initialRelationshipAlpha);
+  const hoveredAlpha = relationshipsLayer.props.getColor(relationship)[3];
+  assert.ok(hoveredAlpha > initialRelationshipAlpha);
+  assert.ok(
+    hoveredAlpha - initialRelationshipAlpha <= 40,
+    "hover adds only a small opacity increase",
+  );
   assert.equal(calls.deckProps.getCursor({ isDragging: false, isHovering: true }), "pointer");
   assert.equal(surface.getAccessibleSnapshot().selection, null);
 
@@ -2168,36 +2174,7 @@ test("overview clusters drill into their members instead of selecting an arbitra
     bearing: 0,
     pitch: 20,
   });
-  const base = projection();
-  const charlieId = worldInstanceId("charlie", "meeting");
-  surface.setProjection(
-    createWorldProjection({
-      instances: [
-        ...base.instances,
-        createProjectedWorldInstance({
-          id: charlieId,
-          canonicalId: "charlie",
-          occurrenceId: "meeting",
-          geographicAnchors: [
-            {
-              placeId: "stockholm",
-              longitude: 18.0686,
-              latitude: 59.3293,
-              sourceAltitude: 20,
-              influence: 1,
-            },
-          ],
-          temporalWeight: 1,
-          visualWeight: 0.75,
-          retained: false,
-          localOffset: { eastMeters: -150, northMeters: 0 },
-        }),
-      ],
-      edges: base.edges,
-    }),
-  );
-
-  // Wait for cluster lifecycle to reach "collapsed" phase
+  surface.setProjection(overviewProjection());
   await new Promise((resolve) => setTimeout(resolve, 2000));
 
   const entityLayer = calls.setProps
@@ -3553,58 +3530,50 @@ test("default overview keeps a same-place pair fully unclustered", () => {
   );
 });
 
-test("default overview clusters three same-place nodes without covering the place", () => {
+test("overview never replaces a three-node relationship graph with a cluster", () => {
   const { calls, runtime } = harness();
   const surface = new DeckWorldSurface({}, runtime);
   surface.setProjection(clusterableProjection());
-
-  const render = calls.setProps.at(-1);
-  const layer = render.layers.find(
-    (candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities,
-  );
-  assert.ok(layer);
-
-  const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
-  assert.ok(cluster);
-  assert.equal(cluster.clusterMembers.length, 3);
-  const clusterRadius = layer.props.getRadius(cluster);
-  assert.ok(
-    clusterRadius >= 28 && clusterRadius <= 38,
-    "cluster envelope stays compact while remaining distinct from the place marker",
-  );
+  const entities = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props;
+  assert.equal(entities.data.filter((datum) => datum.kind === "cluster").length, 0);
   assert.equal(
-    layer.props.getFillColor(cluster)[3],
-    0,
-    "cluster envelope is transparent and cannot cover the authored place marker",
+    entities.data.filter((datum) => datum.kind === "entity" && entities.getRadius(datum) > 0)
+      .length,
+    3,
   );
-
-  const retainedMembers = layer.props.data.filter((datum) => datum.kind === "entity");
-  assert.equal(retainedMembers.length, 3);
-  assert.ok(retainedMembers.every((datum) => layer.props.getRadius(datum) === 0));
+  surface.destroy();
 });
 
 test("cluster envelope clears large retained markers without growing without bound", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const { calls, runtime } = harness();
-  const base = clusterableProjection();
-  const instances = base.instances.map((instance, index) =>
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  const scene = overviewProjection();
+  const instances = scene.instances.map((instance) =>
     createProjectedWorldInstance({
       ...instance,
-      style: index === 0 ? { radius: 32 } : instance.style,
+      style: instance.canonicalId === "overview-9" ? { radius: 32 } : instance.style,
     }),
   );
-  const surface = new DeckWorldSurface({}, runtime);
-  surface.setProjection(createWorldProjection({ instances, edges: base.edges }));
-
-  const entityLayer = calls.setProps
-    .at(-1)
-    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities);
-  const cluster = entityLayer.props.data.find((datum) => datum.kind === "cluster");
+  surface.setProjection(createWorldProjection({ instances, edges: scene.edges }));
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const { props } = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities);
+  const cluster = props.data.find((datum) => datum.kind === "cluster");
   assert.ok(cluster);
-  const radius = entityLayer.props.getRadius(cluster);
+  const radius = props.getRadius(cluster);
   assert.ok(
     radius >= 36 && radius <= 38,
     "cluster ring clears the marker within the bounded envelope",
   );
+  surface.destroy();
 });
 
 test("partially revealed entities retain the 44px acquisition target", () => {
@@ -4363,6 +4332,89 @@ test("selected story lines reach deck.gl without adding pickable historical occu
   assert.ok(layer.props.getWidth(missed) > layer.props.getWidth(connection));
 
   surface.setStoryRoutes([]);
-  assert.ok(calls.setProps.at(-1).layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.storyRoutes));
+  assert.ok(
+    calls.setProps
+      .at(-1)
+      .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.storyRoutes),
+  );
+  surface.destroy();
+});
+
+function overviewProjection() {
+  const base = projection().instances[0];
+  const instances = Array.from({ length: 10 }, (_, index) =>
+    createProjectedWorldInstance({
+      ...base,
+      id: worldInstanceId(`overview-${index}`),
+      canonicalId: `overview-${index}`,
+      visualWeight: (10 - index) / 10,
+      localOffset: { eastMeters: index * 240, northMeters: (index % 2) * 200 },
+    }),
+  );
+  const edges = instances.slice(1).map((instance, index) =>
+    createProjectedWorldEdge({
+      id: `chain-${index}`,
+      sourceInstanceId: instances[index].id,
+      targetInstanceId: instance.id,
+      visible: true,
+      temporalWeight: 1,
+    }),
+  );
+  return createWorldProjection({ instances, edges });
+}
+
+test("overview keeps five connected representatives and playback restores the rest", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const { calls, runtime } = harness();
+  const scene = overviewProjection();
+  const { instances, edges } = scene;
+  const separate = createProjectedWorldInstance({
+    ...instances[0],
+    id: worldInstanceId("unconnected"),
+    canonicalId: "unconnected",
+  });
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(createWorldProjection({ instances: [...instances, separate], edges }));
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+
+  const layers = () => ({
+    nodes: renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props,
+    edges: renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props,
+  });
+  const overview = layers();
+  assert.equal(
+    overview.nodes.data.find((datum) => datum.kind === "cluster")?.clusterMembers.length,
+    5,
+  );
+  assert.deepEqual(
+    overview.nodes.data
+      .filter((datum) => datum.kind === "entity" && overview.nodes.getRadius(datum) > 0)
+      .map((datum) => datum.entityId)
+      .sort(),
+    ["overview-0", "overview-1", "overview-2", "overview-3", "overview-4", "unconnected"],
+  );
+  assert.equal(overview.edges.data.filter((datum) => overview.edges.getWidth(datum) > 0).length, 4);
+
+  surface.setStoryPlaybackPosition({ coordinate: [18, 59], regional: true });
+  const playback = layers();
+  assert.equal(playback.nodes.data.filter((datum) => datum.kind === "cluster").length, 0);
+  assert.equal(
+    playback.nodes.data.filter(
+      (datum) => datum.kind === "entity" && playback.nodes.getRadius(datum) > 0,
+    ).length,
+    11,
+  );
+  assert.equal(
+    playback.edges.data.filter((datum) => playback.edges.getWidth(datum) > 0).length,
+    edges.length,
+  );
   surface.destroy();
 });

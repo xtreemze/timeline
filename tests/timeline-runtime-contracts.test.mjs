@@ -161,7 +161,7 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   );
   assert.match(
     view,
-    /const selectOccurrence[\s\S]*focusItem\(item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", \(\) => this\.openOccurrenceSpan\(item\.id, selectOccurrence\)\)/,
+    /const selectOccurrence[\s\S]*focusItem\(record\.item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", \(\) => this\.openOccurrenceSpan\(record\.item\.id, selectOccurrence\)\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
 });

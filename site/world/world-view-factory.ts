@@ -164,6 +164,8 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#view.previewWindow(viewport);
   }
 
+
+
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
     this.#view.setFocus(id, framing);

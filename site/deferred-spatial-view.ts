@@ -1,3 +1,4 @@
+import type { ApplicationSelection } from "../src/application/selection.ts";
 import type { StoryPlaybackCamera } from "../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../src/projection/story-routes.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../src/layout/world-surface.ts";
@@ -11,6 +12,9 @@ export interface DeferredSpatialView {
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
+  setSelection?(selection: ApplicationSelection | null): void;
+  setEmphasis?(selection: ApplicationSelection | null): void;
+  setPicked?(ids: readonly string[]): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
   fitContext?(): boolean;
@@ -68,6 +72,9 @@ export function createDeferredSpatialViewFactory(
       let hasFocus = false;
       let focus: string | number | null = null;
       let focusFraming: WorldFocusFraming | undefined;
+      let selection: ApplicationSelection | null | undefined;
+      let emphasis: ApplicationSelection | null | undefined;
+      let pickedIds: readonly string[] | undefined;
       let hasPresentationMode = false;
       let presentationMode = false;
       let refreshPending = false;
@@ -84,6 +91,9 @@ export function createDeferredSpatialViewFactory(
         if (routes.length) delegate.setStoryRoutes?.(routes);
         if (hasWindow) delegate.setWindow(viewport);
         if (hasFocus) delegate.setFocus(focus, focusFraming);
+        if (selection !== undefined) delegate.setSelection?.(selection);
+        if (emphasis !== undefined) delegate.setEmphasis?.(emphasis);
+        if (pickedIds !== undefined) delegate.setPicked?.(pickedIds);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
         if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
@@ -139,6 +149,18 @@ export function createDeferredSpatialViewFactory(
           focus = next;
           focusFraming = framing;
           delegate?.setFocus(next, framing);
+        },
+        setSelection(next: ApplicationSelection | null): void {
+          selection = next;
+          delegate?.setSelection?.(next);
+        },
+        setEmphasis(next: ApplicationSelection | null): void {
+          emphasis = next;
+          delegate?.setEmphasis?.(next);
+        },
+        setPicked(ids: readonly string[]): void {
+          pickedIds = ids;
+          delegate?.setPicked?.(ids);
         },
         setPresentationMode(active: boolean): void {
           hasPresentationMode = true;

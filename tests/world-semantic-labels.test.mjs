@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "vite-plus/test";
+import { onTestFinished, test, vi } from "vite-plus/test";
 
 import { createDeckWorldRuntime } from "../site/world/deck-world-runtime.ts";
 import {
@@ -421,7 +421,7 @@ test("place acquisition radius follows the same shape-aware marker footprint", (
   );
 });
 
-test("three very near places share one aggregate marker while readable nodes remain expanded", () => {
+test("three very near places and their readable nodes remain expanded", () => {
   const h = harness();
   const left = instance(0, {
     geographicAnchors: [
@@ -461,9 +461,7 @@ test("three very near places share one aggregate marker while readable nodes rem
 
   const layers = h.lastLayers();
   const entities = layer(layers, DECK_WORLD_LAYER_IDS.entities);
-  const aggregate = entities.props.data.find((datum) => datum.kind === "cluster");
-  assert.ok(aggregate, "three very near place pins use one aggregate marker");
-  assert.deepEqual([...aggregate.placeIds].sort(), ["near-a", "near-b", "near-c"]);
+  assert.ok(!entities.props.data.some((datum) => datum.kind === "cluster"));
   assert.equal(
     entities.props.data.filter((datum) => datum.kind === "entity").length,
     3,
@@ -475,16 +473,7 @@ test("three very near places share one aggregate marker while readable nodes rem
       .every((datum) => entities.props.getRadius(datum) > 0),
     "expanded member nodes remain visibly pickable",
   );
-  assert.equal(layer(layers, DECK_WORLD_LAYER_IDS.placeIcons).props.data.length, 0);
-  assert.ok(
-    layer(layers, DECK_WORLD_LAYER_IDS.labels).props.data.some(
-      (datum) =>
-        datum.kind === "cluster-label" &&
-        datum.text.includes("3 places") &&
-        datum.text.includes("3 nodes"),
-    ),
-    "the aggregate marker communicates that nearby locations contain nodes",
-  );
+  assert.equal(layer(layers, DECK_WORLD_LAYER_IDS.placeIcons).props.data.length, 3);
 });
 
 test("local-detail zoom removes same-place aggregate markers before maximum zoom", () => {
@@ -1097,42 +1086,25 @@ test("large marker labels clear the rendered node footprint", () => {
   );
 });
 
-test("clustered overview replaces nearby place markers and member labels with aggregate context", () => {
+test("clustered overview labels the hidden members while leaving representative nodes readable", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const h = harness();
-  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.2 });
-  surface.setProjection(directedProjection());
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.6 });
+  surface.setProjection(clusteredRelationshipProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
 
-  // Wait for cluster lifecycle to complete
-  return new Promise((resolve) => setTimeout(resolve, 2000)).then(() => {
-    const layers = h.lastLayers();
-    const labels = layer(layers, DECK_WORLD_LAYER_IDS.labels);
-    assert.ok(labels.props.data.length > 0);
-    assert.ok(
-      labels.props.data.every((datum) => datum.kind === "cluster-label"),
-      "collapsed nearby places expose aggregate context instead of duplicating member labels",
-    );
-    assert.ok(
-      labels.props.data.some(
-        (datum) => datum.text.includes("3 places") && datum.text.includes("3 nodes"),
-      ),
-    );
-
-    const entityCluster = layer(layers, DECK_WORLD_LAYER_IDS.entities).props.data.find(
-      (datum) => datum.kind === "cluster",
-    );
-    assert.ok(entityCluster);
-    assert.equal(entityCluster.placeIds.length, 3, "the aggregate preserves all canonical places");
-    assert.equal(
-      layer(layers, DECK_WORLD_LAYER_IDS.places).props.data.length,
-      0,
-      "represented place hit bodies are folded into the aggregate cluster",
-    );
-    assert.equal(
-      layer(layers, DECK_WORLD_LAYER_IDS.placeIcons).props.data.length,
-      0,
-      "nearby place pins do not remain visibly stacked underneath the cluster",
-    );
-  });
+  const layers = h.lastLayers();
+  const labels = layer(layers, DECK_WORLD_LAYER_IDS.labels).props.data;
+  assert.ok(labels.some((datum) => datum.kind === "cluster-label"));
+  assert.ok(labels.some((datum) => datum.kind === "entity-label"));
+  const cluster = layer(layers, DECK_WORLD_LAYER_IDS.entities).props.data.find(
+    (datum) => datum.kind === "cluster",
+  );
+  assert.equal(cluster?.clusterMembers.length, 7);
+  assert.equal(cluster?.placeIds.length, 1, "the summary preserves the canonical place");
+  surface.destroy();
 });
 
 test("same-place overview retains members at the cluster origin while hiding member topology", () => {
@@ -2191,23 +2163,28 @@ function clusteredRelationshipProjection() {
       influence: 1,
     },
   ];
-  const source = instance(0, { visualWeight: 1, geographicAnchors });
-  const target = instance(1, { geographicAnchors });
-  const sibling = instance(2, { geographicAnchors });
-  return createWorldProjection({
-    instances: [source, target, sibling],
-    edges: [
-      createProjectedWorldEdge({
-        id: "clustered-selected-edge",
-        label: "connected",
-        sourceInstanceId: source.id,
-        targetInstanceId: target.id,
-        temporalWeight: 1,
-        visible: true,
-        retained: false,
-      }),
-    ],
-  });
+  const instances = Array.from({ length: 12 }, (_, index) =>
+    instance(index, {
+      visualWeight: (12 - index) / 12,
+      geographicAnchors,
+      localOffset: {
+        eastMeters: ((index % 4) - 1.5) * 90,
+        northMeters: (Math.floor(index / 4) - 1) * 90,
+      },
+    }),
+  );
+  const edges = instances.slice(1).map((target, index) =>
+    createProjectedWorldEdge({
+      id: index === 10 ? "clustered-selected-edge" : `clustered-edge-${index}`,
+      label: "connected",
+      sourceInstanceId: instances[index].id,
+      targetInstanceId: target.id,
+      temporalWeight: 1,
+      visible: true,
+      retained: false,
+    }),
+  );
+  return createWorldProjection({ instances, edges });
 }
 
 test("directly selected relationship labels survive saturated collision placement", () => {
@@ -2305,9 +2282,13 @@ test("active timeline event relationships expose their label and authored edge c
 });
 
 test("selected relationship labels remain visible inside collapsed clusters", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const h = harness();
-  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.2 });
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 2 });
   surface.setProjection(clusteredRelationshipProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
 
   assert.ok(
     layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.entities).props.data.some(
@@ -2326,6 +2307,13 @@ test("selected relationship labels remain visible inside collapsed clusters", ()
   );
 
   surface.setSelection({ kind: "relationship", id: "clustered-selected-edge" });
+  const edgeLayer = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationships).props;
+  const edge = edgeLayer.data.find((datum) => datum.relationshipId === "clustered-selected-edge");
+  assert.ok(
+    edge && edgeLayer.getWidth(edge) > 0,
+    "selection expands the chosen edge and its endpoints",
+  );
+
   labels = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data;
   assert.ok(
     labels.some(

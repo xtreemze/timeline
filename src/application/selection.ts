@@ -29,7 +29,7 @@ function normalizeSelection(
   if (!selection) return null;
   const id = normalizedId(selection.id);
   if (!id) return null;
-  const itemId = selection.kind === "relationship" ? normalizedId(selection.itemId) : "";
+  const itemId = normalizedId(selection.itemId);
   return Object.freeze({
     kind: selection.kind,
     id,
@@ -149,7 +149,8 @@ export function createApplicationSelectionController(): ApplicationSelectionCont
   return new ApplicationSelectionController();
 }
 
-export type EmphasisSource = "world" | "structure" | "timeline-pointer" | "timeline-focus";
+export type EmphasisSource =
+  "world" | "world-focus" | "structure" | "timeline-pointer" | "timeline-focus";
 export interface ApplicationEmphasis {
   readonly selection: ApplicationSelection;
   readonly source: EmphasisSource;
@@ -158,6 +159,7 @@ export interface ApplicationEmphasis {
 /** Disposable reading emphasis. It neither owns focus nor changes committed selection. */
 export class ApplicationEmphasisController {
   #current: ApplicationEmphasis | null = null;
+  readonly #activeBySource = new Map<EmphasisSource, ApplicationEmphasis>();
   readonly #listeners = new Set<(value: ApplicationEmphasis | null) => void>();
 
   get current(): ApplicationEmphasis | null {
@@ -170,18 +172,25 @@ export class ApplicationEmphasisController {
     if (this.#current?.source === source && sameSelection(this.#current.selection, next)) {
       return false;
     }
-    return this.#publish(Object.freeze({ selection: next, source }));
+    this.#activeBySource.delete(source);
+    const value = Object.freeze({ selection: next, source });
+    this.#activeBySource.set(source, value);
+    return this.#publish(value);
   }
 
   clear(source: EmphasisSource, expected?: ApplicationSelection): boolean {
-    if (this.#current?.source !== source) return false;
-    if (expected && !sameSelection(this.#current.selection, normalizeSelection(expected))) {
+    const active = this.#activeBySource.get(source);
+    if (!active || (expected && !sameSelection(active.selection, normalizeSelection(expected)))) {
       return false;
     }
-    return this.reset();
+    this.#activeBySource.delete(source);
+    if (this.#current !== active) return false;
+    const remaining = [...this.#activeBySource.values()].at(-1) ?? null;
+    return this.#publish(remaining);
   }
 
   reset(): boolean {
+    this.#activeBySource.clear();
     return this.#current ? this.#publish(null) : false;
   }
 

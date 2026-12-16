@@ -112,7 +112,7 @@ const compound = occurrence(
 
 test("moment ticks open their own context by pointer or keyboard", async ({ page, isMobile }) => {
   await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
-  const moment = page.getByRole("button", { name: /Second moment.*2026-03-02/ });
+  const moment = page.locator('.timeline-moment-tick[data-moment-id="m2"]');
   if (isMobile) await moment.tap();
   else await moment.click();
   const context = page.getByRole("dialog", { name: "Moments in Compound event" });
@@ -193,6 +193,18 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
   await expect(clipped).toBeVisible();
   await expect(clipped).toHaveAttribute("data-start-clipped", "");
   await expect(clipped.locator("svg")).toBeHidden();
+});
+
+test("a moment label appears when the timeline has room", async ({ page }) => {
+  const followUp = { id: "m2", name: "Second moment", time: day("2026-03-02") };
+  const event = {
+    ...compound,
+    attributes: { ...compound.attributes, moments: [followUp] },
+  };
+  await open(page, envelope([event]));
+  const tick = page.locator('.timeline-moment-tick[data-moment-id="m2"]');
+  await expect(tick.locator(".timeline-moment-label")).toHaveText("Second moment");
+  await expect(tick.locator(".timeline-moment-label")).toBeVisible();
 });
 
 test("a range opens recorded boundaries and context without its moment ticks", async ({ page, isMobile }) => {
