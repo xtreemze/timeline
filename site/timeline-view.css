@@ -6009,7 +6009,20 @@ luum-occurrence-deck {
 .timeline-range-track .timeline-moment-tick::before {
   content: "";
   position: absolute;
-  inset: -10px -8px;
+  inset: -10px 0;
+}
+.is-portrait .timeline-range-track .timeline-moment-tick::before {
+  inset: 0 -10px;
+}
+.timeline-range-track .timeline-moment-tick[data-moment-group] {
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--paper);
+  background: var(--ink);
+  outline: 1px solid var(--paper);
 }
 .timeline-range-track .timeline-moment-tick:is(:hover, :focus-visible) {
   z-index: 9;

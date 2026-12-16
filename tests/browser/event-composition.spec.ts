@@ -134,6 +134,25 @@ test("moment ticks open their own context by pointer or keyboard", async ({ page
   await expect(page.getByRole("button", { name: "Moments", exact: true })).toBeFocused();
 });
 
+test("coincident moments open a list without hiding individual context", async ({ page }) => {
+  const packed = {
+    ...compound,
+    attributes: {
+      ...compound.attributes,
+      moments: [
+        { id: "one", name: "First record", time: day("2026-03-02") },
+        { id: "two", name: "Second record", time: day("2026-03-02"), description: "Separate source." },
+      ],
+    },
+  };
+  await open(page, envelope([packed]));
+  await page.getByRole("button", { name: "Open 2 moments" }).click();
+  const context = page.getByRole("dialog", { name: "Moments in Compound event" });
+  await expect(context.getByText("First record", { exact: true })).toBeVisible();
+  await context.getByText("Second record", { exact: true }).click();
+  await expect(context.getByText("Separate source.")).toBeVisible();
+});
+
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} scheme`, () => {
     test.use({ colorScheme: scheme });

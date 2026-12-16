@@ -4372,27 +4372,55 @@ export class TimelineViewController {
     offsetFor: (time: number) => number,
   ): void {
     const wanted = contextualMomentMarks(moments ?? [], window);
+    const groups: (typeof wanted)[] = [];
+    for (const mark of wanted) {
+      const current = groups.at(-1);
+      const previous = current?.at(-1);
+      if (current && previous && offsetFor(mark.start) - offsetFor(previous.start) < 24) {
+        current.push(mark);
+      } else {
+        groups.push([mark]);
+      }
+    }
+
     const existing = new Map<string, HTMLButtonElement>();
     for (const tick of track.querySelectorAll<HTMLButtonElement>(".timeline-moment-tick")) {
-      existing.set(tick.dataset.momentId ?? "", tick);
+      existing.set(tick.dataset.momentKey ?? "", tick);
     }
-    const keep = new Set(wanted.map((moment) => moment.id));
-    for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
-    for (const moment of wanted) {
-      let tick = existing.get(moment.id);
+    const keep = new Set<string>();
+    for (const group of groups) {
+      const [moment] = group;
+      if (!moment) continue;
+      const grouped = group.length > 1;
+      const key = grouped ? JSON.stringify(group.map(({ id }) => id)) : JSON.stringify(moment.id);
+      keep.add(key);
+      let tick = existing.get(key);
       if (!tick) {
         tick = document.createElement("button");
         tick.type = "button";
         tick.className = "timeline-moment-tick";
-        tick.dataset.momentId = moment.id;
+        tick.dataset.momentKey = key;
         tick.setAttribute("aria-haspopup", "dialog");
-        tick.addEventListener("click", () => this.openOccurrenceMoments(itemId, moment.id));
+        tick.addEventListener("click", () =>
+          this.openOccurrenceMoments(itemId, grouped ? undefined : moment.id),
+        );
         track.append(tick);
       }
+      tick.tabIndex = range.tabIndex;
+      if (grouped) {
+        const label = `Open ${group.length} moments`;
+        const last = group.at(-1) ?? moment;
+        tick.dataset.momentGroup = String(group.length);
+        tick.textContent = String(group.length);
+        tick.title = label;
+        tick.setAttribute("aria-label", label);
+        tick.style.setProperty("--moment-offset", `${(offsetFor(moment.start) + offsetFor(last.start)) / 2}px`);
+        continue;
+      }
+      tick.dataset.momentId = moment.id;
       const title = [moment.name, moment.label].filter(Boolean).join(" · ");
       tick.title = [title, moment.description].filter(Boolean).join("\n");
       tick.setAttribute("aria-label", title);
-      tick.tabIndex = range.tabIndex;
       tick.dataset.momentKind = moment.kind ?? "point";
       if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
         tick.setAttribute("aria-current", "time");
@@ -4413,6 +4441,13 @@ export class TimelineViewController {
         "--moment-length",
         `${Math.max(3, offsetFor(moment.end) - offsetFor(moment.start))}px`,
       );
+    }
+    for (const [key, tick] of existing) {
+      if (!keep.has(key)) {
+        const restoreFocus = document.activeElement === tick;
+        tick.remove();
+        if (restoreFocus) range.focus({ preventScroll: true });
+      }
     }
     const rangeLabel = range.dataset.rangeLabel ?? "";
     const summary = [
