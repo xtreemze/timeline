@@ -36,6 +36,7 @@ import {
   packRelationshipRail,
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
+  contextualMomentMarks,
   type RelationshipRailKind,
   type RelationshipRailMark,
   type RelationshipRailPlan,
@@ -3971,6 +3972,7 @@ export class TimelineViewController {
       if (range) {
         range.style.setProperty("--event-color", item.color || "var(--accent)");
         const rangeLabel = `${item.title || item.id} · ${item.startLabel || item.start} → ${item.endLabel || item.end}`;
+        range.dataset.rangeLabel = rangeLabel;
         range.dataset.tooltip = rangeLabel;
         range.title = rangeLabel;
         range.setAttribute("aria-label", rangeLabel);
@@ -4339,8 +4341,14 @@ export class TimelineViewController {
         range.style.height = `${length}px`;
         range.style.width = "";
       }
-      this.syncMomentTicks(range, this.displayPlan?.expanded.get(item.id), (time) =>
-        Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+      this.syncMomentTicks(
+        range,
+        this.displayPlan?.expanded.get(item.id),
+        {
+          start: Math.max(this.viewport.start, item.start),
+          end: Math.min(this.viewport.end, Number(item.end)),
+        },
+        (time) => Math.min(length, Math.max(0, coordinate(time) - startPosition)),
       );
     }
   }
@@ -4349,9 +4357,10 @@ export class TimelineViewController {
   syncMomentTicks(
     range: HTMLButtonElement,
     moments: FlatItem["moments"],
+    window: TemporalWindow,
     offsetFor: (time: number) => number,
   ): void {
-    const wanted = moments ?? [];
+    const wanted = contextualMomentMarks(moments ?? [], window);
     const existing = new Map<string, HTMLElement>();
     for (const tick of range.querySelectorAll<HTMLElement>(".timeline-moment-tick")) {
       existing.set(tick.dataset.momentId ?? "", tick);
@@ -4364,10 +4373,13 @@ export class TimelineViewController {
         tick = document.createElement("span");
         tick.className = "timeline-moment-tick";
         tick.dataset.momentId = moment.id;
-        tick.title = moment.name;
-        tick.setAttribute("aria-label", moment.name);
         range.append(tick);
       }
+      const title = [moment.name, moment.label].filter(Boolean).join(" · ");
+      tick.title = title;
+      tick.setAttribute("aria-label", title);
+      tick.setAttribute("role", "img");
+      tick.dataset.momentKind = moment.kind ?? "point";
       if (tick.dataset.momentIcon !== moment.icon) {
         if (moment.icon) {
           tick.dataset.momentIcon = moment.icon;
@@ -4378,6 +4390,22 @@ export class TimelineViewController {
         }
       }
       tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
+      tick.style.setProperty(
+        "--moment-length",
+        `${Math.max(3, offsetFor(moment.end) - offsetFor(moment.start))}px`,
+      );
+    }
+    const rangeLabel = range.dataset.rangeLabel ?? "";
+    const summary = [
+      rangeLabel,
+      ...wanted.map((moment) => [moment.name, moment.label].filter(Boolean).join(" · ")),
+    ]
+      .filter(Boolean)
+      .join("\n");
+    if (range.dataset.tooltip !== summary) {
+      range.dataset.tooltip = summary;
+      range.title = summary;
+      range.setAttribute("aria-label", summary);
     }
     range.classList.toggle("has-moments", wanted.length > 0);
   }

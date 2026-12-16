@@ -363,6 +363,9 @@ export interface FlatItem {
     readonly id: string;
     readonly name: string;
     readonly start: number;
+    readonly end?: number;
+    readonly label?: string;
+    readonly kind?: "point" | "precision-window" | "interval" | "open-end";
     readonly icon?: SemanticIconName;
   }[];
 }
