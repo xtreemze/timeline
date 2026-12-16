@@ -195,6 +195,18 @@ test("moment circles stay at the recorded start in both orientations", async ({ 
   await expect(clipped.locator("svg")).toBeHidden();
 });
 
+test("a moment label appears when the timeline has room", async ({ page }) => {
+  const followUp = compound.attributes.moments[1];
+  const event = {
+    ...compound,
+    attributes: { ...compound.attributes, moments: [followUp] },
+  };
+  await open(page, envelope([event]));
+  const tick = page.locator('.timeline-moment-tick[data-moment-id="m2"]');
+  await expect(tick.locator(".timeline-moment-label")).toHaveText("Second moment");
+  await expect(tick.locator(".timeline-moment-label")).toBeVisible();
+});
+
 test("a range opens recorded boundaries and context without its moment ticks", async ({ page, isMobile }) => {
   const period = occurrence("period", "Documentary period", {
     type: "interval",
@@ -285,21 +297,6 @@ for (const scheme of ["light", "dark"] as const) {
       await expect(authored).toHaveCSS("outline-style", "dashed");
       await expect(page.locator('.timeline-moment-tick[data-moment-id="m2"] svg')).toHaveCount(0);
       await expect(page.locator('.timeline-moment-tick[data-moment-id="m3"] svg')).toHaveCount(0);
-      await page.locator("#timeline-view").evaluate((root) => {
-        const timeline = (
-          root as HTMLElement & {
-            ensureTimelineController(): {
-              viewport: { start: number; end: number };
-              commitInteraction(): void;
-            };
-          }
-        ).ensureTimelineController();
-        timeline.viewport = { start: Date.UTC(2026, 2, 1, 22), end: Date.UTC(2026, 2, 3, 2) };
-        timeline.commitInteraction();
-      });
-      const label = marks.and(page.locator('[data-moment-id="m2"]')).locator(".timeline-moment-label");
-      await expect(label).toHaveText("Second moment");
-      await expect(label).toBeVisible();
       await page.screenshot({ path: info.outputPath(`moments-${scheme}.png`) });
     });
 
