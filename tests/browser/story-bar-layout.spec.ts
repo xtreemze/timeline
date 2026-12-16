@@ -36,7 +36,9 @@ async function openStory(page: Page) {
   });
   await expect(page.locator("#visible-count")).toHaveText("6 shown");
   await page.getByRole("button", { name: "Guide", exact: true }).click();
-  await page.locator("#guide-panel").getByRole("button", { name: project.stories[0].title }).click();
+  const story = project.stories[0];
+  if (!story) throw new Error("Story layout fixture is missing its route");
+  await page.locator("#guide-panel").getByRole("button", { name: story.title }).click();
   await expect(page.locator("#story-focus")).toBeVisible();
 }
 

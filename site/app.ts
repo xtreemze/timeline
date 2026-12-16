@@ -801,7 +801,7 @@ const ui = {
   categoryFilter: "all",
   tagFilter: "all",
   showPeriods: false,
-  activeStoryId: null,
+  activeStoryId: null as string | null,
   storyCursor: 0,
   mode: "view",
   editorOpen: false,
