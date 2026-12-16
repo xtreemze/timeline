@@ -109,7 +109,7 @@ test("reading mode keeps the toolbar to what a reader needs", async ({ page }) =
   await openFixture(page);
   await expect(page.getByRole("button", { name: "Arrange relationships" })).toBeHidden();
   await expect(page.getByRole("button", { name: "Settle relationships" })).toBeHidden();
-  await expect(page.locator("#timeline-auto-seconds")).toBeHidden();
+  await expect(page.locator("#timeline-auto-seconds")).toBeVisible();
   await expect(page.getByRole("button", { name: "Zoom timeline out" })).toBeVisible();
 });
 

@@ -11,6 +11,10 @@ A reader who opens a large project should grasp it in a minute and still be able
 
 The Close guide icon closes the guide and leaves the selected event and viewport as they are.
 
+Chapter lead ticks jump to their event. Expanded events show interactive moment ticks with names where the timeline has room. Activating a moment opens its entry in the reader. Closely spaced moments share a tick that opens a chooser. A preview in either view emphasizes the matching map or timeline features.
+
+Slideshow playback starts from the current guide step and follows the chapter’s ordered leads, playing each lead’s moments in time order. The map position and zoom and the timeline center and zoom move on the same eased transition. Reduced motion uses a direct change. A focused step keeps its graph expanded. In overview, a large connected group keeps five connected representatives in view and can cluster the remainder once at least five members can be grouped.
+
 ## How the plan is made
 
 `planGuidedOverview` (`src/application/guided-overview.ts`) is pure and needs no curation:

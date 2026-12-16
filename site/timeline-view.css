@@ -461,27 +461,25 @@
   border: 0;
   padding: 0;
 }
-.timeline-relation-segment.is-emphasized:not(.is-selected) {
-  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 75%, transparent);
-  outline: 2px dashed var(--ink);
-  outline-offset: 2px;
+/* Preview adds a small local accent while the focus ring remains keyboard-owned. */
+.timeline-relation-segment.is-emphasized:not(.is-selected),
+.timeline-relation-segment:is(:hover, :focus-visible):not(.is-selected) {
+  outline-color: color-mix(in srgb, var(--relation-event-color, var(--story)) 64%, transparent);
 }
-.timeline-event.is-emphasized .timeline-event-terminal,
-.timeline-range-segment.is-emphasized,
-.timeline-cluster.is-emphasized .timeline-cluster-terminal,
-.timeline-cluster-tile.is-emphasized {
-  outline: 2px dashed var(--ink);
-  outline-offset: 2px;
+.timeline-event.is-emphasized:not(.is-selected) .timeline-event-terminal,
+.timeline-cluster.is-emphasized:not(.is-selected) .timeline-cluster-terminal,
+.timeline-cluster-tile.is-emphasized:not(.is-selected) {
+  border-color: color-mix(in srgb, var(--event-color, var(--ink)) 52%, var(--line));
+}
+.timeline-range-segment.is-emphasized:not(.is-selected),
+.timeline-range-segment:is(:hover, :focus-visible):not(.is-selected) {
+  background: color-mix(in srgb, var(--event-color) 38%, transparent);
 }
 .timeline-relation-segment.is-selected {
   background: color-mix(in srgb, var(--relation-event-color, var(--story)) 84%, transparent);
   outline: 2px solid color-mix(in srgb, var(--relation-event-color, var(--story)) 72%, var(--ink));
   box-shadow: 0 0 0 2px
     color-mix(in srgb, var(--relation-event-color, var(--story)) 16%, transparent);
-}
-.timeline-relation-segment:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 72%, transparent);
-  outline-color: color-mix(in srgb, var(--relation-event-color, var(--story)) 55%, transparent);
 }
 .timeline-relation-segment:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--focus) 65%, transparent);
@@ -552,39 +550,24 @@
   width: 16px;
   writing-mode: vertical-rl;
 }
-.timeline-guide-chapter-rail,
-.timeline-guide-lead-tick {
+.timeline-guide-chapter-rail {
   position: absolute;
   pointer-events: none;
   z-index: 1;
   background: color-mix(in srgb, var(--ink) 15%, transparent);
-}
-.timeline-guide-chapter-rail {
   border-radius: 3px;
 }
-.timeline-guide-lead-tick {
-  background: color-mix(in srgb, var(--ink) 50%, transparent);
-  border-radius: 1px;
-}
-.timeline-guide-lead-tick.is-current {
-  background: var(--focus);
-  outline: 1px solid var(--ink);
-}
 .is-landscape .timeline-guide-chapter-rail {
-  top: calc(var(--timeline-axis-cross) + 6px);
-  height: 5px;
+  inset-block-start: calc(var(--timeline-axis-cross) + 6px);
+  inset-inline-start: var(--timeline-tick-position);
+  inline-size: var(--guide-duration);
+  block-size: 5px;
 }
 .is-portrait .timeline-guide-chapter-rail {
-  left: calc(var(--timeline-axis-cross) + 6px);
-  width: 5px;
-}
-.is-landscape .timeline-guide-lead-tick {
-  top: calc(var(--timeline-axis-cross) + 4px);
-  height: 9px;
-}
-.is-portrait .timeline-guide-lead-tick {
-  left: calc(var(--timeline-axis-cross) + 4px);
-  width: 9px;
+  inset-block-start: var(--timeline-tick-position);
+  inset-inline-start: calc(var(--timeline-axis-cross) + 6px);
+  block-size: var(--guide-duration);
+  inline-size: 5px;
 }
 .timeline-range-segment {
   --event-color: var(--accent);
@@ -599,11 +582,8 @@
   cursor: pointer;
   pointer-events: auto;
 }
-.timeline-range-segment:hover,
 .timeline-range-segment:focus-visible {
-  z-index: 7;
-  background: color-mix(in srgb, var(--event-color) 68%, transparent);
-  outline: 3px solid color-mix(in srgb, var(--event-color) 30%, transparent);
+  outline: 2px solid color-mix(in srgb, var(--focus) 65%, transparent);
   outline-offset: 2px;
 }
 .timeline-range-segment::after {
@@ -2550,8 +2530,7 @@ luum-occurrence-deck {
   font-size: 0.76rem;
 }
 .timeline-event-terminal:is(:hover, :focus-visible) {
-  border-color: color-mix(in srgb, var(--event-color, var(--ink)) 62%, var(--line));
-  box-shadow: 0 2px 9px rgba(38, 31, 23, 0.06);
+  border-color: color-mix(in srgb, var(--event-color, var(--ink)) 52%, var(--line));
 }
 
 /* Persistent application canvas.
@@ -4873,6 +4852,12 @@ luum-occurrence-deck {
 
 .timeline-event:is(.is-hovered, .is-focused, .is-selected) .timeline-event-terminal,
 .timeline-range-segment:is(.is-hovered, .is-focused, .is-selected) {
+  --timeline-highlight: color-mix(in srgb, var(--event-color) 52%, var(--line));
+  border-color: var(--timeline-highlight);
+}
+
+.timeline-event.is-selected .timeline-event-terminal,
+.timeline-range-segment.is-selected {
   border-color: var(--event-color);
   background: color-mix(in srgb, var(--paper) 90%, var(--event-color));
   box-shadow:
@@ -4928,12 +4913,12 @@ luum-occurrence-deck {
     max(4.5rem, calc(env(safe-area-inset-left) + 4rem));
 }
 
-.timeline-event:is(.is-hovered, .is-focused, .is-selected) .timeline-event-dot {
+.timeline-event.is-selected .timeline-event-dot {
   transform: scale(1.08);
 }
 
-.timeline-event:is(.is-hovered, .is-focused, .is-selected) .timeline-event-connector,
-.timeline-event:is(.is-hovered, .is-focused, .is-selected) .timeline-event-connector-turn {
+.timeline-event.is-selected .timeline-event-connector,
+.timeline-event.is-selected .timeline-event-connector-turn {
   opacity: 1;
 }
 .is-portrait .timeline-event[data-connector-style="dotted"] .timeline-event-connector {
@@ -5887,43 +5872,131 @@ luum-occurrence-deck {
   }
 }
 
-/* Moment ticks on an expanded compound event. */
-.timeline-range-segment .timeline-moment-tick {
+/* Tick geometry follows the rail. The transparent button widens the target
+   independently of the visible stroke. */
+.timeline-detail-tick {
+  --tick-cross: calc(var(--timeline-axis-cross) - 5px);
+  --tick-color: color-mix(in srgb, var(--ink) 46%, transparent);
   position: absolute;
-  top: 50%;
-  left: var(--moment-offset, 0);
-  width: 3px;
-  height: 18px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  overflow: visible;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.timeline-detail-tick[hidden] {
+  display: none;
+}
+.timeline-guide-lead-tick {
+  --tick-cross: calc(var(--timeline-axis-cross) + 9px);
+  --tick-color: color-mix(in srgb, var(--ink) 53%, transparent);
+}
+.timeline-detail-tick:is(:hover, :focus-visible, .is-emphasized) {
+  --tick-color: color-mix(in srgb, var(--ink) 76%, transparent);
+}
+.timeline-detail-tick:is(.is-selected, .is-current, [aria-current="time"]) {
+  --tick-color: var(--focus);
+}
+.timeline-detail-tick:is(:focus-visible, [aria-current="time"]) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 3px;
+}
+.is-landscape .timeline-detail-tick {
+  inset-block-start: var(--tick-cross);
+  inset-inline-start: var(--timeline-tick-position);
+  inline-size: var(--timeline-tick-target);
+  block-size: 14px;
   transform: translate(-50%, -50%);
+}
+.is-portrait .timeline-detail-tick {
+  inset-block-start: var(--timeline-tick-position);
+  inset-inline-start: var(--tick-cross);
+  inline-size: 14px;
+  block-size: var(--timeline-tick-target);
+  transform: translate(-50%, -50%);
+}
+.timeline-detail-tick::before {
+  content: "";
   border-radius: 2px;
-  background: var(--ink);
-  outline: 1px solid var(--paper);
+  background: var(--tick-color);
   pointer-events: none;
 }
-.is-portrait .timeline-range-segment .timeline-moment-tick {
-  top: var(--moment-offset, 0);
-  left: 50%;
-  width: 18px;
-  height: 3px;
-  transform: translate(-50%, -50%);
+.is-landscape .timeline-detail-tick::before {
+  inline-size: 3px;
+  block-size: 10px;
 }
-
-/* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
-@keyframes timeline-moment-tick-in {
-  from {
-    opacity: 0;
-    scale: 0.4;
-  }
+.is-portrait .timeline-detail-tick::before {
+  inline-size: 10px;
+  block-size: 3px;
 }
-.timeline-range-segment .timeline-moment-tick {
-  animation: timeline-moment-tick-in 180ms ease-out backwards;
+.is-landscape .timeline-moment-tick.is-grouped::before {
+  inline-size: 7px;
 }
-@media (prefers-reduced-motion: reduce) {
-  .timeline-range-segment .timeline-moment-tick {
-    animation: none;
-  }
+.is-portrait .timeline-moment-tick.is-grouped::before {
+  block-size: 7px;
 }
-
+.timeline-detail-tick .timeline-moment-label,
+.timeline-detail-tick .timeline-moment-tooltip {
+  position: absolute;
+  pointer-events: none;
+  color: var(--ink);
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.timeline-moment-label {
+  max-inline-size: var(--timeline-tick-label-size);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.is-landscape .timeline-moment-label {
+  inset-inline-start: calc(50% + 6px);
+  inset-block-end: 26%;
+}
+.timeline-guide-lead-tick .timeline-moment-label {
+  display: none;
+}
+.is-landscape .label-before > .timeline-moment-label {
+  inset-inline-start: auto;
+  inset-inline-end: calc(50% + 6px);
+}
+.is-portrait .timeline-moment-label {
+  inset-inline-end: 100%;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+.timeline-moment-tooltip {
+  display: none;
+  inline-size: max-content;
+  max-inline-size: var(--timeline-tick-tooltip-size, 200px);
+  padding: 0.25rem 0.42rem;
+  border: 1px solid var(--line);
+  border-radius: 0.3rem;
+  background: var(--paper);
+  text-align: start;
+}
+.timeline-detail-tick:is(:hover, :focus-visible) {
+  z-index: 12;
+}
+.timeline-detail-tick:is(:hover, :focus-visible) .timeline-moment-tooltip {
+  display: block;
+}
+.is-landscape .timeline-moment-tooltip {
+  inset-inline-start: calc(50% + var(--timeline-tick-tooltip-shift));
+  inset-block-end: calc(100% + 4px);
+}
+.is-portrait .timeline-moment-tooltip {
+  inset-inline-end: calc(100% + 4px);
+  inset-block-start: calc(50% + var(--timeline-tick-tooltip-shift));
+}
 /* Members of a tapped cluster, listed in place so the reader chooses. */
 .timeline-cluster-members {
   position: fixed;
@@ -5964,9 +6037,11 @@ luum-occurrence-deck {
   text-align: left;
   cursor: pointer;
 }
-.timeline-cluster-members button:hover,
-.timeline-cluster-members button:focus-visible {
-  background: color-mix(in srgb, var(--ink) 10%, var(--panel));
+.timeline-cluster-members button:is(:hover, :focus-visible, .is-emphasized) {
+  background: color-mix(in srgb, var(--member-color, var(--ink)) 6%, var(--panel));
+}
+.timeline-cluster-members button.is-selected {
+  background: color-mix(in srgb, var(--member-color, var(--ink)) 12%, var(--panel));
 }
 .timeline-cluster-members button span {
   font-size: 0.72rem;
@@ -6033,4 +6108,70 @@ luum-occurrence-deck {
     min-block-size: 30px;
     padding-block: 0.25rem;
   }
+}
+
+.journey-playback-overlay {
+  position: absolute;
+  z-index: 1061;
+  inset-block-start: max(6.5rem, calc(env(safe-area-inset-top) + 5.5rem));
+  inset-inline: 0.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 0.35rem;
+  pointer-events: none;
+}
+
+@media (min-width: 700px) {
+  .journey-playback-overlay {
+    inset-block-start: max(3.55rem, calc(env(safe-area-inset-top) + 3rem));
+  }
+}
+
+#timeline-playback-progress:not([hidden]) {
+  display: grid;
+  gap: 0.15rem;
+  inline-size: max-content;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
+  pointer-events: none;
+}
+
+#journey-routes:not([hidden]) {
+  justify-self: end;
+  max-inline-size: min(20rem, 100%);
+  min-inline-size: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8rem;
+}
+
+#journey-routes summary {
+  display: list-item;
+  min-block-size: 2rem;
+  align-content: center;
+  cursor: pointer;
+}
+
+#journey-route-list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.45rem 0;
+  padding-inline-start: 1rem;
 }

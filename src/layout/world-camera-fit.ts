@@ -121,3 +121,25 @@ export function globeOverviewCamera(
     pitch: current.pitch,
   });
 }
+
+/** Camera zoom is already logarithmic. Wrap longitude and heading across the nearest meridian. */
+export function interpolateWorldCamera(
+  from: WorldCameraState,
+  to: WorldCameraState,
+  progress: number,
+): WorldCameraState {
+  if (progress <= 0) return from;
+  if (progress >= 1) return to;
+  const interpolate = (a: number, b: number): number => a + (b - a) * progress;
+  const angular = (a: number, b: number): number => {
+    const delta = ((((b - a + 180) % 360) + 360) % 360) - 180;
+    return ((((a + delta * progress + 180) % 360) + 360) % 360) - 180;
+  };
+  return {
+    longitude: angular(from.longitude, to.longitude),
+    latitude: interpolate(from.latitude, to.latitude),
+    zoom: interpolate(from.zoom, to.zoom),
+    bearing: angular(from.bearing, to.bearing),
+    pitch: interpolate(from.pitch, to.pitch),
+  };
+}

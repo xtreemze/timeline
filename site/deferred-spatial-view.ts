@@ -1,10 +1,19 @@
+import type { ApplicationSelection } from "../src/application/selection.ts";
+import type { StoryRoute } from "../src/projection/story-routes.ts";
 import type { WorldFocusFraming } from "../src/layout/world-surface.ts";
 
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
+  setStoryRoutes?(routes: readonly StoryRoute[]): void;
+  fitStoryRoutes?(): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
+  beginPlaybackCamera?(): void;
+  setPlaybackCameraProgress?(progress: number | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
+  setSelection?(selection: ApplicationSelection | null): void;
+  setEmphasis?(selection: ApplicationSelection | null): void;
+  setPicked?(ids: readonly string[]): void;
   setPresentationMode?(active: boolean): void;
   hasContext?(): boolean;
   fitContext?(): boolean;
@@ -53,13 +62,18 @@ export function createDeferredSpatialViewFactory(
 
       let delegate: DeferredSpatialView | null = null;
       let destroyed = false;
+      let routes: readonly StoryRoute[] = [];
       let hasModel = false;
       let model: unknown;
       let hasWindow = false;
       let viewport: unknown;
+      let playbackProgress: number | null = null;
       let hasFocus = false;
       let focus: string | number | null = null;
       let focusFraming: WorldFocusFraming | undefined;
+      let selection: ApplicationSelection | null | undefined;
+      let emphasis: ApplicationSelection | null | undefined;
+      let pickedIds: readonly string[] | undefined;
       let hasPresentationMode = false;
       let presentationMode = false;
       let refreshPending = false;
@@ -73,8 +87,14 @@ export function createDeferredSpatialViewFactory(
 
         delegate = next;
         if (hasModel) delegate.setModel(model);
+        if (routes.length) delegate.setStoryRoutes?.(routes);
         if (hasWindow) delegate.setWindow(viewport);
+        if (playbackProgress !== null) delegate.beginPlaybackCamera?.();
         if (hasFocus) delegate.setFocus(focus, focusFraming);
+        if (selection !== undefined) delegate.setSelection?.(selection);
+        if (emphasis !== undefined) delegate.setEmphasis?.(emphasis);
+        if (pickedIds !== undefined) delegate.setPicked?.(pickedIds);
+        if (playbackProgress !== null) delegate.setPlaybackCameraProgress?.(playbackProgress);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
       }
@@ -102,6 +122,13 @@ export function createDeferredSpatialViewFactory(
           model = next;
           delegate?.setModel(next);
         },
+        setStoryRoutes(next: readonly StoryRoute[]): void {
+          routes = next;
+          delegate?.setStoryRoutes?.(next);
+        },
+        fitStoryRoutes(): void {
+          delegate?.fitStoryRoutes?.();
+        },
         setWindow(next: unknown): void {
           hasWindow = true;
           viewport = next;
@@ -110,11 +137,31 @@ export function createDeferredSpatialViewFactory(
         previewWindow(next: unknown): void {
           delegate?.previewWindow?.(next);
         },
+        beginPlaybackCamera(): void {
+          playbackProgress = 0;
+          delegate?.beginPlaybackCamera?.();
+        },
+        setPlaybackCameraProgress(progress: number | null): void {
+          playbackProgress = progress;
+          delegate?.setPlaybackCameraProgress?.(progress);
+        },
         setFocus(next: string | number | null, framing?: WorldFocusFraming): void {
           hasFocus = true;
           focus = next;
           focusFraming = framing;
           delegate?.setFocus(next, framing);
+        },
+        setSelection(next: ApplicationSelection | null): void {
+          selection = next;
+          delegate?.setSelection?.(next);
+        },
+        setEmphasis(next: ApplicationSelection | null): void {
+          emphasis = next;
+          delegate?.setEmphasis?.(next);
+        },
+        setPicked(ids: readonly string[]): void {
+          pickedIds = ids;
+          delegate?.setPicked?.(ids);
         },
         setPresentationMode(active: boolean): void {
           hasPresentationMode = true;

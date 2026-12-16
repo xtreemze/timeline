@@ -114,8 +114,71 @@ for (const scheme of ["light", "dark"] as const) {
         page,
         envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]),
       );
-      await expect(page.locator(".timeline-range-segment .timeline-moment-tick")).toHaveCount(3);
+      await expect(page.locator(".timeline-moment-tick")).toHaveCount(3);
+      const moment = page.getByRole("button", { name: /Second moment.*2 March 2026/ });
+      await expect(moment).toBeVisible();
+      await expect(moment.locator(".timeline-moment-label")).toHaveText("Second moment");
+      await expect(moment.locator(".timeline-moment-label")).toBeVisible();
+      if (info.project.use.hasTouch) {
+        await moment.tap();
+      } else {
+        await moment.hover();
+        await expect(moment.locator(".timeline-moment-tooltip")).toBeVisible();
+        await moment.focus();
+        await moment.press("Enter");
+      }
+      const reader = page.locator("#occurrence-reader");
+      await expect(reader).toBeVisible();
+      await expect(page.locator('.timeline-event[data-id="compound"]')).toHaveClass(/is-selected/);
+      await expect(page.locator('.timeline-event[data-id="after"]')).not.toHaveClass(/is-selected/);
+      await expect(reader.getByRole("list", { name: "Moments" }).getByRole("listitem")).toHaveCount(
+        3,
+      );
+      await expect(reader.locator("[data-moment-id='m2']")).toBeFocused();
+      await expect(reader.locator("[data-moment-id='m2']")).toContainText("2 March 2026");
+      await reader.getByRole("button", { name: /Close/ }).click();
+      await expect(moment).toBeFocused();
       await page.screenshot({ path: info.outputPath(`moments-${scheme}.png`) });
+    });
+
+    test("closely spaced moments open a chooser with separate touch targets", async ({
+      page,
+    }, info) => {
+      const first = { value: "2026-03-02T10:00Z", precision: "minute" };
+      const next = { value: "2026-03-02T10:01Z", precision: "minute" };
+      await open(
+        page,
+        envelope([
+          occurrence("dense", "Dense event", compound.time, {
+            moments: [
+              {
+                id: "m1",
+                name: "First report",
+                time: { type: "instant", start: first, end: null },
+              },
+              {
+                id: "m2",
+                name: "Second report",
+                time: { type: "instant", start: next, end: null },
+              },
+            ],
+          }),
+          occurrence("after", "After", day("2026-03-06")),
+        ]),
+      );
+      const tick = page.getByRole("button", { name: "2 moments · Dense event" });
+      await expect(tick).toBeVisible();
+      if (info.project.use.hasTouch) await tick.tap();
+      else await tick.press("Enter");
+      const chooser = page.getByRole("group", { name: "2 moments · Dense event" });
+      const second = chooser.getByRole("button", { name: /Second report/ });
+      await expect(second).toBeVisible();
+      if (info.project.use.hasTouch) await second.tap();
+      else await second.press("Enter");
+      const reader = page.locator("#occurrence-reader");
+      await expect(reader.locator('[data-moment-id="m2"]')).toBeFocused();
+      await reader.getByRole("button", { name: /Close/ }).click();
+      await expect(tick).toBeFocused();
     });
 
     test(`zoomed out, every event has a card or a reachable cluster (${scheme})`, async ({

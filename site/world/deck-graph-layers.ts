@@ -54,9 +54,9 @@ export function deckGraphLabel(
 
 /** Shared opacity, not part of canonical state. */
 export function deckGraphEdgeAlpha(selected: boolean, emphasized: boolean): number {
-  return selected ? 255 : emphasized ? 242 : 72;
+  return selected ? 255 : emphasized ? 106 : 72;
 }
 
 export function deckGraphMarkerAlpha(selected: boolean, emphasized: boolean): number {
-  return selected ? 255 : emphasized ? 245 : 230;
+  return selected ? 255 : emphasized ? 238 : 230;
 }

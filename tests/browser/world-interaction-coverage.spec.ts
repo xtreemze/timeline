@@ -1493,6 +1493,23 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     const targetButton = outline.getByRole("button", { name: "Label target", exact: true });
     await expect(targetButton).toHaveAttribute("aria-pressed", "false");
 
+    await page.evaluate(() => {
+      document.addEventListener("worldemphasischange", (event) => {
+        document.documentElement.dataset.outlinePreview = JSON.stringify(
+          (event as CustomEvent).detail.selection,
+        );
+      });
+    });
+    const relationship = outline.getByRole("button", { name: "met: Label source → Label target" });
+    await relationship.focus();
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-outline-preview",
+      JSON.stringify({ kind: "relationship", id: "meeting" }),
+    );
+    await expect(relationship).toHaveAttribute("aria-pressed", "false");
+    await relationship.blur();
+    await expect(page.locator("html")).toHaveAttribute("data-outline-preview", "null");
+
     // Keyboard activation selects the canonical entity on the WebGL surface.
     await targetButton.focus();
     const revealed = await outline.boundingBox();

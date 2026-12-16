@@ -90,6 +90,7 @@ const presentation = TimelinePresentation;
 const VIEW_STORAGE_KEY = "timeline:view:v1";
 const DEFAULT_SPAN_MS = 86_400_000;
 const MIN_SPAN_MS = 1;
+const MOMENT_TICK_MIN_SEPARATION_PX = 8;
 const KEYBOARD_ZOOM_IN_FACTOR = 0.9;
 const KEYBOARD_ZOOM_OUT_FACTOR = 1 / KEYBOARD_ZOOM_IN_FACTOR;
 const MAX_WHEEL_EXPONENT = 0.045;
@@ -183,7 +184,19 @@ interface TimelineItem {
   /** 1 (minor) to 5 (defining); ranks the members of a cluster. */
   significance?: number;
   /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: Array<{ id: string; name: string; start: number }>;
+  moments?: TimelineMoment[];
+}
+
+interface TimelineMoment {
+  id: string;
+  name: string;
+  start: number;
+  dateLabel?: string;
+}
+
+interface PositionedDetailTick {
+  tick: HTMLElement;
+  position: number;
 }
 
 interface SemanticTickSpec {
@@ -233,6 +246,7 @@ interface SceneRecord {
   connector: HTMLElement | null;
   connectorTurn: HTMLElement | null;
   range: HTMLButtonElement | null;
+  momentTicks: Map<string, HTMLButtonElement>;
   contentRevision: string;
   contentEpoch: number;
   selected: boolean | null;
@@ -683,11 +697,17 @@ export class TimelineViewController {
   renderWindow: TemporalWindow = { start: 0, end: DEFAULT_SPAN_MS };
   retention: TemporalRetentionState = commitRetention(this.renderWindow);
   focusedId: string | null = null;
+  focusedMomentId: string | null = null;
+  momentTickGroups = new WeakMap<HTMLButtonElement, readonly TimelineMoment[]>();
   interactionSession = createOccurrenceInteractionSession();
   explicitDetailOpen = false;
   lastFocusPresentation: "resting" | "selected" | "focused" | "expanded" = "resting";
   applicationSelection: ApplicationSelection | null = null;
   applicationEmphasis: ApplicationSelection | null = null;
+  emphasisTargets = new Map<
+    "timeline-pointer" | "timeline-focus",
+    { target: HTMLElement; selection: ApplicationSelection }
+  >();
   emphasizedItemIds = new Set<string>();
   emphasizedRelationshipId: string | null = null;
   selectedItemIds = new Set<string>();
@@ -708,7 +728,7 @@ export class TimelineViewController {
   relationshipRailPlan: RelationshipRailPlan = { bands: [], overflow: [] };
   relationshipOverflowById = new Map<string, RelationshipOverflowChip>();
   guideContext: GuideRailContext | null = null;
-  guideRailScene = new Map<string, HTMLDivElement>();
+  guideRailScene = new Map<string, HTMLElement>();
   committedLayout: TemporalCommittedLayoutPlan = {
     lanes: Object.freeze({}),
     anchorRatios: Object.freeze({}),
@@ -1150,7 +1170,7 @@ export class TimelineViewController {
       const timelineInteractionTarget =
         timelineOccurrenceTarget ||
         (interactiveTarget instanceof HTMLElement &&
-        interactiveTarget.matches(".timeline-cluster-terminal")
+        interactiveTarget.matches(".timeline-cluster-terminal, .timeline-detail-tick")
           ? interactiveTarget
           : null);
 
@@ -1195,7 +1215,7 @@ export class TimelineViewController {
         document.activeElement instanceof HTMLElement &&
         this.surface.contains(document.activeElement) &&
         document.activeElement.matches(
-          ".timeline-event-terminal, .timeline-range-segment, .timeline-cluster-terminal",
+          ".timeline-event-terminal, .timeline-range-segment, .timeline-cluster-terminal, .timeline-detail-tick",
         );
       if (keyboardTarget) {
         // Background camera gestures must not steal the user's keyboard position.
@@ -1549,6 +1569,7 @@ export class TimelineViewController {
       this.lastClusterHapticAt = 0;
       this.geometryMeasurements.clear();
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";
@@ -1615,6 +1636,8 @@ export class TimelineViewController {
 
     for (const record of this.scene.values()) this.syncRecordSelection(record);
     this.syncClusterSelection();
+    this.syncGuideRailSelection();
+    this.syncMembersTrayHighlight();
     this.syncRelationshipBandSelection();
     this.syncSemanticChronologySelection();
   }
@@ -1624,6 +1647,8 @@ export class TimelineViewController {
     this.refreshEmphasisProjection();
     for (const record of this.scene.values()) this.syncRecordEmphasis(record);
     this.syncClusterEmphasis();
+    this.syncGuideRailSelection();
+    this.syncMembersTrayHighlight();
     for (const segment of this.relationshipBandScene.values()) {
       const group = this.relationshipOverflowById.get(segment.dataset.relationshipOverflow ?? "");
       segment.classList.toggle(
@@ -1645,6 +1670,9 @@ export class TimelineViewController {
     const emphasized = this.emphasizedItemIds.has(record.item.id);
     record.node.classList.toggle("is-emphasized", emphasized);
     record.range?.classList.toggle("is-emphasized", emphasized);
+    for (const tick of record.momentTicks.values()) {
+      tick.classList.toggle("is-emphasized", emphasized);
+    }
   }
 
   syncClusterEmphasis(): void {
@@ -1659,6 +1687,25 @@ export class TimelineViewController {
           this.emphasizedItemIds.has(tile.dataset.clusterItemId ?? ""),
         );
       }
+    }
+  }
+
+  syncMembersTrayHighlight(): void {
+    const buttons = this.clusterMembersTray?.querySelectorAll<HTMLButtonElement>(
+      "[data-relationship-member-id], [data-cluster-member-id]",
+    );
+    for (const button of buttons ?? []) {
+      const relationshipId = button.dataset.relationshipMemberId;
+      const itemId = button.dataset.clusterMemberId;
+      const emphasized = relationshipId
+        ? this.emphasizedRelationshipId === relationshipId
+        : this.emphasizedItemIds.has(itemId ?? "");
+      const selected = relationshipId
+        ? this.selectedRelationshipId === relationshipId
+        : this.selectedItemIds.has(itemId ?? "");
+      button.classList.toggle("is-emphasized", emphasized);
+      button.classList.toggle("is-selected", selected);
+      if (relationshipId) button.setAttribute("aria-pressed", String(selected));
     }
   }
 
@@ -1680,19 +1727,33 @@ export class TimelineViewController {
   }
 
   bindEmphasisTarget(target: HTMLElement, getSelection: () => ApplicationSelection | null): void {
+    const preview = (source: "timeline-pointer" | "timeline-focus"): void => {
+      const selection = getSelection();
+      if (!selection) return;
+      this.emphasisTargets.set(source, { target, selection });
+      this.publishEmphasis(selection, source, true);
+    };
     target.addEventListener("pointerenter", (event) => {
-      if (event.pointerType !== "touch" && !this.retention.active)
-        this.publishEmphasis(getSelection(), "timeline-pointer", true);
+      if (event.pointerType !== "touch" && !this.retention.active) preview("timeline-pointer");
     });
-    target.addEventListener("pointerleave", () =>
-      this.publishEmphasis(getSelection(), "timeline-pointer", false),
-    );
-    target.addEventListener("focus", () =>
-      this.publishEmphasis(getSelection(), "timeline-focus", true),
-    );
-    target.addEventListener("blur", () =>
-      this.publishEmphasis(getSelection(), "timeline-focus", false),
-    );
+    target.addEventListener("focus", () => preview("timeline-focus"));
+    for (const type of ["pointerleave", "pointercancel", "lostpointercapture", "blur"]) {
+      target.addEventListener(type, () => {
+        const source = type === "blur" ? "timeline-focus" : "timeline-pointer";
+        const active = this.emphasisTargets.get(source);
+        if (active?.target !== target) return;
+        this.emphasisTargets.delete(source);
+        this.publishEmphasis(active.selection, source, false);
+      });
+    }
+  }
+
+  clearEmphasisWithin(node: HTMLElement): void {
+    for (const [source, active] of this.emphasisTargets) {
+      if (!node.contains(active.target)) continue;
+      this.emphasisTargets.delete(source);
+      this.publishEmphasis(active.selection, source, false);
+    }
   }
 
   refreshCanonicalSelectionProjection(): void {
@@ -1771,13 +1832,18 @@ export class TimelineViewController {
         this.root.dispatchEvent(
           new CustomEvent("timelineoccurrenceeditrequest", {
             bubbles: true,
-            detail: { id: item.id, relationshipId: item.relationshipId },
+            detail: {
+              id: item.id,
+              relationshipId: item.relationshipId,
+              selection: this.relationshipForItem(item),
+            },
           }),
         );
       });
       row.append(button);
       return row;
     });
+    this.clearEmphasisWithin(this.semanticList);
     this.semanticList.replaceChildren(...rows);
     this.semanticList.hidden = rows.length === 0;
   }
@@ -2054,7 +2120,7 @@ export class TimelineViewController {
   retainedObjectCount(): number {
     let ranges = 0;
     for (const record of this.scene.values()) {
-      if (record.range) ranges += 1;
+      ranges += Number(Boolean(record.range)) + record.momentTicks.size;
     }
     return (
       this.scene.size +
@@ -2291,67 +2357,99 @@ export class TimelineViewController {
     if (this.items.length) this.render();
   }
 
+  syncGuideRailSelection(): void {
+    for (const node of this.guideRailScene.values()) {
+      const id = node.dataset.guideEventId;
+      if (!id) continue;
+      node.classList.toggle("is-emphasized", this.emphasizedItemIds.has(id));
+      node.classList.toggle("is-selected", this.selectedItemIds.has(id));
+    }
+  }
+
   renderGuideRail(padding: number, usable: number): void {
     const context = this.guideContext;
     const marks = context
       ? [
-          {
-            id: `chapter:${context.id}`,
-            start: context.start,
-            end: context.end,
-            current: false,
-            chapter: true,
-            title: context.title,
-          },
+          { id: `chapter:${context.id}`, start: context.start, end: context.end, leadId: null },
           ...context.leads.map((lead) => ({
             ...lead,
             id: `lead:${context.id}:${lead.id}`,
-            chapter: false,
-            title: this.items.find((item) => item.id === lead.id)?.title || lead.id,
+            leadId: lead.id,
           })),
         ]
       : [];
     const keep = new Set<string>();
+    const visibleLeads: PositionedDetailTick[] = [];
+    const coordinate = (time: number) => padding + scale.coordinateFor(time, this.viewport, usable);
     for (const mark of marks) {
       keep.add(mark.id);
       let node = this.guideRailScene.get(mark.id);
+      const leadId = mark.leadId;
+      const itemForLead = () => this.items.find((item) => item.id === leadId);
       if (!node) {
-        node = document.createElement("div");
+        if (leadId && context) {
+          const button = this.createTimelineTick("timeline-guide-lead-tick");
+          button.dataset.guideEventId = leadId;
+          this.bindEmphasisTarget(button, () => {
+            const item = itemForLead();
+            return item ? this.relationshipForItem(item) : null;
+          });
+          button.addEventListener("click", () => {
+            this.root.dispatchEvent(
+              new CustomEvent("timelineguideactivate", {
+                bubbles: true,
+                detail: { eventId: leadId, chapterId: context.id },
+              }),
+            );
+          });
+          node = button;
+        } else {
+          node = document.createElement("div");
+          node.className = "timeline-guide-chapter-rail";
+          node.setAttribute("role", "img");
+        }
         this.guideRailScene.set(mark.id, node);
         this.stage.append(node);
         this.frameCreatedObjects += 1;
       }
-      node.className = mark.chapter ? "timeline-guide-chapter-rail" : "timeline-guide-lead-tick";
-      node.classList.toggle("is-current", mark.current);
-      node.title = mark.title;
-      node.setAttribute("aria-label", mark.title);
-      node.setAttribute("role", "img");
-      node.hidden = !itemOverlapsWindow(mark, this.viewport);
-      if (node.hidden) continue;
-      const low =
-        padding +
-        scale.coordinateFor(Math.max(mark.start, this.viewport.start), this.viewport, usable);
-      const high =
-        padding + scale.coordinateFor(Math.min(mark.end, this.viewport.end), this.viewport, usable);
-      const length = Math.max(mark.chapter ? 3 : 4, high - low);
-      if (this.orientation === "horizontal") {
-        node.style.left = `${low}px`;
-        node.style.width = `${length}px`;
-        node.style.top = "";
-        node.style.height = "";
+      const visible = itemOverlapsWindow(mark, this.viewport);
+      if (!visible && !node.hidden) this.clearEmphasisWithin(node);
+      node.hidden = !visible;
+      if (leadId) {
+        const item = itemForLead();
+        const current = "current" in mark && Boolean(mark.current);
+        node.classList.toggle("is-current", current);
+        if (current) node.setAttribute("aria-current", "step");
+        else node.removeAttribute("aria-current");
+        this.syncTimelineTickText(
+          node,
+          item?.title || leadId,
+          item?.startLabel ?? "",
+          item?.title || leadId,
+        );
+        if (visible)
+          visibleLeads.push({
+            tick: node,
+            position: coordinate(Math.max(mark.start, this.viewport.start)),
+          });
       } else {
-        node.style.top = `${low}px`;
-        node.style.height = `${length}px`;
-        node.style.left = "";
-        node.style.width = "";
+        node.setAttribute("aria-label", context?.title ?? "");
+        if (!visible) continue;
+        const low = coordinate(Math.max(mark.start, this.viewport.start));
+        const high = coordinate(Math.min(mark.end, this.viewport.end));
+        node.style.setProperty("--timeline-tick-position", `${low}px`);
+        node.style.setProperty("--guide-duration", `${Math.max(3, high - low)}px`);
       }
     }
+    this.positionTimelineTicks(visibleLeads, padding, padding + usable);
     for (const [key, node] of this.guideRailScene) {
       if (keep.has(key)) continue;
+      this.clearEmphasisWithin(node);
       node.remove();
       this.guideRailScene.delete(key);
       this.frameDestroyedObjects += 1;
     }
+    this.syncGuideRailSelection();
   }
 
   openRelationshipOverflow(id: string, anchor: HTMLElement): void {
@@ -2505,7 +2603,10 @@ export class TimelineViewController {
       else segment.style.removeProperty("--relation-event-color");
 
       const visible = itemOverlapsWindow(relationship, this.viewport);
-      if (segment.hidden === visible) segment.hidden = !visible;
+      if (segment.hidden === visible) {
+        if (!visible) this.clearEmphasisWithin(segment);
+        segment.hidden = !visible;
+      }
       const buffered = !visible;
       if (segment.classList.contains("is-buffered") !== buffered) {
         segment.classList.toggle("is-buffered", buffered);
@@ -3533,21 +3634,11 @@ export class TimelineViewController {
   }
 
   closeClusterMembers(): void {
-    // Removed focused/hovered nodes do not reliably emit blur or pointerleave.
-    const activeId = this.emphasizedRelationshipId;
-    if (
-      activeId &&
-      [
-        ...(this.clusterMembersTray?.querySelectorAll<HTMLElement>(
-          "[data-relationship-member-id]",
-        ) ?? []),
-      ].some((member) => member.dataset.relationshipMemberId === activeId)
-    ) {
-      const selection: ApplicationSelection = { kind: "relationship", id: activeId };
-      this.publishEmphasis(selection, "timeline-focus", false);
-      this.publishEmphasis(selection, "timeline-pointer", false);
-    }
+    if (this.clusterMembersTray) this.clearEmphasisWithin(this.clusterMembersTray);
     this.relationshipAccessButton?.setAttribute("aria-expanded", "false");
+    if (this.clusterMembersAnchor?.hasAttribute("aria-expanded")) {
+      this.clusterMembersAnchor.setAttribute("aria-expanded", "false");
+    }
     this.clusterMembersTray?.remove();
     this.clusterMembersTray = null;
     this.clusterMembersAnchor = null;
@@ -3579,6 +3670,7 @@ export class TimelineViewController {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.clusterMemberId = item.id;
+      this.bindEmphasisTarget(button, () => this.relationshipForItem(item));
       button.style.setProperty("--member-color", item.color || "var(--accent)");
       const name = document.createElement("strong");
       name.textContent = item.title || item.id;
@@ -3617,6 +3709,7 @@ export class TimelineViewController {
     document.body.append(tray);
     this.clusterMembersTray = tray;
     this.clusterMembersAnchor = anchor;
+    this.syncMembersTrayHighlight();
     const anchorBox = anchor.getBoundingClientRect();
     const margin = 8;
     const rail = protectRail ? this.relationshipBandZone?.getBoundingClientRect() : undefined;
@@ -3694,7 +3787,7 @@ export class TimelineViewController {
       if (
         event.target instanceof Node &&
         (tray.contains(event.target) ||
-          (anchor === this.relationshipAccessButton && anchor.contains(event.target)))
+          (anchor.hasAttribute("aria-expanded") && anchor.contains(event.target)))
       )
         return;
       this.closeClusterMembers();
@@ -3754,9 +3847,15 @@ export class TimelineViewController {
       this.tickScene.clear();
       this.tickLabelScene.clear();
       this.viewportDates.update(null, this.viewport, true);
-      for (const node of this.relationshipBandScene.values()) node.remove();
+      for (const node of this.relationshipBandScene.values()) {
+        this.clearEmphasisWithin(node);
+        node.remove();
+      }
       this.relationshipBandScene.clear();
-      for (const node of this.guideRailScene.values()) node.remove();
+      for (const node of this.guideRailScene.values()) {
+        this.clearEmphasisWithin(node);
+        node.remove();
+      }
       this.guideRailScene.clear();
       this.relationshipBandZone?.remove();
       this.relationshipBandZone = null;
@@ -3820,6 +3919,7 @@ export class TimelineViewController {
     if (focused && !candidates.some((item) => item.id === focused.id)) candidates.push(focused);
 
     const keep = new Set<string>();
+    const visibleMoments: PositionedDetailTick[] = [];
     for (const item of candidates) {
       const key = occurrenceSceneKey(item.id);
       keep.add(key);
@@ -3840,9 +3940,11 @@ export class TimelineViewController {
         padding,
         usable,
         this.orientation === "horizontal" ? height : width,
+        visibleMoments,
       );
     }
 
+    this.positionTimelineTicks(visibleMoments, padding, padding + usable);
     this.positionCommittedClusters(padding, usable, axisCross);
 
     if (!this.retention.active) {
@@ -3881,13 +3983,17 @@ export class TimelineViewController {
       this.root.dispatchEvent(
         new CustomEvent("timelineoccurrenceeditrequest", {
           bubbles: true,
-          detail: { id: item.id, relationshipId: item.relationshipId },
+          detail: {
+            id: record.item.id,
+            relationshipId: record.item.relationshipId,
+            selection: this.relationshipForItem(record.item),
+          },
         }),
       );
     };
     const selectOccurrence = (): void => {
-      if (this.focusedId !== item.id) {
-        this.focusItem(item.id, { moveViewport: false });
+      if (this.focusedId !== record.item.id) {
+        this.focusItem(record.item.id, { moveViewport: false });
         void motion.pulseHaptic("selection");
       }
       requestComposer();
@@ -3912,6 +4018,7 @@ export class TimelineViewController {
       connector,
       connectorTurn,
       range,
+      momentTicks: new Map(),
       contentRevision: "",
       contentEpoch: -1,
       selected: null,
@@ -3953,6 +4060,7 @@ export class TimelineViewController {
   }
 
   clearHoverStates(): void {
+    this.emphasisTargets.delete("timeline-pointer");
     this.publishEmphasis(null, "timeline-pointer", false);
     for (const record of this.scene.values()) {
       record.node.classList.remove("is-hovered");
@@ -3984,6 +4092,9 @@ export class TimelineViewController {
     const focused = record.item.id === this.focusedId;
     const selected =
       focused || this.selectedItemIds.has(record.item.id) || this.pickedIds.has(record.item.id);
+    for (const tick of record.momentTicks.values()) {
+      tick.classList.toggle("is-selected", selected);
+    }
     record.node.setFocused(focused);
     record.terminal.toggleAttribute("data-focus-anchor", focused);
     if (record.selected === selected) return;
@@ -4207,6 +4318,7 @@ export class TimelineViewController {
     padding: number,
     usable: number,
     crossExtent: number,
+    visibleMoments: PositionedDetailTick[],
   ): void {
     const { item, node, terminal, connector, connectorTurn, range } = record;
     const coordinate = (time: number): number =>
@@ -4222,7 +4334,13 @@ export class TimelineViewController {
     const laneIndex = this.laneIndexFor(item, fallbackLaneCount);
     const clusterId = this.committedClusterByItem.get(item.id);
     const hiddenByCluster = Boolean(clusterId) && item.id !== this.focusedId;
-    if (node.hidden !== hiddenByCluster) node.hidden = hiddenByCluster;
+    if (node.hidden !== hiddenByCluster) {
+      if (hiddenByCluster) {
+        this.clearEmphasisWithin(node);
+        if (range) this.clearEmphasisWithin(range);
+      }
+      node.hidden = hiddenByCluster;
+    }
     if (range && range.hidden !== hiddenByCluster) range.hidden = hiddenByCluster;
     const laneDistance = this.crossDistanceForLaneIndex(
       laneIndex,
@@ -4269,6 +4387,10 @@ export class TimelineViewController {
     const visible = itemOverlapsWindow(item, this.viewport);
     const buffered = !visible;
     if (node.classList.contains("is-buffered") !== buffered) {
+      if (buffered) {
+        this.clearEmphasisWithin(node);
+        if (range) this.clearEmphasisWithin(range);
+      }
       node.classList.toggle("is-buffered", buffered);
     }
 
@@ -4338,38 +4460,210 @@ export class TimelineViewController {
         range.style.height = `${length}px`;
         range.style.width = "";
       }
-      this.syncMomentTicks(range, this.displayPlan?.expanded.get(item.id), (time) =>
-        Math.min(length, Math.max(0, coordinate(time) - startPosition)),
+      this.syncMomentTicks(
+        record,
+        hiddenByCluster ? undefined : this.displayPlan?.expanded.get(item.id),
+        coordinate,
+        visibleMoments,
       );
     }
   }
 
-  /** One tick per moment along an expanded compound event's range; none when collapsed. */
-  syncMomentTicks(
-    range: HTMLButtonElement,
-    moments: readonly { id: string; name: string; start: number }[] | undefined,
-    offsetFor: (time: number) => number,
+  createTimelineTick(className: string): HTMLButtonElement {
+    const tick = document.createElement("button");
+    tick.type = "button";
+    tick.className = `timeline-detail-tick ${className}`;
+    const label = document.createElement("span");
+    label.className = "timeline-moment-label";
+    label.setAttribute("aria-hidden", "true");
+    const tooltip = document.createElement("span");
+    tooltip.className = "timeline-moment-tooltip";
+    tooltip.setAttribute("aria-hidden", "true");
+    tick.append(label, tooltip);
+    return tick;
+  }
+
+  syncTimelineTickText(
+    tick: HTMLElement,
+    name: string,
+    date: string,
+    accessibleName?: string,
   ): void {
-    const wanted = moments ?? [];
-    const existing = new Map<string, HTMLElement>();
-    for (const tick of range.querySelectorAll<HTMLElement>(".timeline-moment-tick")) {
-      existing.set(tick.dataset.momentId ?? "", tick);
+    const detail = date ? `${name} · ${date}` : name;
+    const label = tick.firstElementChild;
+    const tooltip = tick.lastElementChild;
+    if (label && label.textContent !== name) label.textContent = name;
+    if (tooltip && tooltip.textContent !== detail) tooltip.textContent = detail;
+    if (tick.getAttribute("aria-label") !== (accessibleName ?? detail)) {
+      tick.setAttribute("aria-label", accessibleName ?? detail);
     }
-    const keep = new Set(wanted.map((moment) => moment.id));
-    for (const [id, tick] of existing) if (!keep.has(id)) tick.remove();
-    for (const moment of wanted) {
-      let tick = existing.get(moment.id);
-      if (!tick) {
-        tick = document.createElement("span");
-        tick.className = "timeline-moment-tick";
-        tick.dataset.momentId = moment.id;
-        tick.title = moment.name;
-        tick.setAttribute("aria-label", moment.name);
-        range.append(tick);
+  }
+
+  positionTimelineTicks(entries: PositionedDetailTick[], start: number, end: number): void {
+    entries.sort((a, b) => a.position - b.position);
+    let lastLabelEnd = start;
+    for (const [index, { tick, position }] of entries.entries()) {
+      const previous = entries[index - 1]?.position ?? start - 44;
+      const next = entries[index + 1]?.position ?? end + 44;
+      const gap = Math.min(position - previous, next - position);
+      const extent = Math.max(2, Math.min(44, gap));
+      const after = Math.min(next - 6, end) - position - 6;
+      const before = position - 6 - Math.max(previous + 6, lastLabelEnd + 4);
+      const placeBefore = this.orientation === "horizontal" && after < 66 && before >= 66;
+      const labelRoom =
+        this.orientation === "horizontal" ? (placeBefore ? before : after) : gap >= 20 ? 132 : 0;
+      const labelSize = Math.min(160, labelRoom);
+      if (labelSize >= 66) lastLabelEnd = position + (placeBefore ? -6 : 6 + labelSize);
+      const tooltipSize = Math.min(200, end - start);
+      const tooltipStart = Math.max(start, Math.min(position - tooltipSize / 2, end - tooltipSize));
+      tick.style.setProperty("--timeline-tick-position", `${position}px`);
+      tick.style.setProperty("--timeline-tick-target", `${extent}px`);
+      tick.style.setProperty("--timeline-tick-label-size", `${Math.max(0, labelSize)}px`);
+      tick.style.setProperty("--timeline-tick-tooltip-size", `${tooltipSize}px`);
+      tick.style.setProperty("--timeline-tick-tooltip-shift", `${tooltipStart - position}px`);
+      tick.classList.toggle("label-before", placeBefore);
+      const label = tick.firstElementChild;
+      if (label instanceof HTMLElement) label.hidden = labelRoom < 66;
+    }
+  }
+
+  activateMoment(item: TimelineItem, moment: TimelineMoment, anchor: HTMLElement): void {
+    this.root.dispatchEvent(
+      new CustomEvent("timelinemomentactivate", {
+        bubbles: true,
+        detail: {
+          id: item.id,
+          momentId: moment.id,
+          selection: this.relationshipForItem(item),
+          anchor,
+        },
+      }),
+    );
+  }
+
+  openMomentMembers(
+    item: TimelineItem,
+    moments: readonly TimelineMoment[],
+    anchor: HTMLButtonElement,
+  ): void {
+    this.closeClusterMembers();
+    const label = `${moments.length} moments · ${item.title || item.id}`;
+    const tray = document.createElement("div");
+    tray.className = "timeline-cluster-members";
+    tray.setAttribute("role", "group");
+    tray.setAttribute("aria-label", label);
+    const heading = document.createElement("p");
+    heading.className = "timeline-cluster-members-heading";
+    heading.textContent = label;
+    tray.append(heading);
+    for (const moment of moments) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.clusterMemberId = item.id;
+      const name = document.createElement("strong");
+      name.textContent = moment.name;
+      const date = document.createElement("span");
+      date.textContent = moment.dateLabel ?? "";
+      button.append(name, date);
+      this.bindEmphasisTarget(button, () => this.relationshipForItem(item));
+      button.addEventListener("click", () => {
+        this.closeClusterMembers();
+        this.activateMoment(item, moment, anchor);
+      });
+      tray.append(button);
+    }
+    this.showMembersTray(tray, anchor);
+    anchor.setAttribute("aria-expanded", "true");
+  }
+
+  /** Render separate controls beside the range, grouping moments too close to pick individually. */
+  syncMomentTicks(
+    record: SceneRecord,
+    expanded: readonly TimelineMoment[] | undefined,
+    coordinate: (time: number) => number,
+    entries: PositionedDetailTick[],
+  ): void {
+    const groups: { position: number; lastPosition: number; moments: TimelineMoment[] }[] = [];
+    for (const moment of expanded ?? []) {
+      if (moment.start < this.viewport.start || moment.start > this.viewport.end) continue;
+      const position = coordinate(moment.start);
+      const group = groups.at(-1);
+      if (group && position - group.lastPosition < MOMENT_TICK_MIN_SEPARATION_PX) {
+        group.moments.push(moment);
+        group.lastPosition = position;
+      } else {
+        groups.push({ position, lastPosition: position, moments: [moment] });
       }
-      tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
     }
-    range.classList.toggle("has-moments", wanted.length > 0);
+
+    const visible = new Set<string>();
+    for (const { position, lastPosition, moments } of groups) {
+      const moment = moments[0];
+      if (!moment) continue;
+      visible.add(moment.id);
+      let tick = record.momentTicks.get(moment.id);
+      if (!tick) {
+        const button = this.createTimelineTick("timeline-moment-tick");
+        button.dataset.momentId = moment.id;
+        button.dataset.id = record.item.id;
+        this.bindEmphasisTarget(button, () => this.relationshipForItem(record.item));
+        button.addEventListener("click", () => {
+          const members = this.momentTickGroups.get(button);
+          if (!members) return;
+          const [first] = members;
+          if (!first) return;
+          if (this.clusterMembersAnchor === button) this.dismissClusterMembers();
+          else if (members.length > 1) this.openMomentMembers(record.item, members, button);
+          else this.activateMoment(record.item, first, button);
+        });
+        record.momentTicks.set(moment.id, button);
+        this.stage.append(button);
+        this.frameCreatedObjects += 1;
+        tick = button;
+      }
+      this.momentTickGroups.set(tick, moments);
+      const current =
+        record.item.id === this.focusedId
+          ? moments.find((member) => member.id === this.focusedMomentId)
+          : undefined;
+      if (current) {
+        tick.setAttribute("aria-current", "time");
+        tick.dataset.playbackMomentId = current.id;
+      } else {
+        tick.removeAttribute("aria-current");
+        delete tick.dataset.playbackMomentId;
+      }
+      const grouped = moments.length > 1;
+      tick.classList.toggle("is-grouped", grouped);
+      if (grouped) {
+        const label = `${moments.length} moments`;
+        const detail = current ? [current.name, current.dateLabel].filter(Boolean).join(" · ") : (record.item.title || record.item.id);
+        this.syncTimelineTickText(tick, label, detail);
+        tick.setAttribute("aria-expanded", String(this.clusterMembersAnchor === tick));
+      } else {
+        this.syncTimelineTickText(tick, moment.name, moment.dateLabel ?? "");
+        if (this.clusterMembersAnchor === tick) this.closeClusterMembers();
+        tick.removeAttribute("aria-expanded");
+      }
+      tick.hidden = false;
+      tick.classList.toggle("is-selected", record.selected === true);
+      tick.classList.toggle("is-emphasized", this.emphasizedItemIds.has(record.item.id));
+      entries.push({ tick, position: (position + lastPosition) / 2 });
+    }
+
+    const keep = new Set((expanded ?? []).map(({ id }) => id));
+    for (const [id, tick] of record.momentTicks) {
+      if (visible.has(id)) continue;
+      if (this.clusterMembersAnchor === tick) this.closeClusterMembers();
+      this.clearEmphasisWithin(tick);
+      if (keep.has(id)) {
+        tick.hidden = true;
+        continue;
+      }
+      tick.remove();
+      record.momentTicks.delete(id);
+      this.frameDestroyedObjects += 1;
+    }
   }
 
   animateEntry(record: SceneRecord): void {
@@ -4389,9 +4683,18 @@ export class TimelineViewController {
 
   removeRecord(record: SceneRecord): void {
     this.geometryObserver?.unobserve(record.terminal);
+    this.clearEmphasisWithin(record.node);
     record.node.remove();
-    record.range?.remove();
-    this.frameDestroyedObjects += record.range ? 2 : 1;
+    if (record.range) {
+      this.clearEmphasisWithin(record.range);
+      record.range.remove();
+    }
+    for (const tick of record.momentTicks.values()) {
+      if (this.clusterMembersAnchor === tick) this.closeClusterMembers();
+      this.clearEmphasisWithin(tick);
+      tick.remove();
+    }
+    this.frameDestroyedObjects += 1 + Number(Boolean(record.range)) + record.momentTicks.size;
   }
 
   emitViewport(committed: boolean): void {
@@ -5065,6 +5368,39 @@ export class TimelineViewController {
     return true;
   }
 
+  viewportForFocus(id: string, requestedExtent?: TemporalWindow): TemporalWindow {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item) return this.getViewport();
+    const extent =
+      requestedExtent ??
+      (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
+        ? { start: item.start, end: item.end }
+        : undefined);
+    const sorted = extent ? [] : [...this.items].sort((left, right) => left.start - right.start);
+    const index = sorted.indexOf(item);
+    const local = sorted.slice(Math.max(0, index - 1), index + 2);
+    const raw = extent
+      ? normalizedViewport(extent.start, extent.end)
+      : normalizedViewport(
+          Math.min(...local.map((candidate) => candidate.start)),
+          Math.max(
+            ...local.map((candidate) =>
+              Number.isFinite(candidate.end) ? Number(candidate.end) : candidate.start,
+            ),
+          ),
+        );
+    const span = Math.max(extent ? DEFAULT_SPAN_MS : DEFAULT_SPAN_MS / 24, raw.end - raw.start);
+    const center = raw.start + (raw.end - raw.start) / 2;
+    return { start: center - span * 0.6, end: center + span * 0.6 };
+  }
+
+  showPlaybackViewport(viewport: TemporalWindow, settled: boolean): void {
+    if (!settled && !this.retention.active) this.beginInteraction();
+    this.viewport = viewport;
+    if (settled) this.commitInteraction();
+    else this.render();
+  }
+
   // Keep this signature stable while callers migrate: focusItem(id, options = {})
   focusItem(
     id: string,
@@ -5072,6 +5408,8 @@ export class TimelineViewController {
       moveViewport?: boolean;
       direction?: number;
       detail?: "auto" | "open";
+      momentId?: string;
+      playback?: boolean;
       extent?: TemporalWindow;
     } = {},
   ) {
@@ -5103,6 +5441,7 @@ export class TimelineViewController {
 
     const update = () => {
       this.focusedId = id;
+      this.focusedMomentId = options.momentId ?? null;
       const selection = switchOccurrenceSelection(this.interactionSession, id, {
         dirtyDraftPolicy: "preserve",
       });
@@ -5112,34 +5451,7 @@ export class TimelineViewController {
       this.root.dataset.sceneState = "focused";
       this.hideLegacyFocusView(true);
 
-      // Ranges are a single occurrence, even when they contain multiple moments.
-      // Keep instant-card neighborhood framing outside the guide, but do not
-      // let distant neighboring events shrink a selected range to a sliver.
-      const extent =
-        options.extent ??
-        (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
-          ? { start: item.start, end: item.end }
-          : undefined);
-      if (moveViewport && extent) {
-        const raw = normalizedViewport(extent.start, extent.end);
-        const span = Math.max(DEFAULT_SPAN_MS, raw.end - raw.start);
-        const center = raw.start + (raw.end - raw.start) / 2;
-        this.viewport = { start: center - span * 0.6, end: center + span * 0.6 };
-      } else if (moveViewport) {
-        const sorted = [...this.items].sort((left, right) => left.start - right.start);
-        const index = sorted.findIndex((candidate) => candidate.id === id);
-        const local = sorted.slice(Math.max(0, index - 1), Math.min(sorted.length, index + 2));
-        const localStart = Math.min(...local.map((candidate) => candidate.start));
-        const localEnd = Math.max(
-          ...local.map((candidate) =>
-            Number.isFinite(candidate.end) ? Number(candidate.end) : candidate.start,
-          ),
-        );
-        const raw = normalizedViewport(localStart, localEnd);
-        const span = Math.max(DEFAULT_SPAN_MS / 24, raw.end - raw.start);
-        const center = (raw.start + raw.end) / 2;
-        this.viewport = { start: center - span * 0.6, end: center + span * 0.6 };
-      }
+      if (moveViewport) this.viewport = this.viewportForFocus(id, options.extent);
 
       this.root.dispatchEvent(
         new CustomEvent("timelinefocuschange", {
@@ -5147,7 +5459,9 @@ export class TimelineViewController {
           detail: {
             focused: true,
             id,
+            playback: options.playback === true,
             relationshipId: item.relationshipId,
+            selection: this.relationshipForItem(item),
             presentationSurface: "card",
           },
         }),
@@ -5155,7 +5469,9 @@ export class TimelineViewController {
     };
 
     // Opening from nothing may animate; stepping between events must not (see runStructuralTransaction).
-    this.runStructuralTransaction(update, { viewTransition: this.focusedId === null });
+    this.runStructuralTransaction(update, {
+      viewTransition: !options.playback && this.focusedId === null,
+    });
     return true;
   }
 
@@ -5209,6 +5525,7 @@ export class TimelineViewController {
       const record = this.scene.get(occurrenceSceneKey(previous));
       record?.node.setExpanded(false);
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";

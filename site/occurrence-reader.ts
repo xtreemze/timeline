@@ -18,6 +18,12 @@ import {
 } from "../src/application/event-assessments.ts";
 import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
 
+export interface ReaderMoment {
+  readonly id: string;
+  readonly name: string;
+  readonly dateLabel: string;
+}
+
 export interface ReaderItem {
   readonly id?: string;
   readonly kind?: string;
@@ -32,6 +38,7 @@ export interface ReaderItem {
   readonly evidenceIds?: readonly string[];
   readonly media?: readonly { readonly src: string; readonly alt?: string; readonly caption?: string }[];
   readonly assessments?: readonly unknown[];
+  readonly moments?: readonly ReaderMoment[];
 }
 
 export interface ReaderState {
@@ -84,6 +91,7 @@ export interface OccurrenceReaderModel {
   readonly tags: readonly string[];
   readonly paragraphs: readonly string[];
   readonly facts: readonly ReaderRelationshipFact[];
+  readonly moments: readonly ReaderMoment[];
   readonly sources: readonly string[];
   /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
   readonly precisionNote: string;
@@ -164,6 +172,7 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
       .split(/\n\s*\n/)
       .map((paragraph) => paragraph.trim())
       .filter(Boolean),
+    moments: item.moments ?? [],
     facts: linked.map((relationship) => ({
       relationshipId: relationship.id,
       text: `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
@@ -234,6 +243,22 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     body.append(flag);
   }
   for (const paragraph of model.paragraphs) body.append(element(doc, "p", "occurrence-reader-text", paragraph));
+  if (model.moments.length) {
+    const list = element(doc, "ul", "occurrence-reader-facts occurrence-reader-moments");
+    list.setAttribute("aria-label", "Moments");
+    for (const moment of model.moments) {
+      const row = element(
+        doc,
+        "li",
+        undefined,
+        [moment.name, moment.dateLabel].filter(Boolean).join(" · "),
+      );
+      row.dataset.momentId = moment.id;
+      row.tabIndex = -1;
+      list.append(row);
+    }
+    body.append(list);
+  }
   if (model.facts.length) {
     const facts = element(doc, "ul", "occurrence-reader-facts");
     facts.setAttribute("aria-label", "Who did what");
