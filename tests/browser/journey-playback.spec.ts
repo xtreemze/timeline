@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
 
+import { WORLD_CAMERA_MIN_ZOOM } from "../../src/layout/world-spatial-mode.ts";
+
+type FlightCameraProbe = typeof globalThis & { testFlightZooms: number[] };
+
 test.use({ colorScheme: "dark" });
 
 test("journey playback selects timed moments, skips a gap and exposes the route", async ({
@@ -132,6 +136,8 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await page.clock.install();
   await page.addInitScript(() => localStorage.removeItem("lum:editing"));
   await page.addInitScript(() => {
+    const flightZooms: number[] = [];
+    (globalThis as FlightCameraProbe).testFlightZooms = flightZooms;
     document.addEventListener("worldviewportchange", (event) => {
       const { camera } = (event as CustomEvent<{camera: {longitude: number; latitude: number; zoom: number}}>).detail;
       const step = document.querySelector("#timeline-playback-step > strong")?.textContent;
@@ -154,7 +160,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
         if (String(camera.zoom) !== dataset.testOriginZoom) dataset.testEasedInAtOrigin = "true";
       }
       if (step === "Replacement departure" && camera.longitude < 10 && camera.longitude > -12) {
-        dataset.testFlightZoom = String(Math.min(Number(dataset.testFlightZoom ?? Infinity), camera.zoom));
+        flightZooms.push(camera.zoom);
       }
     });
   });
@@ -243,24 +249,44 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   }
   await page.clock.fastForward(2000);
   await expect(progress).toContainText("Replacement departure");
-  await page.clock.fastForward(1250);
-  await page.clock.fastForward(750);
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
+  const departureZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
+  // Run the animation callbacks across the flight so we can inspect both ramps.
+  await page.clock.runFor(2000);
   await expect(progress).toContainText("5 / 5");
   await expect(progress).toContainText("Arrival");
   await expect(pageState).toHaveAttribute("data-test-world-center", "-12,55");
   const arrivalZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
   expect(arrivalZoom).toBeLessThan(5);
   await expect(pageState).not.toHaveAttribute("data-test-moved-during-wait", "true");
+  const flightZooms = await page.evaluate(() => (globalThis as FlightCameraProbe).testFlightZooms);
   if (testInfo.project.use.reducedMotion === "reduce") {
-    await expect(pageState).not.toHaveAttribute("data-test-flight-zoom", /.+/);
+    expect(flightZooms).toEqual([]);
   } else {
+    expect(flightZooms.length).toBeGreaterThan(0);
     const roadZoom = Number(await pageState.getAttribute("data-test-road-zoom"));
-    const flightZoom = Number(await pageState.getAttribute("data-test-flight-zoom"));
+    const cruiseZoom = Math.min(...flightZooms);
     expect(roadZoom).toBeLessThan(airportZoom);
-    expect(flightZoom).toBeGreaterThan(0);
-    expect(flightZoom).toBeLessThan(roadZoom);
-    expect(flightZoom).toBeLessThan(2);
-    expect(arrivalZoom).toBeGreaterThan(flightZoom);
+    // A short landscape map can legitimately reach the camera's zoom floor.
+    expect(cruiseZoom).toBeGreaterThanOrEqual(WORLD_CAMERA_MIN_ZOOM);
+    expect(cruiseZoom).toBeLessThan(roadZoom);
+    expect(cruiseZoom).toBeLessThan(2);
+    expect(departureZoom).toBeGreaterThan(cruiseZoom);
+    expect(arrivalZoom).toBeGreaterThan(cruiseZoom);
+
+    const outboundZooms = flightZooms.slice(0, flightZooms.indexOf(cruiseZoom));
+    const inboundZooms = flightZooms.slice(flightZooms.lastIndexOf(cruiseZoom) + 1);
+    expect(new Set(outboundZooms.filter((zoom) => zoom < departureZoom)).size).toBeGreaterThan(2);
+    expect(new Set(inboundZooms.filter((zoom) => zoom < arrivalZoom)).size).toBeGreaterThan(2);
+
+    let previousZoom = departureZoom;
+    let maxFrameDelta = 0;
+    for (const zoom of [...flightZooms, arrivalZoom]) {
+      maxFrameDelta = Math.max(maxFrameDelta, Math.abs(zoom - previousZoom));
+      previousZoom = zoom;
+    }
+    const rampSpan = Math.min(departureZoom, arrivalZoom) - cruiseZoom;
+    expect(maxFrameDelta, "zoom changes gradually across animation frames").toBeLessThan(rampSpan / 4);
   }
   await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
