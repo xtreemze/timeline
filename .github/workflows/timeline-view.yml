@@ -87,6 +87,12 @@ on:
       - 'tests/browser/world-interaction-coverage.spec.ts'
       - 'tests/browser/contextual-authoring.spec.ts'
       - 'tests/browser/guided-overview.spec.ts'
+      - 'tests/browser/anchored-viewport-dates.spec.ts'
+      - 'tests/browser/deep-zoom-labels.spec.ts'
+      - 'tests/browser/colour-scheme-contrast.spec.ts'
+      - 'tests/timeline-ambient-context.test.mjs'
+      - 'tests/axis-accent-clearance.test.mjs'
+      - 'tests/timeline-temporal-context-runtime.test.mjs'
       - 'tests/guided-overview.test.mjs'
       - 'tests/playwright-certification-config.test.mjs'
       - 'tests/browser/project-import-review.spec.ts'
@@ -418,6 +424,27 @@ jobs:
         run: >-
           pnpm exec playwright test --config=playwright.config.ts
           tests/browser/guided-overview.spec.ts --project="Mobile Chrome"
+
+  viewport-date-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the viewport calendar contract
+        run: >-
+          pnpm exec vp test run --config vitest.config.ts
+          tests/timeline-ambient-context.test.mjs tests/axis-accent-clearance.test.mjs
+          tests/timeline-temporal-context-runtime.test.mjs tests/playwright-certification-config.test.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Certify anchored dates, deep zoom and contrast
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/anchored-viewport-dates.spec.ts tests/browser/deep-zoom-labels.spec.ts
+          tests/browser/colour-scheme-contrast.spec.ts --project="Mobile Chrome"
 
   application-shell-browser:
     runs-on: ubuntu-latest

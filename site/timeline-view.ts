@@ -6,20 +6,20 @@
  * alive across pan/zoom so rendering does not become a destructive per-frame rebuild.
  */
 
-import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
-import type { ApplicationSelection } from "../src/application/selection.ts";
+import {
+  type ItemDisplayPlan,
+  planItemDisplay,
+  splitClusterMembers,
+} from "../src/application/event-composition.ts";
 import { shouldRevealRequestedFocus } from "../src/application/focus-reveal-policy.ts";
 import { laneStackOrder } from "../src/application/lane-stacking.ts";
+import type { ApplicationSelection } from "../src/application/selection.ts";
 import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
-import { projectTimelineSelection, selectionForTimelineItemEmphasis } from "../src/application/timeline-selection.ts";
 import {
-  packRelationshipRail,
-  visibleRelationshipRailIds,
-  type GuideRailContext,
-  type RelationshipRailKind,
-  type RelationshipRailMark,
-  type RelationshipRailPlan,
-} from "../src/layout/temporal-relationship-rail.ts";
+  projectTimelineSelection,
+  selectionForTimelineItemEmphasis,
+} from "../src/application/timeline-selection.ts";
+import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
   geometryMeasurementKey,
@@ -30,6 +30,14 @@ import {
   type TemporalLayoutCluster,
   type TemporalLayoutMeasurement,
 } from "../src/layout/temporal-layout.ts";
+import {
+  type GuideRailContext,
+  packRelationshipRail,
+  type RelationshipRailKind,
+  type RelationshipRailMark,
+  type RelationshipRailPlan,
+  visibleRelationshipRailIds,
+} from "../src/layout/temporal-relationship-rail.ts";
 import {
   createRetainedTimelineMetrics,
   type RetainedTimelineSummary,
@@ -46,7 +54,6 @@ import {
   relationshipBandSceneKey,
   type TemporalRetentionState,
   type TemporalWindow,
-  temporalAccentSceneKey,
   tickSceneKey,
   visibleIntervalAnchor,
 } from "../src/projection/temporal-scene.ts";
@@ -69,10 +76,10 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
-import { planItemDisplay, splitClusterMembers, type ItemDisplayPlan } from "../src/application/event-composition.ts";
 import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
+import { TimelineViewportDates } from "./timeline-viewport-dates.ts";
 
 const scale = TimelineScale;
 const presentation = TimelinePresentation;
@@ -656,7 +663,7 @@ export class TimelineViewController {
   zoomInButton: HTMLButtonElement | null;
   relationshipAccessButton: HTMLButtonElement | null;
   stage: HTMLDivElement;
-  contextLabel: HTMLDivElement;
+  viewportDates: TimelineViewportDates;
   axis: HTMLDivElement;
   semanticList: HTMLOListElement;
   items: TimelineItem[] = [];
@@ -688,7 +695,6 @@ export class TimelineViewController {
   scene = new Map<string, SceneRecord>();
   tickScene = new Map<string, HTMLDivElement>();
   tickLabelScene = new Map<string, HTMLSpanElement>();
-  accentScene = new Map<string, HTMLDivElement>();
   relationshipBandScene = new Map<string, HTMLButtonElement>();
   relationshipBandPresentation = new Map<string, RelationshipBandPresentation>();
   relationshipBandZone: HTMLDivElement | null = null;
@@ -712,7 +718,6 @@ export class TimelineViewController {
   geometryMeasurements = new Map<string, CachedGeometryMeasurement>();
   committedTickSpecKey = "";
   committedTickSpec: SemanticTickSpec | null = null;
-  edgeAccentCount = 1;
   performanceMetrics = createRetainedTimelineMetrics();
   frameCreatedObjects = 0;
   frameDestroyedObjects = 0;
@@ -797,10 +802,8 @@ export class TimelineViewController {
     this.axis = document.createElement("div");
     this.axis.className = "timeline-axis";
     this.stage.append(this.axis);
-    this.contextLabel = document.createElement("div");
-    this.contextLabel.className = "timeline-context-label";
-    this.contextLabel.setAttribute("aria-hidden", "true");
-    this.stage.append(this.contextLabel);
+    this.viewportDates = new TimelineViewportDates(root.ownerDocument);
+    this.stage.append(this.viewportDates.root);
     this.surface.replaceChildren(this.stage);
 
     this.semanticList = document.createElement("ol");
@@ -828,7 +831,8 @@ export class TimelineViewController {
         return;
       }
       const ids = visibleRelationshipRailIds(this.relationshipRailExtents, this.viewport);
-      if (ids.length) this.openRelationshipMembers(ids, anchor, `${ids.length} relationships in view`);
+      if (ids.length)
+        this.openRelationshipMembers(ids, anchor, `${ids.length} relationships in view`);
     });
     this.zoomSlider?.addEventListener("input", () => {
       this.markInputForNextRender();
@@ -1203,8 +1207,10 @@ export class TimelineViewController {
 
     this.surface.addEventListener("pointermove", (event) => {
       const empty = this.emptyPress;
-      if (empty?.pointerId === event.pointerId &&
-          Math.hypot(event.clientX - empty.x, event.clientY - empty.y) > TOUCH_TAP_MOVE_TOLERANCE_PX) {
+      if (
+        empty?.pointerId === event.pointerId &&
+        Math.hypot(event.clientX - empty.x, event.clientY - empty.y) > TOUCH_TAP_MOVE_TOLERANCE_PX
+      ) {
         this.emptyPress = null;
       }
       const press = this.mousePress;
@@ -1473,7 +1479,8 @@ export class TimelineViewController {
   }
 
   setItems(items: TimelineItem[], options: SetItemsOptions = {}): void {
-    if (this.clusterMembersTray?.querySelector("[data-relationship-member-id]")) this.closeClusterMembers();
+    if (this.clusterMembersTray?.querySelector("[data-relationship-member-id]"))
+      this.closeClusterMembers();
     const previousItemIds = new Set(this.items.map((item) => item.id));
     this.items = (items || []).filter(
       (item) => item && typeof item.id === "string" && Number.isFinite(item.start),
@@ -1613,9 +1620,12 @@ export class TimelineViewController {
     this.syncClusterEmphasis();
     for (const segment of this.relationshipBandScene.values()) {
       const group = this.relationshipOverflowById.get(segment.dataset.relationshipOverflow ?? "");
-      segment.classList.toggle("is-emphasized", group
-        ? group.memberIds.includes(this.emphasizedRelationshipId ?? "")
-        : segment.dataset.relationshipId === this.emphasizedRelationshipId);
+      segment.classList.toggle(
+        "is-emphasized",
+        group
+          ? group.memberIds.includes(this.emphasizedRelationshipId ?? "")
+          : segment.dataset.relationshipId === this.emphasizedRelationshipId,
+      );
     }
   }
 
@@ -1633,9 +1643,15 @@ export class TimelineViewController {
 
   syncClusterEmphasis(): void {
     for (const record of this.clusterScene.values()) {
-      record.node.classList.toggle("is-emphasized", record.cluster.itemIds.some((id) => this.emphasizedItemIds.has(id)));
+      record.node.classList.toggle(
+        "is-emphasized",
+        record.cluster.itemIds.some((id) => this.emphasizedItemIds.has(id)),
+      );
       for (const tile of record.node.querySelectorAll<HTMLElement>("[data-cluster-item-id]")) {
-        tile.classList.toggle("is-emphasized", this.emphasizedItemIds.has(tile.dataset.clusterItemId ?? ""));
+        tile.classList.toggle(
+          "is-emphasized",
+          this.emphasizedItemIds.has(tile.dataset.clusterItemId ?? ""),
+        );
       }
     }
   }
@@ -1644,19 +1660,33 @@ export class TimelineViewController {
     return selectionForTimelineItemEmphasis(item);
   }
 
-  publishEmphasis(selection: ApplicationSelection | null, source: "timeline-pointer" | "timeline-focus", active: boolean): void {
-    this.root.dispatchEvent(new CustomEvent("timelineemphasischange", {
-      bubbles: true, detail: { selection, source, active },
-    }));
+  publishEmphasis(
+    selection: ApplicationSelection | null,
+    source: "timeline-pointer" | "timeline-focus",
+    active: boolean,
+  ): void {
+    this.root.dispatchEvent(
+      new CustomEvent("timelineemphasischange", {
+        bubbles: true,
+        detail: { selection, source, active },
+      }),
+    );
   }
 
   bindEmphasisTarget(target: HTMLElement, getSelection: () => ApplicationSelection | null): void {
     target.addEventListener("pointerenter", (event) => {
-      if (event.pointerType !== "touch" && !this.retention.active) this.publishEmphasis(getSelection(), "timeline-pointer", true);
+      if (event.pointerType !== "touch" && !this.retention.active)
+        this.publishEmphasis(getSelection(), "timeline-pointer", true);
     });
-    target.addEventListener("pointerleave", () => this.publishEmphasis(getSelection(), "timeline-pointer", false));
-    target.addEventListener("focus", () => this.publishEmphasis(getSelection(), "timeline-focus", true));
-    target.addEventListener("blur", () => this.publishEmphasis(getSelection(), "timeline-focus", false));
+    target.addEventListener("pointerleave", () =>
+      this.publishEmphasis(getSelection(), "timeline-pointer", false),
+    );
+    target.addEventListener("focus", () =>
+      this.publishEmphasis(getSelection(), "timeline-focus", true),
+    );
+    target.addEventListener("blur", () =>
+      this.publishEmphasis(getSelection(), "timeline-focus", false),
+    );
   }
 
   refreshCanonicalSelectionProjection(): void {
@@ -1681,10 +1711,13 @@ export class TimelineViewController {
 
   syncRelationshipBandSelection(): void {
     for (const segment of this.relationshipBandScene.values()) {
-      const selected =
-        segment.dataset.relationshipId
-          ? segment.dataset.relationshipId === this.selectedRelationshipId
-          : Boolean(this.relationshipOverflowById.get(segment.dataset.relationshipOverflow ?? "")?.memberIds.includes(this.selectedRelationshipId ?? ""));
+      const selected = segment.dataset.relationshipId
+        ? segment.dataset.relationshipId === this.selectedRelationshipId
+        : Boolean(
+            this.relationshipOverflowById
+              .get(segment.dataset.relationshipOverflow ?? "")
+              ?.memberIds.includes(this.selectedRelationshipId ?? ""),
+          );
       segment.classList.toggle("is-selected", selected);
       if (segment.dataset.relationshipId) segment.setAttribute("aria-pressed", String(selected));
     }
@@ -2021,7 +2054,6 @@ export class TimelineViewController {
       this.scene.size +
       ranges +
       this.tickScene.size +
-      this.accentScene.size +
       this.relationshipBandScene.size +
       this.guideRailScene.size +
       this.clusterScene.size
@@ -2091,55 +2123,9 @@ export class TimelineViewController {
     );
   }
 
-  updateEdgeAccentLabel(node: HTMLElement, label: string, animateChanges: boolean): void {
-    const target = String(label || "");
-    const slots = Array.from(node.querySelectorAll<HTMLElement>(".timeline-edge-date-character"));
-
-    while (slots.length < target.length) {
-      const slot = document.createElement("span");
-      slot.className = "timeline-edge-date-character";
-      node.append(slot);
-      slots.push(slot);
-    }
-    while (slots.length > target.length) {
-      slots.pop()?.remove();
-    }
-
-    for (let index = 0; index < target.length; index += 1) {
-      const slot = slots[index];
-      const next = target[index] || "";
-      if (!slot) continue;
-      const previous = slot.textContent || "";
-      if (previous === next) continue;
-
-      slot.textContent = next;
-      const numericReplacement = /\d/.test(previous) && /\d/.test(next);
-      if (
-        !animateChanges ||
-        !numericReplacement ||
-        this.reducedMotionQuery?.matches ||
-        typeof slot.animate !== "function"
-      ) {
-        continue;
-      }
-
-      for (const animation of slot.getAnimations()) animation.cancel();
-      const direction = Number(next) >= Number(previous) ? 1 : -1;
-      const animation = slot.animate(
-        [
-          { opacity: 0.28, transform: `translateY(${direction * 0.42}em)` },
-          { opacity: 1, transform: "translateY(0)" },
-        ],
-        { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" },
-      );
-      animation.addEventListener("finish", () => animation.cancel(), { once: true });
-    }
-  }
-
   materializeTickHierarchy(
     spec: SemanticTickSpec,
     extent: TemporalWindow,
-    accentPlan: ReturnType<typeof clustering.planTemporalAccents>,
     padding: number,
     usable: number,
     incoming: boolean,
@@ -2182,90 +2168,12 @@ export class TimelineViewController {
       }
 
       if (label) {
-        const nextLabel =
-          clustering.compactTickLabel(tick.value, tick.spec, accentPlan.hasAmbientContext) ??
-          tick.label;
+        const nextLabel = clustering.compactTickLabel(tick.value, tick.spec) ?? tick.label;
         if (label.textContent !== nextLabel) label.textContent = nextLabel;
       }
       this.positionTemporalNode(node, tick.value, padding, usable);
     }
 
-    return keep;
-  }
-
-  materializeTemporalAccents(
-    accentPlan: ReturnType<typeof clustering.planTemporalAccents>,
-    padding: number,
-    usable: number,
-    incoming: boolean,
-    edgeAccentLimit: number,
-  ): Set<string> {
-    const keep = new Set<string>();
-    const boundedEdgeAccents = selectEdgeAccents(
-      accentPlan.edgeAccents,
-      edgeAccentLimit,
-      this.orientation,
-      this.edgeAccentCount,
-    );
-    this.edgeAccentCount = boundedEdgeAccents.length;
-    const materialize = (
-      accent: (typeof accentPlan.edgeAccents)[number] | (typeof accentPlan.axisMonths)[number],
-      axis: boolean,
-      slot: number = 0,
-    ): void => {
-      const key = axis
-        ? temporalAccentSceneKey({
-            kind: String(accent.kind || "axis"),
-            time: Number(accent.sceneTime ?? accent.time),
-          })
-        : `edge-slot:${slot}`;
-      keep.add(key);
-
-      let node = this.accentScene.get(key);
-      const created = !node;
-      const className = axis
-        ? "timeline-axis-month-label"
-        : accent.kind === "year"
-          ? "timeline-month-accent timeline-year-accent timeline-edge-date"
-          : "timeline-month-accent timeline-edge-date";
-
-      if (!node) {
-        node = document.createElement("div");
-        node.className = className;
-        this.accentScene.set(key, node);
-        this.stage.append(node);
-        this.frameCreatedObjects += 1;
-      } else {
-        node.className = className;
-      }
-      node.hidden = false;
-
-      node.dataset.time = String(accent.time);
-      node.dataset.temporalAccent = String(accent.kind || "");
-      node.classList.toggle("is-incoming-hierarchy", incoming && created);
-      if (incoming && created) {
-        node.dataset.pendingHierarchy = "true";
-        node.style.opacity = "0.35";
-      }
-
-      const label = String(accent.label || "");
-      if (axis) {
-        delete node.dataset.temporalAccentSlot;
-        node.textContent = label;
-      } else {
-        node.dataset.temporalAccentSlot = String(slot);
-        this.updateEdgeAccentLabel(node, label, !created);
-      }
-
-      node.dataset.count = String(accent.count || 0);
-      this.positionTemporalNode(node, Number(accent.time), padding, usable);
-    };
-
-    boundedEdgeAccents.forEach((accent, index) => {
-      materialize(accent, false, index);
-    });
-    this.stage.dataset.edgeDateCount = String(boundedEdgeAccents.length);
-    for (const accent of accentPlan.axisMonths) materialize(accent, true);
     return keep;
   }
 
@@ -2289,42 +2197,15 @@ export class TimelineViewController {
       this.committedTickSpecKey = selectedKey;
     }
 
-    const contextItems = this.measuredQueryOccurrences(this.items, this.viewport);
-    const windowSpan = Math.max(
-      MIN_SPAN_MS,
-      this.retention.extent.end - this.retention.extent.start,
-    );
-    const viewportSpan = Math.max(MIN_SPAN_MS, this.viewport.end - this.viewport.start);
-    const virtualLength = usable * (windowSpan / viewportSpan);
-
     const authoritativeSpec = this.retention.active
       ? this.committedTickSpec || selectedSpec
       : selectedSpec;
-    const authoritativeAccentPlan = clustering.planTemporalAccents(contextItems, {
-      viewport: this.viewport,
-      pixelLength: usable,
-      padding,
-      orientation: this.orientation,
-      spec: authoritativeSpec,
-      maxItemsPerMonth: 3,
-      limit: 18,
-      minimumEdgeAccents: this.retention.active ? 2 : 1,
-    });
     const keepTicks = this.materializeTickHierarchy(
       authoritativeSpec,
       this.retention.extent,
-      authoritativeAccentPlan,
       padding,
       usable,
       false,
-    );
-    // Month names are tick labels now, so the separate axis month labels would repeat them.
-    const keepAccents = this.materializeTemporalAccents(
-      { ...authoritativeAccentPlan, axisMonths: [] },
-      padding,
-      usable,
-      false,
-      this.retention.active ? 2 : 1,
     );
 
     if (incomingHierarchy) {
@@ -2339,20 +2220,13 @@ export class TimelineViewController {
     }
 
     this.resolveTickLabelCollisions(keepTicks, padding, usable);
-    const contextText = clustering.temporalContextLabel(this.viewport, authoritativeSpec);
-    if (this.contextLabel.textContent !== contextText) this.contextLabel.textContent = contextText;
-
-    // Edge dates are viewport references rather than retained chronology objects.
-    // During interaction, keep obsolete slots materialized but hidden so the retained
-    // scene never destroys DOM nodes mid-gesture. A later frame can reuse the same slot;
-    // committed cleanup removes anything that remains stale.
-    if (this.retention.active) {
-      for (const [key, node] of this.accentScene) {
-        if (!key.startsWith("edge-slot:") || keepAccents.has(key)) continue;
-        for (const animation of node.getAnimations()) animation.cancel();
-        node.hidden = true;
-      }
-    }
+    // The only ambient calendar context is the fixed viewport edge display.
+    // It owns six stable slots and never follows projected occurrence positions.
+    this.viewportDates.update(
+      clustering.planViewportDateLabels(this.viewport, authoritativeSpec),
+      this.viewport,
+      Boolean(this.reducedMotionQuery?.matches),
+    );
 
     if (!this.retention.active) {
       for (const [key, node] of this.tickScene) {
@@ -2371,44 +2245,41 @@ export class TimelineViewController {
         if (hierarchyChangedOnCommit) node.remove();
         else this.retireTemporalContextNode(node);
       }
-      for (const [key, node] of this.accentScene) {
-        if (keepAccents.has(key)) {
-          if (node.dataset.pendingHierarchy) {
-            delete node.dataset.pendingHierarchy;
-            node.classList.remove("is-incoming-hierarchy");
-            node.style.opacity = "";
-            this.animateTemporalContextEntry(node);
-          }
-          continue;
-        }
-        this.accentScene.delete(key);
-        this.frameDestroyedObjects += 1;
-        if (key.startsWith("edge-slot:") || hierarchyChangedOnCommit) node.remove();
-        else this.retireTemporalContextNode(node);
-      }
     }
-
-    if (virtualLength <= 0) return;
   }
 
   rebuildRelationshipBandPresentation(): void {
     this.relationshipBandPresentation.clear();
     for (const relationship of this.relationships) {
-      const kind = relationship.mark?.kind ?? (relationship.start === relationship.end ? "point" : "interval");
-      const meaning = kind === "precision-window"
-        ? "Time precision window, not duration"
-        : kind === "open-end" ? "End not established" : "";
+      const kind =
+        relationship.mark?.kind ?? (relationship.start === relationship.end ? "point" : "interval");
+      const meaning =
+        kind === "precision-window"
+          ? "Time precision window, not duration"
+          : kind === "open-end"
+            ? "End not established"
+            : "";
       this.relationshipBandPresentation.set(relationship.id, {
-        title: [relationship.title || relationship.predicate || "Temporal relationship", relationship.mark?.label, meaning].filter(Boolean).join(" · "),
+        title: [
+          relationship.title || relationship.predicate || "Temporal relationship",
+          relationship.mark?.label,
+          meaning,
+        ]
+          .filter(Boolean)
+          .join(" · "),
         color: relationship.color || null,
         kind,
       });
     }
-    this.relationshipRailExtents = this.relationships.map(({ id, start, end, mark }) =>
-      ({ id, start: mark?.start ?? start, end: mark?.end ?? end }),
-    );
+    this.relationshipRailExtents = this.relationships.map(({ id, start, end, mark }) => ({
+      id,
+      start: mark?.start ?? start,
+      end: mark?.end ?? end,
+    }));
     this.relationshipRailPlan = packRelationshipRail(this.relationshipRailExtents);
-    this.relationshipOverflowById = new Map(this.relationshipRailPlan.overflow.map((group) => [group.id, group]));
+    this.relationshipOverflowById = new Map(
+      this.relationshipRailPlan.overflow.map((group) => [group.id, group]),
+    );
   }
 
   setGuideContext(context: GuideRailContext | null): void {
@@ -2419,10 +2290,24 @@ export class TimelineViewController {
 
   renderGuideRail(padding: number, usable: number): void {
     const context = this.guideContext;
-    const marks = context ? [
-      { id: `chapter:${context.id}`, start: context.start, end: context.end, current: false, chapter: true, title: context.title },
-      ...context.leads.map((lead) => ({ ...lead, id: `lead:${context.id}:${lead.id}`, chapter: false, title: this.items.find((item) => item.id === lead.id)?.title || lead.id })),
-    ] : [];
+    const marks = context
+      ? [
+          {
+            id: `chapter:${context.id}`,
+            start: context.start,
+            end: context.end,
+            current: false,
+            chapter: true,
+            title: context.title,
+          },
+          ...context.leads.map((lead) => ({
+            ...lead,
+            id: `lead:${context.id}:${lead.id}`,
+            chapter: false,
+            title: this.items.find((item) => item.id === lead.id)?.title || lead.id,
+          })),
+        ]
+      : [];
     const keep = new Set<string>();
     for (const mark of marks) {
       keep.add(mark.id);
@@ -2440,8 +2325,11 @@ export class TimelineViewController {
       node.setAttribute("role", "img");
       node.hidden = !itemOverlapsWindow(mark, this.viewport);
       if (node.hidden) continue;
-      const low = padding + scale.coordinateFor(Math.max(mark.start, this.viewport.start), this.viewport, usable);
-      const high = padding + scale.coordinateFor(Math.min(mark.end, this.viewport.end), this.viewport, usable);
+      const low =
+        padding +
+        scale.coordinateFor(Math.max(mark.start, this.viewport.start), this.viewport, usable);
+      const high =
+        padding + scale.coordinateFor(Math.min(mark.end, this.viewport.end), this.viewport, usable);
       const length = Math.max(mark.chapter ? 3 : 4, high - low);
       if (this.orientation === "horizontal") {
         node.style.left = `${low}px`;
@@ -2466,7 +2354,11 @@ export class TimelineViewController {
   openRelationshipOverflow(id: string, anchor: HTMLElement): void {
     const group = this.relationshipOverflowById.get(id);
     if (!group) return;
-    this.openRelationshipMembers(group.memberIds, anchor, `${group.memberIds.length} overlapping relationships`);
+    this.openRelationshipMembers(
+      group.memberIds,
+      anchor,
+      `${group.memberIds.length} overlapping relationships`,
+    );
   }
 
   openRelationshipMembers(memberIds: readonly string[], anchor: HTMLElement, label: string): void {
@@ -2487,7 +2379,9 @@ export class TimelineViewController {
       const selection: ApplicationSelection = { kind: "relationship", id: memberId };
       this.bindEmphasisTarget(button, () => selection);
       button.addEventListener("click", () => {
-        this.root.dispatchEvent(new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }));
+        this.root.dispatchEvent(
+          new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }),
+        );
         this.closeClusterMembers();
       });
       tray.append(button);
@@ -2505,13 +2399,21 @@ export class TimelineViewController {
 
     this.renderGuideRail(padding, usable);
     const retained = [
-      ...this.relationshipRailPlan.bands.map((band) => ({ ...band, memberIds: null as readonly string[] | null })),
+      ...this.relationshipRailPlan.bands.map((band) => ({
+        ...band,
+        memberIds: null as readonly string[] | null,
+      })),
       ...this.relationshipRailPlan.overflow,
     ].filter((relationship) => itemOverlapsWindow(relationship, this.retention.extent));
     this.relationshipBandZone.hidden = retained.length === 0;
     if (this.relationshipAccessButton) {
-      this.relationshipAccessButton.hidden = !retained.some((extent) => itemOverlapsWindow(extent, this.viewport));
-      if (this.relationshipAccessButton.hidden && this.relationshipAccessButton.getAttribute("aria-expanded") === "true") {
+      this.relationshipAccessButton.hidden = !retained.some((extent) =>
+        itemOverlapsWindow(extent, this.viewport),
+      );
+      if (
+        this.relationshipAccessButton.hidden &&
+        this.relationshipAccessButton.getAttribute("aria-expanded") === "true"
+      ) {
         this.closeClusterMembers();
       }
     }
@@ -2519,7 +2421,9 @@ export class TimelineViewController {
 
     for (const relationship of retained) {
       const overflow = relationship.memberIds !== null;
-      const key = overflow ? `relationship-overflow:${relationship.id}` : relationshipBandSceneKey(relationship.id);
+      const key = overflow
+        ? `relationship-overflow:${relationship.id}`
+        : relationshipBandSceneKey(relationship.id);
       keep.add(key);
       let segment = this.relationshipBandScene.get(key);
       if (!segment) {
@@ -2528,15 +2432,20 @@ export class TimelineViewController {
         segment.className = "timeline-relation-segment";
         if (overflow) {
           segment.dataset.relationshipOverflow = relationship.id;
-          segment.addEventListener("click", () => this.openRelationshipOverflow(relationship.id, segment!));
+          segment.addEventListener("click", () =>
+            this.openRelationshipOverflow(relationship.id, segment!),
+          );
         } else {
           segment.dataset.relationshipId = relationship.id;
           const selection: ApplicationSelection = { kind: "relationship", id: relationship.id };
           this.bindEmphasisTarget(segment, () => selection);
           segment.addEventListener("click", () => {
-            this.root.dispatchEvent(new CustomEvent("timelinerelationshipselect", {
-              bubbles: true, detail: { selection },
-            }));
+            this.root.dispatchEvent(
+              new CustomEvent("timelinerelationshipselect", {
+                bubbles: true,
+                detail: { selection },
+              }),
+            );
           });
         }
         this.relationshipBandScene.set(key, segment);
@@ -2555,7 +2464,9 @@ export class TimelineViewController {
       if (!overflow) segment.setAttribute("aria-pressed", String(selected));
 
       const presentation = this.relationshipBandPresentation.get(relationship.id);
-      const title = overflow ? `${relationship.memberIds!.length} overlapping relationships – open list` : presentation?.title || "Temporal relationship";
+      const title = overflow
+        ? `${relationship.memberIds!.length} overlapping relationships – open list`
+        : presentation?.title || "Temporal relationship";
       segment.title = title;
       segment.setAttribute("aria-label", title);
       segment.dataset.railKind = overflow ? "overflow" : presentation?.kind || "interval";
@@ -3115,7 +3026,9 @@ export class TimelineViewController {
     }
     const visibleOccurrences = occurrences
       .filter((item) => shown.has(item.id))
-      .map((item) => (item.group && openGroups.has(item.group) ? { ...item, group: undefined } : item));
+      .map((item) =>
+        item.group && openGroups.has(item.group) ? { ...item, group: undefined } : item,
+      );
     occurrences.splice(0, occurrences.length, ...visibleOccurrences);
     const openedItemIds = new Set(
       this.items.filter((item) => item.group && openGroups.has(item.group)).map((item) => item.id),
@@ -3583,13 +3496,29 @@ export class TimelineViewController {
 
   clusterTapAt = -Infinity;
   clusterMembersTray: HTMLElement | null = null;
+  clusterMembersAnchor: HTMLElement | null = null;
   clusterMembersDismiss: ((event: Event) => void) | null = null;
+
+  /** Consume application Back before it can leave the underlying story or selection. */
+  dismissClusterMembers(): boolean {
+    if (!this.clusterMembersTray) return false;
+    const anchor = this.clusterMembersAnchor;
+    this.closeClusterMembers();
+    if (anchor?.isConnected && !anchor.hidden) anchor.focus({ preventScroll: true });
+    return true;
+  }
 
   closeClusterMembers(): void {
     // Removed focused/hovered nodes do not reliably emit blur or pointerleave.
     const activeId = this.emphasizedRelationshipId;
-    if (activeId && [...(this.clusterMembersTray?.querySelectorAll<HTMLElement>("[data-relationship-member-id]") ?? [])]
-      .some((member) => member.dataset.relationshipMemberId === activeId)) {
+    if (
+      activeId &&
+      [
+        ...(this.clusterMembersTray?.querySelectorAll<HTMLElement>(
+          "[data-relationship-member-id]",
+        ) ?? []),
+      ].some((member) => member.dataset.relationshipMemberId === activeId)
+    ) {
       const selection: ApplicationSelection = { kind: "relationship", id: activeId };
       this.publishEmphasis(selection, "timeline-focus", false);
       this.publishEmphasis(selection, "timeline-pointer", false);
@@ -3597,6 +3526,7 @@ export class TimelineViewController {
     this.relationshipAccessButton?.setAttribute("aria-expanded", "false");
     this.clusterMembersTray?.remove();
     this.clusterMembersTray = null;
+    this.clusterMembersAnchor = null;
     if (this.clusterMembersDismiss) {
       document.removeEventListener("pointerdown", this.clusterMembersDismiss, true);
       document.removeEventListener("keydown", this.clusterMembersDismiss, true);
@@ -3662,6 +3592,7 @@ export class TimelineViewController {
   showMembersTray(tray: HTMLElement, anchor: HTMLElement): void {
     document.body.append(tray);
     this.clusterMembersTray = tray;
+    this.clusterMembersAnchor = anchor;
     const anchorBox = anchor.getBoundingClientRect();
     const box = tray.getBoundingClientRect();
     const margin = 8;
@@ -3670,18 +3601,28 @@ export class TimelineViewController {
       Math.max(margin, window.innerWidth - box.width - margin),
     );
     const above = anchorBox.top - box.height - margin;
-    const top = above >= margin ? above : Math.min(anchorBox.bottom + margin, window.innerHeight - box.height - margin);
+    const top =
+      above >= margin
+        ? above
+        : Math.min(anchorBox.bottom + margin, window.innerHeight - box.height - margin);
     tray.style.left = `${left}px`;
     tray.style.top = `${Math.max(margin, top)}px`;
     this.clusterMembersDismiss = (event: Event) => {
       if (event.type === "keydown") {
         if ((event as KeyboardEvent).key === "Escape") {
-          this.closeClusterMembers();
-          if (anchor === this.relationshipAccessButton && !anchor.hidden) anchor.focus({ preventScroll: true });
+          // This tray owns the dismiss gesture; do not also navigate out of a story or structure.
+          event.preventDefault();
+          event.stopPropagation();
+          this.dismissClusterMembers();
         }
         return;
       }
-      if (event.target instanceof Node && (tray.contains(event.target) || (anchor === this.relationshipAccessButton && anchor.contains(event.target)))) return;
+      if (
+        event.target instanceof Node &&
+        (tray.contains(event.target) ||
+          (anchor === this.relationshipAccessButton && anchor.contains(event.target)))
+      )
+        return;
       this.closeClusterMembers();
     };
     document.addEventListener("pointerdown", this.clusterMembersDismiss, true);
@@ -3732,15 +3673,13 @@ export class TimelineViewController {
       this.scene.clear();
       this.frameDestroyedObjects +=
         this.tickScene.size +
-        this.accentScene.size +
         this.relationshipBandScene.size +
         this.guideRailScene.size +
         this.clusterScene.size;
       for (const node of this.tickScene.values()) node.remove();
-      for (const node of this.accentScene.values()) node.remove();
       this.tickScene.clear();
       this.tickLabelScene.clear();
-      this.accentScene.clear();
+      this.viewportDates.update(null, this.viewport, true);
       for (const node of this.relationshipBandScene.values()) node.remove();
       this.relationshipBandScene.clear();
       for (const node of this.guideRailScene.values()) node.remove();
@@ -3748,7 +3687,8 @@ export class TimelineViewController {
       this.relationshipBandZone?.remove();
       this.relationshipBandZone = null;
       if (this.relationshipAccessButton) this.relationshipAccessButton.hidden = true;
-      if (this.clusterMembersTray?.querySelector("[data-relationship-member-id]")) this.closeClusterMembers();
+      if (this.clusterMembersTray?.querySelector("[data-relationship-member-id]"))
+        this.closeClusterMembers();
       for (const record of this.clusterScene.values()) record.node.remove();
       this.clusterScene.clear();
       this.committedClusterByItem.clear();
@@ -3761,7 +3701,6 @@ export class TimelineViewController {
       this.committedLaneCrossOffsets = Object.freeze({});
       this.committedTickSpecKey = "";
       this.committedTickSpec = null;
-      this.edgeAccentCount = 1;
       this.syncZoomSlider();
       return;
     }
@@ -4438,7 +4377,6 @@ export class TimelineViewController {
         saveViewPreferences({ orientation: normalized });
       }
       this.geometryMeasurements.clear();
-      this.edgeAccentCount = 1;
       this.lastRenderedAxisCross = null;
       this.lastRenderedAxisOrientation = null;
       for (const record of this.scene.values()) {
@@ -5109,7 +5047,8 @@ export class TimelineViewController {
       // Ranges are a single occurrence, even when they contain multiple moments.
       // Keep instant-card neighborhood framing outside the guide, but do not
       // let distant neighboring events shrink a selected range to a sliver.
-      const extent = options.extent ??
+      const extent =
+        options.extent ??
         (typeof item.end === "number" && Number.isFinite(item.end) && item.end > item.start
           ? { start: item.start, end: item.end }
           : undefined);
@@ -5180,7 +5119,8 @@ export class TimelineViewController {
 
   setPicked(ids: ReadonlySet<string>): void {
     const next = new Set(ids);
-    if (next.size === this.pickedIds.size && [...next].every((id) => this.pickedIds.has(id))) return;
+    if (next.size === this.pickedIds.size && [...next].every((id) => this.pickedIds.has(id)))
+      return;
     this.pickedIds = next;
     for (const record of this.scene.values()) this.syncRecordSelection(record);
     this.root.dispatchEvent(
@@ -5234,17 +5174,17 @@ export class TimelineViewController {
     const start = new Date(this.viewport.start);
     const end = new Date(this.viewport.end);
     const key = [
-      start.getFullYear(),
-      start.getMonth(),
-      start.getDate(),
-      end.getFullYear(),
-      end.getMonth(),
-      end.getDate(),
+      start.getUTCFullYear(),
+      start.getUTCMonth(),
+      start.getUTCDate(),
+      end.getUTCFullYear(),
+      end.getUTCMonth(),
+      end.getUTCDate(),
     ].join(":");
     if (key === this.lastReadoutKey) return;
 
     this.lastReadoutKey = key;
-    const text = `${start.toLocaleDateString()} — ${end.toLocaleDateString()}`;
+    const text = `${start.toLocaleDateString(undefined, { timeZone: "UTC" })} — ${end.toLocaleDateString(undefined, { timeZone: "UTC" })}`;
     if (this.readout.textContent !== text) this.readout.textContent = text;
   }
 }
