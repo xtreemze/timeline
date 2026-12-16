@@ -4323,3 +4323,29 @@ test("node drag prevents automatic refits and programmatic camera movement", () 
   assert.equal(surface.getCamera().longitude, 50, "fresh camera commands remain usable");
   surface.destroy();
 });
+
+test("canonical edge hover publishes transient intent without changing selection or camera", () => {
+  const { calls, runtime } = harness();
+  const events = [];
+  const surface = new DeckWorldSurface({
+    style: {},
+    dispatchEvent(event) {
+      events.push({ type: event.type, detail: event.detail });
+      return true;
+    },
+  }, runtime);
+  surface.setProjection(projection());
+  surface.setSelection({ kind: "entity", id: "alice" });
+  const camera = surface.getCamera();
+  const hit = { object: { kind: "relationship", relationshipId: "meeting" } };
+  calls.deckProps.onHover(hit);
+  calls.deckProps.onHover(hit);
+  calls.deckProps.onHover({});
+  assert.deepEqual(events.filter((event) => event.type === "worldemphasischange").map((event) => event.detail.selection), [
+    { kind: "relationship", id: "meeting" },
+    null,
+  ]);
+  assert.deepEqual(surface.getAccessibleSnapshot().selection, { kind: "entity", id: "alice" });
+  assert.deepEqual(surface.getCamera(), camera);
+  surface.destroy();
+});

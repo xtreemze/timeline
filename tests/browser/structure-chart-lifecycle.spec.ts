@@ -131,13 +131,11 @@ test("deck structure picks and drags nodes after switching, then returns camera 
     () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
   );
   page.on("dialog", (dialog) => dialog.accept());
-  await page
-    .locator("#import-json")
-    .setInputFiles({
-      name: "structures.lum.json",
-      mimeType: "application/json",
-      buffer: Buffer.from(JSON.stringify(project)),
-    });
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   await expect(page.locator("#story-chart .story-chart-canvas")).toHaveAttribute(
@@ -229,18 +227,24 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   // Selecting a relationship opens the occurrence composer. Use unobscured
   // canvas space, and verify that the gesture actually targets the graph.
   for (const p of [background, panEnd]) {
-    expect(await surface.evaluate((element, p) =>
-      element.contains(document.elementFromPoint(p.x, p.y)), p)).toBe(true);
+    expect(
+      await surface.evaluate(
+        (element, p) => element.contains(document.elementFromPoint(p.x, p.y)),
+        p,
+      ),
+    ).toBe(true);
   }
   if (cdp) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [background] });
     for (let step = 1; step <= 5; step++) {
       await cdp.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{
-          x: background.x + ((panEnd.x - background.x) * step) / 5,
-          y: background.y,
-        }],
+        touchPoints: [
+          {
+            x: background.x + ((panEnd.x - background.x) * step) / 5,
+            y: background.y,
+          },
+        ],
       });
       await page.waitForTimeout(30);
     }
@@ -256,4 +260,226 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   await page.screenshot({ path: testInfo.outputPath("structure-interaction.png") });
   await page.locator("#story-exit").click();
   await expect(chart.locator("canvas")).toHaveCount(0);
+});
+
+test("canonical relationship preview crosses surfaces without changing selection", async ({
+  page,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "emphasis.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const timeline = page.locator("#timeline-view");
+  const world = page.locator("#temporal-graph-view");
+  const eventA = timeline.locator(".timeline-event[data-id='ea']");
+  const eventB = timeline.locator(".timeline-event[data-id='eb']");
+  await expect(eventA).toBeAttached();
+  await expect(eventB).toBeAttached();
+  const intent = { kind: "relationship", id: "ra" };
+  await world.evaluate(
+    (root, selection) =>
+      root.dispatchEvent(
+        new CustomEvent("worldemphasischange", {
+          bubbles: true,
+          cancelable: true,
+          detail: { selection },
+        }),
+      ),
+    intent,
+  );
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await expect(eventB).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  await world.evaluate((root) =>
+    root.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection: null },
+      }),
+    ),
+  );
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+  await expect(eventA).not.toHaveClass(/is-selected/);
+
+  const semanticA = timeline.locator(".timeline-semantic-occurrence[data-id='ea']");
+  // Focus the existing accessible chronology target, not a second navigator.
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("focus")));
+  await expect(eventA).toHaveClass(/is-emphasized/);
+  await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("blur")));
+  await expect(eventA).not.toHaveClass(/is-emphasized/);
+});
+
+test("standing intervals stay in their structure, not the collapsed master timeline", async ({
+  page,
+}) => {
+  const mixed = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      {
+        id: "standing-ownership",
+        subjectId: "a",
+        predicate: "owns",
+        objectId: "b",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2015-01-01", precision: "day" },
+        },
+      },
+      {
+        id: "standing-other",
+        subjectId: "c",
+        predicate: "owns",
+        objectId: "d",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2020-01-01", precision: "day" },
+          end: null,
+          openEnd: true,
+        },
+      },
+      {
+        id: "context-period",
+        subjectId: "a",
+        predicate: "advises",
+        objectId: "c",
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-02-01", precision: "day" },
+          end: { value: "2013-01-01", precision: "day" },
+        },
+      },
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "standing.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const card = (id: string) =>
+    page.locator(`.timeline-event[data-id="${id}"], .timeline-range-segment[data-id="${id}"]`);
+  const band = (id: string) =>
+    page.locator(`.timeline-relation-segment[data-relationship-id="${id}"]`);
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("standing-ownership")).toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#toggle-periods").evaluate((el) => (el as HTMLElement).click());
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(card("context-period")).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(card("standing-ownership")).not.toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#story-exit").click();
+  await expect(card("standing-ownership")).toHaveCount(0);
+});
+
+test("dense structure rail exposes overflow members without adding hidden periods to master", async ({
+  page,
+}, testInfo) => {
+  const dense = {
+    ...project,
+    // Five distinct chart-owned standing facts, not contextual actions or duplicates.
+    entities: [
+      ...project.entities,
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `rail-target-${index}`,
+        type: "organization",
+        name: `Rail company ${index}`,
+      })),
+    ],
+    stories: project.stories.map((story) =>
+      story.id === "sa"
+        ? {
+            ...story,
+            extensions: {
+              graph: {
+                ...story.extensions.graph,
+                entityIds: [
+                  ...story.extensions.graph.entityIds,
+                  ...Array.from({ length: 5 }, (_, index) => `rail-target-${index}`),
+                ],
+              },
+            },
+          }
+        : story,
+    ),
+    relationships: [
+      ...project.relationships,
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `rail-${index}`,
+        subjectId: "a",
+        predicate: "owns",
+        objectId: `rail-target-${index}`,
+        itemIds: [],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2010-02-01", precision: "day" },
+        },
+      })),
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "rail.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(dense)),
+  });
+  const timeline = page.locator("#timeline-view");
+  await expect(timeline.locator("[data-relationship-overflow]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  const overflow = timeline.locator("[data-relationship-overflow]").first();
+  await expect(overflow).toBeVisible();
+  const access = page.getByRole("button", { name: "Relationships in view", exact: true });
+  await expect(access).toBeVisible();
+  await access.click();
+  const allMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
+  for (let index = 0; index < 5; index += 1) {
+    await expect(
+      allMembers.and(page.locator(`[data-relationship-member-id="rail-${index}"]`)),
+    ).toHaveCount(1);
+  }
+  const firstBounds = await allMembers.first().boundingBox();
+  expect(firstBounds?.height).toBeGreaterThanOrEqual(44);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(allMembers.first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("relationship-access-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape");
+  await expect(access).toBeFocused();
+  await expect(access).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator("#presentation-stage")).toHaveAttribute(
+    "data-display-mode",
+    "structures",
+  );
+  await overflow.click();
+  const tray = page.locator(".timeline-cluster-members");
+  await expect(tray.locator("[data-relationship-member-id]")).toHaveCount(2);
+  await tray.locator("[data-relationship-member-id]").first().click();
+  await expect(tray).toHaveCount(0);
 });

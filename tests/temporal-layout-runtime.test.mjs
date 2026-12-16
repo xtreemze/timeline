@@ -656,7 +656,10 @@ test("timeline keeps one semantic date hierarchy during an active zoom gesture",
 });
 
 test("viewport dates keep six retained fields and roll complete changed calendar units", async () => {
-  const source = await readFile(new URL("../site/timeline-viewport-dates.ts", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../site/timeline-viewport-dates.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(source, /const UNITS: readonly Unit\[\] = \["day", "month", "year"\]/);
   assert.match(source, /for \(const edge of \["left", "right"\] as const\)/);
   assert.match(source, /this\.slots\.set\(/);
@@ -675,7 +678,10 @@ test("calendar context renders only viewport anchors while the tick hierarchy re
   const start = source.indexOf("  renderTemporalContext(");
   const end = source.indexOf("  relationshipBandLane(", start);
   const body = source.slice(start, end);
-  assert.match(body, /this\.viewportDates\.update\(\s*clustering\.planViewportDateLabels\(this\.viewport, authoritativeSpec\)/);
+  assert.match(
+    body,
+    /this\.viewportDates\.update\(\s*clustering\.planViewportDateLabels\(this\.viewport, authoritativeSpec\)/,
+  );
   assert.doesNotMatch(body, /planTemporalAccents|materializeTemporalAccents|temporalContextLabel/);
   assert.match(body, /if \(!this\.retention\.active\) \{[\s\S]*this\.tickScene\.delete/);
   assert.match(body, /resolveTickLabelCollisions/);
@@ -700,7 +706,10 @@ test("tick collision packing keeps offscreen retained ticks in the phase calcula
 
 test("portrait edge dates stay on the outer rail and reserve tabular date slots", async () => {
   const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
-  assert.match(css, /\.is-portrait \.timeline-viewport-date-anchor\s*\{[^}]*inset-block-start:\s*8px[^}]*writing-mode:\s*vertical-rl/s);
+  assert.match(
+    css,
+    /\.is-portrait \.timeline-viewport-date-anchor\s*\{[^}]*inset-block-start:\s*8px[^}]*writing-mode:\s*vertical-rl/s,
+  );
   assert.match(css, /\[data-date-edge="left"\]\s*\{[^}]*inset-inline-start:\s*8px/s);
   assert.match(css, /\[data-date-edge="right"\]\s*\{[^}]*inset-inline-end:\s*8px/s);
   assert.match(css, /\[data-date-unit="day"\]\s*\{[^}]*inline-size:\s*2ch/s);
@@ -725,7 +734,8 @@ test("wide cards spaced beyond the cluster threshold still cluster instead of ov
   for (const [index, left] of free.entries()) {
     for (const right of free.slice(index + 1)) {
       if (left.lane !== right.lane) continue;
-      const gap = Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
+      const gap =
+        Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
       assert.ok(gap >= 0, `${left.id} and ${right.id} overlap in lane ${left.lane}`);
     }
   }

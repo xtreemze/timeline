@@ -45,7 +45,12 @@ export class TimelineViewportDates {
   }
 
   update(
-    plan: { left: ViewportDateFields; right: ViewportDateFields; showDay: boolean; showMonth: boolean } | null,
+    plan: {
+      left: ViewportDateFields;
+      right: ViewportDateFields;
+      showDay: boolean;
+      showMonth: boolean;
+    } | null,
     viewport: { start: number; end: number },
     reducedMotion: boolean,
   ): void {
@@ -82,23 +87,40 @@ export class TimelineViewportDates {
     outgoing.textContent = "";
     // Shared or newly exposed slots appear directly; changed values roll as a unit.
     // Chronological direction (not the displayed digit) handles 31 → 1, DEC → JAN and BCE.
-    if (!animateChanges || !direction || !previous || !next || typeof current.animate !== "function") return;
+    if (
+      !animateChanges ||
+      !direction ||
+      !previous ||
+      !next ||
+      typeof current.animate !== "function"
+    )
+      return;
     outgoing.textContent = previous;
     outgoing.hidden = false;
     const timing = { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
     const incoming = current.animate(
-      [{ transform: `translateY(${direction * 100}%)`, opacity: 0 }, { transform: "translateY(0)", opacity: 1 }],
+      [
+        { transform: `translateY(${direction * 100}%)`, opacity: 0 },
+        { transform: "translateY(0)", opacity: 1 },
+      ],
       timing,
     );
     const leaving = outgoing.animate(
-      [{ transform: "translateY(0)", opacity: 1 }, { transform: `translateY(${-direction * 100}%)`, opacity: 0 }],
+      [
+        { transform: "translateY(0)", opacity: 1 },
+        { transform: `translateY(${-direction * 100}%)`, opacity: 0 },
+      ],
       timing,
     );
-    leaving.addEventListener("finish", () => {
-      outgoing.hidden = true;
-      outgoing.textContent = "";
-      leaving.cancel();
-      incoming.cancel();
-    }, { once: true });
+    leaving.addEventListener(
+      "finish",
+      () => {
+        outgoing.hidden = true;
+        outgoing.textContent = "";
+        leaving.cancel();
+        incoming.cancel();
+      },
+      { once: true },
+    );
   }
 }

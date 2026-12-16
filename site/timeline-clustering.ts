@@ -1080,7 +1080,12 @@ export interface ViewportDateFields {
 export function planViewportDateLabels(
   viewport: Viewport,
   spec: TemporalSpec | null,
-): { left: ViewportDateFields; right: ViewportDateFields; showDay: boolean; showMonth: boolean } | null {
+): {
+  left: ViewportDateFields;
+  right: ViewportDateFields;
+  showDay: boolean;
+  showMonth: boolean;
+} | null {
   if (!spec?.unit || viewport.end <= viewport.start) return null;
   const first = new Date(viewport.start);
   const last = new Date(viewport.end);

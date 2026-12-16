@@ -4097,13 +4097,33 @@ body {
 
 /* Conventional application footer: navigation stays on the physical bottom edge in every
    timeline orientation. Timeline orientation changes chronology, never application chrome. */
+/* The status live region is a sibling of the workspace. Keep a single
+   title reservation so notifications sit below the project heading, not
+   over the chronology's date labels or footer controls. */
+:root:has(#app-shell) {
+  --workspace-title-block-size: 42px;
+}
+
+body:has(#app-shell) > .status {
+  inset-block-start: calc(
+    max(0.5rem, env(safe-area-inset-top)) +
+    var(--workspace-title-block-size) +
+    0.5rem
+  );
+  inset-block-end: auto;
+  inset-inline-start: 50%;
+  inset-inline-end: auto;
+  inline-size: max-content;
+  max-inline-size: min(520px, calc(100% - 5rem));
+  transform: translateX(-50%);
+}
+
 #app-shell {
   --workspace-footer-content-block-size: 64px;
   --workspace-footer-block-size: calc(
     var(--workspace-footer-content-block-size) +
     env(safe-area-inset-bottom)
   );
-  --workspace-title-block-size: 42px;
 
   /* Compatibility aliases for geometry owned by timeline-view.css. There is no side chrome. */
   --workspace-portrait-chrome-inline: 0px;
@@ -4517,7 +4537,6 @@ body {
   color: inherit;
 }
 
-
 /* Reading mode keeps the toolbar to what a reader needs. */
 .app-shell[data-reading="true"] .world-layout-controls,
 .app-shell[data-reading="true"] .toolbar-number-control {
@@ -4621,7 +4640,9 @@ body {
   display: grid;
   grid-template: "guide" auto "stage" minmax(0, 1fr) / minmax(0, 1fr);
 }
-#app-shell > .timeline-panel:has(> .guide-panel:not([hidden])) > #presentation-stage:not(:fullscreen) {
+#app-shell
+  > .timeline-panel:has(> .guide-panel:not([hidden]))
+  > #presentation-stage:not(:fullscreen) {
   grid-area: stage;
   position: relative;
   inset: auto;

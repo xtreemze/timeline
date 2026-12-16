@@ -50,7 +50,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.evaluate(
         ([start, end]) => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
-            ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };
+            ensureTimelineController(): {
+              viewport: unknown;
+              render(): void;
+              commitInteraction(): void;
+            };
           };
           const controller = root.ensureTimelineController();
           controller.viewport = { start, end };
@@ -60,8 +64,12 @@ for (const colorScheme of ["light", "dark"] as const) {
         [centre - depth.span / 2, centre + depth.span / 2],
       );
       await page.waitForTimeout(500);
-      await expect(page.locator('[data-date-edge="left"] [data-date-current]')).toHaveText(depth.left);
-      await expect(page.locator('[data-date-edge="right"] [data-date-current]')).toHaveText(depth.right);
+      await expect(page.locator('[data-date-edge="left"] [data-date-current]')).toHaveText(
+        depth.left,
+      );
+      await expect(page.locator('[data-date-edge="right"] [data-date-current]')).toHaveText(
+        depth.right,
+      );
       const labels = await page.evaluate(() =>
         [...document.querySelectorAll(".timeline-tick")]
           .filter((tick) => {

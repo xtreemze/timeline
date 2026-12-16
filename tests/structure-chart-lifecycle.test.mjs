@@ -82,7 +82,7 @@ test("a chart reflects canonical selection without focusing or rebuilding topolo
   }
 });
 
-test("structure projection inherits map category and tag colors without overwriting authored styles", async () => {
+test("structure projection preserves node style but relationship hue is independent of category", async () => {
   const { root } = chartRoot();
   const setProjection = vi.fn();
   const transitionProjection = vi.fn();
@@ -149,11 +149,12 @@ test("structure projection inherits map category and tag colors without overwrit
     });
     assert.equal(b.attributes?.style, undefined, "conflicting hues fall back to the entity type");
     assert.deepEqual(c.attributes.style, blue);
-    assert.equal(projection.edges[0].attributes.style.categoryColor, "#b42318");
+    assert.equal(projection.edges[0].attributes?.style?.categoryColor, undefined);
     view.setModel({ ...model, categories: [{ id: "red", color: "#a56522" }, model.categories[1]] });
     assert.equal(
-      transitionProjection.mock.lastCall[0].edges[0].attributes.style.categoryColor,
-      "#a56522",
+      transitionProjection.mock.calls.length,
+      0,
+      "category-only changes must not cause an edge style transition when node styles are unchanged",
     );
   } finally {
     view.destroy();
