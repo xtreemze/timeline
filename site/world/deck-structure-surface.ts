@@ -541,20 +541,19 @@ export class DeckStructureSurface implements GraphSurface {
     const authoredEdges = edges.filter(({ hasDisplayLabel }) => hasDisplayLabel);
     const authoredLabels = authoredEdgeLabels(authoredEdges, this.#camera, this.#container.clientWidth);
     const authoredTargets = new Set(authoredEdges.map(({ targetId }) => targetId));
-    const visibleTargets = new Set(authoredLabels.map(({ targetId }) => targetId));
     const labels: LabelDatum[] = [
-      ...nodes.flatMap((node): LabelDatum[] => {
+      // Relationship-label decluttering must never suppress an entity identity.
+      ...nodes.map((node): LabelDatum => {
         const paired = authoredTargets.has(node.id);
-        if (paired && !visibleTargets.has(node.id)) return [];
         const lines = paired ? wrapChartLabel(node.label, 16) : [node.label];
-        return [{
+        return {
           kind: "entity-label",
           text: lines.join("\n"),
           position: node.position,
           offset: [0, worldNodeStyleFootprintRadiusPx(node.style) + 10 + (lines.length - 1) * 6],
           emphasized: node.emphasized,
           color: node.selected || node.emphasized ? node.style.fill : palette.ink,
-        }];
+        };
       }),
       ...edges.filter(({ hasDisplayLabel }) => !hasDisplayLabel).map(
         (edge): LabelDatum => ({

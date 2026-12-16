@@ -28,7 +28,7 @@ test("Cartesian hierarchy directions use the same fixed pixel head size across z
   assert.equal(planarEdgeArrowhead([0, 0, 0], [0, 0, 0], 0, 20), null);
 });
 
-test("long authored edge labels wrap near their targets and the selected label wins a collision", () => {
+test("long authored edge labels wrap and selection prioritizes their collision without hiding entity identities", () => {
   const container = Object.assign(new EventTarget(), { dataset: {}, clientWidth: 450, clientHeight: 300 });
   let layers = [];
   const runtime = {
@@ -58,11 +58,13 @@ test("long authored edge labels wrap near their targets and the selected label w
     assert.equal(labels().length, 1);
     assert.match(labels()[0].text, /\n/);
     assert.equal(labels()[0].position[1], 165);
+    const expectedEntities = ["Review board", "First applicant", "Second graduate\napplicant"];
+    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), expectedEntities);
     surface.setSelection({ kind: "relationship", id: "two" });
     assert.equal(labels().length, 1);
     assert.match(labels()[0].text, /graduate admission/);
     assert.ok(labels()[0].position[0] > 0);
-    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), ["Review board", "Second graduate\napplicant"]);
+    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), expectedEntities);
   } finally {
     surface.destroy();
   }
