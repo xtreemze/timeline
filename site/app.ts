@@ -509,7 +509,6 @@ function closestEventTarget<T extends HTMLElement>(event: Event, selector: strin
 
 const els = {
   title: requiredElement<HTMLInputElement>("#timeline-title"),
-  heading: requiredElement<HTMLElement>("#timeline-heading"),
   itemCount: requiredElement<HTMLElement>("#item-count"),
   storyCount: requiredElement<HTMLElement>("#story-count"),
   categoryCount: requiredElement<HTMLElement>("#category-count"),
@@ -2848,10 +2847,10 @@ function setInvestigationSurfaceOpen(open) {
 function setActivePanel(name, { open = true } = {}) {
   ui.activePanel = name;
   const editorLabels = {
-    items: "Events & ranges",
-    stories: "Stories",
-    categories: "Categories",
-    graph: "Graph data",
+    items: "Edit events and ranges",
+    stories: "Edit stories",
+    categories: "Edit categories",
+    graph: "Edit graph data",
   };
   if (els.editorSurfaceTitle) els.editorSurfaceTitle.textContent = editorLabels[name] || "Edit";
   for (const tab of els.tabs) {
@@ -2867,7 +2866,6 @@ function setActivePanel(name, { open = true } = {}) {
 function renderProjectMeta() {
   if (document.activeElement !== els.title) els.title.value = state.title;
   els.projectMenuTitle.textContent = state.title.trim() || "Untitled project";
-  if (els.heading) els.heading.textContent = "Timeline items";
   els.itemCount.textContent = `${state.items.length} ${state.items.length === 1 ? "item" : "items"}`;
   els.storyCount.textContent = `${state.stories.length} ${state.stories.length === 1 ? "story" : "stories"}`;
   els.categoryCount.textContent = `${state.categories.length} ${state.categories.length === 1 ? "category" : "categories"}`;
@@ -7642,12 +7640,6 @@ function applyReadingMode(): void {
   els.editingModeToggle.title = label;
   const text = els.editingModeToggle.querySelector("span");
   if (text) text.textContent = label;
-  const hint = els.editingModeToggle.querySelector("small");
-  if (hint) {
-    hint.textContent = readingMode
-      ? "Show the tools to add and change events"
-      : "Hide the editing tools and just read";
-  }
   if (typeof syncReadingHint === "function") syncReadingHint();
   if (readingMode) {
     if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
@@ -8351,7 +8343,6 @@ els.title.addEventListener("input", () => {
   if (ui.mode !== "edit") return;
   state.title = els.title.value.slice(0, 120);
   els.projectMenuTitle.textContent = state.title.trim() || "Untitled project";
-  els.heading.textContent = state.title.trim() || "Untitled project";
   persist();
 });
 

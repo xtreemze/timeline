@@ -116,6 +116,8 @@ const READING_CHROME = [
   "#status.visible",
   "#occurrence-reader",
   ".app-tool-dock",
+  "#project-menu",
+  ".app-browser-panel",
   "#guide-panel",
   "#timeline-playback-progress",
   ".timeline-cluster-members",
@@ -139,6 +141,16 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(page.locator("#visible-count")).toHaveText("2 shown");
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
 
+      await page.getByRole("button", { name: "Project actions" }).click();
+      await expect(page.getByRole("menu", { name: "Project actions" })).toBeVisible();
+      expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+      await page.keyboard.press("Escape");
+
+      await page.getByRole("button", { name: "Browse timeline", exact: true }).click();
+      await expect(page.locator(".app-browser-panel")).toBeVisible();
+      expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+      await page.locator("#timeline-browser-close").click();
+
       await page.locator("#story-strip").getByRole("button", { name: "Master chronology" }).click();
       await page.getByRole("button", { name: "Play slideshow" }).click();
       const progress = page.locator("#timeline-playback-progress");
@@ -158,6 +170,7 @@ for (const colorScheme of ["light", "dark"] as const) {
         .evaluate((button: HTMLButtonElement) => button.click());
       await expect(page.getByRole("complementary", { name: "Event details" })).toBeVisible();
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+      if (isMobile) await page.screenshot({ path: testInfo.outputPath("event-detail-contrast.png") });
     });
   });
 }

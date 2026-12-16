@@ -3670,31 +3670,29 @@ luum-occurrence-deck {
 .timeline-focus-view[popover] {
   --focus-chrome-color: var(--event-color, var(--accent));
   --focus-chrome-contrast: contrast-color(var(--focus-chrome-color));
-  border-color: color-mix(in srgb, var(--focus-chrome-color) 72%, var(--line-strong));
-  background: linear-gradient(
-    145deg,
-    color-mix(in srgb, var(--focus-chrome-color) 7%, var(--paper)) 0%,
-    var(--paper) 42%,
-    color-mix(in srgb, var(--focus-chrome-color) 4%, var(--paper)) 100%
-  );
+  border-color: color-mix(in srgb, var(--focus-chrome-color) 42%, var(--line));
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
   box-shadow:
     inset 0 3px 0 var(--focus-chrome-color),
-    0 3px 12px color-mix(in srgb, var(--focus-chrome-color) 11%, transparent);
+    var(--shadow);
 }
 
 .timeline-focus-view[popover]:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--focus-chrome-color) 76%, white);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
 .timeline-focus-view[popover] .timeline-focus-tabs {
-  border-color: color-mix(in srgb, var(--focus-chrome-color) 34%, var(--line));
-  background: color-mix(in srgb, var(--focus-chrome-color) 6%, var(--paper));
+  border-color: var(--line);
+  background: var(--paper);
+  color: var(--ink);
 }
 
 .timeline-focus-view[popover] .timeline-focus-tab:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--focus-chrome-color) 12%, var(--paper));
-  color: color-mix(in srgb, var(--focus-chrome-color) 72%, var(--ink));
+  background: var(--panel);
+  color: var(--ink);
 }
 
 .timeline-focus-view[popover] .timeline-focus-tab.is-active {
@@ -3705,7 +3703,7 @@ luum-occurrence-deck {
 .timeline-focus-view[popover] .timeline-focus-tab:focus-visible,
 .timeline-focus-view[popover] :is(.button, a):focus-visible,
 .timeline-focus-tab:focus-visible {
-  outline-color: var(--focus-chrome-color);
+  outline-color: var(--focus);
 }
 
 .timeline-focus-view[popover] .timeline-focus-close.button.primary {
@@ -3736,7 +3734,7 @@ luum-occurrence-deck {
 
 .timeline-focus-view[popover] .timeline-focus-section-heading,
 .timeline-focus-view[popover] .timeline-focus-evidence-type {
-  color: color-mix(in srgb, var(--focus-chrome-color) 74%, var(--ink));
+  color: var(--ink);
 }
 
 /* Narrow-screen control composition: mobile is the constrained baseline, not a wrapped desktop toolbar. */
@@ -5794,7 +5792,7 @@ luum-occurrence-deck {
 
 .timeline-focus-view[popover] .timeline-focus-tab:focus-visible,
 .timeline-focus-view[popover] :is(.button, a):focus-visible {
-  outline-color: var(--focus-chrome-color);
+  outline-color: var(--focus);
 }
 
 .timeline-focus-section[role="tabpanel"]:focus-visible {
