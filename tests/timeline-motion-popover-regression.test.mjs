@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
 
-test("retained timeline preserves weighted drag response and decaying release inertia", async () => {
+test("retained timeline tracks drag directly and settles with bounded release inertia", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /TimelineMotion as motion/);
@@ -11,16 +11,18 @@ test("retained timeline preserves weighted drag response and decaying release in
     source,
     /motion\.appendPointerSamples\(this\.pointerDrag\.samples, event, this\.orientation\)/,
   );
-  assert.match(source, /motion\.responseForElapsed\(now - drag\.lastTime\)/);
+  assert.match(source, /this\.viewport = target;\s*const pointerVelocity = motion\.estimatePointerVelocity\(drag\.samples\)/);
   assert.match(source, /motion\.estimatePointerVelocity\(drag\.samples\)/);
   assert.match(
     source,
-    /Math\.abs\(releaseVelocity\) >= motion\.STOP_VELOCITY_PX_PER_MS[\s\S]*this\.startInertia\(releaseVelocity, length\)/,
+    /Math\.abs\(releaseVelocity\) >= motion\.STOP_VELOCITY_PX_PER_MS\) \{\s*this\.startInertia\(releaseVelocity, drag\.usableLength\)/,
   );
-  assert.match(source, /startInertia\(initialVelocityPxPerMs: number, pixelLength: number\)/);
-  assert.match(source, /motion\.decayVelocity\(velocity, elapsed\)/);
-  assert.match(source, /this\.emitViewport\(false\)/);
-  assert.match(source, /this\.inertiaAnimationFrame = requestAnimationFrame\(step\)/);
+  const inertia = source.slice(source.indexOf("  startInertia("), source.indexOf("  interactionRect("));
+  assert.match(inertia, /motion\.releaseMomentumDistance\(releaseVelocity, duration\)/);
+  assert.match(inertia, /const remainingVelocity = releaseVelocity \* \(1 - progress\)/);
+  assert.match(inertia, /this\.scheduleInteractionRender\(\)/);
+  assert.match(inertia, /this\.inertiaAnimationFrame = requestAnimationFrame\(step\)/);
+  assert.match(inertia, /this\.interactionVelocity = 0;\s*this\.commitInteraction\(\)/);
   assert.match(
     source,
     /event\.type === "pointercancel" \? 0 : motion\.estimatePointerVelocity\(drag\.samples\)/,

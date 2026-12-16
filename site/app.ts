@@ -3227,10 +3227,11 @@ function renderTimeline() {
   ].filter(Number.isFinite);
 
   const visibleItemIds = new Set(visible.map((item) => item.id));
+  const scopedRelationshipIds = new Set(scopedRelationshipOccurrences.map((occurrence) => occurrence.relationshipId));
   const visibleRelationshipIds = new Set(derivedTimelineOccurrences.map((occurrence) => occurrence.relationshipId));
   for (const relationship of state.relationships) {
-    if ((relationship.itemIds || []).some((id) => visibleItemIds.has(id)) &&
-        (!structureRelationshipIds || structureRelationshipIds.has(relationship.id))) {
+    if (scopedRelationshipIds.has(relationship.id) &&
+        (relationship.itemIds || []).some((id) => visibleItemIds.has(id))) {
       visibleRelationshipIds.add(relationship.id);
     }
   }
