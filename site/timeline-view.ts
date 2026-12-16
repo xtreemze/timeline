@@ -158,6 +158,8 @@ interface TimelineItem {
   end?: number | null;
   startLabel?: string;
   endLabel?: string;
+  recordedStartLabel?: string;
+  recordedEndLabel?: string;
   terminalShape?: string;
   connectorStyle?: string;
   connectorRouting?: string;
@@ -205,6 +207,10 @@ interface TimelineRelationshipBand extends TimelineOccurrenceIdentity {
   subjectId?: string;
   title?: string;
   mark?: RelationshipRailMark;
+  context?: string;
+  recordedStartLabel?: string;
+  recordedEndLabel?: string;
+  sourceTitles?: string[];
   color?: string;
 }
 
@@ -215,6 +221,10 @@ interface RelationshipBandPresentation {
   meaning: string;
   color: string | null;
   kind: RelationshipRailKind;
+  context?: string;
+  recordedStartLabel?: string;
+  recordedEndLabel?: string;
+  sourceTitles?: string[];
 }
 
 interface SetItemsOptions {
@@ -2276,6 +2286,10 @@ export class TimelineViewController {
         notation,
         meaning,
         title: [name, notation, meaning].filter(Boolean).join(" · "),
+        context: relationship.context,
+        recordedStartLabel: relationship.recordedStartLabel,
+        recordedEndLabel: relationship.recordedEndLabel,
+        sourceTitles: relationship.sourceTitles,
         color: relationship.color || null,
         kind,
       });
@@ -2368,6 +2382,31 @@ export class TimelineViewController {
     );
   }
 
+  activateRelationshipBand(id: string): void {
+    const select = () => {
+      const selection: ApplicationSelection = { kind: "relationship", id };
+      this.root.dispatchEvent(
+        new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }),
+      );
+    };
+    const period = this.relationshipBandPresentation.get(id);
+    if (!period || period.kind === "point") {
+      select();
+      return;
+    }
+    const content = this.createSpanContext({
+      start: period.recordedStartLabel,
+      end: period.recordedEndLabel,
+      description: period.context,
+      precision: period.meaning,
+      sources: period.sourceTitles,
+    });
+    this.openTimelineContextDialog(`Time span for ${period.name}`, content, {
+      label: "Open relationship",
+      activate: select,
+    });
+  }
+
   openRelationshipMembers(memberIds: readonly string[], anchor: HTMLElement, label: string): void {
     this.closeClusterMembers();
     const tray = document.createElement("div");
@@ -2402,10 +2441,8 @@ export class TimelineViewController {
       const selection: ApplicationSelection = { kind: "relationship", id: memberId };
       this.bindEmphasisTarget(button, () => selection);
       button.addEventListener("click", () => {
-        this.root.dispatchEvent(
-          new CustomEvent("timelinerelationshipselect", { bubbles: true, detail: { selection } }),
-        );
-        this.closeClusterMembers();
+        this.dismissClusterMembers();
+        this.activateRelationshipBand(memberId);
       });
       tray.append(button);
     }
@@ -2471,14 +2508,7 @@ export class TimelineViewController {
           segment.dataset.relationshipId = relationship.id;
           const selection: ApplicationSelection = { kind: "relationship", id: relationship.id };
           this.bindEmphasisTarget(segment, () => selection);
-          segment.addEventListener("click", () => {
-            this.root.dispatchEvent(
-              new CustomEvent("timelinerelationshipselect", {
-                bubbles: true,
-                detail: { selection },
-              }),
-            );
-          });
+          segment.addEventListener("click", () => this.activateRelationshipBand(relationship.id));
         }
         this.relationshipBandScene.set(key, segment);
         this.relationshipBandZone.append(segment);
@@ -2502,6 +2532,8 @@ export class TimelineViewController {
       segment.title = title;
       segment.setAttribute("aria-label", title);
       segment.dataset.railKind = overflow ? "overflow" : presentation?.kind || "interval";
+      if (!overflow && presentation?.kind !== "point") segment.setAttribute("aria-haspopup", "dialog");
+      else segment.removeAttribute("aria-haspopup");
       segment.textContent = overflow ? `+${relationship.memberIds!.length}` : "";
       segment.style.setProperty("--relation-lane-offset", `${relationship.lane * 6}px`);
       const color = !overflow ? presentation?.color : null;
@@ -2536,7 +2568,7 @@ export class TimelineViewController {
       segment.classList.toggle("is-clipped-end", relationship.end > this.viewport.end);
       const chip = this.relationshipOverflowById.get(relationship.id);
       const length = overflow && chip ? chip.length : Math.min(usable, Math.max(6, high - low));
-      const position = overflow && chip ? chip.position : low;
+      const position = overflow && chip ? chip.position : presentation?.kind === "point" ? low - length / 2 : low;
       if (this.orientation === "horizontal") {
         segment.style.left = `${position}px`;
         segment.style.width = `${length}px`;
@@ -2896,6 +2928,8 @@ export class TimelineViewController {
       item.title || "",
       item.startLabel || "",
       item.endLabel || "",
+      item.recordedStartLabel || "",
+      item.recordedEndLabel || "",
       item.layoutVariant || "",
       item.terminalShape || "",
       item.color || "",
@@ -3905,7 +3939,8 @@ export class TimelineViewController {
       range.type = "button";
       range.className = "timeline-range-segment";
       range.dataset.id = item.id;
-      range.addEventListener("click", selectOccurrence);
+      range.setAttribute("aria-haspopup", "dialog");
+      range.addEventListener("click", () => this.openOccurrenceSpan(item.id, selectOccurrence));
       const track = document.createElement("div");
       track.className = "timeline-range-track";
       track.append(range);
@@ -3977,7 +4012,7 @@ export class TimelineViewController {
       record.connectorGeometryDirty = true;
       if (range) {
         range.style.setProperty("--event-color", item.color || "var(--accent)");
-        const rangeLabel = `${item.title || item.id} · ${item.startLabel || item.start} → ${item.endLabel || item.end}`;
+        const rangeLabel = `${item.title || item.id} · ${item.recordedStartLabel || item.startLabel || item.start} → ${item.recordedEndLabel || item.endLabel || item.end}`;
         range.dataset.rangeLabel = rangeLabel;
         range.dataset.tooltip = rangeLabel;
         range.title = rangeLabel;
@@ -4372,6 +4407,7 @@ export class TimelineViewController {
     offsetFor: (time: number) => number,
   ): void {
     const wanted = contextualMomentMarks(moments ?? [], window);
+    const clippedStarts = new Set((moments ?? []).filter((moment) => moment.start < window.start).map(({ id }) => id));
     const groups: (typeof wanted)[] = [];
     for (const mark of wanted) {
       const current = groups.at(-1);
@@ -4409,7 +4445,6 @@ export class TimelineViewController {
       tick.tabIndex = range.tabIndex;
       if (grouped) {
         const label = `Open ${group.length} moments`;
-        const last = group.at(-1) ?? moment;
         tick.dataset.momentGroup = String(group.length);
         tick.textContent = String(group.length);
         tick.title = label;
@@ -4419,7 +4454,7 @@ export class TimelineViewController {
         } else {
           tick.removeAttribute("aria-current");
         }
-        tick.style.setProperty("--moment-offset", `${(offsetFor(moment.start) + offsetFor(last.start)) / 2}px`);
+        tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
         continue;
       }
       tick.dataset.momentId = moment.id;
@@ -4427,6 +4462,7 @@ export class TimelineViewController {
       tick.title = [title, moment.description].filter(Boolean).join("\n");
       tick.setAttribute("aria-label", title);
       tick.dataset.momentKind = moment.kind ?? "point";
+      tick.toggleAttribute("data-start-clipped", clippedStarts.has(moment.id));
       if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
         tick.setAttribute("aria-current", "time");
       } else {
@@ -4472,18 +4508,6 @@ export class TimelineViewController {
   openOccurrenceMoments(id: string, selectedMomentId?: string): void {
     const item = this.items.find((candidate) => candidate.id === id);
     if (!item?.moments?.length) return;
-    const dialog = document.createElement("dialog");
-    dialog.className = "timeline-moment-dialog";
-    const title = document.createElement("h2");
-    title.textContent = `Moments in ${item.title || item.id}`;
-    dialog.setAttribute("aria-label", title.textContent);
-    const close = document.createElement("button");
-    close.type = "button";
-    close.className = "button secondary";
-    close.textContent = "Close";
-    close.addEventListener("click", () => dialog.close());
-    const header = document.createElement("header");
-    header.append(title, close);
     const list = document.createElement("div");
     list.className = "timeline-moment-dialog-list";
     let active: HTMLDetailsElement | undefined;
@@ -4504,14 +4528,105 @@ export class TimelineViewController {
       }
       list.append(row);
     }
-    dialog.append(header, list);
+    this.openTimelineContextDialog(`Moments in ${item.title || item.id}`, list);
+    active?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
+  openOccurrenceSpan(id: string, openEvent?: () => void): void {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item || !Number.isFinite(item.end)) return;
+    const content = this.createSpanContext({
+      start: item.recordedStartLabel ?? item.startLabel,
+      end: item.recordedEndLabel ?? item.endLabel,
+      description: item.description,
+      precision: describePrecisionReasons(item.precisionReasons ?? []),
+      sources: (item.evidence ?? []).filter(isRecord).map((source) => recordString(source, "title")),
+    });
+    this.openTimelineContextDialog(
+      `Time span for ${item.title || item.id}`,
+      content,
+      openEvent ? { label: "Open event", activate: openEvent } : undefined,
+    );
+  }
+
+  createSpanContext({ start, end, description, precision, sources = [] }: {
+    start?: string;
+    end?: string;
+    description?: string;
+    precision?: string;
+    sources?: string[];
+  }): HTMLElement {
+    const content = document.createElement("div");
+    content.className = "timeline-span-context";
+    const bounds = document.createElement("dl");
+    const entries = [
+      ["Recorded start", start || "Unknown"],
+      ["Recorded end", end || "Unknown"],
+    ] as const;
+    for (const [label, value] of entries) {
+      const term = document.createElement("dt");
+      term.textContent = label;
+      const definition = document.createElement("dd");
+      definition.textContent = value;
+      bounds.append(term, definition);
+    }
+    content.append(bounds);
+    for (const text of [precision, description]) {
+      if (!text?.trim()) continue;
+      const paragraph = document.createElement("p");
+      paragraph.textContent = text;
+      content.append(paragraph);
+    }
+    const titles = [...new Set(sources.filter(Boolean))];
+    if (titles.length) {
+      const heading = document.createElement("h3");
+      heading.textContent = "Sources";
+      const list = document.createElement("ul");
+      for (const title of titles) {
+        const entry = document.createElement("li");
+        entry.textContent = title;
+        list.append(entry);
+      }
+      content.append(heading, list);
+    }
+    return content;
+  }
+
+  openTimelineContextDialog(
+    label: string,
+    content: HTMLElement,
+    action?: { label: string; activate: () => void },
+  ): void {
+    const dialog = document.createElement("dialog");
+    dialog.className = "timeline-moment-dialog";
+    const title = document.createElement("h2");
+    title.textContent = label;
+    dialog.setAttribute("aria-label", title.textContent);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "button secondary";
+    close.textContent = "Close";
+    close.addEventListener("click", () => dialog.close());
+    const header = document.createElement("header");
+    header.append(title, close);
+    dialog.append(header, content);
+    if (action) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "button secondary";
+      button.textContent = action.label;
+      button.addEventListener("click", () => {
+        dialog.close();
+        action.activate();
+      });
+      dialog.append(button);
+    }
     dialog.addEventListener("close", () => dialog.remove(), { once: true });
     dialog.addEventListener("keydown", (event) => {
       if (event.key === "Escape") event.stopPropagation();
     });
     this.root.append(dialog);
     dialog.showModal();
-    active?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
 
   animateEntry(record: SceneRecord): void {

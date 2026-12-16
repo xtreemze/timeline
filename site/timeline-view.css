@@ -403,11 +403,13 @@
   top: calc(var(--timeline-axis-cross) - 6px);
   width: 1px;
   height: 12px;
+  transform: translateX(-50%);
 }
 .is-portrait .timeline-tick {
   left: calc(var(--timeline-axis-cross) - 6px);
   width: 12px;
   height: 1px;
+  transform: translateY(-50%);
 }
 .timeline-tick-label {
   position: absolute;
@@ -429,11 +431,13 @@
 }
 .is-landscape .timeline-tick-label {
   top: 100%;
+  inset-inline-start: 50%;
   transform: translateX(-50%);
   margin-top: 4px;
 }
 .is-portrait .timeline-tick-label {
   left: 100%;
+  inset-block-start: 50%;
   transform: translateY(-50%);
   margin-inline-start: 4px;
 }
@@ -5931,6 +5935,30 @@ luum-occurrence-deck {
   height: 100%;
 }
 
+.timeline-range-track > .timeline-range-segment::before {
+  content: "";
+  position: absolute;
+  inset: -9px 0;
+}
+.is-portrait .timeline-range-track > .timeline-range-segment::before {
+  inset: 0 -9px;
+}
+
+.timeline-span-context {
+  overflow-wrap: anywhere;
+}
+.timeline-span-context dl {
+  margin-block: .75rem;
+}
+.timeline-span-context dt {
+  font-weight: 650;
+}
+.timeline-span-context dd {
+  margin-inline-start: 0;
+  margin-block-end: .5rem;
+  font-variant-numeric: tabular-nums;
+}
+
 .timeline-moment-dialog {
   box-sizing: border-box;
   inline-size: min(38rem, calc(100% - 2rem));
@@ -6006,6 +6034,16 @@ luum-occurrence-deck {
   color: var(--ink);
 }
 
+.is-landscape .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"]) > .semantic-icon {
+  inset-inline-start: 0;
+}
+.is-portrait .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"]) > .semantic-icon {
+  inset-block-start: 0;
+}
+.timeline-moment-tick[data-start-clipped] > .semantic-icon {
+  visibility: hidden;
+}
+
 .timeline-range-track .timeline-moment-tick::before {
   content: "";
   position: absolute;
@@ -6017,12 +6055,35 @@ luum-occurrence-deck {
 .timeline-range-track .timeline-moment-tick[data-moment-group] {
   inline-size: 24px;
   block-size: 24px;
-  border-radius: 50%;
+  border-radius: .35rem;
   font-size: .75rem;
   font-weight: 700;
   color: var(--paper);
   background: var(--ink);
   outline: 1px solid var(--paper);
+}
+.is-landscape .timeline-range-track .timeline-moment-tick[data-moment-group] {
+  inset-block-start: calc(50% - 24px);
+}
+.is-portrait .timeline-range-track .timeline-moment-tick[data-moment-group] {
+  inset-inline-start: calc(50% - 24px);
+}
+.timeline-range-track .timeline-moment-tick[data-moment-group]::before {
+  inset: auto;
+  background: var(--line-strong);
+  pointer-events: none;
+}
+.is-landscape .timeline-range-track .timeline-moment-tick[data-moment-group]::before {
+  inset-inline-start: 50%;
+  inset-block-start: 100%;
+  inline-size: 1px;
+  block-size: 12px;
+}
+.is-portrait .timeline-range-track .timeline-moment-tick[data-moment-group]::before {
+  inset-inline-start: 100%;
+  inset-block-start: 50%;
+  inline-size: 12px;
+  block-size: 1px;
 }
 .timeline-range-track .timeline-moment-tick:is(:hover, :focus-visible) {
   z-index: 9;

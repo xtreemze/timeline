@@ -8,12 +8,13 @@ function occurrence(
   time: unknown,
   attributes: Record<string, unknown> = {},
 ) {
+  const relationshipIds: string[] = [];
   return {
     id,
     title,
     time,
     participantContexts: [{ entityId: "ent-a" }],
-    relationshipIds: [],
+    relationshipIds,
     sourceIds: ["s1"],
     confidence: null,
     attributes: { description: title, ...attributes },
@@ -151,6 +152,88 @@ test("coincident moments open a list without hiding individual context", async (
   await expect(context.getByText("First record", { exact: true })).toBeVisible();
   await context.getByText("Second record", { exact: true }).click();
   await expect(context.getByText("Separate source.")).toBeVisible();
+});
+
+test("moment circles stay at the recorded start in both orientations", async ({ page }) => {
+  await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if (await view.getAttribute("data-orientation") !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    const mark = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
+    await expect(mark.locator("svg")).toBeVisible();
+    await expect.poll(() =>
+      mark.evaluate((element, direction) => {
+        const band = element.getBoundingClientRect();
+        const icon = element.querySelector("svg")?.getBoundingClientRect();
+        if (!icon) return Infinity;
+        return direction === "portrait"
+          ? Math.abs(icon.y + icon.height / 2 - band.y)
+          : Math.abs(icon.x + icon.width / 2 - band.x);
+      }, orientation),
+    ).toBeLessThan(1);
+  }
+});
+
+test("a range opens recorded boundaries and context without its moment ticks", async ({ page, isMobile }) => {
+  const period = occurrence("period", "Documentary period", {
+    type: "interval",
+    start: { value: "2026-03-01T10:15:12+01:00", precision: "second" },
+    end: { value: "2026-03-05", precision: "day", certainty: "approximate" },
+  }, { description: "These dates bound the available reports." });
+  await open(page, envelope([period]));
+  const range = page.locator('.timeline-range-segment[data-id="period"]');
+  await range.focus();
+  if (isMobile) await range.tap();
+  else await range.press("Enter");
+  const detail = page.getByRole("dialog", { name: "Time span for Documentary period" });
+  await expect(detail.getByText("2026-03-01T10:15:12+01:00 · exact", { exact: true })).toBeVisible();
+  await expect(detail.getByText("2026-03-05 · approximate", { exact: true })).toBeVisible();
+  await expect(detail.getByText("These dates bound the available reports.", { exact: true })).toBeVisible();
+  await expect(detail.getByText("Report", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
+  await expect(range).toBeFocused();
+});
+
+test("a relationship period shows its recorded terms and still opens the relationship", async ({ page }) => {
+  const value = envelope([{ ...compound, relationshipIds: ["appointment"] }]);
+  await open(page, {
+    ...value,
+    project: {
+      ...value.project,
+      entities: [...value.project.entities, {
+        id: "agency",
+        type: "organization",
+        name: "Agency",
+        alternateNames: [],
+        sourceIds: [],
+        attributes: {},
+      }],
+      relationships: [{
+        id: "appointment",
+        subjectId: "ent-a",
+        predicate: "leads",
+        objectId: "agency",
+        itemIds: ["compound"],
+        time: compound.time,
+        sourceIds: ["s1"],
+        confidence: null,
+        attributes: { note: "The appointment is recorded in the dispatch." },
+      }],
+    },
+  });
+  const band = page.locator('.timeline-relation-segment[data-relationship-id="appointment"]');
+  await band.press("Enter");
+  const detail = page.getByRole("dialog", { name: "Time span for Ana leads Agency" });
+  await expect(detail.getByText("2026-03-01 · exact", { exact: true })).toBeVisible();
+  await expect(detail.getByText("2026-03-04 · exact", { exact: true })).toBeVisible();
+  await expect(detail.getByText("The appointment is recorded in the dispatch.")).toBeVisible();
+  await detail.getByRole("button", { name: "Open relationship" }).click();
+  await expect(detail).toBeHidden();
+  await expect(band).toHaveAttribute("aria-pressed", "true");
 });
 
 for (const scheme of ["light", "dark"] as const) {
