@@ -14,7 +14,14 @@ interface MapPlace {
 
 export interface StoryPlaybackCamera {
   readonly coordinate: RouteCoordinate;
-  readonly zoom: number;
+  readonly travel?: {
+    readonly from: RouteCoordinate;
+    readonly to: RouteCoordinate;
+    readonly flight: boolean;
+    readonly progress: number;
+    readonly cruise: number;
+  };
+  readonly opening?: { readonly zoom: number; readonly progress: number };
 }
 
 export interface StoryPlaybackPosition extends StoryPlaybackCamera {
@@ -37,7 +44,7 @@ interface MapLeg {
   readonly to: StoryPlaybackPosition;
   readonly label: string;
   readonly segments: readonly RouteSegment[];
-  readonly travelZoom: number;
+  readonly flight: boolean;
 }
 
 interface MapHold {
@@ -51,10 +58,6 @@ export interface StoryPlaybackMap {
   readonly holds: readonly MapHold[];
 }
 
-const STOP_ZOOM = 8.25;
-const ROAD_ZOOM = 6.65;
-const FLIGHT_ZOOM = 3.25;
-const REGIONAL_ZOOM = 4;
 const ZOOM_TRANSITION_FRACTION = 0.34;
 
 function pointPlace(place: MapPlace): StoryPlaybackPosition | null {
@@ -63,7 +66,7 @@ function pointPlace(place: MapPlace): StoryPlaybackPosition | null {
   const [longitude, latitude] = coordinates;
   if (!Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
       !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;
-  return { coordinate: [longitude, latitude], label: place.name, mode: "stop", zoom: STOP_ZOOM };
+  return { coordinate: [longitude, latitude], label: place.name, mode: "stop" };
 }
 
 function wrapLongitude(value: number): number {
@@ -131,9 +134,8 @@ export function storyPlaybackMap(
           start === undefined || end === undefined || end <= start) continue;
 
       const segments = routeSegments(route, from.coordinate, to.coordinate);
-      const travelMode = "travelMode" in leg ? leg.travelMode : null;
-      const travelZoom = travelMode === "road" ? ROAD_ZOOM : travelMode === "flight" ? FLIGHT_ZOOM : REGIONAL_ZOOM;
-      if (segments.length) legs.push({ start, end, from, to, label: route.name, segments, travelZoom });
+      const flight = "travelMode" in leg && leg.travelMode === "flight";
+      if (segments.length) legs.push({ start, end, from, to, label: route.name, segments, flight });
     }
   }
   legs.sort((left, right) => left.start - right.start);
@@ -164,7 +166,7 @@ export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): S
   const ratio = 1 - (segment.distance - distance) / segment.length;
   const [startLon, startLat] = segment.from;
   const [endLon, endLat] = segment.to;
-  // Frame the route at cruise zoom and return smoothly to the same stop scale.
+  // Ease between the endpoint scale and the cruise scale resolved by the renderer.
   const zoomProgress = playbackEase(Math.min(progress, 1 - progress) / ZOOM_TRANSITION_FRACTION);
   return {
     coordinate: [
@@ -173,6 +175,7 @@ export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): S
     ],
     label: leg.label,
     mode: segment.gap ? "gap" : "route",
-    zoom: STOP_ZOOM + (leg.travelZoom - STOP_ZOOM) * zoomProgress,
+    travel: { from: leg.from.coordinate, to: leg.to.coordinate, flight: leg.flight,
+      progress: playbackEase(progress), cruise: zoomProgress },
   };
 }

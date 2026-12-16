@@ -1,5 +1,5 @@
 import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -3087,6 +3087,10 @@ export class DeckWorldSurface implements WorldSurface {
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
+  #playbackStopFrames = new WeakMap<RouteCoordinate, {
+    viewport: { width: number; height: number };
+    zoom: number;
+  }>();
   #storyRoutes: readonly StoryRoutePath[] = [];
   #storyPlaybackFollowing = false;
   #pathDashExtension: unknown;
@@ -4174,6 +4178,7 @@ export class DeckWorldSurface implements WorldSurface {
   setBasemap(basemap: WorldBasemap | null): void {
     this.#assertAlive();
     this.#basemap = basemap;
+    this.#playbackStopFrames = new WeakMap();
     this.#render();
   }
 
@@ -4603,10 +4608,38 @@ export class DeckWorldSurface implements WorldSurface {
     if (!position) return;
 
     const [longitude, latitude] = position.coordinate;
-    const { zoom } = position;
+    const viewport = this.#viewportSize();
+    const travel = position.travel;
+    let zoom: number;
+    if (travel) {
+      const from = this.#playbackStopZoom(travel.from, viewport);
+      const to = this.#playbackStopZoom(travel.to, viewport);
+      const endpointZoom = from + (to - from) * travel.progress;
+      const cruiseZoom = travel.flight
+        ? globeOverviewCamera([], viewport, { ...this.#camera, longitude, latitude }).zoom
+        : Math.min(from, to) - 0.4;
+      zoom = endpointZoom + (Math.min(endpointZoom, cruiseZoom) - endpointZoom) * travel.cruise;
+    } else {
+      zoom = this.#playbackStopZoom(position.coordinate, viewport);
+    }
+    if (position.opening) {
+      zoom = position.opening.zoom + (zoom - position.opening.zoom) * position.opening.progress;
+    }
+    zoom = Math.max(WORLD_CAMERA_MIN_ZOOM, zoom);
     if (wasFollowing && longitude === this.#camera.longitude &&
         latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
     this.setCamera({ ...this.#camera, longitude, latitude, zoom });
+  }
+
+  #playbackStopZoom(anchor: RouteCoordinate, viewport: { width: number; height: number }): number {
+    const frame = this.#playbackStopFrames.get(anchor);
+    if (frame?.viewport === viewport) return frame.zoom;
+    const outline = this.#basemap?.countryOutlineAt(anchor) ?? [];
+    const point: WorldRenderPosition = [anchor[0], anchor[1], 0];
+    const zoom = fitWorldCamera(outline.length ? outline : [point], viewport, this.#camera, 12, anchor)?.zoom
+      ?? WORLD_CAMERA_MIN_ZOOM;
+    this.#playbackStopFrames.set(anchor, { viewport, zoom });
+    return zoom;
   }
 
   setProjection(projection: WorldProjection): void {

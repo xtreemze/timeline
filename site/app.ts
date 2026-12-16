@@ -6108,9 +6108,22 @@ function prepareTimelinePlayback(): boolean {
   }));
   if (!steps.length) return false;
 
-  const start = activeStory || waypoints?.length
-    ? 0
-    : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
+  const selectedMoment = timelineView?.focusedMomentId;
+  const lastStep = playback?.steps[playback.index];
+  const replaying = activeStory && playback?.scope === playbackScope() &&
+    lastStep?.occurrenceId === selectedId && playback.index === playback.steps.length - 1;
+  // A freshly opened story previews its first authored item, which can differ
+  // from its first timed step. Explicit navigation can start farther in.
+  const storyPreview = activeStory && ui.storyCursor === 0 && activeStory.itemIds[0] === selectedId &&
+    !selectedMoment && readerItemId !== selectedId;
+  let start = 0;
+  if (!waypoints?.length && !replaying && !storyPreview) {
+    const selectedStep = steps.findIndex((step) =>
+      step.occurrenceId === selectedId && step.momentId === selectedMoment);
+    start = selectedStep >= 0
+      ? selectedStep
+      : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
+  }
   const intervals = playbackIntervals(steps, activeStory?.extensions?.playbackIntervals);
   playback = {
     steps,
@@ -6270,10 +6283,10 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
     if (state.running && !state.paused) {
       if (position && openingAtOrigin && !reducedMotion && progress < PLAYBACK_DWELL_FRACTION) {
         session.initialMapZoom ??= temporalGraphView?.getCamera?.()?.zoom;
-        const from = session.initialMapZoom ?? position.zoom;
-        const ratio = playbackEase(progress / PLAYBACK_DWELL_FRACTION);
-        temporalGraphView?.setStoryPlaybackPosition?.({ coordinate: position.coordinate,
-          zoom: from + (position.zoom - from) * ratio });
+        const progressFraction = playbackEase(progress / PLAYBACK_DWELL_FRACTION);
+        temporalGraphView?.setStoryPlaybackPosition?.(session.initialMapZoom === undefined
+          ? position
+          : { ...position, opening: { zoom: session.initialMapZoom, progress: progressFraction } });
       } else {
         temporalGraphView?.setStoryPlaybackPosition?.(position);
       }

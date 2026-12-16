@@ -53,22 +53,28 @@ export function fitWorldCamera(
   viewport: WorldViewportSize,
   current: WorldCameraState,
   minimumSpanDegrees = MIN_SPAN_DEGREES,
+  anchor?: readonly [longitude: number, latitude: number],
 ): WorldCameraState | null {
   const finite = positions.filter(
     (position) => Number.isFinite(position[0]) && Number.isFinite(position[1]),
   );
   if (finite.length === 0) return null;
 
-  const { center: longitude, span: longitudeSpan } = smallestLongitudeArc(
-    finite.map((position) => position[0]),
-  );
+  const longitudes = finite.map((position) => position[0]);
+  const arc = smallestLongitudeArc(longitudes);
+  const longitude = anchor?.[0] ?? arc.center;
+  const longitudeSpan = anchor
+    ? 2 * longitudes.reduce((radius, value) =>
+        Math.max(radius, Math.abs((value - longitude + 540) % 360 - 180)), 0)
+    : arc.span;
   let south = Number.POSITIVE_INFINITY;
   let north = Number.NEGATIVE_INFINITY;
   for (const position of finite) {
     south = Math.min(south, position[1]);
     north = Math.max(north, position[1]);
   }
-  const latitude = (south + north) / 2;
+  const latitude = anchor?.[1] ?? (south + north) / 2;
+  const latitudeSpan = 2 * Math.max(latitude - south, north - latitude);
   const latitudeScale = Math.max(0.2, Math.cos((latitude * Math.PI) / 180));
   // deck.gl's GlobeView matches Web Mercator scale at the camera latitude:
   // a degree of longitude spans the zoom's base pixels, a degree of
@@ -78,7 +84,7 @@ export function fitWorldCamera(
     Math.log2((Math.max(1, pixels) * FILL_RATIO) / (pixelsPerDegreeAtZoom0 * degrees));
   const zoom = Math.min(
     zoomFor(Math.max(minimumSpanDegrees, longitudeSpan), viewport.width),
-    zoomFor(Math.max(minimumSpanDegrees, north - south) / latitudeScale, viewport.height),
+    zoomFor(Math.max(minimumSpanDegrees, latitudeSpan) / latitudeScale, viewport.height),
   );
 
   return createWorldCameraState({
