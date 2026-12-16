@@ -84,18 +84,68 @@ test("visible relationship access is inclusive, chronological, and independent o
   assert.deepEqual(rail.visibleRelationshipRailIds(extents, { start: 36, end: 40 }), []);
 });
 
+test("overflow chips stay compact, merge pixel collisions and list only actual in-view members", () => {
+  const extents = [
+    { id: "before", start: 0, end: 9 },
+    { id: "long", start: 8, end: 80 },
+    { id: "near", start: 43, end: 45 },
+    { id: "nearby", start: 49, end: 49 },
+    { id: "end", start: 99, end: 100 },
+  ];
+  const groups = [
+    { id: "before", lane: 3, start: 0, end: 80, memberIds: ["before", "long"] },
+    { id: "near", lane: 3, start: 43, end: 45, memberIds: ["near"] },
+    { id: "nearby", lane: 3, start: 49, end: 49, memberIds: ["nearby"] },
+    { id: "end", lane: 3, start: 99, end: 100, memberIds: ["end"] },
+  ];
+  const viewport = { start: 10, end: 100 };
+  const position = (time) => 20 + (time - 10) * 4;
+  assert.equal(typeof rail.planRelationshipOverflowChips, "function");
+  const plan = rail.planRelationshipOverflowChips(groups, extents, viewport, position, 20, 380);
+  assert.deepEqual(
+    plan,
+    rail.planRelationshipOverflowChips(
+      groups.slice().reverse(),
+      extents.slice().reverse(),
+      viewport,
+      position,
+      20,
+      380,
+    ),
+  );
+  assert.deepEqual(
+    plan.map((chip) => chip.memberIds),
+    [["long", "near", "nearby"], ["end"]],
+  );
+  for (const chip of plan) {
+    assert.equal(chip.length, 44);
+    assert.ok(chip.position >= 20 && chip.position + chip.length <= 380);
+  }
+  assert.ok(plan[0].position + plan[0].length + 4 <= plan[1].position);
+});
+
 test("contextual moment marks use inclusive intersection and clip only visible temporal extents", () => {
   const moments = [
     { id: "past", name: "Past", start: 0, end: 9, kind: "precision-window", label: "day only" },
-    { id: "window", name: "Window", start: 5, end: 15, kind: "precision-window", label: "day only" },
+    {
+      id: "window",
+      name: "Window",
+      start: 5,
+      end: 15,
+      kind: "precision-window",
+      label: "day only",
+    },
     { id: "point", name: "Point", start: 20, end: 20, kind: "point", label: "exact" },
     { id: "later", name: "Later", start: 21, end: 30, kind: "interval", label: "period" },
   ];
   const marks = rail.contextualMomentMarks(moments, { start: 10, end: 20 });
-  assert.deepEqual(marks.map(({ id, start, end, kind }) => ({ id, start, end, kind })), [
-    { id: "window", start: 10, end: 15, kind: "precision-window" },
-    { id: "point", start: 20, end: 20, kind: "point" },
-  ]);
+  assert.deepEqual(
+    marks.map(({ id, start, end, kind }) => ({ id, start, end, kind })),
+    [
+      { id: "window", start: 10, end: 15, kind: "precision-window" },
+      { id: "point", start: 20, end: 20, kind: "point" },
+    ],
+  );
   assert.equal(marks[0].label, "day only");
   assert.equal(moments[1].start, 5);
 });

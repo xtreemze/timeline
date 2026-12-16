@@ -1395,19 +1395,45 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
         ? { group: `part:${item.id}`, lead: true }
         : {};
   if (!composition) return group;
-  const moments = (Array.isArray(composition.moments) ? composition.moments : [])
-    .flatMap((moment) => {
+  const moments = (Array.isArray(composition.moments) ? composition.moments : []).flatMap(
+    (moment) => {
       const bounds = temporal.extentBounds(moment.time);
-      if (!moment.id || !bounds.locatable || !Number.isFinite(bounds.start) || !Number.isFinite(bounds.end)) return [];
-      const kind = moment.time?.type === "interval"
-        ? "interval" as const : bounds.start === bounds.end ? "point" as const : "precision-window" as const;
+      if (
+        !moment.id ||
+        !bounds.locatable ||
+        !Number.isFinite(bounds.start) ||
+        !Number.isFinite(bounds.end)
+      )
+        return [];
+      const kind =
+        moment.time?.type === "interval"
+          ? ("interval" as const)
+          : bounds.start === bounds.end
+            ? ("point" as const)
+            : ("precision-window" as const);
       const notation = describeTemporalExtent(moment.time);
       const timeLabel = ["day", "month", "year"].includes(notation.precision ?? "")
-        ? notation.edtf : temporal.intervalRepresentation(moment.time);
-      const label = [timeLabel, moment.time?.start?.certainty,
-        kind === "precision-window" ? "Time precision window, not duration" : ""].filter(Boolean).join(" · ");
-      return [{ id: String(moment.id), name: String(moment.name ?? ""), start: bounds.start, end: bounds.end, kind, label }];
-    });
+        ? notation.edtf
+        : temporal.intervalRepresentation(moment.time);
+      const label = [
+        timeLabel,
+        moment.time?.start?.certainty,
+        kind === "precision-window" ? "Time precision window, not duration" : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return [
+        {
+          id: String(moment.id),
+          name: String(moment.name ?? ""),
+          start: bounds.start,
+          end: bounds.end,
+          kind,
+          label,
+        },
+      ];
+    },
+  );
   return {
     ...group,
     ...(composition.clusterLabel ? { groupLabel: String(composition.clusterLabel) } : {}),

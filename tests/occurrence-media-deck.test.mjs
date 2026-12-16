@@ -192,7 +192,7 @@ test("multimedia evidence is fingerprinted, persisted, and projected into the sl
   const [app, timeline, markup] = await Promise.all([
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
 
   assert.match(app, /evidenceStore\.sha256Blob\(file\)/);

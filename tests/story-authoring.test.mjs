@@ -189,7 +189,7 @@ test("story health reports only concrete context integrity gaps", () => {
 
 test("item editor exposes contextual story authoring and actionable health feedback", async () => {
   const [html, app, css] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
   ]);

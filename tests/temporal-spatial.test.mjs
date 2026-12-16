@@ -666,23 +666,41 @@ test("movement continuity metadata is restricted to path geometry", () => {
 
 test("precision bounds are inclusive calendar windows, not fabricated midnight instants", () => {
   assert.deepEqual(temporal.endpointBounds({ value: "2024", precision: "year" }), {
-    start: Date.UTC(2024, 0, 1), end: Date.UTC(2025, 0, 1) - 1, locatable: true,
+    start: Date.UTC(2024, 0, 1),
+    end: Date.UTC(2025, 0, 1) - 1,
+    locatable: true,
   });
   assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T00:00:00Z", precision: "day" }), {
-    start: Date.UTC(2024, 1, 29), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+    start: Date.UTC(2024, 1, 29),
+    end: Date.UTC(2024, 2, 1) - 1,
+    locatable: true,
   });
   assert.deepEqual(temporal.endpointBounds({ value: "2024-02", precision: "month" }), {
-    start: Date.UTC(2024, 1, 1), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+    start: Date.UTC(2024, 1, 1),
+    end: Date.UTC(2024, 2, 1) - 1,
+    locatable: true,
   });
   assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29", precision: "day" }), {
-    start: Date.UTC(2024, 1, 29), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+    start: Date.UTC(2024, 1, 29),
+    end: Date.UTC(2024, 2, 1) - 1,
+    locatable: true,
   });
   const midnight = Date.UTC(2024, 1, 29);
-  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T00:00:00Z", precision: "second" }), {
-    start: midnight, end: midnight, locatable: true,
-  });
+  assert.deepEqual(
+    temporal.endpointBounds({ value: "2024-02-29T00:00:00Z", precision: "second" }),
+    {
+      start: midnight,
+      end: midnight,
+      locatable: true,
+    },
+  );
   const offsetMinute = Date.UTC(2024, 1, 29, 11, 30);
-  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T13:30+02:00", precision: "minute" }), {
-    start: offsetMinute, end: offsetMinute + 59_999, locatable: true,
-  });
+  assert.deepEqual(
+    temporal.endpointBounds({ value: "2024-02-29T13:30+02:00", precision: "minute" }),
+    {
+      start: offsetMinute,
+      end: offsetMinute + 59_999,
+      locatable: true,
+    },
+  );
 });
