@@ -180,3 +180,25 @@ test("one authored wait brackets intervening playback steps without replacing th
     ["outbound", "toward-morning", "onward"],
   );
 });
+
+test("playback holds the opening timestamp, then eases to the next recorded time", async () => {
+  const projection = await import("../src/projection/timeline-playback.ts");
+  const [from, to] = timelinePlayback([
+    event("outbound", "2026-03-05T23:19-05:00"),
+    event("onward", "2026-03-06T12:19-05:00"),
+  ]);
+  assert.equal(
+    typeof projection.playbackTransition,
+    "function",
+    "playback interpolates between steps",
+  );
+  const sample = (progress) => projection.playbackTransition(from, to, progress);
+  assert.deepEqual(sample(0.25), { ratio: 0, instant: from.instant });
+  assert.ok(sample(0.4).ratio < 0.18);
+  assert.equal(sample(0.625).ratio, 0.5);
+  assert.equal(sample(0.625).instant, from.instant + (to.instant - from.instant) / 2);
+  assert.ok(sample(0.85).ratio > 0.82);
+  assert.deepEqual(sample(1.05), { ratio: 1, instant: to.instant });
+  const [coarse] = timelinePlayback([event("day", "2026-03-05", "day")]);
+  assert.equal(projection.playbackTransition(coarse, to, 0.625).instant, null);
+});

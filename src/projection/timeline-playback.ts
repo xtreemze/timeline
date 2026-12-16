@@ -77,14 +77,33 @@ export function playbackGap(previous: PlaybackStep, next: PlaybackStep): string 
   return minutes >= 30 ? `${durationLabel(minutes)} between timestamps` : "";
 }
 
+function hasReferenceClock(point: PlaybackPoint): boolean {
+  return hasClock(point) && /(?:Z|[+-]\d{2}:\d{2})$/i.test(point.value);
+}
+
 export function playbackReferenceClock(point: PlaybackPoint, time: number): string | null {
-  if (!hasClock(point) || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(point.value) || !Number.isFinite(time)) {
+  if (!hasReferenceClock(point) || !Number.isFinite(time)) {
     return null;
   }
   const clock = new Date(time).toISOString();
   const fraction = point.precision === "millisecond";
   const seconds = point.precision === "second";
   return clock.slice(0, fraction ? -1 : seconds ? -5 : -8);
+}
+
+/** Hold the dated step briefly, then accelerate and decelerate into the next one. */
+export function playbackTransition(
+  from: PlaybackStep,
+  to: PlaybackStep,
+  progress: number,
+): { ratio: number; instant: number | null } {
+  const phase = Math.max(0, Math.min(1, (progress - 0.25) / 0.75));
+  const ratio = phase * phase * (3 - 2 * phase);
+  const instant =
+    hasReferenceClock(from.point) && hasReferenceClock(to.point)
+      ? Math.round(from.instant + (to.instant - from.instant) * ratio)
+      : null;
+  return { ratio, instant };
 }
 
 export interface PlaybackInterval {

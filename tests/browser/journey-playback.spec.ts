@@ -121,6 +121,10 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("UTC · Jan 1, 2026, 07:00");
   await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
   await expect(progress).toContainText("2h 10m between timestamps");
+  const playhead = page.locator("#timeline-playback-clock");
+  await expect(playhead).toHaveAttribute("data-interpolating", "true");
+  await expect(progress).toContainText("Scheduled departure");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
   await expect(progress).toContainText("Aircraft departure");
   const wait = page.locator("#timeline-playback-interval");
   await expect(wait).toContainText("Overnight wait at the airport · 6h");
@@ -129,7 +133,14 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("UTC · Jan 1, 2026, 09:50");
   await expect(progress).toContainText("Source · Jan 1, 2026, 04:50 UTC-05:00");
   await expect(progress).not.toContainText("between timestamps");
-  if (isMobile) await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
+  if (isMobile) {
+    const overlayFits = await progress.evaluate((panel) => {
+      const { right } = panel.getBoundingClientRect();
+      return right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth;
+    });
+    expect(overlayFits).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
+  }
   await expect(progress).toContainText("4 / 4");
   await expect(progress).toContainText("Arrival");
   await expect(progress).toContainText("Complete");
