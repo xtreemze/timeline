@@ -68,7 +68,7 @@ test("semantic color sources normalize consistently across renderers", () => {
 
 test("category authoring exposes hue only and semantic surfaces derive presentation colors", async () => {
   const [html, app, styles, composer, worldSurface, locationMap] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../site/components/occurrence-composer.ts", import.meta.url), "utf8"),

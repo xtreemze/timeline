@@ -42,7 +42,7 @@ test("tags normalize icon and hue while retaining semantic labels", () => {
 
 test("item Edit exposes hue controls for every supported tag and assigned category", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
   assert.equal((html.match(/data-tag-slot=/g) ?? []).length, 6);
@@ -56,7 +56,7 @@ test("item Edit exposes hue controls for every supported tag and assigned catego
 });
 
 test("form and focus markup use one range input and no small popover detail", async () => {
-  const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../site/lum/index.html", import.meta.url), "utf8");
   assert.match(html, /id="item-date-range"/);
   assert.match(html, /id="item-calendar-popover"[^>]*popover="auto"/);
   assert.match(html, /id="timeline-focus-view"/);
@@ -66,7 +66,7 @@ test("form and focus markup use one range input and no small popover detail", as
 test("the custom calendar keeps keyboard navigation while Lit owns declarative cell rendering", async () => {
   const [source, html] = await Promise.all([
     readFile(new URL("../site/date-range-picker.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
   assert.match(source, /ArrowLeft/);
   assert.match(source, /ArrowRight/);
@@ -85,7 +85,7 @@ test("focused detail prioritizes Context and Evidence while navigation stays on 
   const [source, css, html] = await Promise.all([
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
   assert.match(source, /layoutVariant/);
   assert.match(source, /timeline-focus-evidence/);
@@ -103,7 +103,7 @@ test("focused detail prioritizes Context and Evidence while navigation stays on 
 });
 
 test("item editor exposes reusable PDF/image evidence with extraction controls", async () => {
-  const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../site/lum/index.html", import.meta.url), "utf8");
   assert.match(html, /id="item-evidence-details"/);
   assert.match(html, /value="article"/);
   assert.match(html, /value="pdf"/);
@@ -169,7 +169,7 @@ test("focused layouts reclaim the former duplicate graph columns for event conte
 
 test("presentation stage keeps timeline and graph together and supports fullscreen", async () => {
   const [html, app, css, timelineSource] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
@@ -275,7 +275,7 @@ test("presentation map renders semantic GeoJSON features instead of an empty poi
 
 test("graph exploration is chrome-free and selection-only", async () => {
   const [html, styles, graphView] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../site/temporal-graph-view.ts", import.meta.url), "utf8"),
   ]);
@@ -518,7 +518,7 @@ test("coarse-pointer phone controls preserve a 44 CSS px interaction target", as
 
 test("event semantic tag editors use the shared semantic icon vocabulary", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
 
