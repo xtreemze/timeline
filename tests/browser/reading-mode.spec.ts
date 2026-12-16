@@ -74,9 +74,9 @@ test("Edit event turns editing on and opens the editor for that event", async ({
 
 test("stories are listed in the header without opening search", async ({ page }) => {
   await openFixture(page);
-  const strip = page.getByRole("navigation", { name: "Stories" });
+  const strip = page.getByRole("navigation", { name: "Display views" });
   await expect(strip).toBeVisible();
-  await strip.getByRole("button", { name: "May 2010 rescue" }).click();
+  await strip.getByRole("group", { name: "Stories" }).getByRole("button", { name: "May 2010 rescue" }).click();
   await expect(page.locator("#story-focus-title")).toHaveText("May 2010 rescue");
 });
 

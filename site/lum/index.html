@@ -1330,7 +1330,7 @@
       </aside>
 
       <div id="reading-hint" class="reading-hint" role="note" aria-label="How to read this timeline" hidden>
-        <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Stories are listed under the title.</p>
+        <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.</p>
         <button id="reading-hint-dismiss" type="button">Got it</button>
       </div>
 
@@ -1370,13 +1370,7 @@
                 <span id="timeline-playback-map" hidden></span>
               </div>
               <div id="timeline-playback-interval" aria-live="polite" hidden></div>
-              <progress id="timeline-playback-meter" value="0" max="1" aria-hidden="true"></progress>
             </div>
-          <details id="journey-routes" hidden>
-            <summary>Journey route</summary>
-            <ul id="journey-route-list"></ul>
-            <button type="button" class="button compact-button" id="journey-route-fit">Fit route</button>
-          </details>
           </div>
           <luum-timeline id="timeline-view" class="timeline-view" aria-label="Interactive timeline">
             <header class="timeline-project-heading" aria-label="Lūm project">
@@ -1387,7 +1381,6 @@
               <nav id="story-strip" class="story-strip" aria-label="Display views" hidden></nav>
               <div id="story-focus" class="story-focus story-focus-header" aria-live="polite" hidden>
                 <div class="story-focus-copy">
-                  <span class="story-focus-context" aria-hidden="true">Story</span>
                   <strong id="story-focus-title"></strong>
                   <span id="story-focus-description" class="sr-only"></span>
                 </div>
@@ -1399,6 +1392,15 @@
                   <button id="story-next" class="story-nav-button" type="button" data-semantic-icon="chevron-right" aria-label="Next story occurrence" title="Next story occurrence">
                     <span class="sr-only">Next story occurrence</span>
                   </button>
+                  <details id="journey-routes" hidden>
+                    <summary class="story-nav-button" data-semantic-icon="road" aria-label="Journey route" title="Journey route">
+                      <span class="sr-only">Journey route</span>
+                    </summary>
+                    <div class="journey-route-panel">
+                      <ul id="journey-route-list"></ul>
+                      <button type="button" class="button secondary" id="journey-route-fit">Fit route</button>
+                    </div>
+                  </details>
                   <button id="story-exit" class="story-nav-button" type="button" data-semantic-icon="close" aria-label="Exit story" title="Exit story">
                     <span class="sr-only">Exit story</span>
                   </button>
@@ -1411,7 +1413,7 @@
               </div>
             <div id="project-menu" class="project-menu" popover="auto" role="menu" aria-label="Project actions" aria-describedby="project-menu-description">
               <header class="project-menu-header" aria-hidden="true">
-                <strong>Project</strong>
+                <strong id="project-menu-title">Project</strong>
                 <span id="project-menu-description">Local project file and workspace actions</span>
               </header>
               <div class="project-actions">

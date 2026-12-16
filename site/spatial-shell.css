@@ -371,8 +371,8 @@
    Every direct command and compound input uses the same target, surface,
    icon, focus, active and disabled language. */
 .app-footer-bar {
-  --toolbar-control-size: 44px;
-  --toolbar-control-radius: 0.58rem;
+  --toolbar-control-size: var(--size-control);
+  --toolbar-control-radius: var(--radius-button);
   --toolbar-control-gap: 0.14rem;
 }
 

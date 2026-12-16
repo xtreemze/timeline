@@ -125,7 +125,7 @@ for (const colorScheme of ["light", "dark"] as const) {
   test.describe(`${colorScheme} scheme`, () => {
     test.use({ colorScheme });
 
-    test("reading chrome text meets WCAG AA contrast", async ({ page }) => {
+    test("reading chrome text meets WCAG AA contrast", async ({ page, isMobile }, testInfo) => {
       page.on("dialog", (dialog) => dialog.accept());
       await page.goto("/lum/");
       await page.waitForFunction(
@@ -138,6 +138,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
       await expect(page.locator("#visible-count")).toHaveText("2 shown");
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+
+      await page.locator("#story-strip").getByRole("button", { name: "Master chronology" }).click();
+      await page.getByRole("button", { name: "Play slideshow" }).click();
+      const progress = page.locator("#timeline-playback-progress");
+      await expect(progress).toBeVisible();
+      await expect(page.locator("#reading-hint")).toBeHidden();
+      const notice = await page.locator("#status.visible").boundingBox({ timeout: 500 }).catch(() => null);
+      const playback = await progress.boundingBox();
+      if (notice && playback) expect(notice.y).toBeGreaterThanOrEqual(playback.y + playback.height);
+      expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+      if (isMobile) await page.screenshot({ path: testInfo.outputPath("playback-contrast.png") });
+      await page.getByRole("button", { name: "Exit story", exact: true }).click();
+      await expect(progress).toBeHidden();
 
       await page
         .locator(".timeline-event-terminal[data-id='e1']")

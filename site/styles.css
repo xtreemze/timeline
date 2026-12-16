@@ -7,8 +7,8 @@
   color-scheme: light dark;
   font-family:
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #171717;
-  background: var(--paper-2, #f4f1eb);
+  color: var(--ink);
+  background: var(--paper-2);
   font-synthesis: none;
 }
 
@@ -26,7 +26,8 @@ body {
   column-gap: var(--page-grid-gap);
   padding-inline: var(--page-grid-gutter);
   background:
-    radial-gradient(circle at 8% 0%, rgba(183, 71, 42, 0.04), transparent 24rem), var(--paper-2);
+    radial-gradient(circle at 8% 0%, color-mix(in srgb, var(--accent) 4%, transparent), transparent 24rem),
+    var(--paper-2);
   color: var(--ink);
 }
 button,
@@ -1287,16 +1288,6 @@ geolocation {
   max-inline-size: 16rem;
   gap: 0.28rem;
 }
-.story-focus-context {
-  flex: 0 0 auto;
-  color: var(--story);
-  font:
-    780 0.56rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
 .story-focus h3,
 .story-focus strong {
   min-width: 0;
@@ -1340,18 +1331,19 @@ geolocation {
   min-height: 30px;
   padding: 0;
   border: 0;
-  border-radius: 0.42rem;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--muted);
   cursor: pointer;
 }
 .story-nav-button:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--story) 10%, var(--paper-2));
+  background: var(--paper-2);
   color: var(--ink);
   outline: none;
 }
 .story-nav-button:focus-visible {
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--focus) 62%, transparent);
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
 }
 .story-nav-button:disabled {
   opacity: 0.32;
@@ -2826,12 +2818,11 @@ body {
   margin: 0;
   padding: 0.45rem;
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--line-strong) 82%, transparent);
-  border-radius: 0.85rem;
-  background: color-mix(in srgb, var(--paper) 98%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 3px 12px color-mix(in srgb, var(--ink) 6%, transparent);
-  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow);
   overscroll-behavior: contain;
 }
 .project-menu[popover]::backdrop {
@@ -2846,6 +2837,7 @@ body {
 .project-menu-header strong {
   font-size: 0.88rem;
   letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
 }
 .project-menu-header span {
   color: var(--muted);
@@ -2888,7 +2880,7 @@ body {
   min-height: 48px;
   padding: 0.48rem 0.5rem;
   border: 0;
-  border-radius: 0.62rem;
+  border-radius: var(--radius-button);
   background: transparent;
   color: var(--ink);
   cursor: pointer;
@@ -4057,10 +4049,10 @@ body {
    the graph's existing 44 CSS px touch-hit contract. */
 @media (pointer: coarse) {
   .story-nav-button {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
+    width: var(--size-control);
+    min-width: var(--size-control);
+    height: var(--size-control);
+    min-height: var(--size-control);
   }
 
   .button,
@@ -4115,7 +4107,8 @@ body {
    title reservation so notifications sit below the project heading, not
    over the chronology's date labels or footer controls. */
 :root:has(#app-shell) {
-  --workspace-title-block-size: 42px;
+  --workspace-title-block-size: calc(var(--size-control) + 2px);
+  --workspace-footer-content-block-size: 64px;
 }
 
 body:has(#app-shell) > .status {
@@ -4132,8 +4125,17 @@ body:has(#app-shell) > .status {
   transform: translateX(-50%);
 }
 
+body:has(#timeline-playback-progress:not([hidden])) > .status {
+  inset-block-start: auto;
+  inset-block-end: calc(var(--workspace-footer-content-block-size) + env(safe-area-inset-bottom) + 0.375rem);
+}
+
+#app-shell:has(#timeline-playback-progress:not([hidden])) #reading-hint {
+  display: none;
+}
+
 #app-shell {
-  --workspace-footer-content-block-size: 64px;
+  --workspace-story-chrome-max-inline-size: 46rem;
   --workspace-footer-block-size: calc(
     var(--workspace-footer-content-block-size) +
     env(safe-area-inset-bottom)
@@ -4463,7 +4465,7 @@ body:has(#app-shell) > .status {
   }
 }
 
-/* Stories stay one tap away, under the project title. */
+/* Keep the view switcher horizontally scrollable inside the title bar. */
 .story-strip {
   display: flex;
   gap: 6px;
@@ -4495,8 +4497,8 @@ body:has(#app-shell) > .status {
   min-height: 36px;
   padding: 4px 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
+  border-radius: var(--radius-button);
+  background: var(--panel);
   color: var(--ink);
   font: inherit;
   font-size: 0.8rem;
@@ -4506,20 +4508,7 @@ body:has(#app-shell) > .status {
 
 .story-strip-chip:hover,
 .story-strip-chip:focus-visible {
-  border-color: var(--accent, #2563eb);
-}
-
-.timeline-project-heading:has(.story-strip:not([hidden])) {
-  flex-wrap: wrap;
-}
-
-.timeline-project-heading .story-strip {
-  flex: 1 0 100%;
-  margin-top: 2px;
-}
-
-.timeline-view[data-orientation="portrait"] .story-strip {
-  display: none;
+  border-color: var(--focus);
 }
 
 .occurrence-reader-footer {

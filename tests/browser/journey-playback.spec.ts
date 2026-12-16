@@ -167,20 +167,26 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   });
   await page.getByRole("button", { name: "Got it", exact: true }).click();
   await page.locator("#story-strip").getByRole("button", { name: "Journey fixture" }).click();
-  await page.getByText("Journey route", { exact: true }).click();
+  await expect(page.locator("#timeline-title")).toBeHidden();
+  const heading = page.locator(".timeline-project-heading");
+  const routeDisclosure = heading.locator("#journey-routes summary");
+  await expect(routeDisclosure).toHaveAccessibleName("Journey route");
+  await routeDisclosure.press("Enter");
   await expect(page.getByText("Route reference · Airport endpoints")).toBeVisible();
   await page.getByRole("button", { name: "Fit route" }).click();
-  await page.getByText("Journey route", { exact: true }).click();
+  await expect(page.locator("#journey-routes")).not.toHaveAttribute("open", "");
   const interval = page.locator("#timeline-auto-seconds");
   await interval.fill("2");
   await interval.press("Tab");
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
   await expect(progress).toContainText("1 / 5");
+  await expect(page.locator("#story-focus-position")).toBeHidden();
+  await expect(page.locator("#timeline-playback-meter")).toHaveCount(0);
   await expect(progress).toContainText("Scheduled departure");
   await expect(progress).toContainText("UTC · Jan 1, 2026, 07:00");
   await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
-  await expect(progress).toContainText("2h 10m between timestamps");
+  await expect(progress).not.toContainText("between timestamps");
   const playhead = page.locator("#timeline-playback-clock");
   await expect(playhead).toHaveAttribute("data-interpolating", "true");
   await expect(progress).toContainText("Scheduled departure");
@@ -197,6 +203,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   }
   const wait = page.locator("#timeline-playback-interval");
   await expect(wait).toContainText("Overnight wait at the airport · 6h");
+  await expect(progress).not.toContainText("Map · Wait airport");
   const airportZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
   expect(airportZoom).toBeGreaterThan(7.5);
   await expect(progress).toContainText("Report from the airport");
@@ -208,11 +215,23 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("Source · Jan 1, 2026, 04:50 UTC-05:00");
   await expect(progress).not.toContainText("between timestamps");
   if (isMobile) {
-    const overlayFits = await progress.evaluate((panel) => {
-      const { right } = panel.getBoundingClientRect();
-      return right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth;
+    const chrome = await progress.evaluate((panel) => {
+      const box = panel.getBoundingClientRect();
+      const heading = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
+      const controls = [...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary")];
+      return {
+        fits: box.right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth,
+        gap: box.top - (heading?.bottom ?? 0),
+        titleHeight: heading?.height,
+        targets: controls.map((element) => element.getBoundingClientRect().width),
+      };
     });
-    expect(overlayFits).toBe(true);
+    expect(chrome.fits).toBe(true);
+    expect(chrome.gap).toBeGreaterThanOrEqual(0);
+    expect(chrome.gap).toBeLessThanOrEqual(8);
+    expect(chrome.titleHeight).toBeLessThanOrEqual(48);
+    expect(chrome.targets).toHaveLength(4);
+    expect(Math.min(...chrome.targets)).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
   }
   await expect(progress).toContainText("Replacement departure");
