@@ -19,9 +19,11 @@ import { storyPlaybackMap, storyPlaybackPosition, type StoryPlaybackMap } from "
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   playbackGap,
+  playbackEase,
   playbackIntervals,
   playbackReferenceClock,
   playbackTransition,
+  PLAYBACK_DWELL_FRACTION,
   type PlaybackInterval,
   type PlaybackPoint,
   type PlaybackStep,
@@ -836,6 +838,7 @@ let playback: {
   readonly scope: string;
   readonly items: TimelineItemRecord[];
   readonly map: StoryPlaybackMap;
+  initialMapZoom?: number;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
 } | null = null;
@@ -6251,6 +6254,9 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
     ? `UTC · ${current.point.certainty === "approximate" ? "About " : ""}${formatDateInline(exactUtc)}`
     : "";
   const interval = session.intervals.find(({ lastStep }) => lastStep === stepIndex);
+  const firstLeg = session.map.legs[0];
+  const openingAtOrigin = stepIndex === 0 && firstLeg && current.instant <= firstLeg.start &&
+    !session.map.holds.some(({ start, end }) => current.instant >= start && current.instant <= end);
   const paint = (state: AutoAdvanceState) => {
     const progress = state.progress;
     const transition = next ? playbackTransition(current, next, progress) : null;
@@ -6268,10 +6274,19 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
       renderPlaybackInterval(undefined);
     }
 
-    const mapInstant = playbackReducedMotion.matches ? current.instant : candidateTime ?? current.instant;
+    const reducedMotion = playbackReducedMotion.matches;
+    const mapInstant = reducedMotion ? current.instant : candidateTime ?? current.instant;
     const position = storyPlaybackPosition(session.map, mapInstant);
     if (state.running && !state.paused) {
-      temporalGraphView?.setStoryPlaybackPosition?.(position?.coordinate ?? null);
+      if (position && openingAtOrigin && !reducedMotion && progress < PLAYBACK_DWELL_FRACTION) {
+        session.initialMapZoom ??= temporalGraphView?.getCamera?.()?.zoom;
+        const from = session.initialMapZoom ?? position.zoom;
+        const ratio = playbackEase(progress / PLAYBACK_DWELL_FRACTION);
+        temporalGraphView?.setStoryPlaybackPosition?.({ coordinate: position.coordinate,
+          zoom: from + (position.zoom - from) * ratio });
+      } else {
+        temporalGraphView?.setStoryPlaybackPosition?.(position);
+      }
     }
     const mapStatus = position
       ? position.mode === "gap" ? `Track coverage gap · ${position.label}`

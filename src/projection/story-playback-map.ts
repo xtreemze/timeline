@@ -1,5 +1,10 @@
 import type { RouteCoordinate, StoryRoute } from "./story-routes.ts";
-import { playbackAnchorIndex, type PlaybackInterval, type PlaybackStep } from "./timeline-playback.ts";
+import {
+  playbackAnchorIndex,
+  playbackEase,
+  type PlaybackInterval,
+  type PlaybackStep,
+} from "./timeline-playback.ts";
 
 interface MapPlace {
   readonly id: string;
@@ -7,8 +12,12 @@ interface MapPlace {
   readonly geometry?: { readonly type: string; readonly coordinates: unknown } | null;
 }
 
-export interface StoryPlaybackPosition {
+export interface StoryPlaybackCamera {
   readonly coordinate: RouteCoordinate;
+  readonly zoom: number;
+}
+
+export interface StoryPlaybackPosition extends StoryPlaybackCamera {
   readonly label: string;
   readonly mode: "stop" | "route" | "gap";
 }
@@ -28,6 +37,7 @@ interface MapLeg {
   readonly to: StoryPlaybackPosition;
   readonly label: string;
   readonly segments: readonly RouteSegment[];
+  readonly travelZoom: number;
 }
 
 interface MapHold {
@@ -41,13 +51,19 @@ export interface StoryPlaybackMap {
   readonly holds: readonly MapHold[];
 }
 
+const STOP_ZOOM = 8.25;
+const ROAD_ZOOM = 6.65;
+const FLIGHT_ZOOM = 3.25;
+const REGIONAL_ZOOM = 4;
+const ZOOM_TRANSITION_FRACTION = 0.34;
+
 function pointPlace(place: MapPlace): StoryPlaybackPosition | null {
   const coordinates = place.geometry?.coordinates;
   if (place.geometry?.type !== "Point" || !Array.isArray(coordinates)) return null;
   const [longitude, latitude] = coordinates;
   if (!Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
       !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;
-  return { coordinate: [longitude, latitude], label: place.name, mode: "stop" };
+  return { coordinate: [longitude, latitude], label: place.name, mode: "stop", zoom: STOP_ZOOM };
 }
 
 function wrapLongitude(value: number): number {
@@ -115,7 +131,9 @@ export function storyPlaybackMap(
           start === undefined || end === undefined || end <= start) continue;
 
       const segments = routeSegments(route, from.coordinate, to.coordinate);
-      if (segments.length) legs.push({ start, end, from, to, label: route.name, segments });
+      const travelMode = "travelMode" in leg ? leg.travelMode : null;
+      const travelZoom = travelMode === "road" ? ROAD_ZOOM : travelMode === "flight" ? FLIGHT_ZOOM : REGIONAL_ZOOM;
+      if (segments.length) legs.push({ start, end, from, to, label: route.name, segments, travelZoom });
     }
   }
   legs.sort((left, right) => left.start - right.start);
@@ -140,11 +158,14 @@ export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): S
   if (instant === leg.start) return leg.from;
   const last = leg.segments.at(-1);
   if (!last) return leg.from;
-  const distance = last.distance * (instant - leg.start) / (leg.end - leg.start);
+  const progress = (instant - leg.start) / (leg.end - leg.start);
+  const distance = last.distance * progress;
   const segment = leg.segments.find((candidate) => distance <= candidate.distance) ?? last;
   const ratio = 1 - (segment.distance - distance) / segment.length;
   const [startLon, startLat] = segment.from;
   const [endLon, endLat] = segment.to;
+  // Frame the route at cruise zoom and return smoothly to the same stop scale.
+  const zoomProgress = playbackEase(Math.min(progress, 1 - progress) / ZOOM_TRANSITION_FRACTION);
   return {
     coordinate: [
       wrapLongitude(startLon + wrapLongitude(endLon - startLon) * ratio),
@@ -152,5 +173,6 @@ export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): S
     ],
     label: leg.label,
     mode: segment.gap ? "gap" : "route",
+    zoom: STOP_ZOOM + (leg.travelZoom - STOP_ZOOM) * zoomProgress,
   };
 }

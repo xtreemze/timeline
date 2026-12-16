@@ -1,4 +1,5 @@
-import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -4593,7 +4594,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#focusRegion(positions);
   }
 
-  setStoryPlaybackPosition(position: RouteCoordinate | null): void {
+  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
     const wasFollowing = this.#storyPlaybackFollowing;
     this.#storyPlaybackFollowing = position !== null;
     if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
@@ -4601,9 +4602,10 @@ export class DeckWorldSurface implements WorldSurface {
     }
     if (!position) return;
 
-    const [longitude, latitude] = position;
-    const zoom = wasFollowing ? this.#camera.zoom : Math.max(2.8, Math.min(this.#camera.zoom, 4));
-    if (longitude === this.#camera.longitude && latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    const [longitude, latitude] = position.coordinate;
+    const { zoom } = position;
+    if (wasFollowing && longitude === this.#camera.longitude &&
+        latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
     this.setCamera({ ...this.#camera, longitude, latitude, zoom });
   }
 

@@ -211,8 +211,8 @@ test("story map follows authored bends, holds at the airport across unrelated ev
   })));
   const place = (id, coordinates) => ({ id, name: id, geometry: { type: "Point", coordinates } });
   const places = [place("Start", [0, 0]), place("Tocumen", [2, 0]), place("Finish", [6, 0])];
-  const leg = (routeId, fromPlaceId, toPlaceId, start, end) => ({
-    routeId, fromPlaceId, toPlaceId, start: { occurrenceId: start }, end: { occurrenceId: end },
+  const leg = (routeId, fromPlaceId, toPlaceId, start, end, travelMode = "flight") => ({
+    routeId, fromPlaceId, toPlaceId, travelMode, start: { occurrenceId: start }, end: { occurrenceId: end },
   });
   const routes = [
     { id: "route", name: "Inbound", status: "observed", paths: [[[0, 0], [1, 1], [2, 0]]] },
@@ -222,14 +222,22 @@ test("story map follows authored bends, holds at the airport across unrelated ev
   const waits = playbackIntervals(steps, [{ label: "Overnight", placeId: "Tocumen",
     start: { occurrenceId: "land" }, end: { occurrenceId: "depart" } }]);
   const map = storyPlaybackMap(steps, routes, places, [
-    leg("route", "Start", "Tocumen", "leave", "land"),
+    leg("route", "Start", "Tocumen", "leave", "land", "road"),
     leg("missed", "Tocumen", "Finish", "land", "depart"),
     leg("outbound", "Tocumen", "Finish", "depart", "arrive"),
   ], waits);
   const position = (hours) => storyPlaybackPosition(map, steps[0].instant + hours * 3_600_000);
   assert.deepEqual(position(0.5).coordinate, [1, 1]);
+  const airportZoom = position(1).zoom;
+  const roadZoom = position(0.5).zoom;
+  const flightZoom = position(3.5).zoom;
+  assert.ok(airportZoom > roadZoom && roadZoom > flightZoom);
+  assert.ok(position(0.1).zoom < airportZoom && position(0.1).zoom > roadZoom);
+  assert.ok(position(3.1).zoom < airportZoom && position(3.1).zoom > flightZoom);
+  assert.ok(position(3.9).zoom < airportZoom && position(3.9).zoom > flightZoom);
+  assert.equal(position(4).zoom, airportZoom);
   for (const hours of [1, 1.5, 2, 2.5, 3]) {
-    assert.deepEqual(position(hours), { coordinate: [2, 0], label: "Tocumen", mode: "stop" });
+    assert.deepEqual(position(hours), { coordinate: [2, 0], label: "Tocumen", mode: "stop", zoom: airportZoom });
   }
   assert.deepEqual(position(3.5).coordinate, [4, 0]);
   assert.deepEqual(position(4).coordinate, [6, 0]);

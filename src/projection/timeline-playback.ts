@@ -91,14 +91,20 @@ export function playbackReferenceClock(point: PlaybackPoint, time: number): stri
   return clock.slice(0, fraction ? -1 : seconds ? -5 : -8);
 }
 
+export function playbackEase(progress: number): number {
+  const phase = Math.max(0, Math.min(1, progress));
+  return phase * phase * (3 - 2 * phase);
+}
+
+export const PLAYBACK_DWELL_FRACTION = 0.25;
+
 /** Hold the dated step briefly, then accelerate and decelerate into the next one. */
 export function playbackTransition(
   from: PlaybackStep,
   to: PlaybackStep,
   progress: number,
 ): { ratio: number; instant: number | null } {
-  const phase = Math.max(0, Math.min(1, (progress - 0.25) / 0.75));
-  const ratio = phase * phase * (3 - 2 * phase);
+  const ratio = playbackEase((progress - PLAYBACK_DWELL_FRACTION) / (1 - PLAYBACK_DWELL_FRACTION));
   const instant =
     hasReferenceClock(from.point) && hasReferenceClock(to.point)
       ? Math.round(from.instant + (to.instant - from.instant) * ratio)
