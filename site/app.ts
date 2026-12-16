@@ -15,6 +15,7 @@ import {
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
 import { storyRoutes } from "../src/projection/story-routes.ts";
+import { storyPlaybackMap, storyPlaybackPosition, type StoryPlaybackMap } from "../src/projection/story-playback-map.ts";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   playbackGap,
@@ -786,6 +787,7 @@ const els = {
   playbackStep: requiredElement<HTMLElement>("#timeline-playback-step"),
   playbackClock: requiredElement<HTMLElement>("#timeline-playback-clock"),
   playbackSourceClock: requiredElement<HTMLElement>("#timeline-playback-source-clock"),
+  playbackMapStatus: requiredElement<HTMLElement>("#timeline-playback-map"),
   playbackMeter: requiredElement<HTMLProgressElement>("#timeline-playback-meter"),
   playbackInterval: requiredElement<HTMLElement>("#timeline-playback-interval"),
   journeyRoutes: requiredElement<HTMLDetailsElement>("#journey-routes"),
@@ -833,10 +835,12 @@ let playback: {
   readonly intervals: PlaybackInterval[];
   readonly scope: string;
   readonly items: TimelineItemRecord[];
+  readonly map: StoryPlaybackMap;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
 } | null = null;
 let playbackFrame = 0;
+const playbackReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let storyRouteContext: { story: StoryRecord | null; places: typeof state.places } | null = null;
 const ui = {
   activePanel: "items",
@@ -6107,9 +6111,17 @@ function prepareTimelinePlayback(): boolean {
   const start = activeStory || waypoints?.length
     ? 0
     : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
+  const intervals = playbackIntervals(steps, activeStory?.extensions?.playbackIntervals);
   playback = {
     steps,
-    intervals: playbackIntervals(steps, activeStory?.extensions?.playbackIntervals),
+    intervals,
+    map: storyPlaybackMap(
+      steps,
+      storyRoutes(state.places, activeStory?.placeIds ?? []),
+      state.places,
+      activeStory?.extensions?.playbackLegs,
+      intervals,
+    ),
     index: start,
     scope: playbackScope(),
     items: state.items,
@@ -6219,6 +6231,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   const session = playback;
   const current = session?.steps[session.index];
   if (!session || !current) {
+    temporalGraphView?.setStoryPlaybackPosition?.(null);
     timelineView?.finishPlaybackPreview();
     return;
   }
@@ -6237,6 +6250,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   const exactClock = exactUtc
     ? `UTC · ${current.point.certainty === "approximate" ? "About " : ""}${formatDateInline(exactUtc)}`
     : "";
+  const interval = session.intervals.find(({ lastStep }) => lastStep === stepIndex);
   const paint = (state: AutoAdvanceState) => {
     const progress = state.progress;
     const transition = next ? playbackTransition(current, next, progress) : null;
@@ -6246,8 +6260,25 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
       ? `Playback UTC · ${new Date(candidateTime).toISOString().slice(0, clockLength).replace("T", " ")}`
       : exactClock;
     if (els.playbackClock.textContent !== text) els.playbackClock.textContent = text;
-    els.playbackClock.dataset.interpolating = String(interpolated);
+    if (els.playbackClock.dataset.interpolating !== String(interpolated)) {
+      els.playbackClock.dataset.interpolating = String(interpolated);
+    }
     els.playbackMeter.value = state.running && next ? progress : 1;
+    if (interval && interpolated && !els.playbackInterval.hidden) {
+      renderPlaybackInterval(undefined);
+    }
+
+    const mapInstant = playbackReducedMotion.matches ? current.instant : candidateTime ?? current.instant;
+    const position = storyPlaybackPosition(session.map, mapInstant);
+    if (state.running && !state.paused) {
+      temporalGraphView?.setStoryPlaybackPosition?.(position?.coordinate ?? null);
+    }
+    const mapStatus = position
+      ? position.mode === "gap" ? `Track coverage gap · ${position.label}`
+        : position.mode === "route" ? `Route preview · ${position.label}` : `Map · ${position.label}`
+      : "";
+    if (els.playbackMapStatus.textContent !== mapStatus) els.playbackMapStatus.textContent = mapStatus;
+    els.playbackMapStatus.hidden = !mapStatus;
 
     if (state.running && !state.paused && transition && session.viewportTransition) {
       const { from, to } = session.viewportTransition;
@@ -6258,6 +6289,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   paint(autoState);
   if (!autoState.running || autoState.paused) {
     timelineView?.finishPlaybackPreview();
+    temporalGraphView?.setStoryPlaybackPosition?.(null);
     return;
   }
   if (!next) return;

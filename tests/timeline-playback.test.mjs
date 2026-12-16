@@ -1,7 +1,8 @@
 import { storyRoutes } from "../src/projection/story-routes.ts";
+import { storyPlaybackMap, storyPlaybackPosition } from "../src/projection/story-playback-map.ts";
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { playbackGap, timelinePlayback } from "../src/projection/timeline-playback.ts";
+import { playbackGap, playbackIntervals, timelinePlayback } from "../src/projection/timeline-playback.ts";
 
 const point = (value, precision = "minute") => ({ value, precision });
 const event = (id, value, precision) => ({ id, title: id, point: point(value, precision) });
@@ -201,4 +202,58 @@ test("playback holds the opening timestamp, then eases to the next recorded time
   assert.deepEqual(sample(1.05), { ratio: 1, instant: to.instant });
   const [coarse] = timelinePlayback([event("day", "2026-03-05", "day")]);
   assert.equal(projection.playbackTransition(coarse, to, 0.625).instant, null);
+});
+test("story map follows authored bends, holds at the airport across unrelated events, and skips missed routes", () => {
+  const steps = timelinePlayback(["leave", "land", "report", "depart", "arrive"].map((id, hour) => ({
+    id,
+    title: id,
+    point: { value: `2026-01-01T0${hour}:00Z`, precision: "minute" },
+  })));
+  const place = (id, coordinates) => ({ id, name: id, geometry: { type: "Point", coordinates } });
+  const places = [place("Start", [0, 0]), place("Tocumen", [2, 0]), place("Finish", [6, 0])];
+  const leg = (routeId, fromPlaceId, toPlaceId, start, end) => ({
+    routeId, fromPlaceId, toPlaceId, start: { occurrenceId: start }, end: { occurrenceId: end },
+  });
+  const routes = [
+    { id: "route", name: "Inbound", status: "observed", paths: [[[0, 0], [1, 1], [2, 0]]] },
+    { id: "missed", name: "Missed", status: "missed", paths: [[[2, 0], [4, 3], [6, 0]]] },
+    { id: "outbound", name: "Replacement", status: "schematic", paths: [[[2, 0], [6, 0]]] },
+  ];
+  const waits = playbackIntervals(steps, [{ label: "Overnight", placeId: "Tocumen",
+    start: { occurrenceId: "land" }, end: { occurrenceId: "depart" } }]);
+  const map = storyPlaybackMap(steps, routes, places, [
+    leg("route", "Start", "Tocumen", "leave", "land"),
+    leg("missed", "Tocumen", "Finish", "land", "depart"),
+    leg("outbound", "Tocumen", "Finish", "depart", "arrive"),
+  ], waits);
+  const position = (hours) => storyPlaybackPosition(map, steps[0].instant + hours * 3_600_000);
+  assert.deepEqual(position(0.5).coordinate, [1, 1]);
+  for (const hours of [1, 1.5, 2, 2.5, 3]) {
+    assert.deepEqual(position(hours), { coordinate: [2, 0], label: "Tocumen", mode: "stop" });
+  }
+  assert.deepEqual(position(3.5).coordinate, [4, 0]);
+  assert.deepEqual(position(4).coordinate, [6, 0]);
+  const missedOnly = storyPlaybackMap(steps, routes, places, [
+    leg("missed", "Tocumen", "Finish", "land", "depart"),
+  ], []);
+  assert.equal(storyPlaybackPosition(missedOnly, steps[2].instant), null);
+});
+
+test("story map flags observation gaps and takes the short way across the antimeridian", () => {
+  const steps = timelinePlayback(["leave", "land"].map((id, hour) => ({
+    id, title: id, point: { value: `2026-01-01T0${hour}:00Z`, precision: "minute" },
+  })));
+  const places = [
+    { id: "west", name: "West", geometry: { type: "Point", coordinates: [170, 0] } },
+    { id: "east", name: "East", geometry: { type: "Point", coordinates: [-170, 0] } },
+  ];
+  const routes = [{ id: "track", name: "Track", status: "observed", paths: [
+    [[170, 0], [175, 0]], [[-175, 0], [-170, 0]],
+  ] }];
+  const map = storyPlaybackMap(steps, routes, places, [{ routeId: "track", fromPlaceId: "west",
+    toPlaceId: "east", start: { occurrenceId: "leave" }, end: { occurrenceId: "land" } }], []);
+  const midpoint = storyPlaybackPosition(map, steps[0].instant + 1_800_000);
+  assert.equal(midpoint.mode, "gap");
+  assert.equal(Math.abs(midpoint.coordinate[0]), 180);
+  assert.equal(midpoint.coordinate[1], 0);
 });

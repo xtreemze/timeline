@@ -1,10 +1,11 @@
-import type { StoryRoute } from "../src/projection/story-routes.ts";
+import type { RouteCoordinate, StoryRoute } from "../src/projection/story-routes.ts";
 import type { WorldFocusFraming } from "../src/layout/world-surface.ts";
 
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
   setStoryRoutes?(routes: readonly StoryRoute[]): void;
   fitStoryRoutes?(): void;
+  setStoryPlaybackPosition?(position: RouteCoordinate | null): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -57,6 +58,7 @@ export function createDeferredSpatialViewFactory(
       let delegate: DeferredSpatialView | null = null;
       let destroyed = false;
       let routes: readonly StoryRoute[] = [];
+      let playbackPosition: RouteCoordinate | null = null;
       let hasModel = false;
       let model: unknown;
       let hasWindow = false;
@@ -82,6 +84,7 @@ export function createDeferredSpatialViewFactory(
         if (hasFocus) delegate.setFocus(focus, focusFraming);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
+        if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
       }
 
       void loadFactory()
@@ -113,6 +116,10 @@ export function createDeferredSpatialViewFactory(
         },
         fitStoryRoutes(): void {
           delegate?.fitStoryRoutes?.();
+        },
+        setStoryPlaybackPosition(position: RouteCoordinate | null): void {
+          playbackPosition = position;
+          delegate?.setStoryPlaybackPosition?.(position);
         },
         setWindow(next: unknown): void {
           hasWindow = true;

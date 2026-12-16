@@ -1,4 +1,4 @@
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
 
@@ -6,6 +6,7 @@ export interface CompatibleSpatialView {
   setModel(model: unknown): void;
   setStoryRoutes?(routes: readonly StoryRoute[]): void;
   fitStoryRoutes?(): void;
+  setStoryPlaybackPosition?(position: RouteCoordinate | null): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;

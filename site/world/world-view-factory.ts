@@ -1,4 +1,4 @@
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import { entityId, type PlaceId, placeId, relationshipId } from "../../src/domain/ids.ts";
 import { D3WorldForceSimulation } from "../../src/layout/d3-world-force-simulation.ts";
@@ -34,6 +34,7 @@ export interface WorldApplicationView {
   setModel(model: WorldViewModel): void;
   setStoryRoutes(routes: readonly StoryRoute[]): void;
   fitStoryRoutes(): void;
+  setStoryPlaybackPosition(position: RouteCoordinate | null): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -140,6 +141,10 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
 
   fitStoryRoutes(): void {
     this.#surface.fitStoryRoutes();
+  }
+
+  setStoryPlaybackPosition(position: RouteCoordinate | null): void {
+    this.#surface.setStoryPlaybackPosition(position);
   }
 
   setWindow(viewport: WorldViewViewport | null): void {

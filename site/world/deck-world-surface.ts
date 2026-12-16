@@ -1,4 +1,4 @@
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import {
   deckGraphDirection,
   deckGraphEdgeAlpha,
@@ -3087,6 +3087,7 @@ export class DeckWorldSurface implements WorldSurface {
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
   #storyRoutes: readonly StoryRoutePath[] = [];
+  #storyPlaybackFollowing = false;
   #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
@@ -4590,6 +4591,20 @@ export class DeckWorldSurface implements WorldSurface {
     const positions = this.#storyRoutes.flatMap((route) =>
       route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]));
     this.#focusRegion(positions);
+  }
+
+  setStoryPlaybackPosition(position: RouteCoordinate | null): void {
+    const wasFollowing = this.#storyPlaybackFollowing;
+    this.#storyPlaybackFollowing = position !== null;
+    if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
+      this.#container.dataset.storyPlaybackFollowing = String(this.#storyPlaybackFollowing);
+    }
+    if (!position) return;
+
+    const [longitude, latitude] = position;
+    const zoom = wasFollowing ? this.#camera.zoom : Math.max(2.8, Math.min(this.#camera.zoom, 4));
+    if (longitude === this.#camera.longitude && latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    this.setCamera({ ...this.#camera, longitude, latitude, zoom });
   }
 
   setProjection(projection: WorldProjection): void {
@@ -7115,6 +7130,7 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #focusRegion(positions: readonly WorldRenderPosition[]): void {
+    if (this.#storyPlaybackFollowing) return;
     // A region spans at least 18 degrees with additional viewport padding.
     // Keep multi-country relationships in frame instead of following one city.
     const camera = fitWorldCamera(positions, this.#viewportSize(), this.#camera, 18);
@@ -7123,7 +7139,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   #focusPosition(position: WorldRenderPosition | null, zoom = this.#detailFocusZoom()): void {
     this.#assertAlive();
-    if (!position) return;
+    if (!position || this.#storyPlaybackFollowing) return;
 
     this.setCamera({
       ...this.#camera,

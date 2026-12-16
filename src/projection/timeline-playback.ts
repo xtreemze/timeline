@@ -108,6 +108,7 @@ export function playbackTransition(
 
 export interface PlaybackInterval {
   readonly label: string;
+  readonly placeId?: string;
   readonly firstStep: number;
   readonly lastStep: number;
   readonly duration: string;
@@ -123,6 +124,10 @@ function matchesAnchor(step: PlaybackStep, anchor: unknown): boolean {
     anchor.occurrenceId === step.occurrenceId &&
     ("momentId" in anchor ? anchor.momentId === step.momentId : step.momentId === undefined)
   );
+}
+
+export function playbackAnchorIndex(steps: readonly PlaybackStep[], anchor: unknown): number {
+  return steps.findIndex((step) => matchesAnchor(step, anchor));
 }
 
 export function playbackIntervals(
@@ -142,8 +147,8 @@ export function playbackIntervals(
     )
       return [];
 
-    const firstStep = steps.findIndex((step) => matchesAnchor(step, interval.start));
-    const lastStep = steps.findIndex((step) => matchesAnchor(step, interval.end));
+    const firstStep = playbackAnchorIndex(steps, interval.start);
+    const lastStep = playbackAnchorIndex(steps, interval.end);
     const start = steps[firstStep];
     const end = steps[lastStep];
     if (!start || !end || end.instant <= start.instant) return [];
@@ -153,6 +158,9 @@ export function playbackIntervals(
     if (!startUtc || !endUtc) return [];
     const minutes = Math.round((end.instant - start.instant) / 60_000);
     const duration = minutes ? durationLabel(minutes) : "<1m";
-    return [{ label: interval.label.trim(), firstStep, lastStep, duration, startUtc, endUtc }];
+    const placeId = "placeId" in interval && typeof interval.placeId === "string" ? interval.placeId : null;
+    return [{ label: interval.label.trim(), firstStep, lastStep, duration, startUtc, endUtc,
+      ...(placeId ? { placeId } : {}),
+    }];
   });
 }
