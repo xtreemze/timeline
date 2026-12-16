@@ -3199,6 +3199,7 @@ export class TimelineViewController {
       occurrences,
       pixelLength: usable,
       maxLanes,
+      unclusteredIds: this.expandedClusterItemIds,
       // Horizontal cards hang to one side of their anchor, so pack them by
       // that real extent rather than as if they were centred on it.
       ...(this.orientation === "horizontal"
@@ -3220,10 +3221,10 @@ export class TimelineViewController {
     });
     this.pendingPlannerDurationMs += performance.now() - plannerStarted;
 
-    const clusters = planned.clusters.filter((cluster) => {
-      // Keep clusters that are not fully expanded, regardless of focus
-      return !cluster.itemIds.every((id) => this.expandedClusterItemIds.has(id));
-    });
+    const clusters = planned.clusters;
+    for (const cluster of clusters) {
+      for (const id of cluster.itemIds) this.expandedClusterItemIds.delete(id);
+    }
     const liveIds = new Set(occurrences.map((item) => item.id));
     for (const id of [...this.expandedClusterItemIds]) {
       if (!liveIds.has(id)) this.expandedClusterItemIds.delete(id);
@@ -3686,6 +3687,21 @@ export class TimelineViewController {
     tray.className = "timeline-cluster-members";
     tray.setAttribute("role", "group");
     tray.setAttribute("aria-label", `${items.length} nearby events, most significant first`);
+    const expand = document.createElement("button");
+    expand.type = "button";
+    expand.textContent = "Show individual cards on timeline";
+    expand.addEventListener("click", (event) => {
+      event.stopPropagation();
+      for (const id of cluster.itemIds) this.expandedClusterItemIds.add(id);
+      this.commitInteraction();
+      if (cluster.itemIds.some((id) => this.committedClusterByItem.has(id))) {
+        expand.textContent = "Zoom in to separate these events";
+        expand.disabled = true;
+        return;
+      }
+      this.closeClusterMembers();
+      this.surface.focus({ preventScroll: true });
+    });
     const [leader, ...rest] = items;
     const byId = new Map(items.map((item) => [item.id, item]));
     const split = leader
@@ -3720,6 +3736,7 @@ export class TimelineViewController {
     const pick = (facts: { id: string }[]): TimelineItem[] =>
       facts.map((fact) => byId.get(fact.id)).filter((item): item is TimelineItem => Boolean(item));
     if (leader) addButton(leader);
+    tray.append(expand);
     const related = pick(split.related);
     const other = pick(split.other);
     if (related.length) {
