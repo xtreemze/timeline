@@ -257,3 +257,41 @@ test("deck structure picks and drags nodes after switching, then returns camera 
   await page.locator("#story-exit").click();
   await expect(chart.locator("canvas")).toHaveCount(0);
 });
+
+
+test("standing intervals stay in their structure, not the collapsed master timeline", async ({ page }) => {
+  const mixed = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "standing-ownership", subjectId: "a", predicate: "owns", objectId: "b", itemIds: [],
+        time: { type: "interval", start: { value: "2010-01-01", precision: "day" }, end: { value: "2015-01-01", precision: "day" } } },
+      { id: "standing-other", subjectId: "c", predicate: "owns", objectId: "d", itemIds: [],
+        time: { type: "interval", start: { value: "2020-01-01", precision: "day" }, end: null, openEnd: true } },
+      { id: "context-period", subjectId: "a", predicate: "advises", objectId: "c", itemIds: [],
+        time: { type: "interval", start: { value: "2010-02-01", precision: "day" }, end: { value: "2013-01-01", precision: "day" } } },
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "standing.lum.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const card = (id: string) => page.locator(`.timeline-event[data-id="${id}"], .timeline-range-segment[data-id="${id}"]`);
+  const band = (id: string) => page.locator(`.timeline-relation-segment[data-relationship-id="${id}"]`);
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("standing-ownership")).toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#toggle-periods").evaluate((el) => (el as HTMLElement).click());
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(card("context-period")).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(card("standing-ownership")).not.toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#story-exit").click();
+  await expect(card("standing-ownership")).toHaveCount(0);
+});
