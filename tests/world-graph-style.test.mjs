@@ -479,3 +479,10 @@ test("force footprint exactly matches rendered geometry and the mobile target", 
   assert.equal(worldNodeVisualFootprintRadiusPx(custom), 30);
   assert.equal(worldNodeFootprintRadiusPx(custom), 30);
 });
+
+test("threats, protection, petitions and ownership have separate semantic action hues", () => {
+  for (const palette of [WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE]) {
+    const colors = ["threatens", "protects", "petitions", "owns"].map((predicate) => worldEdgeStyle({ predicate }, palette).color);
+    assert.equal(new Set(colors).size, colors.length);
+  }
+});
