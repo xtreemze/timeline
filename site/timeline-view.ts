@@ -14,6 +14,7 @@ import { semanticZoomWindow } from "../src/application/semantic-zoom-window.ts";
 import { projectTimelineSelection, selectionForTimelineItemEmphasis } from "../src/application/timeline-selection.ts";
 import {
   packRelationshipRail,
+  visibleRelationshipRailIds,
   type GuideRailContext,
   type RelationshipRailKind,
   type RelationshipRailMark,
@@ -653,6 +654,7 @@ export class TimelineViewController {
   zoomOutButton: HTMLButtonElement | null;
   zoomSlider: HTMLInputElement | null;
   zoomInButton: HTMLButtonElement | null;
+  relationshipAccessButton: HTMLButtonElement | null;
   stage: HTMLDivElement;
   contextLabel: HTMLDivElement;
   axis: HTMLDivElement;
@@ -690,6 +692,7 @@ export class TimelineViewController {
   relationshipBandScene = new Map<string, HTMLButtonElement>();
   relationshipBandPresentation = new Map<string, RelationshipBandPresentation>();
   relationshipBandZone: HTMLDivElement | null = null;
+  relationshipRailExtents: { id: string; start: number; end: number }[] = [];
   relationshipRailPlan: RelationshipRailPlan = { bands: [], overflow: [] };
   relationshipOverflowById = new Map<string, RelationshipRailPlan["overflow"][number]>();
   guideContext: GuideRailContext | null = null;
@@ -786,6 +789,7 @@ export class TimelineViewController {
       controlsRoot.querySelector("#timeline-zoom-level");
     this.zoomInButton =
       root.querySelector("#timeline-zoom-in") || controlsRoot.querySelector("#timeline-zoom-in");
+    this.relationshipAccessButton = controlsRoot.querySelector("#timeline-relationship-access");
 
     this.stage = document.createElement("div");
     this.stage.className = "timeline-stage timeline-retained-scene";
@@ -816,6 +820,16 @@ export class TimelineViewController {
     });
     this.zoomOutButton?.addEventListener("click", () => this.nudgeSemanticZoom(-10));
     this.zoomInButton?.addEventListener("click", () => this.nudgeSemanticZoom(10));
+    this.relationshipAccessButton?.addEventListener("click", () => {
+      const anchor = this.relationshipAccessButton;
+      if (!anchor) return;
+      if (anchor.getAttribute("aria-expanded") === "true") {
+        this.closeClusterMembers();
+        return;
+      }
+      const ids = visibleRelationshipRailIds(this.relationshipRailExtents, this.viewport);
+      if (ids.length) this.openRelationshipMembers(ids, anchor, `${ids.length} relationships in view`);
+    });
     this.zoomSlider?.addEventListener("input", () => {
       this.markInputForNextRender();
       this.setSemanticZoom(Number(this.zoomSlider?.value || 0), false);
@@ -2390,9 +2404,10 @@ export class TimelineViewController {
         kind,
       });
     }
-    this.relationshipRailPlan = packRelationshipRail(this.relationships.map(({ id, start, end, mark }) =>
+    this.relationshipRailExtents = this.relationships.map(({ id, start, end, mark }) =>
       ({ id, start: mark?.start ?? start, end: mark?.end ?? end }),
-    ));
+    );
+    this.relationshipRailPlan = packRelationshipRail(this.relationshipRailExtents);
     this.relationshipOverflowById = new Map(this.relationshipRailPlan.overflow.map((group) => [group.id, group]));
   }
 
@@ -2451,17 +2466,24 @@ export class TimelineViewController {
   openRelationshipOverflow(id: string, anchor: HTMLElement): void {
     const group = this.relationshipOverflowById.get(id);
     if (!group) return;
+    this.openRelationshipMembers(group.memberIds, anchor, `${group.memberIds.length} overlapping relationships`);
+  }
+
+  openRelationshipMembers(memberIds: readonly string[], anchor: HTMLElement, label: string): void {
     this.closeClusterMembers();
     const tray = document.createElement("div");
     tray.className = "timeline-cluster-members";
     tray.setAttribute("role", "group");
-    tray.setAttribute("aria-label", `${group.memberIds.length} overlapping relationships`);
-    for (const memberId of group.memberIds) {
+    tray.setAttribute("aria-label", label);
+    for (const memberId of memberIds) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.relationshipMemberId = memberId;
       button.dataset.relationshipId = memberId;
-      button.textContent = this.relationshipBandPresentation.get(memberId)?.title || memberId;
+      const presentation = this.relationshipBandPresentation.get(memberId);
+      button.textContent = presentation?.title || memberId;
+      if (presentation?.color) button.style.setProperty("--member-color", presentation.color);
+      button.setAttribute("aria-pressed", String(memberId === this.selectedRelationshipId));
       const selection: ApplicationSelection = { kind: "relationship", id: memberId };
       this.bindEmphasisTarget(button, () => selection);
       button.addEventListener("click", () => {
@@ -2471,6 +2493,7 @@ export class TimelineViewController {
       tray.append(button);
     }
     this.showMembersTray(tray, anchor);
+    if (anchor === this.relationshipAccessButton) anchor.setAttribute("aria-expanded", "true");
   }
 
   renderRelationshipBands(padding: number, usable: number): void {
@@ -2486,6 +2509,12 @@ export class TimelineViewController {
       ...this.relationshipRailPlan.overflow,
     ].filter((relationship) => itemOverlapsWindow(relationship, this.retention.extent));
     this.relationshipBandZone.hidden = retained.length === 0;
+    if (this.relationshipAccessButton) {
+      this.relationshipAccessButton.hidden = !retained.some((extent) => itemOverlapsWindow(extent, this.viewport));
+      if (this.relationshipAccessButton.hidden && this.relationshipAccessButton.getAttribute("aria-expanded") === "true") {
+        this.closeClusterMembers();
+      }
+    }
     const keep = new Set<string>();
 
     for (const relationship of retained) {
@@ -3557,6 +3586,15 @@ export class TimelineViewController {
   clusterMembersDismiss: ((event: Event) => void) | null = null;
 
   closeClusterMembers(): void {
+    // Removed focused/hovered nodes do not reliably emit blur or pointerleave.
+    const activeId = this.emphasizedRelationshipId;
+    if (activeId && [...(this.clusterMembersTray?.querySelectorAll<HTMLElement>("[data-relationship-member-id]") ?? [])]
+      .some((member) => member.dataset.relationshipMemberId === activeId)) {
+      const selection: ApplicationSelection = { kind: "relationship", id: activeId };
+      this.publishEmphasis(selection, "timeline-focus", false);
+      this.publishEmphasis(selection, "timeline-pointer", false);
+    }
+    this.relationshipAccessButton?.setAttribute("aria-expanded", "false");
     this.clusterMembersTray?.remove();
     this.clusterMembersTray = null;
     if (this.clusterMembersDismiss) {
@@ -3637,10 +3675,13 @@ export class TimelineViewController {
     tray.style.top = `${Math.max(margin, top)}px`;
     this.clusterMembersDismiss = (event: Event) => {
       if (event.type === "keydown") {
-        if ((event as KeyboardEvent).key === "Escape") this.closeClusterMembers();
+        if ((event as KeyboardEvent).key === "Escape") {
+          this.closeClusterMembers();
+          if (anchor === this.relationshipAccessButton && !anchor.hidden) anchor.focus({ preventScroll: true });
+        }
         return;
       }
-      if (event.target instanceof Node && tray.contains(event.target)) return;
+      if (event.target instanceof Node && (tray.contains(event.target) || (anchor === this.relationshipAccessButton && anchor.contains(event.target)))) return;
       this.closeClusterMembers();
     };
     document.addEventListener("pointerdown", this.clusterMembersDismiss, true);
@@ -3706,6 +3747,8 @@ export class TimelineViewController {
       this.guideRailScene.clear();
       this.relationshipBandZone?.remove();
       this.relationshipBandZone = null;
+      if (this.relationshipAccessButton) this.relationshipAccessButton.hidden = true;
+      if (this.clusterMembersTray?.querySelector("[data-relationship-member-id]")) this.closeClusterMembers();
       for (const record of this.clusterScene.values()) record.node.remove();
       this.clusterScene.clear();
       this.committedClusterByItem.clear();

@@ -14,6 +14,17 @@ export interface RailExtent {
   readonly end: number;
 }
 
+/** Every scoped member intersecting the actual viewport, not merely its retention buffer. */
+export function visibleRelationshipRailIds(
+  input: readonly RailExtent[],
+  window: Pick<RailExtent, "start" | "end">,
+): string[] {
+  return [...input]
+    .filter((extent) => extent.start <= window.end && extent.end >= window.start)
+    .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id))
+    .map((extent) => extent.id);
+}
+
 export type RelationshipRailKind = "point" | "precision-window" | "interval" | "open-end";
 
 export interface RelationshipRailMark {

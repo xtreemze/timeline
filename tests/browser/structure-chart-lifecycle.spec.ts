@@ -332,7 +332,7 @@ test("standing intervals stay in their structure, not the collapsed master timel
   await expect(card("standing-ownership")).toHaveCount(0);
 });
 
-test("dense structure rail exposes overflow members without adding hidden periods to master", async ({ page }) => {
+test("dense structure rail exposes overflow members without adding hidden periods to master", async ({ page }, testInfo) => {
   const dense = {
     ...project,
     relationships: [
@@ -354,6 +354,22 @@ test("dense structure rail exposes overflow members without adding hidden period
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   const overflow = timeline.locator("[data-relationship-overflow]").first();
   await expect(overflow).toBeVisible();
+  const access = page.getByRole("button", { name: "Relationships in view", exact: true });
+  await expect(access).toBeVisible();
+  await access.click();
+  const allMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
+  for (let index = 0; index < 5; index += 1) {
+    await expect(allMembers.and(page.locator(`[data-relationship-member-id="rail-${index}"]`))).toHaveCount(1);
+  }
+  const firstBounds = await allMembers.first().boundingBox();
+  expect(firstBounds?.height).toBeGreaterThanOrEqual(44);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(allMembers.first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("relationship-access-dark.png") });
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.keyboard.press("Escape");
+  await expect(access).toBeFocused();
+  await expect(access).toHaveAttribute("aria-expanded", "false");
   await overflow.click();
   const tray = page.locator(".timeline-cluster-members");
   await expect(tray.locator("[data-relationship-member-id]")).toHaveCount(2);
