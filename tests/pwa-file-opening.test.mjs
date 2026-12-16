@@ -104,3 +104,24 @@ test("the app wires launch, share and shared-inbox entry points", async () => {
   assert.match(app, /drainSharedProjectFiles/);
   assert.match(app, /searchParams\.get\("shared"\)/);
 });
+
+test("an explicit online project revalidation bypasses the app shell cache", async () => {
+  const { buildServiceWorkerSource } = await import("../scripts/generate-service-worker.mjs");
+  const listeners = new Map();
+  vm.runInNewContext(buildServiceWorkerSource({ cacheName: "t", precache: [] }), {
+    self: {
+      addEventListener: (type, listener) => listeners.set(type, listener),
+      location: { origin: "https://x.test" },
+      registration: { scope: "https://x.test/lum/" },
+    },
+    URL,
+    caches: { open: async () => ({ match: async () => new Response("stale cached project") }) },
+  });
+  let response;
+  listeners.get("fetch")({
+    request: new Request("https://x.test/build/project.lum.json", { cache: "no-cache" }),
+    respondWith: (value) => { response = value; },
+  });
+  // Without respondWith, the browser checks the network using the Request cache mode.
+  assert.equal(response && await (await response).text(), undefined);
+});
