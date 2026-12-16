@@ -267,20 +267,36 @@ for (const scheme of ["light", "dark"] as const) {
       );
       const marks = page.locator(".timeline-moment-tick");
       await expect(marks).toHaveCount(4);
-      const authored = marks.filter({ has: page.locator("svg") });
-      await expect(authored).toHaveCount(2);
-      const first = marks.and(page.locator('[data-moment-id="m1"]'));
-      await expect(first).toHaveAttribute("data-moment-kind", "precision-window");
-      await expect(first).toHaveAttribute("data-moment-icon", "flight");
-      await expect(first).toHaveAccessibleName(/Time precision window, not duration/);
-      await expect(first.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
-      const call = marks.and(page.locator('[data-moment-id="phone-call"]'));
-      await expect(call).toHaveAttribute("data-moment-icon", "call");
-      await expect(call.locator("svg")).toBeVisible();
+      await expect(marks.first()).toHaveAttribute("data-moment-kind", "precision-window");
+      await expect(marks.first()).toHaveAttribute(
+        "aria-label",
+        /Time precision window, not duration/,
+      );
       await expect(page.locator(".timeline-range-segment").first()).toHaveAttribute(
         "aria-label",
         /First moment/,
       );
+      const authored = page.locator('.timeline-moment-tick[data-moment-id="m1"]');
+      await expect(authored).toHaveAttribute("data-moment-icon", "flight");
+      await expect(authored.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
+      const call = page.locator('.timeline-moment-tick[data-moment-id="phone-call"]');
+      await expect(call).toHaveAttribute("data-moment-icon", "call");
+      await expect(call.locator("svg.semantic-icon[aria-hidden=true]")).toBeVisible();
+      await expect(authored).toHaveCSS("outline-style", "dashed");
+      await expect(page.locator('.timeline-moment-tick[data-moment-id="m2"] svg')).toHaveCount(0);
+      await expect(page.locator('.timeline-moment-tick[data-moment-id="m3"] svg')).toHaveCount(0);
+      await page.locator("#timeline-view").evaluate((root) => {
+        const timeline = (
+          root as HTMLElement & {
+            ensureTimelineController(): {
+              viewport: { start: number; end: number };
+              commitInteraction(): void;
+            };
+          }
+        ).ensureTimelineController();
+        timeline.viewport = { start: Date.UTC(2026, 2, 1, 22), end: Date.UTC(2026, 2, 3, 2) };
+        timeline.commitInteraction();
+      });
       const label = marks.and(page.locator('[data-moment-id="m2"]')).locator(".timeline-moment-label");
       await expect(label).toHaveText("Second moment");
       await expect(label).toBeVisible();
