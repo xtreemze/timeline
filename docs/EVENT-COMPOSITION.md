@@ -91,3 +91,13 @@ Where the file declares nothing, automatic clustering by distance applies, led b
 | `invalid-moment` | error | A moment is unnamed, undated, duplicated or outside its parent. |
 | `invalid-structure` | error | `partOf` or `cluster` names a missing parent, nests too deep, or breaks the group rules. |
 | `crowded-region` | info | Many unrated, unstructured events in one week; carries a `suggestion` for an agent. |
+
+### Relationship overflow and card spacing
+
+The relationship rail has separate temporal marks and compact 44 CSS-pixel overflow choosers. A
+chooser is not a duration mark. It is positioned at the visible group's projected midpoint; nearby
+choosers that would collide combine their visible member lists without changing any source extent.
+The relationship list stays outside the calendar rail and, where space permits, clear of event
+cards. On landscape timelines the tick labels, relationship marks, and anchored calendar endpoints
+occupy distinct cross-axis bands. Cluster terminals use the same one-sided footprint as individual
+cards when allocating their lane.
