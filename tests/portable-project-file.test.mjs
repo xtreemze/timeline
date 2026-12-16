@@ -29,3 +29,41 @@ test("a damaged wrapped file fails integrity checks before it can be opened", as
   await assert.rejects(readPortableProjectFile(changed), /checksum/);
   await assert.rejects(readPortableProjectFile(file.slice(0, -1)), /length/);
 });
+
+test("a package cannot silently substitute bytes for an already hashed evidence record", async () => {
+  const valid = await createPortableProjectFile(project, assets);
+  const bytes = new Uint8Array(await valid.arrayBuffer());
+  const view = new DataView(bytes.buffer);
+  const headerLength = view.getUint32(8);
+  const original = JSON.parse(new TextDecoder().decode(bytes.slice(12, 12 + headerLength)));
+  original.project.evidence = [{
+    id: "registered-pdf", type: "pdf", title: "Previously hashed exhibit",
+    file: { name: "original.pdf", sha256: "a".repeat(64), size: pdf.size },
+  }];
+  // Construct independently checksum-valid asset bytes with a conflicting source digest.
+  const header = new TextEncoder().encode(JSON.stringify(original));
+  const prefix = bytes.slice(0, 12);
+  new DataView(prefix.buffer).setUint32(8, header.length);
+  const substituted = new Blob([prefix, header, bytes.slice(12 + headerLength)]);
+  await assert.rejects(readPortableProjectFile(substituted), /source.*checksum|checksum.*source/i);
+  await assert.rejects(createPortableProjectFile(original.project, assets), /source.*checksum|checksum.*source/i);
+});
+
+test("matching recorded evidence digests survive a portable round trip", async () => {
+  const initial = await readPortableProjectFile(await createPortableProjectFile(project, assets));
+  const recorded = { ...project, evidence: [{
+    id: "registered-pdf", title: "Previously hashed exhibit", type: "pdf",
+    file: { sha256: initial.assets[0].sha256, size: pdf.size, name: "original.pdf" },
+  }] };
+  const opened = await readPortableProjectFile(await createPortableProjectFile(recorded, assets));
+  assert.deepEqual(opened.project, recorded);
+  assert.equal(opened.assets[0].sha256, recorded.evidence[0].file.sha256);
+});
+
+test("the writer rejects a source assigned to different evidence bytes", async () => {
+  await assert.rejects(createPortableProjectFile(project, [
+    assets[0], { ...assets[1], sourceIds: ["registered-pdf"] },
+  ]), /repeated.*source|source.*different/i);
+  const sameBytes = await createPortableProjectFile(project, [assets[0], assets[0]]);
+  assert.deepEqual((await readPortableProjectFile(sameBytes)).assets[0].sourceIds, ["registered-pdf"]);
+});

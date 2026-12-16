@@ -1,4 +1,4 @@
-import { sha256Blob } from "./evidence-store.ts";
+import { normalizeRecords, sha256Blob } from "./evidence-store.ts";
 
 // A portable .lum file holds one bounded JSON header followed by uncompressed Blob parts.
 // The reader slices individual parts so it does not allocate a single buffer for all exhibits.
@@ -28,20 +28,51 @@ function assetMime(mime: string): string {
   return previewMime.test(mime) ? mime : "application/octet-stream";
 }
 
+// Package checksums protect the bytes in the envelope, not their binding to a
+// previously identified source. A valid envelope must not overwrite that identity.
+export function assertPortableSourceChecksum(
+  record: ReturnType<typeof normalizeRecords>[number],
+  sha256: string,
+): void {
+  const existing = record.file?.sha256;
+  const keyDigest = record.file?.blobKey.match(/^evidence:sha256:([a-f0-9]{64})$/i)?.[1]?.toLowerCase();
+  if ((existing && existing !== sha256) || (keyDigest && keyDigest !== sha256)) {
+    throw new Error(`Evidence source checksum mismatch for ${record.id}.`);
+  }
+}
+
+function validateRecordedSources(project: unknown, assets: readonly PortableAsset[]): void {
+  if (!project || typeof project !== "object" || !("evidence" in project)) return;
+  const records = new Map(normalizeRecords(project.evidence).map((record) => [record.id, record]));
+  for (const asset of assets) {
+    for (const id of asset.sourceIds) {
+      const record = records.get(id);
+      if (record) assertPortableSourceChecksum(record, asset.sha256);
+    }
+  }
+}
+
 export async function createPortableProjectFile(
   project: unknown,
   assets: readonly PortableAssetInput[],
 ): Promise<Blob> {
   const unique = new Map<string, PortableAsset>();
+  const assignedSources = new Map<string, string>();
   for (const asset of assets) {
     if (asset.blob.size > MAX_ASSET_BYTES) throw new Error("An evidence file exceeds the 100 MiB package limit.");
     const sha256 = await sha256Blob(asset.blob);
+    for (const id of asset.sourceIds) {
+      const previous = assignedSources.get(id);
+      if (previous && previous !== sha256) throw new Error("A portable evidence source is assigned to different bytes.");
+      assignedSources.set(id, sha256);
+    }
     const first = unique.get(sha256);
     unique.set(sha256, first
       ? { ...first, sourceIds: [...new Set([...first.sourceIds, ...asset.sourceIds])] }
-      : { ...asset, sha256 });
+      : { ...asset, sha256, sourceIds: [...new Set(asset.sourceIds)] });
   }
   const entries = [...unique.values()];
+  validateRecordedSources(project, entries);
   const header = encoder.encode(JSON.stringify({
     project,
     assets: entries.map(({ blob, name, sha256, sourceIds }) => ({
@@ -95,5 +126,6 @@ export async function readPortableProjectFile(
     assets.push({ blob, name: asset.name, sha256: asset.sha256, sourceIds: asset.sourceIds });
   }
   if (offset !== file.size) throw new Error("Invalid portable project payload length.");
+  validateRecordedSources(header.project, assets);
   return { project: header.project, assets };
 }
