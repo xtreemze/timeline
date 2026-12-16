@@ -56,7 +56,7 @@ test("events less than 50 ms apart separate after zoom without temporal drift", 
 
 test("browse exposes focusable stories before collapsed focusable categories", async () => {
   const [html, app, css] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
   ]);
@@ -522,7 +522,7 @@ test("app delegates temporal parsing to TimelineTemporal rather than removed leg
 
 test("keeps chronological event order available as a semantic keyboard-accessible fallback", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
 

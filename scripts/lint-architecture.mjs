@@ -1,6 +1,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { parseSync } from "vite";
 
 const ROOT = process.cwd();
 const BASELINE_PATH = path.join(ROOT, "config", "architecture-lint-baseline.json");
@@ -267,10 +268,30 @@ function lintCss(file, source) {
 function lintTypeScript(file, source) {
   const debt = baseline.typescript[file] || { any: 0, asAny: 0, nonNull: 0 };
   const metrics = {
-    any: countMatches(source, /\bany\b/g),
-    asAny: countMatches(source, /\bas\s+any\b/g),
+    any: 0,
+    asAny: 0,
     nonNull: countMatches(source, /[A-Za-z0-9_\])]!([.;,)\]?:]|$)/g),
   };
+  const { program, errors: parseErrors } = parseSync(file, source);
+  for (const error of parseErrors) {
+    report(file, "typescript-parse", error.message);
+  }
+
+  const pending = [program];
+  while (pending.length) {
+    const node = pending.pop();
+    if (node.type === "TSAnyKeyword") metrics.any += 1;
+    if (node.type === "TSAsExpression" && node.typeAnnotation.type === "TSAnyKeyword") {
+      metrics.asAny += 1;
+    }
+    for (const field of Object.values(node)) {
+      if (Array.isArray(field)) {
+        pending.push(...field.filter((entry) => typeof entry?.type === "string"));
+      } else if (typeof field?.type === "string") {
+        pending.push(field);
+      }
+    }
+  }
 
   for (const [metric, current] of Object.entries(metrics)) {
     const allowed = debt[metric] || 0;
@@ -361,8 +382,7 @@ function lintArchitectureBoundaries(file, source) {
   const isProjection = file.startsWith("src/projection/");
   const isLayout = file.startsWith("src/layout/");
   const isInteraction = file.startsWith("src/interaction/");
-  const isRendererAdapter =
-    file === "src/layout/graph-surface.ts";
+  const isRendererAdapter = file === "src/layout/graph-surface.ts";
   if (!isDomain && !isApplication && !isProjection && !isLayout && !isInteraction) return;
 
   const imports = [...source.matchAll(/(?:from\s+|import\s*\(\s*)["']([^"']+)["']/g)].map(
@@ -495,14 +515,14 @@ function lintInputEventPolicy(file, source) {
   );
 
   if (/\.setPointerCapture(?:\?\.)?\s*\(/.test(source)) {
-    if (!/["']pointercancel["']/.test(source)) {
+    if (!/(?:["']pointercancel["']|@pointercancel\s*=\s*\$\{)/.test(source)) {
       report(
         file,
         "pointer-capture-needs-cancel",
         "code that captures pointers must handle pointercancel",
       );
     }
-    if (!/["']lostpointercapture["']/.test(source)) {
+    if (!/(?:["']lostpointercapture["']|@lostpointercapture\s*=\s*\$\{)/.test(source)) {
       report(
         file,
         "pointer-capture-needs-lost-capture",

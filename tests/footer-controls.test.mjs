@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
 
-const indexUrl = new URL("../site/index.html", import.meta.url);
+const indexUrl = new URL("../site/lum/index.html", import.meta.url);
 const shellUrl = new URL("../site/spatial-shell.css", import.meta.url);
 const worldUrl = new URL("../site/world/deck-world-surface.ts", import.meta.url);
 const factoryUrl = new URL("../site/world/world-view-factory.ts", import.meta.url);
