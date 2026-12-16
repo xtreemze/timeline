@@ -338,6 +338,18 @@ test("standing intervals stay in their structure, not the collapsed master timel
         },
       },
       {
+        id: "linked-ownership",
+        subjectId: "a",
+        predicate: "owns",
+        objectId: "b",
+        itemIds: ["ea"],
+        time: {
+          type: "interval",
+          start: { value: "2010-01-01", precision: "day" },
+          end: { value: "2012-01-01", precision: "day" },
+        },
+      },
+      {
         id: "standing-other",
         subjectId: "c",
         predicate: "owns",
@@ -381,17 +393,22 @@ test("standing intervals stay in their structure, not the collapsed master timel
     page.locator(`.timeline-relation-segment[data-relationship-id="${id}"]`);
   await expect(card("standing-ownership")).toHaveCount(0);
   await expect(band("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
+  await expect(card("ea")).toHaveCount(1);
   await expect(card("standing-other")).toHaveCount(0);
   await expect(card("context-period")).toHaveCount(0);
   await page.locator("#toggle-periods").evaluate((el) => (el as HTMLElement).click());
   await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
   await expect(card("context-period")).not.toHaveCount(0);
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   await expect(card("standing-ownership")).not.toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveAttribute("aria-hidden", "false");
   await expect(card("standing-other")).toHaveCount(0);
   await expect(card("context-period")).toHaveCount(0);
   await page.locator("#story-exit").click();
   await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("linked-ownership")).toHaveCount(0);
 });
 
 test("dense structure rail exposes overflow members without adding hidden periods to master", async ({

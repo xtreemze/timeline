@@ -620,7 +620,17 @@ test("timeline interaction uses one padded coordinate system and direct pointer 
   const positionEnd = source.indexOf("  animateEntry(", positionStart);
   const positionBody = source.slice(positionStart, positionEnd);
   assert.match(positionBody, /padding \+ scale\.coordinateFor\(time, this\.viewport, usable\)/);
-  assert.doesNotMatch(positionBody, /getBoundingClientRect/);
+  // Label-side correction can measure the terminal before and after the change,
+  // but must stay off the active gesture path.
+  assert.match(
+    positionBody,
+    /const sideCorrectionStart =\s*!this\.retention\.active &&\s*this\.orientation === "horizontal" &&\s*previousLabelBefore !== null &&\s*previousLabelBefore !== labelBefore\s*\? terminal\.getBoundingClientRect\(\)\s*: null/,
+  );
+  assert.match(
+    positionBody,
+    /if \(sideCorrectionStart\) \{\s*const sideCorrectionEnd = terminal\.getBoundingClientRect\(\)/,
+  );
+  assert.equal(positionBody.match(/getBoundingClientRect/g)?.length, 2);
 });
 
 test("timeline caches tick labels instead of querying descendants every frame", async () => {
