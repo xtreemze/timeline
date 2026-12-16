@@ -6069,6 +6069,10 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
     return true;
   }
   if (command === "back") {
+    if (timelineView?.dismissClusterMembers()) {
+      meta.event?.stopPropagation();
+      return true;
+    }
     if (presentationIsFullscreen() && meta.source === "keyboard" && meta.event?.key === "Escape") {
       return false;
     }

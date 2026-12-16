@@ -629,7 +629,7 @@ test("timeline caches tick labels instead of querying descendants every frame", 
   assert.match(source, /tickLabelScene = new Map<string, HTMLSpanElement>\(\)/);
 
   const materializeStart = source.indexOf("  materializeTickHierarchy(");
-  const materializeEnd = source.indexOf("  materializeTemporalAccents(", materializeStart);
+  const materializeEnd = source.indexOf("  renderTemporalContext(", materializeStart);
   const materializeBody = source.slice(materializeStart, materializeEnd);
   assert.match(materializeBody, /let label = this\.tickLabelScene\.get\(key\)/);
   assert.match(materializeBody, /this\.tickLabelScene\.set\(key, label\)/);
@@ -655,81 +655,36 @@ test("timeline keeps one semantic date hierarchy during an active zoom gesture",
   assert.match(body, /selected hierarchy becomes authoritative on commit/);
 });
 
-test("timeline edge date context keeps retained slots and rolls changed digits in place", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
-
-  const materializeStart = source.indexOf("  materializeTemporalAccents(");
-  const materializeEnd = source.indexOf("  renderTemporalContext(", materializeStart);
-  const materializeBody = source.slice(materializeStart, materializeEnd);
-  assert.match(materializeBody, /edge-slot:\$\{slot\}/);
-  assert.match(materializeBody, /updateEdgeAccentLabel/);
-  assert.match(materializeBody, /timeline-edge-date/);
-
-  const updateStart = source.indexOf("  updateEdgeAccentLabel(");
-  const updateEnd = source.indexOf("  materializeTickHierarchy(", updateStart);
-  const updateBody = source.slice(updateStart, updateEnd);
-  assert.match(updateBody, /timeline-edge-date-character/);
-  assert.match(updateBody, /slot\.animate/);
-  assert.doesNotMatch(updateBody, /replaceChildren/);
+test("viewport dates keep six retained fields and roll complete changed calendar units", async () => {
+  const source = await readFile(
+    new URL("../site/timeline-viewport-dates.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /const UNITS: readonly Unit\[\] = \["day", "month", "year"\]/);
+  assert.match(source, /for \(const edge of \["left", "right"\] as const\)/);
+  assert.match(source, /this\.slots\.set\(/);
+  assert.match(source, /Math\.sign\(time - previousTime\)/);
+  assert.match(source, /current\.animate/);
+  assert.match(source, /outgoing\.animate/);
+  const updateBody = source.slice(source.indexOf("  update("));
+  assert.doesNotMatch(updateBody, /replaceChildren|createElement|\.remove\(/);
+  assert.match(updateBody, /if \(previous === next\) return/);
+  assert.match(updateBody, /!reducedMotion/);
+  assert.match(updateBody, /animation\.cancel\(\)/);
 });
 
-test("timeline retains obsolete edge-year slots during gestures, suppresses overlap, and cleans them on commit", async () => {
+test("calendar context renders only viewport anchors while the tick hierarchy retains its identity", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
-  const materializeStart = source.indexOf("  materializeTemporalAccents(");
-  const renderStart = source.indexOf("  renderTemporalContext(", materializeStart);
-  const materializeBody = source.slice(materializeStart, renderStart);
-  const renderEnd = source.indexOf("  relationshipBandLane(", renderStart);
-  const renderBody = source.slice(renderStart, renderEnd);
-
+  const start = source.indexOf("  renderTemporalContext(");
+  const end = source.indexOf("  relationshipBandLane(", start);
+  const body = source.slice(start, end);
   assert.match(
-    materializeBody,
-    /selectEdgeAccents\([\s\S]*accentPlan\.edgeAccents,[\s\S]*edgeAccentLimit,[\s\S]*this\.orientation,[\s\S]*this\.edgeAccentCount/,
+    body,
+    /this\.viewportDates\.update\(\s*clustering\.planViewportDateLabels\(this\.viewport, authoritativeSpec\)/,
   );
-  assert.match(materializeBody, /const boundedEdgeAccents =/);
-  assert.match(materializeBody, /this\.edgeAccentCount = boundedEdgeAccents\.length/);
-  assert.match(materializeBody, /boundedEdgeAccents\.forEach/);
-  assert.doesNotMatch(materializeBody, /accentPlan\.edgeAccents\.forEach/);
-  assert.match(materializeBody, /node\.hidden = false/);
-  assert.match(materializeBody, /dataset\.edgeDateCount = String\(boundedEdgeAccents\.length\)/);
-
-  const helperStart = source.indexOf("function selectEdgeAccents");
-  const helperEnd = source.indexOf("function itemOverlapsViewport", helperStart);
-  const helperBody = source.slice(helperStart, helperEnd);
-  assert.match(helperBody, /EDGE_ACCENT_HORIZONTAL_MIN_GAP_PX/);
-  assert.match(helperBody, /EDGE_ACCENT_VERTICAL_MIN_GAP_PX/);
-  assert.match(helperBody, /EDGE_ACCENT_HYSTERESIS_PX/);
-  assert.match(helperBody, /previousCount >= 2/);
-  assert.match(helperBody, /const projectedGap = Math\.abs/);
-  assert.match(helperBody, /const requiredGap =/);
-  assert.match(helperBody, /selected = \[first\]/);
-
-  assert.match(renderBody, /minimumEdgeAccents:\s*this\.retention\.active \? 2 : 1/);
-  assert.match(renderBody, /this\.retention\.active \? 2 : 1/);
-  assert.match(
-    renderBody,
-    /if \(!key\.startsWith\("edge-slot:"\) \|\| keepAccents\.has\(key\)\) continue;/,
-  );
-  assert.match(renderBody, /if \(this\.retention\.active\) \{/);
-  assert.match(
-    renderBody,
-    /for \(const animation of node\.getAnimations\(\)\) animation\.cancel\(\);[\s\S]*node\.hidden = true/,
-  );
-  const interactionCleanupStart = renderBody.indexOf("if (this.retention.active)");
-  const committedCleanupStart = renderBody.indexOf(
-    "if (!this.retention.active)",
-    interactionCleanupStart,
-  );
-  const interactionCleanup = renderBody.slice(interactionCleanupStart, committedCleanupStart);
-  assert.doesNotMatch(interactionCleanup, /accentScene\.delete/);
-  assert.doesNotMatch(interactionCleanup, /node\.remove\(\)/);
-  assert.match(
-    renderBody,
-    /resolveTickLabelCollisions[\s\S]*if \(this\.retention\.active\)[\s\S]*if \(!this\.retention\.active\) \{/,
-  );
-  assert.match(
-    renderBody,
-    /if \(key\.startsWith\("edge-slot:"\) \|\| hierarchyChangedOnCommit\) node\.remove\(\);/,
-  );
+  assert.doesNotMatch(body, /planTemporalAccents|materializeTemporalAccents|temporalContextLabel/);
+  assert.match(body, /if \(!this\.retention\.active\) \{[\s\S]*this\.tickScene\.delete/);
+  assert.match(body, /resolveTickLabelCollisions/);
 });
 
 test("tick collision packing keeps offscreen retained ticks in the phase calculation", async () => {
@@ -749,11 +704,17 @@ test("tick collision packing keeps offscreen retained ticks in the phase calcula
   assert.doesNotMatch(body, /Math\.min\(maximum/);
 });
 
-test("portrait edge dates live on the outer rail rather than beside the timeline axis", async () => {
+test("portrait edge dates stay on the outer rail and reserve tabular date slots", async () => {
   const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
-  assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*inset-inline-end:\s*8px/s);
-  assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*inset-inline-start:\s*auto/s);
-  assert.match(css, /\.is-portrait \.timeline-edge-date\s*\{[^}]*writing-mode:\s*vertical-rl/s);
+  assert.match(
+    css,
+    /\.is-portrait \.timeline-viewport-date-anchor\s*\{[^}]*inset-block-start:\s*8px[^}]*writing-mode:\s*vertical-rl/s,
+  );
+  assert.match(css, /\[data-date-edge="left"\]\s*\{[^}]*inset-inline-start:\s*8px/s);
+  assert.match(css, /\[data-date-edge="right"\]\s*\{[^}]*inset-inline-end:\s*8px/s);
+  assert.match(css, /\[data-date-unit="day"\]\s*\{[^}]*inline-size:\s*2ch/s);
+  assert.match(css, /\[data-date-unit="month"\]\s*\{[^}]*inline-size:\s*3ch/s);
+  assert.match(css, /\[data-date-unit="year"\]\s*\{[^}]*min-inline-size:\s*4ch/s);
 });
 
 test("wide cards spaced beyond the cluster threshold still cluster instead of overlapping", () => {
@@ -773,7 +734,8 @@ test("wide cards spaced beyond the cluster threshold still cluster instead of ov
   for (const [index, left] of free.entries()) {
     for (const right of free.slice(index + 1)) {
       if (left.lane !== right.lane) continue;
-      const gap = Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
+      const gap =
+        Math.abs(left.position - right.position) - (left.inlineSize + right.inlineSize) / 2;
       assert.ok(gap >= 0, `${left.id} and ${right.id} overlap in lane ${left.lane}`);
     }
   }
