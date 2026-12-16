@@ -65,3 +65,21 @@ test("guide rail uses only selected chapter and exact lead membership", () => {
   assert.deepEqual(context.leads.map(({ id, current }) => [id, current]), [["x", false], ["y", true]]);
   assert.equal(rail.guideRailContext({ chapters, path }, null), null);
 });
+
+test("visible relationship access is inclusive, chronological, and independent of lane overflow", () => {
+  const extents = [
+    { id: "late", start: 20, end: 25 },
+    { id: "standing", start: 0, end: 10 },
+    { id: "hidden", start: 26, end: 30 },
+    { id: "point", start: 10, end: 10 },
+    { id: "overlap", start: 15, end: 35 },
+    { id: "buffered", start: 0, end: 9 },
+  ];
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents, { start: 10, end: 25 }), [
+    "standing", "point", "overlap", "late",
+  ]);
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents.reverse(), { start: 10, end: 25 }), [
+    "standing", "point", "overlap", "late",
+  ]);
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents, { start: 36, end: 40 }), []);
+});
