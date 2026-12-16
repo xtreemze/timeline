@@ -665,3 +665,40 @@ test("dense structure rail exposes overflow members without adding hidden period
   await tray.locator("[data-relationship-member-id]").first().click();
   await expect(tray).toHaveCount(0);
 });
+
+test("a failed structure surface is disposed and the next structure can recover", async ({ page }) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "structures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    document.documentElement.dataset.testBlockGraphics = "true";
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      configurable: true,
+      value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+        if (document.documentElement.dataset.testBlockGraphics && /^(?:experimental-)?webgl2?$/.test(type)) return null;
+        return Reflect.apply(original, this, [type, ...args]);
+      },
+    });
+  });
+  const chart = page.locator("#story-chart");
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "failed");
+  await expect(chart.getByRole("alert")).toContainText("Graphics unavailable");
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await page.locator("#story-exit").click();
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await page.evaluate(() => delete document.documentElement.dataset.testBlockGraphics);
+  await page.getByRole("button", { name: "Structure B", exact: true }).click();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+});

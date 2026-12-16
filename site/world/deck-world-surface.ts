@@ -136,6 +136,7 @@ import {
 } from "./world-basemap.ts";
 import { worldNodeMarker } from "./world-node-marker.ts";
 import { WorldRenderTopologyIndex } from "./world-render-topology.ts";
+import type { WorldRendererState } from "./world-renderer-health.ts";
 
 /** Empty pixels kept between two marker edges by screen-space collision spacing. */
 interface StoryRoutePath {
@@ -1210,13 +1211,19 @@ export interface AccessibleWorldSnapshot {
   readonly selection: WorldSelection | null;
 }
 
-function accessibleSnapshotSummary(snapshot: AccessibleWorldSnapshot): string {
+function accessibleSnapshotSummary(
+  snapshot: AccessibleWorldSnapshot,
+  rendererState: WorldRendererState | null,
+): string {
+  if (rendererState === "initializing") return "World graphics initializing.";
   const parts = [
     `${snapshot.places.length} place${snapshot.places.length === 1 ? "" : "s"}`,
     `${snapshot.relationships.length} relationship${snapshot.relationships.length === 1 ? "" : "s"}`,
     `${snapshot.entities.length} entit${snapshot.entities.length === 1 ? "y" : "ies"}`,
   ];
-  const base = `World view: ${parts.join(", ")} visible.`;
+  const base = rendererState === "failed"
+    ? `World objects: ${parts.join(", ")} available in the outline. Graphics unavailable.`
+    : `World view: ${parts.join(", ")} visible.`;
   const selection = snapshot.selection;
   if (!selection) return `${base} No selection.`;
   const label =
@@ -3247,6 +3254,7 @@ export class DeckWorldSurface implements WorldSurface {
   // (as used by this file's own tests) simply leaves this null and the
   // surface still functions without it.
   readonly #liveRegion: HTMLElement | null;
+  #rendererState: WorldRendererState | null = null;
   // Navigable non-WebGL outline of the same snapshot (issue #445): lists
   // places, directed relationships and canonical entities as buttons that
   // select/focus the canonical object on this surface.
@@ -3854,6 +3862,11 @@ export class DeckWorldSurface implements WorldSurface {
       onHover: (info: DeckRuntimePickingInfo) => this.#handleDeckHover(info),
       onClick: (info: DeckRuntimePickingInfo) => this.#handleDeckClick(info),
       onAfterRender: () => this.#afterRender(),
+      onRendererStateChange: (state: WorldRendererState) => {
+        this.#rendererState = state;
+        this.#updateLiveRegion();
+      },
+      onBrowseWorldObjects: () => this.#accessibleMirror?.focusFirst(),
       onResize: () => {
         if (!this.#autoFitted || this.#destroyed) return;
         this.#reframe(this.#autoFitMode);
@@ -4029,6 +4042,7 @@ export class DeckWorldSurface implements WorldSurface {
           },
         })
       : null;
+    this.#updateLiveRegion();
   }
 
   /**
@@ -7256,7 +7270,7 @@ export class DeckWorldSurface implements WorldSurface {
   #updateLiveRegion(): void {
     if (!this.#liveRegion) return;
     const snapshot = this.getAccessibleSnapshot();
-    this.#liveRegion.textContent = accessibleSnapshotSummary(snapshot);
+    this.#liveRegion.textContent = accessibleSnapshotSummary(snapshot, this.#rendererState);
     this.#accessibleMirror?.sync(buildWorldAccessibleOutline(snapshot));
   }
 

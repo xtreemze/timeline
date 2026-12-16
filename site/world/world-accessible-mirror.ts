@@ -346,6 +346,11 @@ export class WorldAccessibleMirror {
     }
   }
 
+  /** Enter the existing semantic outline from the degraded graphics notice. */
+  focusFirst(): void {
+    this.#root.querySelector("button")?.focus();
+  }
+
   /** True when a DOM event target lies inside this outline. */
   contains(target: unknown): boolean {
     return typeof Node !== "undefined" && target instanceof Node && this.#root.contains(target);
