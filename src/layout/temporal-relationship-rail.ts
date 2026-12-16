@@ -183,3 +183,78 @@ export function guideRailContext(
       })),
   };
 }
+
+export interface RelationshipOverflowChip extends RailOverflow {
+  readonly position: number;
+  readonly length: number;
+}
+
+/**
+ * Overflow is a chooser, not another temporal duration mark. Project compact
+ * targets at the centre of each visible group, and combine targets that would
+ * collide in screen space. Counts and lists contain only visible members.
+ */
+export function planRelationshipOverflowChips(
+  groups: readonly RailOverflow[],
+  extents: readonly RailExtent[],
+  viewport: Pick<RailExtent, "start" | "end">,
+  coordinate: (time: number) => number,
+  minPosition: number,
+  maxPosition: number,
+): RelationshipOverflowChip[] {
+  const length = Math.min(44, Math.max(0, maxPosition - minPosition));
+  if (!length || !groups.length) return [];
+  const visible = new Map(
+    extents
+      .filter((extent) => extent.start <= viewport.end && extent.end >= viewport.start)
+      .map((extent) => [extent.id, extent]),
+  );
+  const rank = new Map(
+    visibleRelationshipRailIds(extents, viewport).map((id, index) => [id, index]),
+  );
+  const candidates = groups
+    .flatMap((group): RelationshipOverflowChip[] => {
+      const members = group.memberIds
+        .map((id) => visible.get(id))
+        .filter((extent): extent is RailExtent => extent !== undefined);
+      if (!members.length) return [];
+      const start = Math.max(viewport.start, Math.min(...members.map((extent) => extent.start)));
+      const end = Math.min(viewport.end, Math.max(...members.map((extent) => extent.end)));
+      const midpoint = (coordinate(start) + coordinate(end)) / 2;
+      return [
+        {
+          ...group,
+          start,
+          end,
+          memberIds: members.map((extent) => extent.id),
+          position: Math.max(minPosition, Math.min(maxPosition - length, midpoint - length / 2)),
+          length,
+        },
+      ];
+    })
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  const result: RelationshipOverflowChip[] = [];
+  let previous: RelationshipOverflowChip | undefined;
+  let collisionEnd = -Infinity;
+  for (const candidate of candidates) {
+    if (previous && candidate.position < collisionEnd + 4) {
+      // Keep the first target's identity and anchor while nearby groups merge.
+      const ids = [...previous.memberIds, ...candidate.memberIds];
+      previous = {
+        ...previous,
+        start: Math.min(previous.start, candidate.start),
+        end: Math.max(previous.end, candidate.end),
+        memberIds: ids,
+      };
+      result[result.length - 1] = previous;
+    } else {
+      previous = candidate;
+      result.push(candidate);
+    }
+    collisionEnd = candidate.position + candidate.length;
+  }
+  return result.map((chip) => ({
+    ...chip,
+    memberIds: [...chip.memberIds].sort((a, b) => (rank.get(a) ?? 0) - (rank.get(b) ?? 0)),
+  }));
+}

@@ -960,3 +960,18 @@ test("a group with one member in view is not a cluster, and ungrouped density st
   assert.deepEqual(plan.clusters[0].itemIds, ["d1", "d2", "d3", "d4"]);
   assert.equal(plan.clusters[0].authored, false);
 });
+
+test("horizontal aggregates use the same one-sided footprint as rendered event cards", () => {
+  const options = { maxLanes: 2, laneGapPx: 8, pixelLength: 1000, cardAnchorInsetPx: 32 };
+  // Both anchors are in the second half: the aggregate extends to the left.
+  // Its centred footprint appears clear, but its rendered leading edge overlaps the card.
+  const obstacles = [{ lane: 0, position: 650, inlineSize: 160 }];
+  const clusters = [{ id: "cluster", position: 865, inlineSize: 270 }];
+  assert.equal(planAggregateLanes(clusters, obstacles, options).cluster, 1);
+  // A genuinely separated aggregate may still reclaim the nearest lane.
+  assert.equal(
+    planAggregateLanes([{ id: "cluster", position: 980, inlineSize: 240 }], obstacles, options)
+      .cluster,
+    0,
+  );
+});
