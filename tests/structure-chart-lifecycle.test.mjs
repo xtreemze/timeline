@@ -102,7 +102,10 @@ test("structure projection preserves node style but relationship hue is independ
       { id: "c" },
     ],
     edges: [
-      { id: "r", start: "a", end: "b", label: "owns", temporalState: "active" },
+      {
+        id: "r", start: "a", end: "b", label: "owns", temporalState: "active",
+        properties: { attributes: { label: "owns a controlling interest in" } },
+      },
       { id: "s", start: "b", end: "c", label: "owns", temporalState: "active" },
     ],
   };
@@ -135,6 +138,9 @@ test("structure projection preserves node style but relationship hue is independ
     });
     view.setModel(model);
     const [projection] = setProjection.mock.lastCall;
+    assert.equal(projection.edges[0].label, "owns a controlling interest in");
+    assert.equal(projection.edges[0].predicate, "owns");
+    assert.ok(projection.positions.get("a").y < projection.positions.get("b").y);
     const a = projection.nodes.find((node) => node.id === "a");
     const b = projection.nodes.find((node) => node.id === "b");
     const c = projection.nodes.find((node) => node.id === "c");

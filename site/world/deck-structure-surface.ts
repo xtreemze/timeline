@@ -65,6 +65,8 @@ type EdgeDatum = {
   kind: "relationship";
   id: RelationshipId;
   label: string;
+  hasDisplayLabel: boolean;
+  targetId: EntityId;
   path: readonly [WorldRenderPosition, WorldRenderPosition];
   style: WorldEdgeStyle;
   selected: boolean;
@@ -83,6 +85,63 @@ const MIN_ZOOM = -10;
 const MAX_ZOOM = 5;
 const FIT_PADDING_PX = 56;
 const EMPTY: GraphProjection = { nodes: [], edges: [] };
+
+function wrapChartLabel(text: string, limit: number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  for (const word of text.split(/\s+/)) {
+    if (line && line.length + 1 + word.length > limit) {
+      lines.push(line);
+      line = "";
+    }
+    line = line ? `${line} ${word}` : word;
+  }
+  return [...lines, line];
+}
+
+function authoredEdgeLabels(
+  edges: readonly EdgeDatum[],
+  camera: Camera,
+  viewportWidth: number,
+): (LabelDatum & { targetId: EntityId })[] {
+  const occupied: { left: number; right: number; top: number; bottom: number }[] = [];
+  const labels: (LabelDatum & { targetId: EntityId })[] = [];
+  const scale = 2 ** camera.zoom;
+  const priority = (edge: EdgeDatum) => Number(edge.selected) * 2 + Number(edge.emphasized);
+  for (const edge of [...edges].sort((a, b) => priority(b) - priority(a))) {
+    const [source, target] = edge.path;
+    const lines = wrapChartLabel(edge.label, 21);
+    // Measure against the shared 10px monospace relationship label scale.
+    const halfWidth = Math.max(...lines.map((line) => line.length)) * 3.2 + 5;
+    const halfHeight = lines.length * 6;
+    const targetX = (target[0] - camera.target[0]) * scale;
+    const horizontalLimit = Math.max(0, viewportWidth / 2 - halfWidth);
+    const x = Math.max(-horizontalLimit, Math.min(horizontalLimit, targetX));
+    const above = source[1] <= target[1];
+    const offsetY = above
+      ? -(edge.targetRadius + 10 + halfHeight)
+      : edge.targetRadius + 40 + halfHeight;
+    const y = target[1] * scale + offsetY;
+    const bounds = { left: x - halfWidth, right: x + halfWidth, top: y - halfHeight, bottom: y + halfHeight };
+    if (
+      Math.abs(targetX) > viewportWidth / 2 || occupied.some((box) =>
+        bounds.left < box.right && bounds.right > box.left &&
+        bounds.top < box.bottom && bounds.bottom > box.top,
+      )
+    ) continue;
+    occupied.push(bounds);
+    labels.push({
+      kind: "relationship-label",
+      targetId: edge.targetId,
+      text: lines.join("\n"),
+      position: target,
+      offset: [x - targetX, offsetY],
+      emphasized: edge.emphasized,
+      color: edge.style.color,
+    });
+  }
+  return labels;
+}
 
 function clampZoom(zoom: number): number {
   return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
@@ -449,7 +508,7 @@ export class DeckStructureSurface implements GraphSurface {
             (interacted.id === source.id || interacted.id === target.id);
       const style = worldEdgeStyle(
         {
-          predicate: edge.label,
+          predicate: edge.predicate ?? edge.label,
           attributes: edge.attributes,
           selected,
           emphasized,
@@ -462,6 +521,8 @@ export class DeckStructureSurface implements GraphSurface {
           kind: "relationship",
           id: edge.id,
           label: edge.label,
+          hasDisplayLabel: edge.predicate !== undefined,
+          targetId: target.id,
           path: [source.position, target.position],
           style,
           selected,
@@ -476,18 +537,25 @@ export class DeckStructureSurface implements GraphSurface {
         planarEdgeArrowhead(edge.path[0], edge.path[1], this.#camera.zoom, edge.targetRadius);
       return path ? [{ ...edge, path }] : [];
     });
+    const authoredEdges = edges.filter(({ hasDisplayLabel }) => hasDisplayLabel);
+    const authoredLabels = authoredEdgeLabels(authoredEdges, this.#camera, this.#container.clientWidth);
+    const authoredTargets = new Set(authoredEdges.map(({ targetId }) => targetId));
+    const visibleTargets = new Set(authoredLabels.map(({ targetId }) => targetId));
     const labels: LabelDatum[] = [
-      ...nodes.map(
-        (node): LabelDatum => ({
+      ...nodes.flatMap((node): LabelDatum[] => {
+        const paired = authoredTargets.has(node.id);
+        if (paired && !visibleTargets.has(node.id)) return [];
+        const lines = paired ? wrapChartLabel(node.label, 16) : [node.label];
+        return [{
           kind: "entity-label",
-          text: node.label,
+          text: lines.join("\n"),
           position: node.position,
-          offset: [0, worldNodeStyleFootprintRadiusPx(node.style) + 10],
+          offset: [0, worldNodeStyleFootprintRadiusPx(node.style) + 10 + (lines.length - 1) * 6],
           emphasized: node.emphasized,
           color: node.selected || node.emphasized ? node.style.fill : palette.ink,
-        }),
-      ),
-      ...edges.map(
+        }];
+      }),
+      ...edges.filter(({ hasDisplayLabel }) => !hasDisplayLabel).map(
         (edge): LabelDatum => ({
           kind: "relationship-label",
           text: edge.label,
@@ -501,6 +569,7 @@ export class DeckStructureSurface implements GraphSurface {
           color: edge.style.color,
         }),
       ),
+      ...authoredLabels,
     ];
     const edgeColor = (edge: Pick<EdgeDatum, "style" | "selected" | "emphasized">) =>
       worldColorBytes(edge.style.color, deckGraphEdgeAlpha(edge.selected, edge.emphasized));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
 import { DeckStructureSurface, fitStructureCamera } from "../site/world/deck-structure-surface.ts";
+import { DECK_WORLD_LAYER_IDS } from "../site/world/deck-world-surface.ts";
 import {
   planarEdgeArrowhead,
   WORLD_EDGE_ARROW_LENGTH_PX,
@@ -25,6 +26,46 @@ test("Cartesian hierarchy directions use the same fixed pixel head size across z
     assert.ok((200 - apex[1]) * 2 ** zoom >= 20);
   }
   assert.equal(planarEdgeArrowhead([0, 0, 0], [0, 0, 0], 0, 20), null);
+});
+
+test("long authored edge labels wrap near their targets and the selected label wins a collision", () => {
+  const container = Object.assign(new EventTarget(), { dataset: {}, clientWidth: 450, clientHeight: 300 });
+  let layers = [];
+  const runtime = {
+    createDeck: () => ({ setProps(props) { if (props.layers) layers = props.layers; }, finalize() {} }),
+    createOrthographicView: (props) => props,
+    createPathLayer: (props) => props,
+    createIconLayer: (props) => props,
+    createTextLayer: (props) => props,
+  };
+  const surface = new DeckStructureSurface(container, runtime, () => {});
+  const labelsOfKind = (labelKind) => layers.find(({ id }) => id === DECK_WORLD_LAYER_IDS.labels).data
+    .filter(({ kind }) => kind === labelKind);
+  const labels = () => labelsOfKind("relationship-label");
+  try {
+    surface.setProjection({
+      nodes: [
+        { id: "source", label: "Review board" },
+        { id: "first", label: "First applicant" },
+        { id: "second", label: "Second graduate applicant" },
+      ],
+      positions: new Map([["source", { x: 0, y: 0 }], ["first", { x: -25, y: 165 }], ["second", { x: 25, y: 165 }]]),
+      edges: [
+        { id: "one", sourceId: "source", targetId: "first", predicate: "reviews", label: "reviews the application for departmental funding" },
+        { id: "two", sourceId: "source", targetId: "second", predicate: "reviews", label: "reviews the application for graduate admission" },
+      ],
+    });
+    assert.equal(labels().length, 1);
+    assert.match(labels()[0].text, /\n/);
+    assert.equal(labels()[0].position[1], 165);
+    surface.setSelection({ kind: "relationship", id: "two" });
+    assert.equal(labels().length, 1);
+    assert.match(labels()[0].text, /graduate admission/);
+    assert.ok(labels()[0].position[0] > 0);
+    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), ["Review board", "Second graduate\napplicant"]);
+  } finally {
+    surface.destroy();
+  }
 });
 
 

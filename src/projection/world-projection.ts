@@ -64,6 +64,7 @@ export interface ProjectedWorldInstance {
 export interface ProjectedWorldEdge {
   readonly id: RelationshipId;
   readonly label?: string;
+  readonly predicate?: string;
   readonly sourceInstanceId: WorldInstanceId;
   readonly targetInstanceId: WorldInstanceId;
   readonly temporalWeight: number;
@@ -262,10 +263,12 @@ export function createProjectedWorldInstance(
 
 export function createProjectedWorldEdge(edge: ProjectedWorldEdge): ProjectedWorldEdge {
   const label = optionalText(edge.label, 120);
+  const predicate = optionalText(edge.predicate, 120);
   const style = presentationStyle(edge.style);
   return Object.freeze({
     id: nonEmpty(edge.id, "Relationship ID") as RelationshipId,
     ...(label === undefined ? {} : { label }),
+    ...(predicate === undefined ? {} : { predicate }),
     ...(style === undefined ? {} : { style }),
     sourceInstanceId: nonEmpty(
       edge.sourceInstanceId,
