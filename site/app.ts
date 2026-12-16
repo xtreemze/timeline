@@ -1430,6 +1430,7 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
           end: bounds.end,
           kind,
           label,
+          icon: normalizeSemanticIconName(moment.icon) ?? undefined,
         },
       ];
     },
