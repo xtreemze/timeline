@@ -33,12 +33,14 @@ import {
 import {
   type GuideRailContext,
   packRelationshipRail,
+  planRelationshipOverflowChips,
+  type RelationshipOverflowChip,
   type RelationshipRailKind,
   type RelationshipRailMark,
   type RelationshipRailPlan,
   visibleRelationshipRailIds,
 } from "../src/layout/temporal-relationship-rail.ts";
-import { clampRectToViewport } from "../src/layout/workspace-layout.ts";
+import { clampRectToViewport, planWorkspacePlacement } from "../src/layout/workspace-layout.ts";
 import {
   createRetainedTimelineMetrics,
   type RetainedTimelineSummary,
@@ -704,7 +706,7 @@ export class TimelineViewController {
   relationshipBandZone: HTMLDivElement | null = null;
   relationshipRailExtents: { id: string; start: number; end: number }[] = [];
   relationshipRailPlan: RelationshipRailPlan = { bands: [], overflow: [] };
-  relationshipOverflowById = new Map<string, RelationshipRailPlan["overflow"][number]>();
+  relationshipOverflowById = new Map<string, RelationshipOverflowChip>();
   guideContext: GuideRailContext | null = null;
   guideRailScene = new Map<string, HTMLDivElement>();
   committedLayout: TemporalCommittedLayoutPlan = {
@@ -2280,9 +2282,7 @@ export class TimelineViewController {
       end: mark?.end ?? end,
     }));
     this.relationshipRailPlan = packRelationshipRail(this.relationshipRailExtents);
-    this.relationshipOverflowById = new Map(
-      this.relationshipRailPlan.overflow.map((group) => [group.id, group]),
-    );
+    this.relationshipOverflowById.clear();
   }
 
   setGuideContext(context: GuideRailContext | null): void {
@@ -2360,7 +2360,7 @@ export class TimelineViewController {
     this.openRelationshipMembers(
       group.memberIds,
       anchor,
-      `${group.memberIds.length} overlapping relationships`,
+      `${group.memberIds.length} grouped relationships`,
     );
   }
 
@@ -2417,16 +2417,25 @@ export class TimelineViewController {
     }
 
     this.renderGuideRail(padding, usable);
+    const chips = planRelationshipOverflowChips(
+      this.relationshipRailPlan.overflow,
+      this.relationshipRailExtents,
+      this.viewport,
+      (time) => padding + scale.coordinateFor(time, this.viewport, usable),
+      padding,
+      padding + usable,
+    );
+    this.relationshipOverflowById = new Map(chips.map((chip) => [chip.id, chip]));
     const retained = [
       ...this.relationshipRailPlan.bands.map((band) => ({
         ...band,
         memberIds: null as readonly string[] | null,
       })),
-      ...this.relationshipRailPlan.overflow,
+      ...chips,
     ].filter((relationship) => itemOverlapsWindow(relationship, this.retention.extent));
     this.relationshipBandZone.hidden = retained.length === 0;
     if (this.relationshipAccessButton) {
-      this.relationshipAccessButton.hidden = !retained.some((extent) =>
+      this.relationshipAccessButton.hidden = !this.relationshipRailExtents.some((extent) =>
         itemOverlapsWindow(extent, this.viewport),
       );
       if (
@@ -2484,7 +2493,7 @@ export class TimelineViewController {
 
       const presentation = this.relationshipBandPresentation.get(relationship.id);
       const title = overflow
-        ? `${relationship.memberIds!.length} overlapping relationships – open list`
+        ? `${relationship.memberIds!.length} grouped relationships – open list`
         : presentation?.title || "Temporal relationship";
       segment.title = title;
       segment.setAttribute("aria-label", title);
@@ -2521,10 +2530,9 @@ export class TimelineViewController {
       const high = Math.max(startPosition, endPosition);
       segment.classList.toggle("is-clipped-start", relationship.start < this.viewport.start);
       segment.classList.toggle("is-clipped-end", relationship.end > this.viewport.end);
-      const minLength = overflow ? 44 : 6;
-
-      const length = Math.min(usable, Math.max(minLength, high - low));
-      const position = overflow ? Math.min(low, padding + usable - length) : low;
+      const chip = this.relationshipOverflowById.get(relationship.id);
+      const length = overflow && chip ? chip.length : Math.min(usable, Math.max(6, high - low));
+      const position = overflow && chip ? chip.position : low;
       if (this.orientation === "horizontal") {
         segment.style.left = `${position}px`;
         segment.style.width = `${length}px`;
@@ -2538,9 +2546,12 @@ export class TimelineViewController {
       }
     }
 
-    if (!this.retention.active) {
-      for (const [key, segment] of this.relationshipBandScene) {
-        if (keep.has(key)) continue;
+    for (const [key, segment] of this.relationshipBandScene) {
+      if (keep.has(key)) continue;
+      if (this.retention.active && segment.dataset.relationshipOverflow) {
+        segment.hidden = true;
+        segment.setAttribute("aria-hidden", "true");
+      } else if (!this.retention.active) {
         segment.remove();
         this.relationshipBandScene.delete(key);
         this.frameDestroyedObjects += 1;
@@ -3634,15 +3645,40 @@ export class TimelineViewController {
     tray.style.maxInlineSize = `${viewport.width - margin * 2}px`;
     const box = tray.getBoundingClientRect();
     const above = Math.min(anchorBox.top, bottom) - box.height - margin;
-    const placement = clampRectToViewport(
-      {
-        x: anchorBox.left + anchorBox.width / 2 - box.width / 2,
-        y: above >= top + margin ? above : anchorBox.bottom + margin,
-        width: box.width,
-        height: box.height,
-      },
-      viewport,
-    );
+    const candidate = {
+      x: anchorBox.left + anchorBox.width / 2 - box.width / 2,
+      y: above >= top + margin ? above : anchorBox.bottom + margin,
+      width: box.width,
+      height: box.height,
+    };
+    let placement = clampRectToViewport(candidate, viewport);
+    if (protectRail && this.orientation === "horizontal") {
+      // The chooser is navigational chrome, not an occurrence card. Prefer the
+      // free world space just above the chronology instead of obscuring cards.
+      const cards = [
+        ...this.stage.querySelectorAll(".timeline-event:not([hidden]) .timeline-event-terminal"),
+      ]
+        .map((node) => node.getBoundingClientRect())
+        .filter(
+          (rect) => rect.width > 0 && rect.height > 0 && rect.bottom > top && rect.top < bottom,
+        );
+      const aboveCards = Math.min(bottom, ...cards.map((rect) => rect.top)) - margin - box.height;
+      const layout = planWorkspacePlacement({
+        viewport,
+        anchor: { x: anchorBox.left + anchorBox.width / 2, y: anchorBox.top },
+        protectedRegions: cards.map((rect, index) => ({
+          id: `occurrence-card:${index}`,
+          rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+        })),
+        candidates: [
+          { id: "anchor", rect: candidate },
+          { id: "above-cards", rect: { ...candidate, y: aboveCards } },
+          { id: "world-left", rect: { ...candidate, x: margin } },
+          { id: "world-right", rect: { ...candidate, x: right - margin - box.width } },
+        ],
+      });
+      placement = layout.selected?.rect ?? placement;
+    }
     tray.style.left = `${placement.x}px`;
     tray.style.top = `${placement.y}px`;
     this.clusterMembersDismiss = (event: Event) => {

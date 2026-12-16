@@ -494,6 +494,27 @@ test("dense structure rail exposes overflow members without adding hidden period
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
   const overflow = timeline.locator("[data-relationship-overflow]").first();
   await expect(overflow).toBeVisible();
+  // A group covering a long time range is a chooser, not a duration bar.
+  // Zoom until the underlying overlapping interval occupies most of the axis.
+  await timeline.evaluate((root) => {
+    const controller = (
+      root as HTMLElement & {
+        ensureTimelineController(): {
+          viewport: { start: number; end: number };
+          commitInteraction(): void;
+        };
+      }
+    ).ensureTimelineController();
+    controller.viewport = {
+      start: Date.UTC(2009, 11, 26),
+      end: Date.UTC(2010, 1, 7),
+    };
+    controller.commitInteraction();
+  });
+  const chip = await overflow.boundingBox();
+  if (!chip) throw new Error("Missing overflow chip");
+  const landscape = (await timeline.getAttribute("data-orientation")) === "landscape";
+  expect(landscape ? chip.width : chip.height).toBeLessThanOrEqual(45);
   // Calendar endpoints and the relationship rail occupy separate cross-axis lanes,
   // even when an overflow group occurs at the first or last visible date.
   const geometry = await timeline.evaluate((root) => {
@@ -508,8 +529,50 @@ test("dense structure rail exposes overflow members without adding hidden period
     });
   });
   expect.soft(geometry.every((gap) => gap >= 2)).toBe(true);
+  if (landscape) {
+    const ticks = await timeline.evaluate((root) => {
+      const rail = root.querySelector(".timeline-relation-zone")?.getBoundingClientRect();
+      if (!rail) throw new Error("Missing rail");
+      return [...root.querySelectorAll(".timeline-tick-label")]
+        .filter(
+          (label) =>
+            label.getClientRects().length > 0 && getComputedStyle(label).visibility !== "hidden",
+        )
+        .map((label) => rail.top - label.getBoundingClientRect().bottom);
+    });
+    expect(ticks.length).toBeGreaterThan(0);
+    expect(Math.min(...ticks)).toBeGreaterThanOrEqual(2);
+  }
   const access = page.getByRole("button", { name: "Relationships in view", exact: true });
   await expect(access).toBeVisible();
+  // The compact marker opens the actual members. Where desktop space permits,
+  // the chooser belongs above the occurrence cards, not on top of them.
+  await overflow.click();
+  const groupedMembers = page.locator(".timeline-cluster-members [data-relationship-member-id]");
+  await expect(groupedMembers).toHaveCount(Number((await overflow.textContent())?.slice(1)));
+  const viewportSize = page.viewportSize();
+  if (viewportSize && viewportSize.width >= 1000 && viewportSize.height >= 650 && landscape) {
+    const cardOverlaps = await page.evaluate(() => {
+      const tray = document.querySelector(".timeline-cluster-members")?.getBoundingClientRect();
+      if (!tray) throw new Error("Missing overflow chooser");
+      return [
+        ...document.querySelectorAll(".timeline-event:not([hidden]) .timeline-event-terminal"),
+      ]
+        .map((card) => card.getBoundingClientRect())
+        .filter(
+          (card) =>
+            card.width > 0 &&
+            card.height > 0 &&
+            card.left < tray.right &&
+            card.right > tray.left &&
+            card.top < tray.bottom &&
+            card.bottom > tray.top,
+        ).length;
+    });
+    expect(cardOverlaps).toBe(0);
+  }
+  await page.keyboard.press("Escape");
+  await expect(overflow).toBeFocused();
   await access.click();
   const trayBounds = await page.locator(".timeline-cluster-members").boundingBox();
   const railBounds = await timeline.locator(".timeline-relation-zone").boundingBox();

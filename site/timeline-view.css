@@ -245,7 +245,13 @@
   --timeline-date-size: clamp(1.05rem, 2.2vw, 1.65rem);
   /* Tick labels, four relationship lanes, then calendar endpoints. Neither
      overflow chips nor calendar glyphs may claim the other band. */
-  --timeline-calendar-gutter: calc(64px + 1.05 * var(--timeline-date-size));
+  --timeline-rail-offset: 16px;
+  --timeline-calendar-gutter: calc(
+    48px +
+    var(--timeline-rail-offset) +
+    1.05 *
+    var(--timeline-date-size)
+  );
   --timeline-axis-cross: min(50%, calc(100% - var(--timeline-calendar-gutter)));
   position: relative;
   min-width: 0;
@@ -258,6 +264,14 @@
   background: color-mix(in srgb, var(--paper) 96%, var(--panel));
 }
 .timeline-surface.is-landscape {
+  /* Axis tick labels have their own row above the relationship rail. */
+  --timeline-rail-offset: 28px;
+  --timeline-calendar-gutter: calc(
+    52px +
+    var(--timeline-rail-offset) +
+    1.05 *
+    var(--timeline-date-size)
+  );
   width: 100%;
   max-width: none;
   height: clamp(340px, 40vw, 480px);
@@ -425,13 +439,13 @@
 .is-landscape .timeline-relation-zone {
   left: 0;
   right: 0;
-  top: calc(var(--timeline-axis-cross) + 16px);
+  top: calc(var(--timeline-axis-cross) + var(--timeline-rail-offset));
   height: 35px;
 }
 .is-portrait .timeline-relation-zone {
   top: 0;
   bottom: 0;
-  left: calc(var(--timeline-axis-cross) + 16px);
+  left: calc(var(--timeline-axis-cross) + var(--timeline-rail-offset));
   width: 35px;
 }
 .timeline-relation-segment {
