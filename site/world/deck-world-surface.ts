@@ -116,6 +116,7 @@ import {
 } from "../../src/layout/world-surface.ts";
 import type {
   ProjectedWorldInstance,
+  SpatialAnchor,
   WorldInstanceId,
   WorldPresentationStyle,
   WorldProjectedParticipation,
@@ -1599,6 +1600,19 @@ function anchorPosition(
   return resolveWorldRenderPosition(instance, offsetScale, floatMeters);
 }
 
+function spatialAnchorPosition(anchor: SpatialAnchor): WorldRenderPosition {
+  return Object.freeze([anchor.longitude, anchor.latitude, anchor.sourceAltitude ?? 0]);
+}
+
+function contentPositions(projection: WorldProjection): WorldRenderPosition[] {
+  return [
+    ...projection.instances
+      .map((instance) => anchorPosition(instance))
+      .filter((position): position is WorldRenderPosition => position !== null),
+    ...(projection.placeAnchors ?? []).map(spatialAnchorPosition),
+  ];
+}
+
 function positionEquals(left: WorldRenderPosition, right: WorldRenderPosition): boolean {
   return left[0] === right[0] && left[1] === right[1] && left[2] === right[2];
 }
@@ -1639,7 +1653,7 @@ function placeDatumUnchanged(
  * skip GPU buffer recompute for unchanged rows.
  */
 function placeDatums(
-  instances: readonly ProjectedWorldInstance[],
+  projection: WorldProjection,
   selection: WorldSelection | null,
   previous: ReadonlyMap<PlaceId, DeckWorldPlaceDatum>,
   emphasizedPlaceIds?: ReadonlySet<PlaceId>,
@@ -1649,34 +1663,32 @@ function placeDatums(
 } {
   const byPlace = new Map<PlaceId, DeckWorldPlaceDatum>();
 
-  for (const instance of instances) {
-    for (const anchor of instance.geographicAnchors) {
-      if (byPlace.has(anchor.placeId)) continue;
-      const position = Object.freeze([
-        anchor.longitude,
-        anchor.latitude,
-        anchor.sourceAltitude ?? 0,
-      ]) as WorldRenderPosition;
-      const selected = selection?.kind === "place" && selection.id === anchor.placeId;
-      const emphasized = emphasizedPlaceIds?.has(anchor.placeId) === true;
-      const label = anchor.label;
-      const prior = previous.get(anchor.placeId);
-      byPlace.set(
-        anchor.placeId,
-        prior && placeDatumUnchanged(prior, position, selected, emphasized, label, anchor.style)
-          ? prior
-          : Object.freeze({
-              kind: "place",
-              placeId: anchor.placeId,
-              ...(label === undefined ? {} : { label }),
-              position,
-              selected,
-              emphasized,
-              ...(anchor.style === undefined ? {} : { style: anchor.style }),
-            }),
-      );
-    }
+  const addAnchor = (anchor: SpatialAnchor) => {
+    if (byPlace.has(anchor.placeId)) return;
+    const position = spatialAnchorPosition(anchor);
+    const selected = selection?.kind === "place" && selection.id === anchor.placeId;
+    const emphasized = emphasizedPlaceIds?.has(anchor.placeId) === true;
+    const label = anchor.label;
+    const prior = previous.get(anchor.placeId);
+    byPlace.set(
+      anchor.placeId,
+      prior && placeDatumUnchanged(prior, position, selected, emphasized, label, anchor.style)
+        ? prior
+        : Object.freeze({
+            kind: "place",
+            placeId: anchor.placeId,
+            ...(label === undefined ? {} : { label }),
+            position,
+            selected,
+            emphasized,
+            ...(anchor.style === undefined ? {} : { style: anchor.style }),
+          }),
+    );
+  };
+  for (const instance of projection.instances) {
+    for (const anchor of instance.geographicAnchors) addAnchor(anchor);
   }
+  for (const anchor of projection.placeAnchors ?? []) addAnchor(anchor);
 
   return {
     datums: Object.freeze(
@@ -4296,9 +4308,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   /** Frames the current projection, then progressively advances inspection depth. */
   zoomToContent(): void {
-    const positions = this.#projection.instances
-      .map((instance) => anchorPosition(instance))
-      .filter((position): position is WorldRenderPosition => position !== null);
+    const positions = contentPositions(this.#projection);
     if (positions.length === 0) return;
 
     const { width, height } = this.#viewportSize();
@@ -4785,9 +4795,7 @@ export class DeckWorldSurface implements WorldSurface {
   #autoFitCamera(mode: "globe" | "content" = "content"): void {
     if (this.#cameraOwned || this.#activeDragPointerId !== null) return;
     // Frame the true geography, not the magnified presentation offsets.
-    const positions = this.#projection.instances
-      .map((instance) => anchorPosition(instance))
-      .filter((position): position is WorldRenderPosition => position !== null);
+    const positions = contentPositions(this.#projection);
     if (positions.length === 0) return;
     const { width, height } = this.#viewportSize();
     const fitted =
@@ -5036,7 +5044,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#setLabelFocus("place", id);
     if (framing === "regional") {
       const position = placeDatums(
-        this.#projection.instances,
+        this.#projection,
         this.#selection,
         this.#placeDatumCache,
       ).datums.find((datum) => datum.placeId === id)?.position;
@@ -5052,7 +5060,7 @@ export class DeckWorldSurface implements WorldSurface {
         0.25,
     );
     this.#focusPosition(
-      placeDatums(this.#projection.instances, this.#selection, this.#placeDatumCache).datums.find(
+      placeDatums(this.#projection, this.#selection, this.#placeDatumCache).datums.find(
         (datum) => datum.placeId === id,
       )?.position ?? null,
       destinationZoom,
@@ -5208,7 +5216,7 @@ export class DeckWorldSurface implements WorldSurface {
    */
   getAccessibleSnapshot(): AccessibleWorldSnapshot {
     const places = placeDatums(
-      this.#projection.instances,
+      this.#projection,
       this.#selection,
       this.#placeDatumCache,
     ).datums.map((datum) =>
@@ -6365,6 +6373,13 @@ export class DeckWorldSurface implements WorldSurface {
     });
   }
 
+  clearFocus(): void {
+    this.#assertAlive();
+    if (!this.#focus) return;
+    this.#focus = null;
+    this.#render();
+  }
+
   #setLabelFocus(kind: WorldSelection["kind"], id: string): void {
     this.#assertAlive();
     if (this.#focus?.kind === kind && this.#focus.id === id) return;
@@ -6383,7 +6398,7 @@ export class DeckWorldSurface implements WorldSurface {
       ...[...this.#contextRelationshipIds].map((id) => ({ kind: "relationship", id }) as const),
     ]);
     const placeResult = placeDatums(
-      this.#projection.instances,
+      this.#projection,
       this.#selection,
       this.#placeDatumCache,
       neighborhood.placeIds,

@@ -111,6 +111,22 @@ test("applying a deterministic delta reconstructs the next WorldProjection", () 
   assert.deepEqual(applyWorldProjectionDelta(previous, delta), next);
 });
 
+test("place-only changes survive projection deltas with no entity or edge changes", () => {
+  const empty = createWorldProjection({ instances: [], edges: [] });
+  const located = createWorldProjection({
+    ...empty,
+    placeAnchors: [{ placeId: "station", longitude: 12, latitude: 56, influence: 1 }],
+  });
+
+  const addPlace = diffWorldProjection(empty, located);
+  assert.equal(isEmptyWorldProjectionDelta(addPlace), false);
+  assert.deepEqual(applyWorldProjectionDelta(empty, addPlace), located);
+
+  const removePlace = diffWorldProjection(located, empty);
+  assert.equal(isEmptyWorldProjectionDelta(removePlace), false);
+  assert.deepEqual(applyWorldProjectionDelta(located, removePlace), empty);
+});
+
 test("position-only deltas preserve static projection topology by identity", () => {
   const alice = instance("alice", "meeting");
   const bob = instance("bob", "meeting");

@@ -124,6 +124,7 @@ export interface WorldSurface {
   getCamera(): WorldCameraState;
   setCamera(camera: WorldCameraState): void;
 
+  clearFocus?(): void;
   focusEntity(id: EntityId, framing?: WorldFocusFraming): void;
   focusOccurrence(id: CanonicalOccurrenceId, framing?: WorldFocusFraming): void;
   focusPlace(id: PlaceId, framing?: WorldFocusFraming): void;

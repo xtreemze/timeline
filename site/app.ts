@@ -3203,6 +3203,36 @@ function syncGuide(): void {
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
 }
 
+function clearNavigationFocus(): void {
+  if (playback) {
+    playback = null;
+    navigationController?.auto.stop();
+  }
+  closeOccurrenceReader();
+  timelineView?.clearSelection({ transition: false });
+  applicationSelection.clear();
+  applicationEmphasis.reset();
+}
+
+function fitTimelineOverview(): void {
+  timelineView?.fitAll();
+  temporalGraphView?.fitToContent?.();
+}
+
+function closeGuide(): void {
+  guideUi.open = false;
+  guideUi.currentEventId = null;
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel) {
+    panel.currentIndex = null;
+    panel.chaptersOpen = true;
+  }
+  syncGuide();
+  clearNavigationFocus();
+  fitTimelineOverview();
+  document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
+}
+
 // The guide opens from the first chip of the story strip, so the crowded dock gains no button.
 function guideChip(): HTMLButtonElement | null {
   if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
@@ -3215,24 +3245,20 @@ function guideChip(): HTMLButtonElement | null {
   button.setAttribute("aria-controls", "guide-panel");
   button.setAttribute("aria-expanded", String(guideUi.open));
   button.addEventListener("click", () => {
-    guideUi.open = !guideUi.open;
-    if (playback) {
-      playback = null;
-      navigationController?.auto.stop();
+    if (guideUi.open) closeGuide();
+    else {
+      guideUi.open = true;
+      if (playback) {
+        playback = null;
+        navigationController?.auto.stop();
+      }
+      syncGuide();
     }
-    syncGuide();
   });
   return button;
 }
 
-document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
-  guideUi.open = false;
-  if (playback) {
-    playback = null;
-    navigationController?.auto.stop();
-  }
-  syncGuide();
-});
+document.querySelector("#guide-panel")?.addEventListener("guide-close", closeGuide);
 async function focusGuideWaypoint(
   panel: GuidedOverviewElement,
   eventId: string,
@@ -5212,7 +5238,11 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
 function exitStoryFocus(render = true) {
   ui.activeStoryId = null;
   ui.storyCursor = 0;
-  if (render) renderTimeline();
+  clearNavigationFocus();
+  if (render) {
+    renderTimeline();
+    fitTimelineOverview();
+  }
 }
 
 function syncCategoryHuePreview(source: HTMLInputElement = els.categoryHue): void {
@@ -5877,9 +5907,13 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
   const knownEntityIds = new Set(state.entities.map((entity) => String(entity.id)));
   const knownPlaceIds = new Set(state.places.map((place) => String(place.id)));
   return state.items.flatMap((item) => {
+    const composition = item.extensions?.eventComposition;
+    const attributes = composition && typeof composition === "object" && "significance" in composition
+      ? { significance: composition.significance }
+      : {};
     const linked = relationshipsByItem.get(String(item.id)) ?? [];
     if (linked.length === 0) {
-      // An event with no relationship is still shown on the map by its own place and participants.
+      // Events with a recorded place retain map context without relationship edges.
       const placement = standaloneOccurrencePlacement(item, {
         entityIds: knownEntityIds,
         placeIds: knownPlaceIds,
@@ -5900,7 +5934,7 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
           participantContexts: placement.participantEntityIds.map((entityId) => ({ entityId })),
           relationshipIds: [],
           confidence: null,
-          attributes: {},
+          attributes,
           start: Math.min(standaloneStart, standaloneEnd),
           end: Math.max(standaloneStart, standaloneEnd),
         },
@@ -5937,7 +5971,7 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
         participantContexts: participantIds.map((entityId) => ({ entityId })),
         relationshipIds: linked.map((relationship) => relationship.id),
         confidence: null,
-        attributes: {},
+        attributes,
         start: Math.min(start, end),
         end: Math.max(start, end),
       },
@@ -6532,6 +6566,10 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
     }
     if (presentationIsFullscreen() && meta.source === "keyboard" && meta.event?.key === "Escape") {
       return false;
+    }
+    if (guideUi.open) {
+      closeGuide();
+      return true;
     }
     if (timelineView?.hasFocusedItem()) {
       timelineView.closeFocus();
@@ -7694,6 +7732,11 @@ els.timelineViewRoot.addEventListener("timelineviewportchange", (event) => {
     els.occurrenceComposer.setTimelineViewport(Number(viewport.start), Number(viewport.end));
   }
   settledSpatialWindow.push(viewport, Boolean(event.detail?.committed));
+});
+
+els.timelineViewRoot.addEventListener("timelineoverview", () => {
+  clearNavigationFocus();
+  temporalGraphView?.fitToContent?.();
 });
 
 els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
