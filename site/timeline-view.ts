@@ -683,6 +683,7 @@ export class TimelineViewController {
   renderWindow: TemporalWindow = { start: 0, end: DEFAULT_SPAN_MS };
   retention: TemporalRetentionState = commitRetention(this.renderWindow);
   focusedId: string | null = null;
+  focusedMomentId: string | null = null;
   interactionSession = createOccurrenceInteractionSession();
   explicitDetailOpen = false;
   lastFocusPresentation: "resting" | "selected" | "focused" | "expanded" = "resting";
@@ -1549,6 +1550,7 @@ export class TimelineViewController {
       this.lastClusterHapticAt = 0;
       this.geometryMeasurements.clear();
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";
@@ -4367,6 +4369,11 @@ export class TimelineViewController {
         tick.setAttribute("aria-label", moment.name);
         range.append(tick);
       }
+      if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
+        tick.setAttribute("aria-current", "time");
+      } else {
+        tick.removeAttribute("aria-current");
+      }
       tick.style.setProperty("--moment-offset", `${offsetFor(moment.start)}px`);
     }
     range.classList.toggle("has-moments", wanted.length > 0);
@@ -5072,6 +5079,7 @@ export class TimelineViewController {
       moveViewport?: boolean;
       direction?: number;
       detail?: "auto" | "open";
+      momentId?: string;
       extent?: TemporalWindow;
     } = {},
   ) {
@@ -5103,6 +5111,7 @@ export class TimelineViewController {
 
     const update = () => {
       this.focusedId = id;
+      this.focusedMomentId = options.momentId ?? null;
       const selection = switchOccurrenceSelection(this.interactionSession, id, {
         dirtyDraftPolicy: "preserve",
       });
@@ -5209,6 +5218,7 @@ export class TimelineViewController {
       const record = this.scene.get(occurrenceSceneKey(previous));
       record?.node.setExpanded(false);
       this.focusedId = null;
+      this.focusedMomentId = null;
       this.explicitDetailOpen = false;
       this.interactionSession = createOccurrenceInteractionSession();
       this.lastFocusPresentation = "resting";

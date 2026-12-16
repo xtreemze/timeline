@@ -14,7 +14,14 @@ import {
   verifyStagedProjectImport,
 } from "../src/application/project-import-review.ts";
 import { applyProjectTransaction } from "../src/application/project-transaction.ts";
+import { storyRoutes } from "../src/projection/story-routes.ts";
 import { isLongPeriod } from "../src/application/long-period.ts";
+import {
+  playbackGap,
+  type PlaybackPoint,
+  type PlaybackStep,
+  timelinePlayback,
+} from "../src/projection/timeline-playback.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import {
   type ApplicationSelection,
@@ -311,6 +318,7 @@ interface AutoAdvanceController {
   toggle(): void;
   resume(): void;
   pause(reason?: string): void;
+  stop(): void;
   setIntervalMs(value: number): void;
 }
 
@@ -768,6 +776,10 @@ const els = {
   autoToggle: requiredElement<HTMLButtonElement>("#timeline-auto-toggle"),
   autoSeconds: requiredElement<HTMLInputElement>("#timeline-auto-seconds"),
   autoStatus: requiredElement<HTMLElement>("#timeline-auto-status"),
+  playbackProgress: requiredElement<HTMLElement>("#timeline-playback-progress"),
+  journeyRoutes: requiredElement<HTMLDetailsElement>("#journey-routes"),
+  journeyRouteList: requiredElement<HTMLElement>("#journey-route-list"),
+  journeyRouteFit: requiredElement<HTMLButtonElement>("#journey-route-fit"),
   storyFocus: requiredElement<HTMLElement>("#story-focus"),
   storyFocusTitle: requiredElement<HTMLElement>("#story-focus-title"),
   storyFocusContext: requiredElement<HTMLElement>(".story-focus-context"),
@@ -805,6 +817,13 @@ let statusTimer = 0;
 let persistentStorageRequested = false;
 let slideshowPlaying = false;
 let navigationController: NavigationControllerBundle | null = null;
+let playback: {
+  readonly steps: PlaybackStep[];
+  readonly scope: string;
+  readonly items: TimelineItemRecord[];
+  index: number;
+} | null = null;
+let storyRouteContext: { story: StoryRecord | null; places: typeof state.places } | null = null;
 const ui = {
   activePanel: "items",
   search: "",
@@ -1272,7 +1291,7 @@ async function togglePresentationFullscreen() {
     await document.exitFullscreen?.();
     return;
   }
-  if (!ensurePresentationFocus()) {
+  if (!prepareTimelinePlayback()) {
     showStatus("No visible timeline items to present.");
     return;
   }
@@ -3108,6 +3127,10 @@ function guideChip(): HTMLButtonElement | null {
   button.setAttribute("aria-expanded", String(guideUi.open));
   button.addEventListener("click", () => {
     guideUi.open = !guideUi.open;
+    if (playback) {
+      playback = null;
+      navigationController?.auto.stop();
+    }
     syncGuide();
   });
   return button;
@@ -3115,6 +3138,10 @@ function guideChip(): HTMLButtonElement | null {
 
 document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
   guideUi.open = false;
+  if (playback) {
+    playback = null;
+    navigationController?.auto.stop();
+  }
   syncGuide();
 });
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
@@ -3142,6 +3169,11 @@ function renderTimeline() {
   if (els.presentationStage) els.presentationStage.dataset.displayMode = structure ? "structures" : activeStory ? "stories" : "explore";
   syncStoryChart();
   const visible = getVisibleItems();
+  if (playback && (playback.scope !== playbackScope() || playback.items !== state.items)) {
+    playback = null;
+    navigationController?.auto.stop();
+  }
+  syncJourneyRoutes(structure ? null : activeStory);
   els.visibleCount.textContent = `${visible.length} shown`;
   els.empty.hidden = state.items.length > 0;
   els.filteredEmpty.hidden = state.items.length === 0 || visible.length > 0;
@@ -5987,7 +6019,143 @@ function showStatus(message) {
   statusTimer = window.setTimeout(() => els.status.classList.remove("visible"), 2800);
 }
 
+function syncJourneyRoutes(story: StoryRecord | null): void {
+  if (storyRouteContext?.story === story && storyRouteContext.places === state.places) return;
+  storyRouteContext = { story, places: state.places };
+  const routes = storyRoutes(state.places, story?.placeIds ?? []);
+  temporalGraphView?.setStoryRoutes?.(routes);
+  els.journeyRoutes.hidden = routes.length === 0;
+  els.journeyRoutes.open = false;
+  const labels = {
+    route: "Route reference",
+    estimated: "Estimated route",
+    schematic: "Airport endpoints",
+    missed: "Scheduled, missed",
+    observed: "Recorded aircraft positions",
+  };
+  els.journeyRouteList.replaceChildren(...routes.map((route) => {
+    const row = document.createElement("li");
+    row.dataset.routeStatus = route.status;
+    row.textContent = `${route.name} · ${labels[route.status]}`;
+    return row;
+  }));
+}
+
+function playbackScope(): string {
+  return JSON.stringify([ui.activeStoryId, guideUi.open, ui.search, ui.categoryFilter, ui.tagFilter, ui.showPeriods]);
+}
+
+function playbackPoint(value: unknown): PlaybackPoint | null {
+  if (!value || typeof value !== "object" || !("value" in value) || typeof value.value !== "string") return null;
+  const point = value as PlaybackPoint;
+  return { ...point, sortKey: temporal.sortKey(value) };
+}
+
+function authoredPlaybackMoments(item: TimelineItemRecord): unknown[] {
+  const composition = item.extensions?.eventComposition;
+  if (!composition || typeof composition !== "object" || !("moments" in composition)) return [];
+  return Array.isArray(composition.moments) ? composition.moments : [];
+}
+
+function prepareTimelinePlayback(): boolean {
+  const activeStory = getStory(ui.activeStoryId);
+  const selectedId = timelineView?.focusedItemId();
+  if (navigationController?.auto.paused && playback && playback.scope === playbackScope() &&
+      playback.steps[playback.index]?.occurrenceId === selectedId) return true;
+
+  let items = getVisibleItems();
+  const waypoints = guideUi.open ? guideUi.plan?.path : undefined;
+  if (waypoints?.length) {
+    const waypointIds = new Set(waypoints.map((waypoint) => waypoint.eventId));
+    items = items.filter((item) => waypointIds.has(item.id));
+  }
+  const selected = items.find((item) => item.id === selectedId);
+  if (!activeStory && !waypoints?.length && selected &&
+      authoredPlaybackMoments(selected).length) items = [selected];
+
+  const steps = timelinePlayback(items.flatMap((item) => {
+    const point = playbackPoint(item.time?.start);
+    if (!point) return [];
+    const moments = authoredPlaybackMoments(item).flatMap((moment) => {
+      if (!moment || typeof moment !== "object" || !("time" in moment) ||
+          !("id" in moment) || !("name" in moment)) return [];
+      const start = moment.time && typeof moment.time === "object" && "start" in moment.time
+        ? playbackPoint(moment.time.start)
+        : null;
+      return start && typeof moment.id === "string" && typeof moment.name === "string"
+        ? [{ id: moment.id, name: moment.name, point: start }]
+        : [];
+    });
+    return [{ id: item.id, title: item.title, point, moments }];
+  }));
+  if (!steps.length) return false;
+
+  const start = activeStory || waypoints?.length
+    ? 0
+    : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
+  playback = { steps, index: start, scope: playbackScope(), items: state.items };
+  return focusPlaybackStep(start);
+}
+
+function focusPlaybackStep(index: number): boolean {
+  const step = playback?.steps[index];
+  if (!step || !playback) return false;
+  const story = getStory(ui.activeStoryId);
+  const storyIndex = story?.itemIds.indexOf(step.occurrenceId) ?? -1;
+  if (story && storyIndex >= 0) {
+    ui.storyCursor = storyIndex;
+    els.storyFocusPosition.textContent = `${storyIndex + 1} / ${story.itemIds.length}`;
+    els.storyPrev.disabled = storyIndex <= 0;
+    els.storyNext.disabled = storyIndex === story.itemIds.length - 1;
+  }
+  const guidePanel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (guideUi.open && guidePanel) {
+    const waypoint = guideUi.plan?.path.findIndex((entry) => entry.eventId === step.occurrenceId) ?? -1;
+    if (waypoint >= 0) {
+      guidePanel.currentIndex = waypoint;
+      guideUi.currentEventId = step.occurrenceId;
+      timelineView?.setGuideContext(guideRailContext(guideUi.plan, waypoint));
+    }
+  }
+  if (!timelineView?.focusItem(step.occurrenceId, {
+    momentId: step.momentId,
+    extent: step.momentId ? { start: step.instant, end: step.instant } : undefined,
+    direction: index >= playback.index ? 1 : -1,
+  })) return false;
+  playback.index = index;
+  return true;
+}
+
+function renderPlaybackProgress(autoState: AutoAdvanceState): void {
+  const step = playback?.steps[playback.index];
+  els.playbackProgress.hidden = !step;
+  if (!step || !playback) {
+    els.playbackProgress.textContent = "";
+    return;
+  }
+  const next = playback.steps[playback.index + 1];
+  const value = step.point.value;
+  const offset = /[+-]\d{2}:\d{2}$/.exec(value)?.[0] ?? (value.endsWith("Z") ? "+00:00" : "");
+  const timeState = step.point.certainty === "approximate" ? "About " : "";
+  const zone = offset ? ` UTC${offset}` : "";
+  const gap = next ? playbackGap(step, next) : "";
+  const stateLabel = !autoState.running ? "Complete" : autoState.paused
+    ? "Paused"
+    : `Playing · ${Math.round(autoState.intervalMs / 1000)}s per step`;
+  const title = document.createElement("strong");
+  title.textContent = step.title;
+  const detail = document.createElement("span");
+  detail.textContent = [
+    `${playback.index + 1} / ${playback.steps.length} · ${stateLabel}`,
+    `${timeState}${formatDateInline(value)}${zone}`,
+    gap,
+  ].filter(Boolean).join(" · ");
+  if (gap && next) detail.title = `Next: ${next.title}`;
+  els.playbackProgress.replaceChildren(title, detail);
+}
+
 function renderAutoAdvanceState(autoState: AutoAdvanceState): void {
+  renderPlaybackProgress(autoState);
   const seconds = Math.round(autoState.intervalMs / 1000);
   const playing = autoState.running && !autoState.paused;
   slideshowPlaying = playing;
@@ -6012,16 +6180,6 @@ function renderAutoAdvanceState(autoState: AutoAdvanceState): void {
   els.autoStatus.textContent = `Slideshow playing · ${seconds}s interval`;
 }
 
-function ensurePresentationFocus() {
-  const story = getStory(ui.activeStoryId);
-  if (story?.itemIds.length && !storyGraphConfig(story)) {
-    focusCurrentStoryItem(true);
-    return true;
-  }
-  if (timelineView?.hasFocusedItem()) return true;
-  return timelineView?.focusAdjacent(1) || false;
-}
-
 function advancePresentation(delta: number, options: { focusEvent?: boolean } = {}): boolean {
   const story = getStory(ui.activeStoryId);
   if (story && !storyGraphConfig(story)) return stepStory(delta, { focusEvent: options.focusEvent !== false });
@@ -6032,7 +6190,7 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
   if (!navigationController) return false;
   if (command === "toggle-auto") {
     if (!navigationController.auto.running || navigationController.auto.paused) {
-      if (!ensurePresentationFocus()) {
+      if (!prepareTimelinePlayback()) {
         showStatus("No visible timeline items to present.");
         return true;
       }
@@ -6041,7 +6199,7 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
     return true;
   }
   if (command === "resume-auto") {
-    if (!ensurePresentationFocus()) {
+    if (!prepareTimelinePlayback()) {
       showStatus("No visible timeline items to present.");
       return true;
     }
@@ -6095,9 +6253,7 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
       }
       return false;
     }
-    if (!ensurePresentationFocus()) return false;
-    navigationController.auto.toggle();
-    return true;
+    return handlePresentationCommand("toggle-auto", meta);
   }
   return false;
 }
@@ -6108,11 +6264,12 @@ navigationController = navigationFactory.create({
   onCommand: (command, meta) => handlePresentationCommand(command, meta),
   auto: {
     intervalMs: Number(els.autoSeconds.value) * 1000,
-    advance: () => advancePresentation(1),
+    advance: () => playback ? focusPlaybackStep(playback.index + 1) : false,
     onStateChange: renderAutoAdvanceState,
   },
 });
 
+els.journeyRouteFit.addEventListener("click", () => temporalGraphView?.fitStoryRoutes?.());
 els.autoToggle.addEventListener("click", () => handlePresentationCommand("toggle-auto"));
 els.autoSeconds.addEventListener("change", () => {
   const seconds = Math.max(2, Math.min(3600, Number(els.autoSeconds.value) || 10));

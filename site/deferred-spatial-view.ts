@@ -1,7 +1,10 @@
+import type { StoryRoute } from "../src/projection/story-routes.ts";
 import type { WorldFocusFraming } from "../src/layout/world-surface.ts";
 
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
+  setStoryRoutes?(routes: readonly StoryRoute[]): void;
+  fitStoryRoutes?(): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -53,6 +56,7 @@ export function createDeferredSpatialViewFactory(
 
       let delegate: DeferredSpatialView | null = null;
       let destroyed = false;
+      let routes: readonly StoryRoute[] = [];
       let hasModel = false;
       let model: unknown;
       let hasWindow = false;
@@ -73,6 +77,7 @@ export function createDeferredSpatialViewFactory(
 
         delegate = next;
         if (hasModel) delegate.setModel(model);
+        if (routes.length) delegate.setStoryRoutes?.(routes);
         if (hasWindow) delegate.setWindow(viewport);
         if (hasFocus) delegate.setFocus(focus, focusFraming);
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
@@ -101,6 +106,13 @@ export function createDeferredSpatialViewFactory(
           hasModel = true;
           model = next;
           delegate?.setModel(next);
+        },
+        setStoryRoutes(next: readonly StoryRoute[]): void {
+          routes = next;
+          delegate?.setStoryRoutes?.(next);
+        },
+        fitStoryRoutes(): void {
+          delegate?.fitStoryRoutes?.();
         },
         setWindow(next: unknown): void {
           hasWindow = true;

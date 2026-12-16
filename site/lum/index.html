@@ -66,12 +66,12 @@
             <button id="timeline-relationship-access" class="toolbar-control" type="button" data-view-control data-semantic-icon="relation" aria-label="Relationships in view" title="Relationships in view" aria-expanded="false" hidden>
               <span class="sr-only">Relationships in view</span>
             </button>
-            <button id="timeline-auto-toggle" class="toolbar-control" type="button" data-view-control data-semantic-icon="play" aria-pressed="false" aria-keyshortcuts="Space" aria-label="Play slideshow" title="Play slideshow">
+            <button id="timeline-auto-toggle" class="toolbar-control" type="button" data-view-control data-auto-control data-semantic-icon="play" aria-pressed="false" aria-keyshortcuts="Space" aria-label="Play slideshow" title="Play slideshow">
               <span class="sr-only">Play slideshow</span>
             </button>
-            <label class="toolbar-compound-control toolbar-control-value toolbar-number-control" title="Slideshow interval">
-              <span class="sr-only">Slideshow interval</span>
-              <input id="timeline-auto-seconds" data-view-control type="number" min="2" max="3600" step="1" value="10" inputmode="numeric" aria-label="Slideshow interval in seconds">
+            <label class="toolbar-compound-control toolbar-control-value toolbar-number-control" data-auto-control title="Seconds per playback step">
+              <span class="sr-only">Seconds per playback step</span>
+              <input id="timeline-auto-seconds" data-view-control type="number" min="2" max="3600" step="1" value="10" inputmode="numeric" aria-label="Seconds per playback step">
               <span aria-hidden="true">s</span>
             </label>
             <span id="timeline-auto-status" class="timeline-auto-status sr-only" aria-live="polite">Slideshow stopped</span>
@@ -1361,6 +1361,14 @@
         <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
 
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
+          <div class="journey-playback-overlay">
+            <div id="timeline-playback-progress" aria-live="polite" aria-atomic="true" hidden></div>
+          <details id="journey-routes" hidden>
+            <summary>Journey route</summary>
+            <ul id="journey-route-list"></ul>
+            <button type="button" class="button compact-button" id="journey-route-fit">Fit route</button>
+          </details>
+          </div>
           <luum-timeline id="timeline-view" class="timeline-view" aria-label="Interactive timeline">
             <header class="timeline-project-heading" aria-label="Lūm project">
               <label class="project-title-field timeline-project-title">

@@ -4538,8 +4538,7 @@ body:has(#app-shell) > .status {
 }
 
 /* Reading mode keeps the toolbar to what a reader needs. */
-.app-shell[data-reading="true"] .world-layout-controls,
-.app-shell[data-reading="true"] .toolbar-number-control {
+.app-shell[data-reading="true"] .world-layout-controls {
   /* biome-ignore lint/complexity/noImportantStyles: reading mode must beat component display rules */
   display: none !important;
 }
