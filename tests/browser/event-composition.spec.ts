@@ -97,12 +97,42 @@ const compound = occurrence(
     significance: 5,
     moments: [
       { id: "m1", name: "First moment", time: day("2026-03-01"), icon: "flight" },
-      { id: "m2", name: "Second moment", time: day("2026-03-02") },
+      {
+        id: "m2",
+        name: "Second moment",
+        description: "The report records a separate follow-up.",
+        time: day("2026-03-02"),
+      },
       { id: "phone-call", name: "Telephone call", time: day("2026-03-03"), icon: "phone" },
       { id: "m3", name: "Last moment", time: day("2026-03-04"), icon: "telephone-unknown" },
     ],
   },
 );
+
+test("moment ticks open their own context by pointer or keyboard", async ({ page, isMobile }) => {
+  await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
+  const moment = page.getByRole("button", { name: /Second moment.*2026-03-02/ });
+  if (isMobile) await moment.tap();
+  else await moment.click();
+  const context = page.getByRole("dialog", { name: "Moments in Compound event" });
+  await expect(context).toBeVisible();
+  await expect(context.getByText("The report records a separate follow-up.")).toBeVisible();
+  await expect(context.getByText("First moment", { exact: true })).toBeVisible();
+  await context.getByRole("button", { name: "Close" }).click();
+  await expect(context).toBeHidden();
+  await moment.focus();
+  await moment.press("Enter");
+  await expect(context).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(context).toBeHidden();
+  await expect(moment).toBeFocused();
+  await page.locator('.timeline-event-terminal[data-id="compound"]').click();
+  await page.getByRole("button", { name: "Moments", exact: true }).click();
+  await expect(context.getByText("Last moment", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(context).toBeHidden();
+  await expect(page.getByRole("button", { name: "Moments", exact: true })).toBeFocused();
+});
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} scheme`, () => {
@@ -115,7 +145,7 @@ for (const scheme of ["light", "dark"] as const) {
         page,
         envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]),
       );
-      const marks = page.locator(".timeline-range-segment .timeline-moment-tick");
+      const marks = page.locator(".timeline-moment-tick");
       await expect(marks).toHaveCount(4);
       await expect(marks.first()).toHaveAttribute("data-moment-kind", "precision-window");
       await expect(marks.first()).toHaveAttribute(

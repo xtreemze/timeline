@@ -1463,6 +1463,9 @@ function eventCompositionForItem(item, authoredParents = new Set()) {
         {
           id: String(moment.id),
           name: String(moment.name ?? ""),
+          ...(typeof moment.description === "string" && moment.description.trim()
+            ? { description: moment.description.trim() }
+            : {}),
           start: bounds.start,
           end: bounds.end,
           kind,
@@ -2165,6 +2168,13 @@ function syncTimelineContextControls() {
   const navigation = focused ? timelineView?.focusNavigationState?.() : null;
   const slot = els.timelineViewRoot.querySelector<HTMLElement>("[data-focus-context-actions]");
   const source = document.querySelector<HTMLElement>("#timeline-focus-context-controls");
+  const moments = document.querySelector<HTMLButtonElement>("#timeline-focus-moments");
+  if (moments) {
+    const item = focused ? getItem(timelineView?.focusedItemId?.() ?? "") : null;
+    const entries = item?.extensions?.eventComposition?.moments;
+    moments.hidden = !Array.isArray(entries) || entries.length === 0;
+    moments.onclick = item ? () => timelineView?.openOccurrenceMoments(item.id) : null;
+  }
   const controls = [els.focusPrev, els.focusNext, els.relatedZoom, els.relatedFit];
 
   if (focused && slot) {
@@ -6386,7 +6396,7 @@ function advancePresentation(delta: number, options: { focusEvent?: boolean } = 
 }
 
 function handlePresentationCommand(command: string, meta: PresentationCommandMeta = {}): boolean {
-  if (!navigationController) return false;
+  if (!navigationController || document.querySelector(".timeline-moment-dialog[open]")) return false;
   if (command === "toggle-auto") {
     if (!navigationController.auto.running || navigationController.auto.paused) {
       if (!prepareTimelinePlayback()) {

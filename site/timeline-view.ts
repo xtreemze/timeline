@@ -1153,7 +1153,7 @@ export class TimelineViewController {
       const timelineInteractionTarget =
         timelineOccurrenceTarget ||
         (interactiveTarget instanceof HTMLElement &&
-        interactiveTarget.matches(".timeline-cluster-terminal")
+        interactiveTarget.matches(".timeline-cluster-terminal, .timeline-moment-tick")
           ? interactiveTarget
           : null);
 
@@ -3906,10 +3906,13 @@ export class TimelineViewController {
       range.className = "timeline-range-segment";
       range.dataset.id = item.id;
       range.addEventListener("click", selectOccurrence);
-      this.stage.append(range);
+      const track = document.createElement("div");
+      track.className = "timeline-range-track";
+      track.append(range);
+      this.stage.append(track);
     }
 
-    this.frameCreatedObjects += range ? 2 : 1;
+    this.frameCreatedObjects += range ? 3 : 1;
     const record: SceneRecord = {
       item,
       node,
@@ -4325,7 +4328,8 @@ export class TimelineViewController {
       record.connectorGeometryDirty = false;
     }
 
-    if (range && Number.isFinite(item.end)) {
+    const track = range?.parentElement;
+    if (range && track && Number.isFinite(item.end)) {
       const clippedStart = Math.max(item.start, this.renderWindow.start);
       const clippedEnd = Math.min(Number(item.end), this.renderWindow.end);
       const startPosition = coordinate(clippedStart);
@@ -4336,16 +4340,18 @@ export class TimelineViewController {
       }
       if (range.tabIndex !== terminalTabIndex) range.tabIndex = terminalTabIndex;
       if (this.orientation === "horizontal") {
-        range.style.transform = `translate3d(${startPosition}px, 0, 0)`;
-        range.style.width = `${length}px`;
-        range.style.height = "";
+        track.style.transform = `translate3d(${startPosition}px, 0, 0)`;
+        track.style.width = `${length}px`;
+        track.style.height = "";
       } else {
-        range.style.transform = `translate3d(0, ${startPosition}px, 0)`;
-        range.style.height = `${length}px`;
-        range.style.width = "";
+        track.style.transform = `translate3d(0, ${startPosition}px, 0)`;
+        track.style.height = `${length}px`;
+        track.style.width = "";
       }
       this.syncMomentTicks(
+        track,
         range,
+        item.id,
         this.displayPlan?.expanded.get(item.id),
         {
           start: Math.max(this.viewport.start, item.start),
@@ -4358,14 +4364,16 @@ export class TimelineViewController {
 
   /** One tick per moment along an expanded compound event's range; none when collapsed. */
   syncMomentTicks(
+    track: HTMLElement,
     range: HTMLButtonElement,
+    itemId: string,
     moments: FlatItem["moments"],
     window: TemporalWindow,
     offsetFor: (time: number) => number,
   ): void {
     const wanted = contextualMomentMarks(moments ?? [], window);
-    const existing = new Map<string, HTMLElement>();
-    for (const tick of range.querySelectorAll<HTMLElement>(".timeline-moment-tick")) {
+    const existing = new Map<string, HTMLButtonElement>();
+    for (const tick of track.querySelectorAll<HTMLButtonElement>(".timeline-moment-tick")) {
       existing.set(tick.dataset.momentId ?? "", tick);
     }
     const keep = new Set(wanted.map((moment) => moment.id));
@@ -4373,15 +4381,18 @@ export class TimelineViewController {
     for (const moment of wanted) {
       let tick = existing.get(moment.id);
       if (!tick) {
-        tick = document.createElement("span");
+        tick = document.createElement("button");
+        tick.type = "button";
         tick.className = "timeline-moment-tick";
         tick.dataset.momentId = moment.id;
-        range.append(tick);
+        tick.setAttribute("aria-haspopup", "dialog");
+        tick.addEventListener("click", () => this.openOccurrenceMoments(itemId, moment.id));
+        track.append(tick);
       }
       const title = [moment.name, moment.label].filter(Boolean).join(" · ");
-      tick.title = title;
+      tick.title = [title, moment.description].filter(Boolean).join("\n");
       tick.setAttribute("aria-label", title);
-      tick.setAttribute("role", "img");
+      tick.tabIndex = range.tabIndex;
       tick.dataset.momentKind = moment.kind ?? "point";
       if (range.dataset.id === this.focusedId && moment.id === this.focusedMomentId) {
         tick.setAttribute("aria-current", "time");
@@ -4418,6 +4429,51 @@ export class TimelineViewController {
     range.classList.toggle("has-moments", wanted.length > 0);
   }
 
+  openOccurrenceMoments(id: string, selectedMomentId?: string): void {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item?.moments?.length) return;
+    const dialog = document.createElement("dialog");
+    dialog.className = "timeline-moment-dialog";
+    const title = document.createElement("h2");
+    title.textContent = `Moments in ${item.title || item.id}`;
+    dialog.setAttribute("aria-label", title.textContent);
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "button secondary";
+    close.textContent = "Close";
+    close.addEventListener("click", () => dialog.close());
+    const header = document.createElement("header");
+    header.append(title, close);
+    const list = document.createElement("div");
+    list.className = "timeline-moment-dialog-list";
+    let active: HTMLDetailsElement | undefined;
+    for (const moment of [...item.moments].sort((a, b) => a.start - b.start)) {
+      const row = document.createElement("details");
+      const summary = document.createElement("summary");
+      const name = document.createElement("strong");
+      name.textContent = moment.name;
+      const time = document.createElement("small");
+      time.textContent = moment.label ?? "";
+      const description = document.createElement("p");
+      description.textContent = moment.description || "This moment has no separate note. See the event context.";
+      summary.append(name, time);
+      row.append(summary, description);
+      if (moment.id === selectedMomentId) {
+        row.open = true;
+        active = row;
+      }
+      list.append(row);
+    }
+    dialog.append(header, list);
+    dialog.addEventListener("close", () => dialog.remove(), { once: true });
+    dialog.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") event.stopPropagation();
+    });
+    this.root.append(dialog);
+    dialog.showModal();
+    active?.scrollIntoView({ block: "nearest", behavior: "instant" });
+  }
+
   animateEntry(record: SceneRecord): void {
     if (this.reducedMotionQuery?.matches || typeof record.terminal.animate !== "function") return;
     record.terminal.animate(
@@ -4436,8 +4492,8 @@ export class TimelineViewController {
   removeRecord(record: SceneRecord): void {
     this.geometryObserver?.unobserve(record.terminal);
     record.node.remove();
-    record.range?.remove();
-    this.frameDestroyedObjects += record.range ? 2 : 1;
+    record.range?.parentElement?.remove();
+    this.frameDestroyedObjects += record.range ? 3 : 1;
   }
 
   emitViewport(committed: boolean): void {
