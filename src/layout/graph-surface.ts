@@ -32,6 +32,7 @@ export interface GraphEdgeProjection {
   readonly sourceId: EntityId;
   readonly targetId: EntityId;
   readonly label: string;
+  readonly predicate?: string;
   readonly temporalState?: GraphTemporalState;
   readonly attributes?: unknown;
 }
