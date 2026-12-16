@@ -28,6 +28,16 @@ test("fit centres on content, keeps bearing/pitch, and zooms to its extent", () 
   assert.ok(camera.zoom > 2 && camera.zoom < 6, `zoom ${camera.zoom}`);
 });
 
+test("a country fit keeps the airport centred with room for its farthest border", () => {
+  const airport = [-79.38, 9.07];
+  const phone = { width: 393, height: 500 };
+  const extent = [[-83.05, 8.04, 0], [-77.16, 9.63, 0]];
+  const camera = fitWorldCamera(extent, phone, CURRENT, 10, airport);
+  assert.deepEqual([camera.longitude, camera.latitude], airport);
+  const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
+  assert.ok((airport[0] - extent[0][0]) * pixelsPerDegree < phone.width * 0.35);
+});
+
 test("fit takes the short way around the antimeridian", () => {
   const camera = fitWorldCamera(
     [
