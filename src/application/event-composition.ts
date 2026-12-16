@@ -4,9 +4,9 @@
  *
  *  - auditEventComposition: cards that look like one event drawn twice (same day, same place or
  *    person), and malformed moments inside a compound event.
- *  - eventSignificance: the 1 to 5 weight used to decide what survives zooming out.
- *  - planEventDisplay: given a viewport, which events show, which compound events expand into
- *    their moments, and how many are hidden.
+ *  - eventSignificance: the 1 to 5 weight used to rank cluster members.
+ *  - planEventDisplay: which events intersect the viewport and which compound events expand
+ *    into their moments. Density never removes an event from the available chronology.
  */
 
 import type { AuditFinding } from "./project-fact-audit.ts";
@@ -40,12 +40,9 @@ export interface DisplayViewport {
   readonly start: number;
   readonly end: number;
   readonly widthPx: number;
-  /** Width one card needs. Default 120. */
+  /** @deprecated Density is resolved by the cluster layout, not by hiding events. */
   readonly minCardPx?: number;
-  /**
-   * How many events one card slot can stand for. Clusters, led by their most significant member,
-   * absorb ordinary density, so events are only hidden beyond this many per card slot. Default 3.
-   */
+  /** @deprecated Clusters now retain every member. */
   readonly clusterReach?: number;
   /** Width one moment tick needs inside an expanded event. Default 30. */
   readonly minMomentPx?: number;
@@ -56,7 +53,8 @@ export interface DisplayViewport {
 export const MAX_COMPOUND_MS = 60 * 86_400_000;
 
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
-const list = (value: unknown): readonly Rec[] => (Array.isArray(value) ? (value as readonly Rec[]) : []);
+const list = (value: unknown): readonly Rec[] =>
+  Array.isArray(value) ? (value as readonly Rec[]) : [];
 
 function bounds(time: unknown): { from: number; to: number } | null {
   const edtf = describeTemporalExtent(time as never).edtf;
@@ -76,7 +74,11 @@ const structured = (o: Rec): boolean => {
 };
 
 function dayOf(time: unknown): string | null {
-  const extent = time as { type?: unknown; start?: { value?: unknown; precision?: unknown }; end?: unknown } | null;
+  const extent = time as {
+    type?: unknown;
+    start?: { value?: unknown; precision?: unknown };
+    end?: unknown;
+  } | null;
   if (!extent || extent.end || extent.type === "range" || extent.type === "interval") return null;
   const value = str(extent.start?.value);
   const precision = str(extent.start?.precision);
@@ -85,7 +87,11 @@ function dayOf(time: unknown): string | null {
 }
 
 function participants(occurrence: Rec): Set<string> {
-  return new Set(list(occurrence["participantContexts"]).map((p) => str(p["entityId"])).filter(Boolean));
+  return new Set(
+    list(occurrence["participantContexts"])
+      .map((p) => str(p["entityId"]))
+      .filter(Boolean),
+  );
 }
 
 export function auditEventComposition(occurrences: readonly unknown[]): AuditFinding[] {
@@ -134,7 +140,8 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
     for (const child of all) {
       const at = child === parent || structured(child) ? null : bounds(child["time"]);
       if (!at || !dayOf(child["time"]) || at.from < span.from || at.to > span.to) continue;
-      const samePlace = Boolean(str(child["placeId"])) && str(child["placeId"]) === str(parent["placeId"]);
+      const samePlace =
+        Boolean(str(child["placeId"])) && str(child["placeId"]) === str(parent["placeId"]);
       if (samePlace || [...participants(child)].some((id) => pp.has(id))) {
         findings.push({
           kind: "nested-event",
@@ -156,7 +163,13 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
     const parent = bounds(occurrence["time"]);
     const seen = new Set<string>();
     const bad = (message: string): void => {
-      findings.push({ kind: "invalid-moment", severity: "error", recordKind: "occurrence", id, message });
+      findings.push({
+        kind: "invalid-moment",
+        severity: "error",
+        recordKind: "occurrence",
+        id,
+        message,
+      });
     };
     for (const moment of moments) {
       const mid = str(moment["id"]);
@@ -192,7 +205,13 @@ function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): 
   const byId = new Map(all.map((o) => [str(o["id"]), o]));
   const attr = (o: Rec): Rec => (o["attributes"] ?? {}) as Rec;
   const bad = (id: string, message: string): void => {
-    findings.push({ kind: "invalid-structure", severity: "error", recordKind: "occurrence", id, message });
+    findings.push({
+      kind: "invalid-structure",
+      severity: "error",
+      recordKind: "occurrence",
+      id,
+      message,
+    });
   };
   const groups = new Map<string, Rec[]>();
   for (const o of all) {
@@ -205,7 +224,10 @@ function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): 
       if (parent === id) bad(id, `${id} is partOf itself.`);
       else if (!byId.has(parent)) bad(id, `partOf names ${parent}, which is not an occurrence.`);
       else if (str(attr(byId.get(parent) as Rec)["partOf"])) {
-        bad(id, `${id} nests deeper than one level: its parent ${parent} is itself part of another event.`);
+        bad(
+          id,
+          `${id} nests deeper than one level: its parent ${parent} is itself part of another event.`,
+        );
       }
     }
     if (cluster) {
@@ -216,7 +238,10 @@ function auditAuthoredStructure(all: readonly Rec[], findings: AuditFinding[]): 
   }
   for (const [name, members] of groups) {
     if (members.length < 2) {
-      bad(str((members[0] as Rec)["id"]), `Cluster ${name} has one member; a cluster needs at least two.`);
+      bad(
+        str((members[0] as Rec)["id"]),
+        `Cluster ${name} has one member; a cluster needs at least two.`,
+      );
     }
     const leads = members.filter((m) => attr(m)["clusterLead"] === true);
     if (leads.length > 1) {
@@ -237,7 +262,13 @@ function auditCrowdedRegions(all: readonly Rec[], findings: AuditFinding[]): voi
   let i = 0;
   while (i < loose.length) {
     let j = i;
-    while (j + 1 < loose.length && (loose[j + 1] as { span: { from: number } }).span.from - (loose[i] as { span: { from: number } }).span.from <= CROWDED_WINDOW_MS) j += 1;
+    while (
+      j + 1 < loose.length &&
+      (loose[j + 1] as { span: { from: number } }).span.from -
+        (loose[i] as { span: { from: number } }).span.from <=
+        CROWDED_WINDOW_MS
+    )
+      j += 1;
     if (j - i + 1 >= CROWDED_COUNT) {
       const ids = loose.slice(i, j + 1).map((e) => e.id);
       findings.push({
@@ -260,57 +291,55 @@ function auditCrowdedRegions(all: readonly Rec[], findings: AuditFinding[]): voi
 export function eventSignificance(occurrence: unknown): number {
   const record = occurrence as Rec;
   const explicit = Number((record["attributes"] as Rec | undefined)?.["significance"]);
-  if (Number.isFinite(explicit) && explicit > 0) return Math.min(5, Math.max(1, Math.round(explicit)));
+  if (Number.isFinite(explicit) && explicit > 0)
+    return Math.min(5, Math.max(1, Math.round(explicit)));
   const sources = Array.isArray(record["sourceIds"]) ? record["sourceIds"].length : 0;
   const score = 1 + Math.min(2, Math.floor(sources / 2)) + (momentsOf(record).length > 0 ? 1 : 0);
   return Math.min(5, score);
 }
 
-export function planEventDisplay(occurrences: readonly unknown[], viewport: DisplayViewport): DisplayPlan {
-  const minCard = viewport.minCardPx ?? 120;
+export function planEventDisplay(
+  occurrences: readonly unknown[],
+  viewport: DisplayViewport,
+): DisplayPlan {
   const minMoment = viewport.minMomentPx ?? 30;
   const visibleDuration = Math.max(1, viewport.end - viewport.start);
   const pxPerMs = viewport.widthPx / visibleDuration;
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
   const visible = (occurrences as readonly Rec[])
     .map((occurrence) => ({ occurrence, span: bounds(occurrence["time"]) }))
     .filter(
       (entry): entry is { occurrence: Rec; span: { from: number; to: number } } =>
         entry.span !== null && entry.span.to >= viewport.start && entry.span.from <= viewport.end,
     );
-  const ranked = [...visible].sort((a, b) => {
-    const selectedA = str(a.occurrence["id"]) === viewport.selectedId ? 1 : 0;
-    const selectedB = str(b.occurrence["id"]) === viewport.selectedId ? 1 : 0;
-    return (
-      selectedB - selectedA ||
-      eventSignificance(b.occurrence) - eventSignificance(a.occurrence) ||
-      a.span.from - b.span.from ||
-      str(a.occurrence["id"]).localeCompare(str(b.occurrence["id"]))
-    );
-  });
-  const shown = ranked.slice(0, capacity);
-  const entries = shown
+  const entries = visible
     .map(({ occurrence, span }): DisplayEntry => {
       const id = str(occurrence["id"]);
       const moments = momentsOf(occurrence).flatMap((moment) => {
         const at = bounds(moment["time"]);
         return at
-          ? [{
-              ...moment,
-              id: str(moment["id"]),
-              name: str(moment["name"]),
-              time: moment["time"],
-              ...(Array.isArray(moment["sourceIds"])
-                ? { sourceIds: moment["sourceIds"].filter((source): source is string => typeof source === "string") }
-                : {}),
-              start: at.from,
-              end: at.to,
-            }]
+          ? [
+              {
+                ...moment,
+                id: str(moment["id"]),
+                name: str(moment["name"]),
+                time: moment["time"],
+                ...(Array.isArray(moment["sourceIds"])
+                  ? {
+                      sourceIds: moment["sourceIds"].filter(
+                        (source): source is string => typeof source === "string",
+                      ),
+                    }
+                  : {}),
+                start: at.from,
+                end: at.to,
+              },
+            ]
           : [];
       });
       const widthOfEvent = (span.to - span.from) * pxPerMs;
       const expanded =
-        moments.length > 0 && (id === viewport.selectedId || widthOfEvent >= moments.length * minMoment);
+        moments.length > 0 &&
+        (id === viewport.selectedId || widthOfEvent >= moments.length * minMoment);
       return {
         id,
         start: span.from,
@@ -321,7 +350,7 @@ export function planEventDisplay(occurrences: readonly unknown[], viewport: Disp
       };
     })
     .sort((a, b) => a.start - b.start || a.id.localeCompare(b.id));
-  return { entries, hiddenCount: visible.length - shown.length };
+  return { entries, hiddenCount: 0 };
 }
 
 export interface FlatItem {
@@ -329,51 +358,40 @@ export interface FlatItem {
   readonly start: number;
   readonly end?: number | null;
   readonly significance?: number;
-  readonly moments?: readonly { readonly id: string; readonly name: string; readonly start: number }[];
+  readonly moments?: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly start: number;
+  }[];
 }
 export interface ItemDisplayPlan {
   readonly visibleIds: ReadonlySet<string>;
   readonly expanded: ReadonlyMap<string, FlatItem["moments"]>;
   readonly hiddenCount: number;
 }
-/**
- * The same thinning and expansion for the timeline view's flat items. Thinning only applies once
- * at least one item carries an explicit `significance`: without ratings nothing says which events
- * matter, so every event stays (the view's pixel clustering still groups dense ones).
- */
-export function planItemDisplay(items: readonly FlatItem[], viewport: DisplayViewport): ItemDisplayPlan {
-  const minCard = viewport.minCardPx ?? 120;
+/** Preserve every occurrence for the pixel-cluster layout. Significance ranks members,
+ * but is never a reason to remove an event from the chronology. */
+export function planItemDisplay(
+  items: readonly FlatItem[],
+  viewport: DisplayViewport,
+): ItemDisplayPlan {
   const minMoment = viewport.minMomentPx ?? 30;
   const pxPerMs = viewport.widthPx / Math.max(1, viewport.end - viewport.start);
-  const capacity = Math.max(1, Math.floor(viewport.widthPx / minCard) * (viewport.clusterReach ?? 3));
-  const rate = (item: FlatItem): number =>
-    item.significance !== undefined
-      ? Math.min(5, Math.max(1, Math.round(item.significance)))
-      : (item.moments?.length ? 2 : 1);
-  const endOf = (item: FlatItem): number => (Number.isFinite(item.end) ? (item.end as number) : item.start);
-  const inWindow = items.filter((item) => endOf(item) >= viewport.start && item.start <= viewport.end);
-  const rated = items.some((item) => item.significance !== undefined);
-  const hidden = new Set<string>();
-  if (rated && inWindow.length > capacity) {
-    const ranked = [...inWindow].sort(
-      (a, b) =>
-        Number(b.id === viewport.selectedId) - Number(a.id === viewport.selectedId) ||
-        rate(b) - rate(a) ||
-        a.start - b.start ||
-        a.id.localeCompare(b.id),
-    );
-    for (const item of ranked.slice(capacity)) hidden.add(item.id);
-  }
+  const endOf = (item: FlatItem): number =>
+    Number.isFinite(item.end) ? (item.end as number) : item.start;
+  const inWindow = items.filter(
+    (item) => endOf(item) >= viewport.start && item.start <= viewport.end,
+  );
   const expanded = new Map<string, FlatItem["moments"]>();
   for (const item of inWindow) {
-    if (hidden.has(item.id) || !item.moments?.length) continue;
+    if (!item.moments?.length) continue;
     const room = (endOf(item) - item.start) * pxPerMs >= item.moments.length * minMoment;
     if (room || item.id === viewport.selectedId) expanded.set(item.id, item.moments);
   }
   return {
-    visibleIds: new Set(items.filter((item) => !hidden.has(item.id)).map((item) => item.id)),
+    visibleIds: new Set(items.map((item) => item.id)),
     expanded,
-    hiddenCount: hidden.size,
+    hiddenCount: 0,
   };
 }
 
