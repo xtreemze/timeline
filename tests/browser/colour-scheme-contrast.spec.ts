@@ -121,6 +121,7 @@ const READING_CHROME = [
   "#guide-panel",
   "#timeline-playback-progress",
   ".timeline-cluster-members",
+  ".world-renderer-notice",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {
