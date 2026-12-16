@@ -78,7 +78,11 @@ for (const scheme of ["light", "dark"] as const) {
 
     test(`a compound event shows a tick per moment when it has room (${scheme})`, async ({ page }, info) => {
       await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"), { significance: 2 })]));
-      await expect(page.locator(".timeline-range-segment .timeline-moment-tick")).toHaveCount(3);
+      const marks = page.locator(".timeline-range-segment .timeline-moment-tick");
+      await expect(marks).toHaveCount(3);
+      await expect(marks.first()).toHaveAttribute("data-moment-kind", "precision-window");
+      await expect(marks.first()).toHaveAttribute("aria-label", /Time precision window, not duration/);
+      await expect(page.locator(".timeline-range-segment").first()).toHaveAttribute("aria-label", /First moment/);
       await page.screenshot({ path: info.outputPath(`moments-${scheme}.png`) });
     });
 

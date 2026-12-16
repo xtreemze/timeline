@@ -329,7 +329,7 @@ export interface FlatItem {
   readonly start: number;
   readonly end?: number | null;
   readonly significance?: number;
-  readonly moments?: readonly { readonly id: string; readonly name: string; readonly start: number }[];
+  readonly moments?: readonly { readonly id: string; readonly name: string; readonly start: number; readonly end?: number; readonly label?: string; readonly kind?: "point" | "precision-window" | "interval" | "open-end" }[];
 }
 export interface ItemDisplayPlan {
   readonly visibleIds: ReadonlySet<string>;

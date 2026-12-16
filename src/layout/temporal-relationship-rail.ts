@@ -88,6 +88,27 @@ export function relationshipRailMark(
   return { kind: "point", start, end: start, label };
 }
 
+export interface ContextualMoment {
+  readonly id: string;
+  readonly name: string;
+  readonly start: number;
+  readonly end?: number;
+  readonly kind?: RelationshipRailKind;
+  readonly label?: string;
+}
+
+/** Contextual ticks never pin an offscreen moment to the nearest visible boundary. */
+export function contextualMomentMarks(
+  moments: readonly ContextualMoment[],
+  window: Pick<RailExtent, "start" | "end">,
+): (ContextualMoment & { readonly end: number })[] {
+  return moments.flatMap((moment) => {
+    const end = moment.end ?? moment.start;
+    if (moment.start > window.end || end < window.start || end < moment.start) return [];
+    return [{ ...moment, start: Math.max(moment.start, window.start), end: Math.min(end, window.end) }];
+  }).sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
+}
+
 export interface RailBand extends RailExtent {
   readonly lane: number;
 }

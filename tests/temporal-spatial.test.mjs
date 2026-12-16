@@ -455,8 +455,8 @@ test("derives coordinates only from explicit uncertainty bounds", () => {
   const bounds = temporal.endpointBounds(endpoint);
   assert.equal(bounds.locatable, true);
   assert.equal(bounds.start, Date.UTC(2026, 8, 10));
-  assert.equal(bounds.end, Date.UTC(2026, 8, 20));
-  assert.equal(temporal.sortKey(endpoint), Date.UTC(2026, 8, 15));
+  assert.equal(bounds.end, Date.UTC(2026, 8, 21) - 1);
+  assert.equal(temporal.sortKey(endpoint), (bounds.start + bounds.end) / 2);
   assert.equal(
     temporal.unknownEndpoint({
       certainty: "unknown",
@@ -505,7 +505,7 @@ test("represents explicitly open interval boundaries without sentinel dates", ()
   assert.equal(temporal.intervalRepresentation(openStart), "/2026-09-20");
   assert.deepEqual(temporal.extentBounds(openStart), {
     start: Number.NEGATIVE_INFINITY,
-    end: Date.UTC(2026, 8, 20),
+    end: Date.UTC(2026, 8, 21) - 1,
     locatable: true,
   });
 
@@ -662,4 +662,27 @@ test("movement continuity metadata is restricted to path geometry", () => {
     },
   };
   assert.deepEqual(validateGeotemporalState(valid, [geotemporalAlice]), []);
+});
+
+test("precision bounds are inclusive calendar windows, not fabricated midnight instants", () => {
+  assert.deepEqual(temporal.endpointBounds({ value: "2024", precision: "year" }), {
+    start: Date.UTC(2024, 0, 1), end: Date.UTC(2025, 0, 1) - 1, locatable: true,
+  });
+  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T00:00:00Z", precision: "day" }), {
+    start: Date.UTC(2024, 1, 29), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+  });
+  assert.deepEqual(temporal.endpointBounds({ value: "2024-02", precision: "month" }), {
+    start: Date.UTC(2024, 1, 1), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+  });
+  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29", precision: "day" }), {
+    start: Date.UTC(2024, 1, 29), end: Date.UTC(2024, 2, 1) - 1, locatable: true,
+  });
+  const midnight = Date.UTC(2024, 1, 29);
+  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T00:00:00Z", precision: "second" }), {
+    start: midnight, end: midnight, locatable: true,
+  });
+  const offsetMinute = Date.UTC(2024, 1, 29, 11, 30);
+  assert.deepEqual(temporal.endpointBounds({ value: "2024-02-29T13:30+02:00", precision: "minute" }), {
+    start: offsetMinute, end: offsetMinute + 59_999, locatable: true,
+  });
 });
