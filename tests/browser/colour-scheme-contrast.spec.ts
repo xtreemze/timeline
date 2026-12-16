@@ -113,6 +113,7 @@ const READING_CHROME = [
   "#occurrence-reader",
   ".app-tool-dock",
   "#guide-panel",
+  ".timeline-cluster-members",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {

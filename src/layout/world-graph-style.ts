@@ -401,6 +401,9 @@ export function worldPlaceStyle(
 
 function semanticEdgeColor(predicate: string, palette: WorldGraphPalette): string {
   const label = predicate.toLowerCase();
+  if (/threat|attack|assault|kill|kidnap|coerc|intimidat|tortur/.test(label)) return "#b13d45";
+  if (/protect|rescu|safeguard|shelter/.test(label)) return "#287b56";
+  if (/petition|complain|denounc|report|file|appeal/.test(label)) return "#6852bb";
   if (/call|message|email|contact|communicat/.test(label)) return "#496f8c";
   if (/transfer|own|pay|send|receive|deliver/.test(label)) return "#8a5b2d";
   if (/authoriz|approv|decid|permit/.test(label)) return palette.story;

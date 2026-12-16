@@ -19,6 +19,8 @@ import { standaloneOccurrencePlacement } from "../src/application/standalone-occ
 import {
   type ApplicationSelection,
   createApplicationSelectionController,
+  createApplicationEmphasisController,
+  type EmphasisSource,
   selectionForTimelineFocus,
 } from "../src/application/selection.ts";
 import {
@@ -40,6 +42,8 @@ import {
   semanticIconLabel,
 } from "../src/presentation/semantic-icons.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { guideRailContext, relationshipRailMark } from "../src/layout/temporal-relationship-rail.ts";
+import { WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE, worldEdgeStyle } from "../src/layout/world-graph-style.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -859,6 +863,7 @@ type StoryChartView = {
   zoomIn(): void;
   zoomOut(): void;
   setSelection(selection: ApplicationSelection | null): void;
+  setEmphasis(selection: ApplicationSelection | null): void;
   destroy(): void;
 };
 let storyChartView: StoryChartView | null = null;
@@ -874,6 +879,7 @@ function syncStoryChart(): void {
   // Closing or switching charts ends the old interaction session. Never send a
   // free-graph projection into a hidden chart renderer with a zero-size canvas.
   if (storyChartView && storyChartId !== chartId) {
+    applicationEmphasis.reset();
     storyChartView.destroy();
     storyChartView = null;
     storyChartId = null;
@@ -917,6 +923,39 @@ let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
 let readingMode = readingModeEnabled(safeLocalStorage());
 const applicationSelection = createApplicationSelectionController();
+const applicationEmphasis = createApplicationEmphasisController();
+applicationEmphasis.subscribe((value) => {
+  const selection = value?.selection ?? null;
+  timelineView.setEmphasis(selection);
+  temporalGraphView?.setEmphasis?.(selection);
+  storyChartView?.setEmphasis(selection);
+});
+function bindWorldEmphasis(root: HTMLElement, source: "world" | "structure"): void {
+  root.addEventListener("worldemphasischange", (event) => {
+    event.preventDefault();
+    const selection = (event as CustomEvent<{ selection: ApplicationSelection | null }>).detail.selection;
+    if (selection) applicationEmphasis.preview(selection, source);
+    else applicationEmphasis.clear(source);
+  });
+  for (const type of ["pointerleave", "pointercancel", "lostpointercapture", "pointerdown"]) {
+    root.addEventListener(type, () => applicationEmphasis.clear(source));
+  }
+}
+bindWorldEmphasis(els.graphViewRoot, "world");
+bindWorldEmphasis(els.storyChart, "structure");
+els.timelineViewRoot.addEventListener("timelineemphasischange", (event) => {
+  const { selection, source, active } = (event as CustomEvent<{
+    selection: ApplicationSelection | null; source: EmphasisSource; active: boolean;
+  }>).detail;
+  if (active && selection) applicationEmphasis.preview(selection, source);
+  else applicationEmphasis.clear(source, selection ?? undefined);
+});
+els.timelineViewRoot.addEventListener("timelinerelationshipselect", (event) => {
+  const { selection } = (event as CustomEvent<{ selection: ApplicationSelection }>).detail;
+  applicationSelection.select(selection, "timeline");
+});
+els.timelineViewRoot.addEventListener("pointercancel", () => applicationEmphasis.clear("timeline-pointer"));
+els.timelineViewRoot.addEventListener("lostpointercapture", () => applicationEmphasis.clear("timeline-pointer"));
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
@@ -3052,6 +3091,7 @@ function syncGuide(): void {
     guideUi.open = true;
   }
   panel.hidden = !guideUi.open;
+  timelineView?.setGuideContext(guideUi.open ? guideRailContext(guideUi.plan, panel.currentIndex) : null);
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
 }
 
@@ -3085,6 +3125,7 @@ document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) 
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
   panel.currentIndex = index;
   guideUi.currentEventId = eventId;
+  timelineView?.setGuideContext(guideRailContext(guideUi.plan, index));
   timelineView?.focusItem(eventId, {
     direction,
     extent: { start: waypoint.extent.from, end: waypoint.extent.to },
@@ -3144,6 +3185,7 @@ function renderTimeline() {
   const relationshipById = new Map(
     state.relationships.map((relationship) => [relationship.id, relationship]),
   );
+  const entityById = new Map(state.entities.map((entity) => [entity.id, entity]));
   const representedRelationshipIds = new Set(
     state.relationships
       .filter((relationship) =>
@@ -3158,13 +3200,25 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
-  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : null;
+  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : undefined;
+  const chartRelationshipIds = new Set(state.stories.flatMap((story) => {
+    const config = storyGraphConfig(story);
+    return config ? structureRelationships(config).map((relationship) => relationship.id) : [];
+  }));
+  // Scope rendered material only; the complete projection above still drives canonical activation.
+  const scopedRelationshipOccurrences = projectTimelineOccurrences({
+    entities: state.entities,
+    relationships: state.relationships,
+  }, {
+    chartRelationshipIds,
+    structureRelationshipIds,
+    showPeriods: ui.showPeriods || Boolean(searchNeedle),
+  });
   const derivedTimelineOccurrences =
     (activeStory && !structure) || ui.categoryFilter !== "all"
       ? []
-      : relationshipOccurrences.filter((occurrence) => {
+      : scopedRelationshipOccurrences.filter((occurrence) => {
           if (representedRelationshipIds.has(occurrence.relationshipId)) return false;
-          if (structureRelationshipIds && !structureRelationshipIds.has(occurrence.relationshipId)) return false;
           if (!searchNeedle) return true;
           return [
             occurrence.title,
@@ -3192,18 +3246,38 @@ function renderTimeline() {
       })),
   ];
 
+  const axisItems = structure && activeStory ? storyTimelineItems(activeStory) : state.items.filter((item) =>
+    activeStory || ui.showPeriods || searchNeedle || item.kind !== "range" ||
+    item.id === timelineView?.focusedItemId?.() || !isLongPeriod({
+      start: temporal.sortKey(item.time?.start || item.start),
+      end: temporal.sortKey(item.time?.end || item.end),
+    }),
+  );
+  const axisRelationshipOccurrences = structure
+    ? scopedRelationshipOccurrences
+    : scopedRelationshipOccurrences.filter((occurrence) => !representedRelationshipIds.has(occurrence.relationshipId));
   const allTimelineCoordinates = [
-    ...(structure && activeStory ? storyTimelineItems(activeStory) : state.items).flatMap((item) => {
+    ...axisItems.flatMap((item) => {
       const coordinates = [temporal.sortKey(item.time?.start || item.start)];
       if (item.end || item.time?.end)
         coordinates.push(temporal.sortKey(item.time?.end || item.end));
       return coordinates.filter(Number.isFinite);
     }),
-    ...relationshipOccurrences.filter((occurrence) => !structureRelationshipIds || structureRelationshipIds.has(occurrence.relationshipId)).flatMap((occurrence) =>
+    ...axisRelationshipOccurrences.flatMap((occurrence) =>
       occurrence.end === null ? [occurrence.start] : [occurrence.start, occurrence.end],
     ),
   ].filter(Number.isFinite);
 
+  const visibleItemIds = new Set(visible.map((item) => item.id));
+  const visibleRelationshipIds = new Set(derivedTimelineOccurrences.map((occurrence) => occurrence.relationshipId));
+  const scopedRelationshipIds = new Set(scopedRelationshipOccurrences.map((occurrence) => occurrence.relationshipId));
+  for (const relationship of state.relationships) {
+    if (scopedRelationshipIds.has(relationship.id) &&
+        (relationship.itemIds || []).some((id) => visibleItemIds.has(id)) &&
+        (!structureRelationshipIds || structureRelationshipIds.has(relationship.id))) {
+      visibleRelationshipIds.add(relationship.id);
+    }
+  }
   const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
@@ -3369,7 +3443,25 @@ function renderTimeline() {
         allCoordinates: allTimelineCoordinates,
         relationships: (() => {
           try {
-            return graph.temporalRelationProjection(state.relationships, temporal);
+            return graph.temporalRelationProjection(state.relationships, temporal)
+              .filter((band) => visibleRelationshipIds.has(band.id))
+              .flatMap((band) => {
+                const relationship = relationshipById.get(band.id);
+                if (!relationship) return [];
+                const mark = relationshipRailMark(relationship.time, band.start, band.end);
+                if (!mark) return [];
+                const subject = entityById.get(relationship.subjectId)?.name ?? relationship.subjectId;
+                const object = entityById.get(relationship.objectId)?.name ?? relationship.objectId;
+                const style = { predicate: relationship.predicate, attributes: relationship.attributes };
+                const light = worldEdgeStyle(style, WORLD_LIGHT_PALETTE).color;
+                const dark = worldEdgeStyle(style, WORLD_DARK_PALETTE).color;
+                return [{
+                  ...band,
+                  mark,
+                  title: [subject, relationship.predicate, object].join(" "),
+                  color: `light-dark(${light}, ${dark})`,
+                }];
+              });
           } catch (error) {
             console.error("Failed to generate temporal relation projection:", error);
             return [];
@@ -5759,6 +5851,7 @@ function retainCurrentApplicationSelection(): void {
 }
 
 function renderAll() {
+  applicationEmphasis.reset();
   retainCurrentApplicationSelection();
   renderProjectMeta();
   syncOccurrenceComposerData();

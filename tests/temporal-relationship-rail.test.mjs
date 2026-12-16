@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "vite-plus/test";
+import * as rail from "../src/layout/temporal-relationship-rail.ts";
+
+test("relationship lanes pack intersecting intervals deterministically and expose every overflow member", () => {
+  assert.equal(typeof rail.packRelationshipRail, "function");
+  const input = [
+    { id: "a", start: 0, end: 100 },
+    { id: "b", start: 5, end: 12 },
+    { id: "c", start: 6, end: 15 },
+    { id: "d", start: 7, end: 20 },
+    { id: "e", start: 8, end: 25 },
+    { id: "f", start: 101, end: 110 },
+  ];
+  const packed = rail.packRelationshipRail(input, 4);
+  assert.deepEqual(packed, rail.packRelationshipRail([...input].reverse(), 4));
+  assert.deepEqual(packed.bands.map(({ id, lane }) => [id, lane]), [
+    ["a", 0], ["b", 1], ["c", 2], ["f", 0],
+  ]);
+  assert.deepEqual(packed.overflow.map(({ memberIds, lane }) => ({ memberIds, lane })), [
+    { memberIds: ["d", "e"], lane: 3 },
+  ]);
+  assert.deepEqual([...packed.bands.map((x) => x.id), ...packed.overflow.flatMap((x) => x.memberIds)].sort(), input.map((x) => x.id).sort());
+});
+
+test("lane reuse requires strict separation; exact touches and point collisions remain distinct", () => {
+  assert.equal(typeof rail.packRelationshipRail, "function");
+  const input = [{ id: "a", start: 0, end: 5 }, { id: "b", start: 5, end: 5 }, { id: "c", start: 6, end: 7 }];
+  const packed = rail.packRelationshipRail(input, 4);
+  assert.deepEqual(packed.bands.map(({ id, lane }) => [id, lane]), [["a", 0], ["b", 1], ["c", 0]]);
+  assert.deepEqual(packed.overflow, []);
+});
+
+test("an imprecise instant is a knowledge window, not duration or midnight", () => {
+  assert.equal(typeof rail.relationshipRailMark, "function");
+  const start = Date.UTC(2020, 0, 1);
+  const mark = rail.relationshipRailMark({ type: "instant", start: { value: "2020-01", precision: "month" } }, start, start);
+  assert.equal(mark.kind, "precision-window");
+  assert.equal(mark.start, start);
+  assert.equal(mark.end, Date.UTC(2020, 1, 1) - 1);
+  assert.equal(mark.label, "2020-01");
+  const second = rail.relationshipRailMark({ type: "instant", start: { value: "2020-01-01T10:00:00", precision: "second" } }, start, start);
+  assert.equal(second.kind, "point");
+  assert.equal(second.start, second.end);
+});
+
+test("actual interval, unresolved end and approximate instant have distinct semantics", () => {
+  assert.equal(typeof rail.relationshipRailMark, "function");
+  const start = Date.UTC(2020, 0, 1), end = Date.UTC(2020, 1, 1);
+  const point = { value: "2020-01-01", precision: "day" };
+  assert.equal(rail.relationshipRailMark({ type: "interval", start: point, end: { value: "2020-02-01", precision: "day" } }, start, end).kind, "interval");
+  const open = rail.relationshipRailMark({ type: "interval", start: point, openEnd: true }, start, start);
+  assert.equal(open.kind, "open-end");
+  assert.equal(open.start, open.end);
+  assert.equal(rail.relationshipRailMark({ type: "instant", start: { ...point, certainty: "approximate" } }, start, start).kind, "precision-window");
+  assert.equal(rail.relationshipRailMark(null, start, end), null);
+});
+
+test("guide rail uses only selected chapter and exact lead membership", () => {
+  assert.equal(typeof rail.guideRailContext, "function");
+  const chapters = [{ id: "a", title: "First", from: 0, to: 50, leadIds: ["x", "y"] }, { id: "b", title: "Second", from: 30, to: 90, leadIds: ["x"] }];
+  const path = [{ chapterId: "a", eventId: "x", index: 0, extent: { from: 4, to: 5 } }, { chapterId: "a", eventId: "y", index: 1, extent: { from: 10, to: 10 } }, { chapterId: "b", eventId: "x", index: 2, extent: { from: 4, to: 5 } }];
+  const context = rail.guideRailContext({ chapters, path }, 1);
+  assert.equal(context.id, "a");
+  assert.deepEqual(context.leads.map(({ id, current }) => [id, current]), [["x", false], ["y", true]]);
+  assert.equal(rail.guideRailContext({ chapters, path }, null), null);
+});
+
+test("visible relationship access is inclusive, chronological, and independent of lane overflow", () => {
+  const extents = [
+    { id: "late", start: 20, end: 25 },
+    { id: "standing", start: 0, end: 10 },
+    { id: "hidden", start: 26, end: 30 },
+    { id: "point", start: 10, end: 10 },
+    { id: "overlap", start: 15, end: 35 },
+    { id: "buffered", start: 0, end: 9 },
+  ];
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents, { start: 10, end: 25 }), [
+    "standing", "point", "overlap", "late",
+  ]);
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents.reverse(), { start: 10, end: 25 }), [
+    "standing", "point", "overlap", "late",
+  ]);
+  assert.deepEqual(rail.visibleRelationshipRailIds(extents, { start: 36, end: 40 }), []);
+});
