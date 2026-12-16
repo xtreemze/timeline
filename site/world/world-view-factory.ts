@@ -346,9 +346,27 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
   }
 }
 
+/** Reveal the initial World zoom without focusing it or scrolling the page.
+ * The view group scrolls on wider layouts; the complete dock scrolls on phones.
+ */
+function revealInitialWorldZoom(controls: HTMLElement): void {
+  const zoom = controls.querySelector<HTMLElement>('[aria-label="World zoom"]');
+  if (!zoom) return;
+  for (const selector of [".app-footer-view", ".app-footer-bar"]) {
+    const scroller = controls.closest<HTMLElement>(selector);
+    if (!scroller || scroller.scrollWidth <= scroller.clientWidth) continue;
+    const target = zoom.getBoundingClientRect();
+    const bounds = scroller.getBoundingClientRect();
+    if (target.left >= bounds.left && target.right <= bounds.right) continue;
+    const delta = (target.left + target.right - bounds.left - bounds.right) / 2;
+    scroller.scrollBy({ left: delta, behavior: "instant" });
+  }
+}
+
 export function createWorldViewFactory(options: WorldViewFactoryOptions): WorldViewFactory {
   const scheduler = options.scheduler ?? browserScheduler();
   const deckRuntime = createDeckWorldRuntime(options.bindings);
+  let initialDockPositioned = false;
 
   return Object.freeze({
     create(root: HTMLElement | null): WorldApplicationView | null {
@@ -367,6 +385,12 @@ export function createWorldViewFactory(options: WorldViewFactoryOptions): WorldV
       if (controls && footerSlot) {
         controls.classList.add("is-footer-control");
         footerSlot.appendChild(controls);
+        if (!initialDockPositioned) {
+          initialDockPositioned = true;
+          root.ownerDocument.defaultView?.requestAnimationFrame(() => {
+            if (controls.isConnected) revealInitialWorldZoom(controls);
+          });
+        }
       }
       loadWorldBasemap()
         .then((basemap) => {

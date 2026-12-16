@@ -32,6 +32,53 @@ function overlap(a: Rect, b: Rect) {
 }
 
 test.describe("Narrow mobile screen contracts", () => {
+  for (const { viewport, orientation } of [
+    { viewport: NARROW_PORTRAIT, orientation: "portrait" },
+    { viewport: NARROW_LANDSCAPE, orientation: "landscape" },
+  ]) {
+    for (const editing of ["off", "on"] as const) {
+      test(`initial ${orientation} world zoom fits the dock with editing ${editing}`, async ({
+        page,
+      }) => {
+        await page.setViewportSize(viewport);
+        await page.addInitScript((mode) => localStorage.setItem("lum:editing", mode), editing);
+        await page.goto("/lum/");
+        await expect(page.locator("#app-shell")).toHaveAttribute(
+          "data-reading",
+          String(editing === "off"),
+        );
+        const dock = page.locator(".app-footer-bar");
+        const zoom = dock.getByRole("group", { name: "World zoom", exact: true });
+        await expect(zoom).toBeVisible();
+        // Playwright's visibility check allows elements outside a scroll viewport.
+        // Measure the initial dock without clicking, focusing or scrolling any control.
+        await expect
+          .poll(
+            async () =>
+              zoom.evaluate((element) => {
+                const rect = element.getBoundingClientRect();
+                const footerElement = element.closest(".app-footer-bar");
+                const controlsElement = element.closest(".app-footer-view");
+                if (!footerElement || !controlsElement) return false;
+                const footer = footerElement.getBoundingClientRect();
+                const controls = controlsElement.getBoundingClientRect();
+                const left = Math.max(0, footer.left, controls.left);
+                const right = Math.min(window.innerWidth, footer.right, controls.right);
+                return (
+                  rect.left >= left - 2 &&
+                  rect.right <= right + 2 &&
+                  rect.top >= footer.top - 2 &&
+                  rect.bottom <= footer.bottom + 2
+                );
+              }),
+            { message: "World zoom endpoints and slider must fit the initial visible footer" },
+          )
+          .toBe(true);
+        await expectNoPageScroll(page, viewport);
+      });
+    }
+  }
+
   test("fresh bundled sample initializes the timeline controller", async ({ page }) => {
     const pageErrors: string[] = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -63,7 +110,9 @@ test.describe("Narrow mobile screen contracts", () => {
       });
 
     // Multi-year periods wait behind the Periods toggle, so show them before comparing counts.
-    await page.locator("#toggle-periods").evaluate((button) => (button as HTMLButtonElement).click());
+    await page
+      .locator("#toggle-periods")
+      .evaluate((button) => (button as HTMLButtonElement).click());
     await expect
       .poll(async () => {
         const counts = await readTimelineCounts();
