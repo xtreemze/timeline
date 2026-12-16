@@ -19,6 +19,8 @@ import { standaloneOccurrencePlacement } from "../src/application/standalone-occ
 import {
   type ApplicationSelection,
   createApplicationSelectionController,
+  createApplicationEmphasisController,
+  type EmphasisSource,
   selectionForTimelineFocus,
 } from "../src/application/selection.ts";
 import {
@@ -40,6 +42,8 @@ import {
   semanticIconLabel,
 } from "../src/presentation/semantic-icons.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { guideRailContext, relationshipRailMark } from "../src/layout/temporal-relationship-rail.ts";
+import { WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE, worldEdgeStyle } from "../src/layout/world-graph-style.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -118,7 +122,6 @@ import {
   planGuidedOverview,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
-import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
@@ -860,6 +863,7 @@ type StoryChartView = {
   zoomIn(): void;
   zoomOut(): void;
   setSelection(selection: ApplicationSelection | null): void;
+  setEmphasis(selection: ApplicationSelection | null): void;
   destroy(): void;
 };
 let storyChartView: StoryChartView | null = null;
@@ -875,6 +879,7 @@ function syncStoryChart(): void {
   // Closing or switching charts ends the old interaction session. Never send a
   // free-graph projection into a hidden chart renderer with a zero-size canvas.
   if (storyChartView && storyChartId !== chartId) {
+    applicationEmphasis.reset();
     storyChartView.destroy();
     storyChartView = null;
     storyChartId = null;
@@ -918,6 +923,39 @@ let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
 let readingMode = readingModeEnabled(safeLocalStorage());
 const applicationSelection = createApplicationSelectionController();
+const applicationEmphasis = createApplicationEmphasisController();
+applicationEmphasis.subscribe((value) => {
+  const selection = value?.selection ?? null;
+  timelineView.setEmphasis(selection);
+  temporalGraphView?.setEmphasis?.(selection);
+  storyChartView?.setEmphasis(selection);
+});
+function bindWorldEmphasis(root: HTMLElement, source: "world" | "structure"): void {
+  root.addEventListener("worldemphasischange", (event) => {
+    event.preventDefault();
+    const selection = (event as CustomEvent<{ selection: ApplicationSelection | null }>).detail.selection;
+    if (selection) applicationEmphasis.preview(selection, source);
+    else applicationEmphasis.clear(source);
+  });
+  for (const type of ["pointerleave", "pointercancel", "lostpointercapture", "pointerdown"]) {
+    root.addEventListener(type, () => applicationEmphasis.clear(source));
+  }
+}
+bindWorldEmphasis(els.graphViewRoot, "world");
+bindWorldEmphasis(els.storyChart, "structure");
+els.timelineViewRoot.addEventListener("timelineemphasischange", (event) => {
+  const { selection, source, active } = (event as CustomEvent<{
+    selection: ApplicationSelection | null; source: EmphasisSource; active: boolean;
+  }>).detail;
+  if (active && selection) applicationEmphasis.preview(selection, source);
+  else applicationEmphasis.clear(source, selection ?? undefined);
+});
+els.timelineViewRoot.addEventListener("timelinerelationshipselect", (event) => {
+  const { selection } = (event as CustomEvent<{ selection: ApplicationSelection }>).detail;
+  applicationSelection.select(selection, "timeline");
+});
+els.timelineViewRoot.addEventListener("pointercancel", () => applicationEmphasis.clear("timeline-pointer"));
+els.timelineViewRoot.addEventListener("lostpointercapture", () => applicationEmphasis.clear("timeline-pointer"));
 applicationSelection.subscribe((change) => {
   const { selection } = change;
   temporalGraphView?.setSelection?.(selection);
@@ -3053,32 +3091,9 @@ function syncGuide(): void {
     guideUi.open = true;
   }
   panel.hidden = !guideUi.open;
+  timelineView?.setGuideContext(guideUi.open ? guideRailContext(guideUi.plan, panel.currentIndex) : null);
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
-  placeGuideSheet(panel);
 }
-
-// The sheet sits at the bottom unless that would cover the focused event card.
-function placeGuideSheet(panel: HTMLElement): void {
-  if (!guideUi.open) return;
-  const card = guideUi.currentEventId
-    ? els.timelineViewRoot.querySelector(`[data-id="${CSS.escape(guideUi.currentEventId)}"]`)
-    : null;
-  const rect = card?.getBoundingClientRect();
-  const dock = document.querySelector(".app-tool-dock")?.getBoundingClientRect();
-  panel.dataset.placement = guideSheetPlacement({
-    viewport: { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight },
-    sheetHeight: panel.getBoundingClientRect().height,
-    dockHeight: dock?.height ?? 68,
-    protectedRects:
-      rect && rect.width > 0
-        ? [{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }]
-        : [],
-  });
-}
-window.addEventListener("resize", () => {
-  const panel = document.querySelector<HTMLElement>("#guide-panel");
-  if (panel) placeGuideSheet(panel);
-});
 
 // The guide opens from the first chip of the story strip, so the crowded dock gains no button.
 function guideChip(): HTMLButtonElement | null {
@@ -3105,12 +3120,16 @@ document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
   const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
   const panel = event.currentTarget as GuidedOverviewElement;
+  const waypoint = guideUi.plan?.path[index];
+  if (!waypoint || waypoint.eventId !== eventId) return;
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
   panel.currentIndex = index;
   guideUi.currentEventId = eventId;
-  timelineView?.focusItem(eventId, { direction });
-  // The card is placed after the focus transition has started.
-  requestAnimationFrame(() => requestAnimationFrame(() => placeGuideSheet(panel)));
+  timelineView?.setGuideContext(guideRailContext(guideUi.plan, index));
+  timelineView?.focusItem(eventId, {
+    direction,
+    extent: { start: waypoint.extent.from, end: waypoint.extent.to },
+  });
 });
 
 function renderTimeline() {
@@ -3166,6 +3185,7 @@ function renderTimeline() {
   const relationshipById = new Map(
     state.relationships.map((relationship) => [relationship.id, relationship]),
   );
+  const entityById = new Map(state.entities.map((entity) => [entity.id, entity]));
   const representedRelationshipIds = new Set(
     state.relationships
       .filter((relationship) =>
@@ -3180,13 +3200,25 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
-  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : null;
+  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : undefined;
+  const chartRelationshipIds = new Set(state.stories.flatMap((story) => {
+    const config = storyGraphConfig(story);
+    return config ? structureRelationships(config).map((relationship) => relationship.id) : [];
+  }));
+  // Scope rendered material only; the complete projection above still drives canonical activation.
+  const scopedRelationshipOccurrences = projectTimelineOccurrences({
+    entities: state.entities,
+    relationships: state.relationships,
+  }, {
+    chartRelationshipIds,
+    structureRelationshipIds,
+    showPeriods: ui.showPeriods || Boolean(searchNeedle),
+  });
   const derivedTimelineOccurrences =
     (activeStory && !structure) || ui.categoryFilter !== "all"
       ? []
-      : relationshipOccurrences.filter((occurrence) => {
+      : scopedRelationshipOccurrences.filter((occurrence) => {
           if (representedRelationshipIds.has(occurrence.relationshipId)) return false;
-          if (structureRelationshipIds && !structureRelationshipIds.has(occurrence.relationshipId)) return false;
           if (!searchNeedle) return true;
           return [
             occurrence.title,
@@ -3214,18 +3246,38 @@ function renderTimeline() {
       })),
   ];
 
+  const axisItems = structure && activeStory ? storyTimelineItems(activeStory) : state.items.filter((item) =>
+    activeStory || ui.showPeriods || searchNeedle || item.kind !== "range" ||
+    item.id === timelineView?.focusedItemId?.() || !isLongPeriod({
+      start: temporal.sortKey(item.time?.start || item.start),
+      end: temporal.sortKey(item.time?.end || item.end),
+    }),
+  );
+  const axisRelationshipOccurrences = structure
+    ? scopedRelationshipOccurrences
+    : scopedRelationshipOccurrences.filter((occurrence) => !representedRelationshipIds.has(occurrence.relationshipId));
   const allTimelineCoordinates = [
-    ...(structure && activeStory ? storyTimelineItems(activeStory) : state.items).flatMap((item) => {
+    ...axisItems.flatMap((item) => {
       const coordinates = [temporal.sortKey(item.time?.start || item.start)];
       if (item.end || item.time?.end)
         coordinates.push(temporal.sortKey(item.time?.end || item.end));
       return coordinates.filter(Number.isFinite);
     }),
-    ...relationshipOccurrences.filter((occurrence) => !structureRelationshipIds || structureRelationshipIds.has(occurrence.relationshipId)).flatMap((occurrence) =>
+    ...axisRelationshipOccurrences.flatMap((occurrence) =>
       occurrence.end === null ? [occurrence.start] : [occurrence.start, occurrence.end],
     ),
   ].filter(Number.isFinite);
 
+  const visibleItemIds = new Set(visible.map((item) => item.id));
+  const visibleRelationshipIds = new Set(derivedTimelineOccurrences.map((occurrence) => occurrence.relationshipId));
+  const scopedRelationshipIds = new Set(scopedRelationshipOccurrences.map((occurrence) => occurrence.relationshipId));
+  for (const relationship of state.relationships) {
+    if (scopedRelationshipIds.has(relationship.id) &&
+        (relationship.itemIds || []).some((id) => visibleItemIds.has(id)) &&
+        (!structureRelationshipIds || structureRelationshipIds.has(relationship.id))) {
+      visibleRelationshipIds.add(relationship.id);
+    }
+  }
   const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
@@ -3391,7 +3443,25 @@ function renderTimeline() {
         allCoordinates: allTimelineCoordinates,
         relationships: (() => {
           try {
-            return graph.temporalRelationProjection(state.relationships, temporal);
+            return graph.temporalRelationProjection(state.relationships, temporal)
+              .filter((band) => visibleRelationshipIds.has(band.id))
+              .flatMap((band) => {
+                const relationship = relationshipById.get(band.id);
+                if (!relationship) return [];
+                const mark = relationshipRailMark(relationship.time, band.start, band.end);
+                if (!mark) return [];
+                const subject = entityById.get(relationship.subjectId)?.name ?? relationship.subjectId;
+                const object = entityById.get(relationship.objectId)?.name ?? relationship.objectId;
+                const style = { predicate: relationship.predicate, attributes: relationship.attributes };
+                const light = worldEdgeStyle(style, WORLD_LIGHT_PALETTE).color;
+                const dark = worldEdgeStyle(style, WORLD_DARK_PALETTE).color;
+                return [{
+                  ...band,
+                  mark,
+                  title: [subject, relationship.predicate, object].join(" "),
+                  color: `light-dark(${light}, ${dark})`,
+                }];
+              });
           } catch (error) {
             console.error("Failed to generate temporal relation projection:", error);
             return [];
@@ -5781,6 +5851,7 @@ function retainCurrentApplicationSelection(): void {
 }
 
 function renderAll() {
+  applicationEmphasis.reset();
   retainCurrentApplicationSelection();
   renderProjectMeta();
   syncOccurrenceComposerData();
@@ -5998,6 +6069,10 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
     return true;
   }
   if (command === "back") {
+    if (timelineView?.dismissClusterMembers()) {
+      meta.event?.stopPropagation();
+      return true;
+    }
     if (presentationIsFullscreen() && meta.source === "keyboard" && meta.event?.key === "Escape") {
       return false;
     }
@@ -7224,10 +7299,9 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   els.appShell.classList.toggle("is-event-focused", focused && !cardFocused);
   surfaceHistory?.sync();
   els.appShell.classList.toggle("is-event-card-focused", cardFocused);
-  const activeStory = getStory(ui.activeStoryId);
   temporalGraphView?.setFocus(
     focused ? event.detail?.id : null,
-    activeStory && !storyGraphConfig(activeStory) ? "regional" : undefined,
+    focused ? "regional" : undefined,
   );
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
   temporalGraphView?.setPresentationMode?.(presentationModeActive());
@@ -7391,13 +7465,15 @@ window.addEventListener("hashchange", openResourceLinkFromAddress);
 
 els.occurrenceReaderEdit.addEventListener("click", () => {
   const id = readerItemId;
+  if (!id || !getItem(id)) return;
   closeOccurrenceReader();
   setReadingMode(false);
-  if (!id) return;
   const selection = selectionForTimelineFocus(id, state.relationships);
   applicationSelection.select(selection, "timeline");
   if (selection?.kind === "relationship") setOccurrenceComposerOpen(true);
-  else setEditorSurfaceOpen(true);
+  // Multi-relationship and standalone occurrences have no unique canonical
+  // relationship to compose. Edit the exact chronology record instead.
+  else beginItemEdit(id);
 });
 // Edits are made by agents. A viewer's or editor's change becomes a prompt, with evidence,
 // instead of a direct edit (docs/EDIT-REQUESTS.md).

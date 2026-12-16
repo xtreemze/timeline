@@ -35,9 +35,13 @@ async function openStory(page: Page) {
     buffer: Buffer.from(JSON.stringify(project)),
   });
   await expect(page.locator("#visible-count")).toHaveText("6 shown");
-  const chip = page.locator(".story-strip-chip").first();
-  if (await chip.isVisible()) await chip.click();
-  else await page.locator("#story-strip-open, [data-story-id]").first().click();
+  // Guide is a separate view, not the first narrative story.
+  const [story] = project.stories;
+  if (!story) throw new Error("Missing story fixture");
+  await page
+    .getByRole("group", { name: "Stories", exact: true })
+    .getByRole("button", { name: story.title, exact: true })
+    .click();
   await expect(page.locator("#story-focus")).toBeVisible();
 }
 
@@ -56,7 +60,10 @@ test("the story title does not overlap the position counter or controls", async 
     };
   });
   const overlaps = (a: typeof boxes.title, b: typeof boxes.title) =>
-    a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    a.left < b.right - 0.5 &&
+    b.left < a.right - 0.5 &&
+    a.top < b.bottom - 0.5 &&
+    b.top < a.bottom - 0.5;
   expect(overlaps(boxes.title, boxes.position)).toBe(false);
   expect(boxes.title.right).toBeLessThanOrEqual(boxes.copy.right + 1);
 });

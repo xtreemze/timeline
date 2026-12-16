@@ -22,6 +22,9 @@ Use the narrowest command during RED/GREEN, then run the relevant broader suite.
 
 Prefer small changes that turn one named failing contract green.
 
+## Project authoring and optimization
+For every authored, edited or consolidated Lūm project, apply the [case-file authoring acceptance gate](docs/CASE-FILE-STANDARDS.md#reusable-authoring-acceptance-gate-llm-or-human) and run the actual whole-project checker plus the shared read-only audit. Review candidate vs baseline by record ID: action topology, time provenance, event/moment composition, guide leads and structural charts. A structural or heuristic diagnostic never authorizes invented relationships, action dates, or loss of source-backed evidence. Genuine standalone unary occurrences are allowed; unconnected contextual names are not action graph nodes.
+
 ## Evidence and disclosure boundary
 
 For investigative/evidence changes, apply [the evidence review gates](docs/EVIDENCE-REVIEW-GATES.md) alongside the owning domain contract. Use synthetic or explicitly disclosure-approved public fixtures; never bring restricted case material into this public repository, CI, or showcase assets. Structural validation must not be described as authentication or adjudication.

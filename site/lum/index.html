@@ -63,6 +63,9 @@
               <button id="timeline-zoom-in" class="toolbar-control toolbar-zoom-endpoint-button timeline-zoom-endpoint-button" type="button" data-view-control data-semantic-icon="zoom-in" aria-label="Zoom timeline in" title="Zoom timeline in"></button>
             </div>
             <span id="timeline-zoom-level-hint" class="sr-only">Farthest shows the whole timeline context. The middle centers the focused event with two neighboring events. Closest isolates the focused time window while keeping every event or range that intersects it visible.</span>
+            <button id="timeline-relationship-access" class="toolbar-control" type="button" data-view-control data-semantic-icon="relation" aria-label="Relationships in view" title="Relationships in view" aria-expanded="false" hidden>
+              <span class="sr-only">Relationships in view</span>
+            </button>
             <button id="timeline-auto-toggle" class="toolbar-control" type="button" data-view-control data-semantic-icon="play" aria-pressed="false" aria-keyshortcuts="Space" aria-label="Play slideshow" title="Play slideshow">
               <span class="sr-only">Play slideshow</span>
             </button>
@@ -77,7 +80,6 @@
           <div class="view-control-group app-view-utility-actions" role="group" aria-label="Workspace view utilities"></div>
         </div>
       </nav>
-      <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
       <div id="timeline-focus-context-controls" hidden>
         <button id="timeline-focus-prev" class="timeline-focus-icon-action timeline-focus-context-action" type="button" hidden data-semantic-icon="chevron-left" aria-label="Previous event" title="Previous event">
           <span class="sr-only">Previous event</span>
@@ -1356,6 +1358,7 @@
       <luum-edit-request-sheet id="edit-request-sheet"></luum-edit-request-sheet>
 
       <section class="timeline-panel" aria-label="Timeline presentation">
+        <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
 
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
           <luum-timeline id="timeline-view" class="timeline-view" aria-label="Interactive timeline">

@@ -242,7 +242,7 @@ export interface TemporalAggregateLaneObstacle {
 export interface TemporalAggregateLaneOptions {
   readonly maxLanes?: number;
   readonly laneGapPx?: number;
-  /** With `cardAnchorInsetPx`, obstacle cards hang to one side of their anchor. */
+  /** With `cardAnchorInsetPx`, cards and aggregates hang to one side of their anchor. */
   readonly pixelLength?: number;
   readonly cardAnchorInsetPx?: number;
 }
@@ -273,12 +273,9 @@ export function planAggregateLanes(
     Number.isFinite(options.cardAnchorInsetPx) && Number(options.pixelLength) > 0
       ? cardExtentFor(Number(options.pixelLength), Math.max(0, Number(options.cardAnchorInsetPx)))
       : cardExtentFor(1, null);
-  // Cards may hang to one side of their anchor; aggregates sit centred on theirs.
-  const centred = cardExtentFor(1, null);
-  const obstacleInterval = (position: number, inlineSize: number) =>
-    sided(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
+  // Both ordinary cards and cluster terminals use the same rendered anchor.
   const normalizedInterval = (position: number, inlineSize: number) =>
-    centred(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
+    sided(finite(position, 0), Math.max(1, finite(inlineSize, 1)));
   const overlaps = (
     candidate: { start: number; end: number },
     interval: { start: number; end: number },
@@ -287,7 +284,7 @@ export function planAggregateLanes(
   for (const obstacle of obstacles) {
     const lane = Math.trunc(finite(obstacle.lane, -1));
     if (lane < 0 || lane >= laneIntervals.length) continue;
-    laneIntervals[lane]?.push(obstacleInterval(obstacle.position, obstacle.inlineSize));
+    laneIntervals[lane]?.push(normalizedInterval(obstacle.position, obstacle.inlineSize));
   }
 
   const result: Record<string, number> = {};

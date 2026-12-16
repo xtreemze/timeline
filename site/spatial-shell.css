@@ -582,6 +582,11 @@
   touch-action: manipulation;
 }
 
+/* Keep the relationship list affordance absent when the scoped viewport has no edges. */
+#timeline-relationship-access[hidden] {
+  display: none;
+}
+
 .app-footer-bar :is(.toolbar-control, .toolbar-compound-control) .semantic-icon {
   display: block;
   flex: 0 0 auto;

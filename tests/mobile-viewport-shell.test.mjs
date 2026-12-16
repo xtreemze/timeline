@@ -4,7 +4,7 @@ import { test } from "vite-plus/test";
 
 test("mobile keyboard occlusion moves only the focused composer footer", async () => {
   const [markup, styles, app, composer, occlusion] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/components/occurrence-composer.ts", import.meta.url), "utf8"),

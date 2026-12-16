@@ -271,7 +271,6 @@ function canonicalRelationships(
   input: readonly InputRelationship[],
   entityIds: ReadonlySet<string>,
   renderablePlaceIds: ReadonlySet<string>,
-  categoryColorByRelationshipId: ReadonlyMap<string, string> = new Map(),
 ): readonly CanonicalRelationship[] {
   const result: CanonicalRelationship[] = [];
 
@@ -287,14 +286,6 @@ function canonicalRelationships(
     const attributes: Record<string, unknown> = isRecord(raw.attributes)
       ? { ...raw.attributes }
       : {};
-    const categoryColor = categoryColorByRelationshipId.get(id);
-    if (categoryColor) {
-      const style: Record<string, unknown> = isRecord(attributes.style)
-        ? { ...attributes.style }
-        : {};
-      style.categoryColor = categoryColor;
-      attributes.style = Object.freeze(style);
-    }
     result.push(
       Object.freeze({
         id: relationshipId(id),
@@ -442,7 +433,7 @@ export class WorldProjectionView {
     );
     this.#placeIds = new Set(places.map((place) => String(place.id)));
 
-    const { categoryColorByRelationshipId, nodeSemanticStyleByRelationshipId } =
+    const { nodeSemanticStyleByRelationshipId } =
       relationshipOccurrenceSemanticStyles(
         Array.isArray(model.categories) ? model.categories : [],
         Array.isArray(model.items) ? model.items : [],
@@ -479,7 +470,6 @@ export class WorldProjectionView {
       Array.isArray(model.relationships) ? model.relationships : [],
       this.#entityIds,
       this.#placeIds,
-      categoryColorByRelationshipId,
     );
     this.#relationshipById = new Map(
       this.#relationships.map((relationship) => [relationship.id, relationship] as const),

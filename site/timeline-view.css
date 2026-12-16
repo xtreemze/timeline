@@ -242,7 +242,17 @@
   text-align: right;
 }
 .timeline-surface {
-  --timeline-axis-cross: 50%;
+  --timeline-date-size: clamp(1.05rem, 2.2vw, 1.65rem);
+  /* Tick labels, four relationship lanes, then calendar endpoints. Neither
+     overflow chips nor calendar glyphs may claim the other band. */
+  --timeline-rail-offset: 16px;
+  --timeline-calendar-gutter: calc(
+    48px +
+    var(--timeline-rail-offset) +
+    1.05 *
+    var(--timeline-date-size)
+  );
+  --timeline-axis-cross: min(50%, calc(100% - var(--timeline-calendar-gutter)));
   position: relative;
   min-width: 0;
   outline: none;
@@ -254,6 +264,14 @@
   background: color-mix(in srgb, var(--paper) 96%, var(--panel));
 }
 .timeline-surface.is-landscape {
+  /* Axis tick labels have their own row above the relationship rail. */
+  --timeline-rail-offset: 28px;
+  --timeline-calendar-gutter: calc(
+    52px +
+    var(--timeline-rail-offset) +
+    1.05 *
+    var(--timeline-date-size)
+  );
   width: 100%;
   max-width: none;
   height: clamp(340px, 40vw, 480px);
@@ -281,29 +299,73 @@
   overflow: visible;
   pointer-events: none;
 }
-.timeline-context-label {
+/* One ambient calendar display: keep the endpoints attached to the viewport,
+   never to a projected event. The field width is independent of its value. */
+.timeline-viewport-dates {
   position: absolute;
-  inset-inline-start: 12px;
-  bottom: 12px;
-  max-width: calc(100% - 24px);
-  z-index: 400;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--paper) 82%, transparent);
-  color: var(--ink);
-  font:
-    700 0.72rem / 1.3 "Monaspace Krypton Timeline",
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  font-variant-numeric: tabular-nums slashed-zero;
-  letter-spacing: 0.04em;
-  white-space: nowrap;
+  inset: 0;
+  z-index: 0;
+  color: var(--muted);
   pointer-events: none;
+  user-select: none;
 }
-.timeline-context-label:empty {
+.timeline-viewport-date-anchor {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  gap: 0.3ch;
+  font-family: "Monaspace Krypton Timeline", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--timeline-date-size);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums slashed-zero;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.is-landscape .timeline-viewport-date-anchor {
+  inset-block-end: 8px;
+}
+.is-portrait .timeline-viewport-date-anchor {
+  inset-block-start: 8px;
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+.timeline-viewport-date-anchor[data-date-edge="left"] {
+  inset-inline-start: 8px;
+}
+/* The portrait chronology starts below the workspace title, not underneath it. */
+#app-shell .is-portrait .timeline-viewport-date-anchor[data-date-edge="left"] {
+  inset-inline-start: calc(var(--workspace-title-block-size, 42px) + 1rem);
+}
+.timeline-viewport-date-anchor[data-date-edge="right"] {
+  inset-inline-end: 8px;
+}
+.timeline-viewport-date-field {
+  position: relative;
+  display: grid;
+  overflow: clip;
+  text-align: end;
+  min-block-size: 1em;
+}
+.timeline-viewport-date-field[data-date-unit="day"] {
+  inline-size: 2ch;
+}
+.timeline-viewport-date-field[data-date-unit="month"] {
+  inline-size: 3ch;
+}
+.timeline-viewport-date-field[data-date-unit="year"] {
+  min-inline-size: 4ch;
+  inline-size: max-content;
+}
+.timeline-viewport-date-current {
+  display: block;
+}
+.timeline-viewport-date-outgoing {
+  position: absolute;
+  inset: 0;
+}
+.timeline-viewport-dates[hidden],
+.timeline-viewport-date-field[hidden],
+.timeline-viewport-date-outgoing[hidden] {
   display: none;
 }
 .timeline-axis {
@@ -367,107 +429,6 @@
   margin-inline-start: 4px;
 }
 
-.timeline-month-accent {
-  position: absolute;
-  z-index: 0;
-  color: color-mix(in srgb, var(--muted) 21%, transparent);
-  font-family: "Monaspace Krypton Timeline", ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(1.8rem, 5vw, 4.8rem);
-  font-weight: 780;
-  font-stretch: 110%;
-  font-size-adjust: ex-height from-font;
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings:
-    "calt" 1,
-    "liga" 1,
-    "ss01" 1,
-    "ss02" 1,
-    "ss03" 1,
-    "ss04" 1,
-    "ss05" 1,
-    "ss06" 1,
-    "ss07" 1,
-    "ss08" 1,
-    "ss09" 1,
-    "cv01" 2;
-  letter-spacing: -0.07em;
-  line-height: 0.82;
-  white-space: nowrap;
-  text-box: trim-both ex alphabetic;
-  user-select: none;
-}
-.is-landscape .timeline-month-accent {
-  top: calc(var(--timeline-axis-cross) + 28px);
-  transform: translateX(0.6rem);
-}
-.is-portrait .timeline-month-accent {
-  left: calc(var(--timeline-axis-cross) + 28px);
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-  transform: translateY(0.6rem);
-}
-
-.is-landscape .timeline-month-accent.avoids-project-heading {
-  top: calc(var(--timeline-axis-cross) + 28px);
-}
-.is-portrait .timeline-month-accent.avoids-project-heading {
-  left: calc(var(--timeline-axis-cross) + 28px);
-}
-
-.timeline-year-accent {
-  overflow: visible;
-  font-size: clamp(1.45rem, 3.2vw, 3.2rem);
-  font-weight: 820;
-  letter-spacing: -0.055em;
-  color: color-mix(in srgb, var(--muted) 25%, transparent);
-}
-.timeline-edge-date {
-  contain: layout style;
-  pointer-events: none;
-}
-.timeline-edge-date-character {
-  display: inline-block;
-  transform-origin: center;
-}
-.is-portrait .timeline-edge-date {
-  inset-inline-start: auto;
-  inset-inline-end: 8px;
-  writing-mode: vertical-rl;
-  text-orientation: mixed;
-}
-.timeline-view[data-scene-state="interacting"] .timeline-edge-date {
-  will-change: translate;
-}
-.timeline-axis-month-label {
-  position: absolute;
-  z-index: 3;
-  color: color-mix(in srgb, var(--ink) 62%, transparent);
-  font:
-    780 0.62rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
-  font-size-adjust: ex-height from-font;
-  font-variant-numeric: tabular-nums slashed-zero;
-  font-feature-settings:
-    "calt" 1,
-    "liga" 1,
-    "cv01" 2;
-  letter-spacing: 0.08em;
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-}
-.is-landscape .timeline-axis-month-label {
-  top: calc(var(--timeline-axis-cross) - 23px);
-  transform: translateX(-50%);
-}
-.is-portrait .timeline-axis-month-label {
-  left: calc(var(--timeline-axis-cross) - 18px);
-  transform: translate(-100%, -50%);
-}
-
 .timeline-relation-zone {
   position: absolute;
   z-index: 0;
@@ -478,14 +439,14 @@
 .is-landscape .timeline-relation-zone {
   left: 0;
   right: 0;
-  top: calc(var(--timeline-axis-cross) + 16px);
-  height: 42px;
+  top: calc(var(--timeline-axis-cross) + var(--timeline-rail-offset));
+  height: 35px;
 }
 .is-portrait .timeline-relation-zone {
   top: 0;
   bottom: 0;
-  left: calc(var(--timeline-axis-cross) + 16px);
-  width: 42px;
+  left: calc(var(--timeline-axis-cross) + var(--timeline-rail-offset));
+  width: 35px;
 }
 .timeline-relation-segment {
   position: absolute;
@@ -495,6 +456,22 @@
   outline: 1px solid color-mix(in srgb, var(--relation-event-color, var(--story)) 35%, transparent);
   cursor: pointer;
   pointer-events: auto;
+}
+.timeline-relation-segment {
+  border: 0;
+  padding: 0;
+}
+.timeline-relation-segment.is-emphasized:not(.is-selected) {
+  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 75%, transparent);
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
+}
+.timeline-event.is-emphasized .timeline-event-terminal,
+.timeline-range-segment.is-emphasized,
+.timeline-cluster.is-emphasized .timeline-cluster-terminal,
+.timeline-cluster-tile.is-emphasized {
+  outline: 2px dashed var(--ink);
+  outline-offset: 2px;
 }
 .timeline-relation-segment.is-selected {
   background: color-mix(in srgb, var(--relation-event-color, var(--story)) 84%, transparent);
@@ -517,6 +494,97 @@
 .is-portrait .timeline-relation-segment {
   left: calc(var(--relation-lane-offset));
   width: 4px;
+}
+/* Time kind is a shape, independent of relationship action hue. */
+.timeline-relation-segment[data-rail-kind="point"] {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.timeline-relation-segment[data-rail-kind="precision-window"] {
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    135deg,
+    transparent 0 2px,
+    var(--relation-event-color, var(--story)) 2px 3px
+  );
+  outline-style: dashed;
+}
+.timeline-relation-segment[data-rail-kind="open-end"] {
+  border-radius: 0;
+  outline-style: dashed;
+}
+.is-landscape .timeline-relation-segment[data-rail-kind="open-end"]::after {
+  content: "›";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink);
+  font-size: 13px;
+}
+.is-portrait .timeline-relation-segment[data-rail-kind="open-end"]::after {
+  content: "⌄";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 13px;
+}
+.timeline-relation-segment.is-clipped-start,
+.timeline-relation-segment.is-clipped-end {
+  border-radius: 0;
+}
+.timeline-relation-segment[data-rail-kind="overflow"] {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 0.65rem;
+  font-weight: 650;
+  line-height: 1;
+  white-space: nowrap;
+  z-index: 1;
+}
+.is-landscape .timeline-relation-segment[data-rail-kind="overflow"] {
+  height: 16px;
+}
+.is-portrait .timeline-relation-segment[data-rail-kind="overflow"] {
+  width: 16px;
+  writing-mode: vertical-rl;
+}
+.timeline-guide-chapter-rail,
+.timeline-guide-lead-tick {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  background: color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.timeline-guide-chapter-rail {
+  border-radius: 3px;
+}
+.timeline-guide-lead-tick {
+  background: color-mix(in srgb, var(--ink) 50%, transparent);
+  border-radius: 1px;
+}
+.timeline-guide-lead-tick.is-current {
+  background: var(--focus);
+  outline: 1px solid var(--ink);
+}
+.is-landscape .timeline-guide-chapter-rail {
+  top: calc(var(--timeline-axis-cross) + 6px);
+  height: 5px;
+}
+.is-portrait .timeline-guide-chapter-rail {
+  left: calc(var(--timeline-axis-cross) + 6px);
+  width: 5px;
+}
+.is-landscape .timeline-guide-lead-tick {
+  top: calc(var(--timeline-axis-cross) + 4px);
+  height: 9px;
+}
+.is-portrait .timeline-guide-lead-tick {
+  left: calc(var(--timeline-axis-cross) + 4px);
+  width: 9px;
 }
 .timeline-range-segment {
   --event-color: var(--accent);
@@ -2678,14 +2746,14 @@ luum-occurrence-deck {
 
 /* Portrait: chronology keeps the complete vertical measure and shifts to the right edge. */
 #presentation-stage:fullscreen[data-event-focused="true"][data-viewport-orientation="portrait"]
-> .timeline-view {
+  > .timeline-view {
   grid-column: 3 / -1;
   grid-row: 1 / -1;
 }
 
 /* Landscape: chronology keeps the complete horizontal measure and shifts to the lower edge. */
 #presentation-stage:fullscreen[data-event-focused="true"][data-viewport-orientation="landscape"]
-> .timeline-view,
+  > .timeline-view,
 #presentation-stage:fullscreen[data-event-focused="true"][data-viewport-orientation="square"]
   > .timeline-view {
   grid-column: 1 / -1;
@@ -3154,7 +3222,7 @@ luum-occurrence-deck {
    Docking follows the timeline's own orientation rather than the physical viewport shape,
    so manual vertical/horizontal timelines keep a stable complementary popover region. */
 #app-shell
-#presentation-stage[data-event-focused="true"][data-has-context-graph="true"][data-timeline-orientation="horizontal"] {
+  #presentation-stage[data-event-focused="true"][data-has-context-graph="true"][data-timeline-orientation="horizontal"] {
   --timeline-context-edge-span: clamp(112px, 24dvh, 260px);
 }
 
@@ -3460,13 +3528,13 @@ luum-occurrence-deck {
 /* The semantic panels themselves stay inside the clamped popover box. The Relations halo
    may extend visually, but panel content cannot push the top-layer surface offscreen. */
 .timeline-focus-view[popover]
-> :is(
-  .timeline-focus-hero,
-  .timeline-focus-summary,
-  .timeline-focus-place,
-  .timeline-focus-relations,
-  .timeline-focus-evidence
-) {
+  > :is(
+    .timeline-focus-hero,
+    .timeline-focus-summary,
+    .timeline-focus-place,
+    .timeline-focus-relations,
+    .timeline-focus-evidence
+  ) {
   min-width: 0;
   min-height: 0;
   max-inline-size: 100%;
@@ -3731,7 +3799,10 @@ luum-occurrence-deck {
   #app-shell[data-graph-open="true"]
     #timeline-view[data-orientation="portrait"]
     > .timeline-surface {
-    --timeline-axis-cross: calc(100% - var(--timeline-edge-gutter));
+    --timeline-axis-cross: calc(
+      100% -
+      max(var(--timeline-edge-gutter), var(--timeline-calendar-gutter))
+    );
     top: 0;
     right: var(--relations-right-safe);
     bottom: 0;
@@ -3788,7 +3859,10 @@ luum-occurrence-deck {
     > .timeline-surface {
     /* Share the same physical edge gutter as portrait rather than merely the
        same percentage of differently sized rails. */
-    --timeline-axis-cross: calc(100% - var(--timeline-edge-gutter));
+    --timeline-axis-cross: calc(
+      100% -
+      max(var(--timeline-edge-gutter), var(--timeline-calendar-gutter))
+    );
     top: auto;
     right: 0;
     bottom: var(--relations-bottom-safe);
@@ -3848,7 +3922,7 @@ luum-occurrence-deck {
     right: max(0.25rem, env(safe-area-inset-right));
     bottom: 0;
     left: auto;
-    --timeline-axis-cross: 58%;
+    --timeline-axis-cross: min(58%, calc(100% - var(--timeline-calendar-gutter)));
     width: var(--mobile-relations-inline-rail);
     height: 100%;
     min-height: 0;
@@ -3885,7 +3959,7 @@ luum-occurrence-deck {
     bottom: var(--mobile-bottom-chrome);
     left: 0;
     /* Compact horizontal chronology mirrors the portrait rail's edge gutter. */
-    --timeline-axis-cross: 58%;
+    --timeline-axis-cross: min(58%, calc(100% - var(--timeline-calendar-gutter)));
     width: 100%;
     max-width: none;
     height: var(--mobile-relations-block-rail);
@@ -3897,7 +3971,7 @@ luum-occurrence-deck {
   #app-shell[data-graph-open="true"]
     #timeline-view[data-orientation="portrait"][data-empty="true"]
     > .timeline-surface {
-    --timeline-axis-cross: 62%;
+    --timeline-axis-cross: min(62%, calc(100% - var(--timeline-calendar-gutter)));
     overflow: visible;
   }
 
@@ -5834,22 +5908,6 @@ luum-occurrence-deck {
   transform: translate(-50%, -50%);
 }
 
-/* Count of events hidden by significance while zoomed out. */
-.timeline-surface[data-hidden-events]::after {
-  content: "+" attr(data-hidden-events) " more when zoomed in";
-  position: absolute;
-  right: 8px;
-  top: 8px;
-  z-index: 20;
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel);
-  color: var(--ink);
-  font-size: 0.75rem;
-  pointer-events: none;
-}
-
 /* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
 @keyframes timeline-moment-tick-in {
   from {
@@ -5872,12 +5930,13 @@ luum-occurrence-deck {
   z-index: 60;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   box-sizing: border-box;
-  min-width: 200px;
-  max-width: min(320px, calc(100vw - 16px));
-  max-height: min(50vh, 360px);
+  inline-size: min(23rem, calc(100% - 16px));
+  max-block-size: min(50dvh, 360px, var(--members-max-height, 100dvh));
   overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
   padding: 6px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -5898,6 +5957,10 @@ luum-occurrence-deck {
   background: transparent;
   color: var(--ink);
   font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
   text-align: left;
   cursor: pointer;
 }
@@ -5906,15 +5969,68 @@ luum-occurrence-deck {
   background: color-mix(in srgb, var(--ink) 10%, var(--panel));
 }
 .timeline-cluster-members button span {
-  font-size: 0.75rem;
-  opacity: 0.8;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.timeline-cluster-members .timeline-member-title {
+  font-size: 0.8125rem;
+  font-weight: 650;
 }
 .timeline-cluster-members-heading {
-  margin: 6px 10px 0;
-  color: var(--ink);
+  margin: 4px 10px;
+  color: var(--muted);
   font-size: 0.7rem;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.75;
+}
+
+/* On desktop the project name and the view switcher share a single, wide
+   header. The story strip itself remains scrollable and keyboard reachable. */
+@media (min-width: 1000px) {
+  #app-shell
+    #presentation-stage
+    > #timeline-view[data-orientation="landscape"]
+    .timeline-project-heading:has(.story-strip:not([hidden])):not(
+      :has(.story-focus:not([hidden]))
+    ) {
+    inline-size: min(72rem, calc(100% - 2rem));
+    flex-wrap: nowrap;
+    gap: 0.6rem;
+  }
+
+  #app-shell
+    #presentation-stage
+    > #timeline-view[data-orientation="landscape"]
+    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
+    .timeline-project-title {
+    flex: 0 1 24rem;
+    inline-size: auto;
+    max-inline-size: 34%;
+  }
+
+  #app-shell
+    #presentation-stage
+    > #timeline-view[data-orientation="landscape"]
+    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
+    .story-strip {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    max-inline-size: none;
+    margin: 0;
+    border-inline-start: 1px solid var(--line);
+    padding-inline-start: 0.4rem;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+
+  #app-shell
+    #presentation-stage
+    > #timeline-view[data-orientation="landscape"]
+    .timeline-project-heading:has(.story-strip:not([hidden])):not(:has(.story-focus:not([hidden])))
+    .story-strip-chip {
+    min-block-size: 30px;
+    padding-block: 0.25rem;
+  }
 }

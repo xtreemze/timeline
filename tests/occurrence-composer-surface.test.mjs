@@ -148,18 +148,18 @@ test("composer owns one sentence-first inline semantic editor and contextual pre
     source,
     /@media \(min-width: 721px\)[\s\S]*?\.composer-card-details[\s\S]*?grid-template-columns:/,
   );
-  assert.match(source, /anchor-name:\s*--occurrence-composer-input/);
+  assert.match(source, /anchor-name:\s*--occurrence-composer-lane/);
   assert.match(
     source,
-    /@media \(max-width: 699px\)[\s\S]*?\.input-shell[\s\S]*?scroll-snap-align:\s*center[\s\S]*?scroll-snap-stop:\s*always/,
+    /@media \(max-width: 699px\)[\s\S]*?\.input-row[\s\S]*?scroll-snap-align:\s*center[\s\S]*?scroll-snap-stop:\s*always/,
   );
   assert.match(
     source,
-    /@media \(max-width: 699px\)[\s\S]*?\.input-row[\s\S]*?grid-template-columns:\s*100dvi auto auto/,
+    /@media \(max-width: 699px\)[\s\S]*?\.input-row[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\) 44px 44px/,
   );
   assert.match(
     source,
-    /@media \(max-width: 699px\)[\s\S]*?\.completion-panel[\s\S]*?position:\s*fixed[\s\S]*?position-anchor:\s*--occurrence-composer-input[\s\S]*?inline-size:\s*anchor-size\(width\)[\s\S]*?max-inline-size:\s*100dvi/,
+    /@media \(max-width: 699px\)[\s\S]*?\.completion-panel[\s\S]*?position:\s*fixed[\s\S]*?position-anchor:\s*--occurrence-composer-lane[\s\S]*?inline-size:\s*anchor-size\(width\)[\s\S]*?max-inline-size:\s*100dvi/,
   );
   assert.match(source, /revealMobileInputLane\(\): void/);
   assert.match(source, /footer\.scrollTo\(\{[\s\S]*?left:/);

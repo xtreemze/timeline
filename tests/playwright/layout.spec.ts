@@ -64,7 +64,7 @@ async function expectVisibleChronology(page, viewport) {
   // camera. Certification requires at least one label intersecting the current
   // surface, not that every retained DOM label be in the viewport.
   const temporalContext = page.locator(
-    ".timeline-tick-label:visible, .timeline-month-accent:visible, .timeline-axis-month-label:visible",
+    ".timeline-tick-label:visible, .timeline-viewport-date-current:visible",
   );
   const contextCount = await temporalContext.count();
   expect(contextCount).toBeGreaterThan(0);

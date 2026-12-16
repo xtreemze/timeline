@@ -30,7 +30,9 @@ const project = {
     { id: "mp", type: "organization", name: "Ministerio Público" },
     { id: "acc", type: "person", name: "The accused" },
   ],
-  relationships: [{ id: "r1", subjectId: "mp", objectId: "acc", predicate: "charges", itemIds: ["e1"] }],
+  relationships: [
+    { id: "r1", subjectId: "mp", objectId: "acc", predicate: "charges", itemIds: ["e1"] },
+  ],
 };
 
 interface Finding {
@@ -52,7 +54,8 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
       probe.fillStyle = css;
       probe.fillRect(0, 0, 1, 1);
       const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-      if (r === undefined || g === undefined || b === undefined) throw new Error("Missing RGB sample.");
+      if (r === undefined || g === undefined || b === undefined)
+        throw new Error("Missing RGB sample.");
       const alpha = /rgba?\([^)]*,\s*([\d.]+)\)|\/\s*([\d.]+)\)/.exec(css);
       const a = alpha ? Number(alpha[1] ?? alpha[2]) : css === "transparent" ? 0 : 1;
       return [r, g, b, a];
@@ -108,11 +111,13 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
 
 const READING_CHROME = [
   ".timeline-project-heading",
-  ".timeline-context-label",
+  ".timeline-viewport-dates",
   "#reading-hint",
+  "#status.visible",
   "#occurrence-reader",
   ".app-tool-dock",
   "#guide-panel",
+  ".timeline-cluster-members",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {

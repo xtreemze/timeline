@@ -43,16 +43,19 @@ test("image evidence and extraction provenance survive normalization", () => {
   assert.equal(record.extraction.segments[0].text, "Call Bob at 09:30");
 });
 
-test("deployed build recreates evidence extraction bundle and PDF worker", async () => {
-  const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
-  assert.match(pkg.scripts["build:evidence"], /evidence-extraction-entry\.js/);
-  assert.match(pkg.scripts["build:evidence"], /pdf\.worker\.mjs/);
-  assert.match(pkg.scripts.build, /build:evidence/);
+test("evidence extraction loads on demand with Vite's PDF worker asset", async () => {
+  const [entry, app] = await Promise.all([
+    readFile(new URL("../src/evidence-extraction-entry.js", import.meta.url), "utf8"),
+    readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(app, /import\("\.\.\/src\/evidence-extraction-entry\.js"\)/);
+  assert.match(entry, /import pdfWorkerUrl from "pdfjs-dist\/build\/pdf\.worker\.mjs\?url"/);
+  assert.match(entry, /createEvidenceExtraction\(\{[\s\S]*\bpdfWorkerUrl,/);
 });
 
 test("visible extraction and inference controls are wired to application handlers", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
 
@@ -117,7 +120,7 @@ test("app migration preserves the established default category fallback", async 
 
 test("story place selections are normalized, edited, and saved", async () => {
   const [html, app] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
 
@@ -132,7 +135,7 @@ test("story place selections are normalized, edited, and saved", async () => {
 test("evidence form accepts images and preserves extracted provenance", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
 
-  assert.match(app, /Evidence uploads must be PDF or image files/);
+  assert.match(app, /const fileKind = evidenceFileKind\(file\)/);
   assert.match(app, /mime\.startsWith\("image\/"\)/);
   assert.match(app, /evidenceExtractionDrafts\.get\(id\)/);
   assert.match(app, /extraction,/);

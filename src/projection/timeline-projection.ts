@@ -1,3 +1,5 @@
+import { isLongPeriod } from "../application/long-period.ts";
+
 export interface TimelineProjectionEntity {
   readonly id: string;
   readonly name: string;
@@ -214,8 +216,30 @@ function occurrenceFor(
   });
 }
 
+/** Presentation scope only. Omit it for the complete canonical activation input. */
+export interface TimelineRelationshipScope {
+  readonly chartRelationshipIds: ReadonlySet<string>;
+  readonly structureRelationshipIds?: ReadonlySet<string>;
+  readonly showPeriods: boolean;
+}
+
+function visibleInScope(
+  occurrence: TimelineOccurrenceProjection,
+  relationship: TimelineProjectionRelationship,
+  scope: TimelineRelationshipScope,
+): boolean {
+  if (scope.structureRelationshipIds) {
+    return scope.structureRelationshipIds.has(occurrence.relationshipId);
+  }
+  if (relationship.time?.type !== "interval") return true;
+  if (scope.chartRelationshipIds.has(occurrence.relationshipId)) return false;
+  return scope.showPeriods ||
+    (!relationship.time.openEnd && !isLongPeriod(occurrence));
+}
+
 export function projectTimelineOccurrences(
   project: TimelineProjectionProject,
+  scope?: TimelineRelationshipScope,
 ): readonly TimelineOccurrenceProjection[] {
   const entityNames = new Map(
     (Array.isArray(project?.entities) ? project.entities : [])
@@ -225,7 +249,12 @@ export function projectTimelineOccurrences(
 
   return Object.freeze(
     (Array.isArray(project?.relationships) ? project.relationships : [])
-      .map((relationship) => occurrenceFor(relationship, entityNames))
+      .map((relationship) => {
+        const occurrence = occurrenceFor(relationship, entityNames);
+        return occurrence && (!scope || visibleInScope(occurrence, relationship, scope))
+          ? occurrence
+          : null;
+      })
       .filter((occurrence): occurrence is TimelineOccurrenceProjection => occurrence !== null)
       .sort(
         (left, right) =>
