@@ -524,6 +524,7 @@ const els = {
   occurrenceReaderTitle: requiredElement<HTMLElement>("#occurrence-reader-title"),
   occurrenceReaderBody: requiredElement<HTMLElement>("#occurrence-reader-body"),
   occurrenceReaderClose: requiredElement<HTMLButtonElement>("#occurrence-reader-close"),
+  occurrenceReaderMoments: requiredElement<HTMLButtonElement>("#occurrence-reader-moments"),
   occurrenceReaderPrev: requiredElement<HTMLButtonElement>("#occurrence-reader-prev"),
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
@@ -2172,7 +2173,7 @@ function syncTimelineContextControls() {
   if (moments) {
     const item = focused ? getItem(timelineView?.focusedItemId?.() ?? "") : null;
     const entries = item?.extensions?.eventComposition?.moments;
-    moments.hidden = !Array.isArray(entries) || entries.length === 0;
+    moments.hidden = !els.occurrenceReader.hidden || !Array.isArray(entries) || entries.length === 0;
     moments.onclick = item ? () => timelineView?.openOccurrenceMoments(item.id) : null;
   }
   const controls = [els.focusPrev, els.focusNext, els.relatedZoom, els.relatedFit];
@@ -7730,7 +7731,11 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderPrev.disabled = index <= 0;
   els.occurrenceReaderNext.disabled = index < 0 || index >= sequence.length - 1;
   els.occurrenceReaderPosition.textContent = index >= 0 ? `${index + 1} of ${sequence.length}` : "";
+  const moments = item.extensions?.eventComposition?.moments;
+  els.occurrenceReaderMoments.hidden = !Array.isArray(moments) || moments.length === 0;
+  els.occurrenceReaderMoments.onclick = () => timelineView?.openOccurrenceMoments(id);
   els.occurrenceReader.hidden = false;
+  syncTimelineContextControls();
   surfaceHistory?.sync();
 }
 
@@ -7738,6 +7743,7 @@ function closeOccurrenceReader(): void {
   if (els.occurrenceReader.hidden) return;
   els.occurrenceReader.hidden = true;
   readerItemId = null;
+  syncTimelineContextControls();
   surfaceHistory?.sync();
 }
 

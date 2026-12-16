@@ -4414,6 +4414,11 @@ export class TimelineViewController {
         tick.textContent = String(group.length);
         tick.title = label;
         tick.setAttribute("aria-label", label);
+        if (itemId === this.focusedId && group.some(({ id }) => id === this.focusedMomentId)) {
+          tick.setAttribute("aria-current", "time");
+        } else {
+          tick.removeAttribute("aria-current");
+        }
         tick.style.setProperty("--moment-offset", `${(offsetFor(moment.start) + offsetFor(last.start)) / 2}px`);
         continue;
       }
