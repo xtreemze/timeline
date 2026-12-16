@@ -138,7 +138,7 @@ test("Lit event card has no ambient Timeline globals", async () => {
   assert.match(card, /import \{ createIcon \} from "\.\.\/event-presentation\.ts"/);
 });
 
-test("timeline occurrence points and ranges share selection and zoom gesture semantics", async () => {
+test("timeline points and ranges share zoom gestures and ranges offer an explicit event action", async () => {
   const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(view, /interactive:\s*Boolean\(timelineInteractionTarget\)/);
@@ -161,7 +161,7 @@ test("timeline occurrence points and ranges share selection and zoom gesture sem
   );
   assert.match(
     view,
-    /const selectOccurrence[\s\S]*focusItem\(record\.item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
+    /const selectOccurrence[\s\S]*focusItem\(record\.item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", \(\) => this\.openOccurrenceSpan\(record\.item\.id, selectOccurrence\)\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
 });

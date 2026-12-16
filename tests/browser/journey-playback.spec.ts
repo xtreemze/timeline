@@ -285,8 +285,8 @@ test("a guided chapter links moment ticks and map edges through journey playback
     end: null,
   });
   const start = "2026-01-01T10:00+01:00";
-  const middle = "2026-01-01T11:00+01:00";
-  const finish = "2026-01-01T23:00+01:00";
+  const middle = "2026-01-01T13:00+01:00";
+  const finish = "2026-01-02T01:00+01:00";
   const project = {
     $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
     format: "lum-project",
@@ -421,13 +421,13 @@ test("a guided chapter links moment ticks and map edges through journey playback
     await moment.tap();
   } else {
     await moment.hover();
-    await expect(moment.locator(".timeline-moment-tooltip")).toBeVisible();
+    await expect(moment).toHaveAttribute("title", /Aircraft departure/);
     await moment.press("Enter");
   }
-  const reader = page.locator("#occurrence-reader");
-  await expect(reader.locator('[data-moment-id="recorded"]')).toBeFocused();
+  const context = page.getByRole("dialog", { name: "Moments in Departure episode" });
+  await expect(context.locator("details[open]")).toContainText("Aircraft departure");
   await expect(edge).toHaveAttribute("aria-pressed", "true");
-  await reader.getByRole("button", { name: /Close/ }).click();
+  await context.getByRole("button", { name: "Close" }).click();
   await expect(moment).toBeFocused();
   const interval = page.locator("#timeline-auto-seconds");
   await interval.fill("2");
