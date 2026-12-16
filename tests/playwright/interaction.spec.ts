@@ -256,14 +256,43 @@ test.describe("Timeline interaction contracts", () => {
     await expect(page.locator("#timeline-focus-view:visible")).toHaveCount(0);
   });
 
-  test("viewport events publish the logical active relationship set shown by the timeline", async ({
-    page,
-  }) => {
+  test("viewport events publish canonical occurrence IDs inside the logical window", async ({ page }) => {
+    const occurrences = [
+      { id: "earlier-event", start: "1990-01-01" },
+      { id: "center-event", start: "2000-01-01" },
+      { id: "later-event", start: "2010-01-01" },
+    ];
+    const project = {
+      version: 4,
+      title: "Viewport activation fixture",
+      categories: [{ id: "general", name: "General", color: "#2563EB" }],
+      entities: [
+        { id: "owner", name: "Owner", type: "person" },
+        { id: "company", name: "Company", type: "organization" },
+      ],
+      items: occurrences.map(({ id, start }) => ({ id, start, kind: "event", title: id, categoryId: "general" })),
+      relationships: occurrences.map(({ id, start }) => ({
+        id: `relationship-${id}`,
+        subjectId: "owner",
+        predicate: "owns",
+        objectId: "company",
+        itemIds: [id],
+        time: { type: "instant", start: { value: start, precision: "day" } },
+      })),
+    };
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.locator("#import-json").setInputFiles({
+      name: "activation.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(project)),
+    });
+    await expect(page.locator("#visible-count")).toHaveText("3 shown");
     const surface = page.locator(".timeline-surface");
     await surface.focus();
+    await clearViewportEvents(page);
+    await page.keyboard.press("Home");
+    await waitForViewportEvents(page);
 
-    // Zoom in so overscan/retention keeps offscreen relationship bands alive:
-    // those retained bands must never leak into logical activation.
     for (let step = 0; step < 3; step += 1) {
       await clearViewportEvents(page);
       await page.keyboard.press("+");
@@ -273,26 +302,14 @@ test.describe("Timeline interaction contracts", () => {
 
     const latest = (await viewportEvents(page)).at(-1);
     if (!latest) throw new Error("Zoom emitted no viewport event.");
-    const active = latest.viewport.activeOccurrenceIds;
-    expect(Array.isArray(active)).toBeTruthy();
-    expect(new Set(active).size).toBe(active.length);
-
-    const bands = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>("#timeline-view [data-relationship-id]")].map(
-        (node) => ({
-          id: node.getAttribute("data-relationship-id"),
-          visible: !node.hidden,
-        }),
-      ),
-    );
-    expect(bands.length, "the sample chronology must exercise timed relationships").toBeGreaterThan(
-      0,
-    );
-
-    const visible = bands.filter((band) => band.visible).map((band) => band.id);
-    const retainedOnly = bands.filter((band) => !band.visible).map((band) => band.id);
-    expect([...active].sort()).toEqual([...visible].sort());
-    for (const id of retainedOnly) expect(active).not.toContain(id);
+    const { start, end, activeOccurrenceIds } = latest.viewport;
+    expect(Date.parse("1990-01-01")).toBeLessThan(start);
+    expect(Date.parse("2010-01-01")).toBeGreaterThan(end);
+    expect(start).toBeLessThan(Date.parse("2000-01-01"));
+    expect(end).toBeGreaterThan(Date.parse("2000-01-01"));
+    await expect(page.locator('.timeline-relation-segment[data-relationship-id="relationship-center-event"]'))
+      .toHaveAttribute("aria-hidden", "false");
+    expect(activeOccurrenceIds).toEqual(["center-event"]);
   });
 
   test("keyboard pan emits committed viewport changes in opposite directions", async ({ page }) => {

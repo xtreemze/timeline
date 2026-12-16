@@ -1,8 +1,8 @@
 {
   "typescript": {
     "site/case-reasoning.ts": {
-      "any": 73,
-      "asAny": 8,
+      "any": 64,
+      "asAny": 0,
       "nonNull": 7
     },
     "site/date-range-picker.ts": {
@@ -21,7 +21,7 @@
       "nonNull": 0
     },
     "site/interchange-adapter.ts": {
-      "any": 2,
+      "any": 0,
       "asAny": 0,
       "nonNull": 1
     },
@@ -36,7 +36,7 @@
       "nonNull": 0
     },
     "site/temporal-graph-view.ts": {
-      "any": 6,
+      "any": 5,
       "asAny": 0,
       "nonNull": 0
     },
@@ -96,12 +96,12 @@
       "nonNull": 0
     },
     "site/world/deck-world-surface.ts": {
-      "any": 1,
+      "any": 0,
       "asAny": 0,
       "nonNull": 0
     },
     "site/app.ts": {
-      "any": 1,
+      "any": 0,
       "asAny": 0,
       "nonNull": 0
     },

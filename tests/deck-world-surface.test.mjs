@@ -4323,3 +4323,46 @@ test("node drag prevents automatic refits and programmatic camera movement", () 
   assert.equal(surface.getCamera().longitude, 50, "fresh camera commands remain usable");
   surface.destroy();
 });
+
+test("canonical edge hover publishes transient intent without changing selection or camera", () => {
+  const { calls, runtime } = harness();
+  const events = [];
+  const surface = new DeckWorldSurface({
+    style: {},
+    dispatchEvent(event) {
+      events.push({ type: event.type, detail: event.detail });
+      return true;
+    },
+  }, runtime);
+  surface.setProjection(projection());
+  surface.setSelection({ kind: "entity", id: "alice" });
+  const camera = surface.getCamera();
+  const hit = { object: { kind: "relationship", relationshipId: "meeting" } };
+  calls.deckProps.onHover(hit);
+  calls.deckProps.onHover(hit);
+  calls.deckProps.onHover({});
+  assert.deepEqual(events.filter((event) => event.type === "worldemphasischange").map((event) => event.detail.selection), [
+    { kind: "relationship", id: "meeting" },
+    null,
+  ]);
+  assert.deepEqual(surface.getAccessibleSnapshot().selection, { kind: "entity", id: "alice" });
+  assert.deepEqual(surface.getCamera(), camera);
+  surface.destroy();
+});
+
+test("selected story lines reach deck.gl without adding pickable historical occurrences", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime);
+  const missed = { id: "missed", name: "Intended route", status: "missed", paths: [[[-5, 49], [3, 54]]] };
+  const connection = { id: "connection", name: "Connection", status: "schematic", paths: missed.paths };
+  surface.setStoryRoutes([connection, missed]);
+  const layer = calls.pathLayers.findLast(({ props }) => props.id === DECK_WORLD_LAYER_IDS.storyRoutes);
+  assert.deepEqual(layer.props.data.map(({ status }) => status), ["missed", "schematic"]);
+  assert.deepEqual(layer.props.getPath(layer.props.data[1]), connection.paths[0]);
+  assert.equal(layer.props.pickable, false);
+  assert.ok(layer.props.getWidth(missed) > layer.props.getWidth(connection));
+
+  surface.setStoryRoutes([]);
+  assert.ok(calls.setProps.at(-1).layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.storyRoutes));
+  surface.destroy();
+});

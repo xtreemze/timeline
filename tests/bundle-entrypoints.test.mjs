@@ -18,7 +18,7 @@ test("deferred spatial view replays state after its renderer loads", async () =>
   assert.ok(view);
   view.setModel({ id: "model" });
   view.setWindow({ start: 1, end: 2 });
-  view.setFocus("alice");
+  view.setFocus("alice", "regional");
   view.setPresentationMode?.(true);
   view.refreshLayout?.();
 
@@ -32,8 +32,8 @@ test("deferred spatial view replays state after its renderer loads", async () =>
         setWindow(value) {
           events.push(["window", value]);
         },
-        setFocus(value) {
-          events.push(["focus", value]);
+        setFocus(value, framing) {
+          events.push(["focus", value, framing]);
         },
         setPresentationMode(value) {
           events.push(["presentation", value]);
@@ -46,12 +46,14 @@ test("deferred spatial view replays state after its renderer loads", async () =>
   });
 
   await new Promise((resolve) => setTimeout(resolve, 0));
+  view.setFocus("bob", "detail");
   assert.deepEqual(events, [
     ["model", { id: "model" }],
     ["window", { start: 1, end: 2 }],
-    ["focus", "alice"],
+    ["focus", "alice", "regional"],
     ["presentation", true],
     ["refresh"],
+    ["focus", "bob", "detail"],
   ]);
 });
 

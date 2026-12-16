@@ -5,7 +5,6 @@ import {
   guideNeighbour,
   planGuidedOverview,
 } from "../src/application/guided-overview.ts";
-import { guideSheetPlacement } from "../src/layout/guide-sheet-placement.ts";
 
 const at = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
 const occ = (id, date, extra = {}) => ({
@@ -220,20 +219,26 @@ test("the input signature changes when titles, times, significance or guide data
   assert.notEqual(guideInputSignature(rewritten), same);
 });
 
-test("the sheet sits at the bottom unless it would cover the focused card, then at the top", () => {
-  const viewport = { x: 0, y: 0, width: 390, height: 800 };
-  const clear = guideSheetPlacement({
-    viewport,
-    sheetHeight: 230,
-    dockHeight: 68,
-    protectedRects: [],
+test("each waypoint carries the selected event's own precision-aware extent, not the chapter or adjacent events", () => {
+  const phase = {
+    id: "phase",
+    title: "Short preparation",
+    time: {
+      type: "range",
+      start: { value: "2001-02-01", precision: "day" },
+      end: { value: "2001-02-20", precision: "day" },
+    },
+    attributes: {
+      moments: [{ id: "m", name: "Review", time: at("2001-02-10") }],
+    },
+  };
+  const plan = planGuidedOverview({
+    occurrences: [...occurrences, phase],
+    stories: [story("chapter", ["a1", "phase", "b2"], { guide: { leadIds: ["phase"] } })],
   });
-  assert.equal(clear, "bottom");
-  const covered = guideSheetPlacement({
-    viewport,
-    sheetHeight: 230,
-    dockHeight: 68,
-    protectedRects: [{ x: 20, y: 560, width: 350, height: 90 }],
+  assert.deepEqual(plan.path[0].extent, {
+    from: Date.UTC(2001, 1, 1),
+    to: Date.UTC(2001, 1, 21) - 1,
   });
-  assert.equal(covered, "top");
+  assert.ok(plan.chapters[0].to > plan.path[0].extent.to);
 });

@@ -4,7 +4,7 @@ What makes one event, how a compound event holds its moments, and how a dense ch
 
 ## Purpose
 
-Lūm gives a high-level view in space and time, usually read from start to end, with room to dive into detail. The graph holds simple relations with one action per edge. An event holds several moments that can evolve over time, and the view shows them elegantly: ticks grow in when an event expands (a short transform and opacity animation, off under reduced motion), and nothing animates unless it adds meaning. Performance is part of the contract: planning is a single pass over the viewport's items, and the phone frame-rate budget decides what to cut.
+Lūm gives a high-level view in space and time, usually read from start to end, with room to dive into detail. The graph holds simple relations with one action per edge. An event holds several moments that can evolve over time, and the view shows them elegantly: ticks grow in when an event expands (a short transform and opacity animation, off under reduced motion), and nothing animates unless it adds meaning. Performance is part of the contract: planning is a single pass over the viewport's items, and the phone frame-rate budget determines how many terminals fit, while clusters retain every member.
 
 ## What is one event
 
@@ -41,22 +41,22 @@ Rules, enforced as `invalid-moment` errors:
 - A moment lies inside its parent's dates. Hours and minutes are kept when a source gives them.
 - Names follow the node standards: a short noun phrase, no verb. Moments are not graph nodes and carry no relationships; actions between entities stay on edges.
 - A moment may cite its own `sourceIds`; otherwise it inherits the parent's.
+- A moment may specify an `icon` from the [shared semantic vocabulary](ICON-RULES.md). Choose a glyph for the action or record, with labels and dates carrying provenance and precision. Missing or unknown icon names render as plain ticks.
 - Moments do not nest. One level only.
 
 ## Significance
 
-`attributes.significance` is an integer from 1 (minor) to 5 (defining). When it is absent Lūm derives a weight: 1, plus one for every two sources (up to two), plus one when the event has moments. Authors set it explicitly for the events that anchor the story; those survive the furthest zoom-out.
+`attributes.significance` is an integer from 1 (minor) to 5 (defining). When it is absent Lūm derives a weight: 1, plus one for every two sources (up to two), plus one when the event has moments. Authors set it explicitly for the events that anchor the story; those lead dense clusters without hiding lower-rated events.
 
-## Display: collapse, thin, expand
+## Display: collapse, cluster, expand
 
-`planEventDisplay` decides what a viewport shows, from the window, the width in pixels and the minimum card width:
+`planEventDisplay` decides what a viewport shows, from the window and the width in pixels:
 
-- **Zoomed out, only the most significant events show.** The number of cards is the width divided by the card width, times 3 (`clusterReach`): clusters absorb ordinary density, so events are only hidden beyond that. Events are ranked by significance, then earlier date. The rest are counted as `hiddenCount`, and the view may say "N more".
-- **Thinning applies once a timeline rates its events** (any event has an explicit `significance`). Without ratings nothing says which events matter, so all stay and the view's pixel clustering groups the dense ones. A "+N more when zoomed in" chip counts what is hidden.
+- **Zoomed out, every in-window event remains available.** Pixel clustering, rather than significance-based thinning, represents crowded occurrences with selectable aggregate terminals. Significance ranks the cluster's lead and members; it never removes an occurrence.
 - **A compound event is one collapsed card** while it is unselected and too narrow on screen to give each of its moments a tick (30 px each by default).
 - **It expands when there is room**, showing a tick per moment inside its range, and always expands when selected.
 - **The selected event is always shown**, whatever its significance.
-- Events outside the window never count against capacity.
+- Events outside the window are excluded from the visible chronology.
 
 Rendering (`site/timeline-view.ts`, via `planItemDisplay`): moments render as ticks along the event's range segment; the adapter carries `significance` and `moments` onto each item as `extensions.eventComposition`. Rendering uses theme tokens and tokenised components, and must be checked on a phone viewport in the light and dark schemes (see `AGENTS.md`, colour-scheme QA).
 
@@ -92,3 +92,13 @@ Where the file declares nothing, automatic clustering by distance applies, led b
 | `invalid-moment` | error | A moment is unnamed, undated, duplicated or outside its parent. |
 | `invalid-structure` | error | `partOf` or `cluster` names a missing parent, nests too deep, or breaks the group rules. |
 | `crowded-region` | info | Many unrated, unstructured events in one week; carries a `suggestion` for an agent. |
+
+### Relationship overflow and card spacing
+
+The relationship rail has separate temporal marks and compact 44 CSS-pixel overflow choosers. A
+chooser is not a duration mark. It is positioned at the visible group's projected midpoint; nearby
+choosers that would collide combine their visible member lists without changing any source extent.
+The relationship list stays outside the calendar rail and, where space permits, clear of event
+cards. On landscape timelines the tick labels, relationship marks, and anchored calendar endpoints
+occupy distinct cross-axis bands. Cluster terminals use the same one-sided footprint as individual
+cards when allocating their lane.

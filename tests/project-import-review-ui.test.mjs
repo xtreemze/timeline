@@ -4,7 +4,7 @@ import { test } from "vite-plus/test";
 
 test("generated proposal review is a bounded modal application sheet", async () => {
   const [html, css] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/spatial-shell.css", import.meta.url), "utf8"),
   ]);
 

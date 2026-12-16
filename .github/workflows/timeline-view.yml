@@ -86,8 +86,20 @@ on:
       - 'tests/browser/timeline-geometric-continuity.spec.ts'
       - 'tests/browser/world-interaction-coverage.spec.ts'
       - 'tests/browser/contextual-authoring.spec.ts'
+      - 'tests/browser/guided-overview.spec.ts'
+      - 'tests/browser/event-composition.spec.ts'
+      - 'tests/browser/journey-playback.spec.ts'
+      - 'tests/browser/anchored-viewport-dates.spec.ts'
+      - 'tests/browser/deep-zoom-labels.spec.ts'
+      - 'tests/browser/colour-scheme-contrast.spec.ts'
+      - 'tests/timeline-ambient-context.test.mjs'
+      - 'tests/axis-accent-clearance.test.mjs'
+      - 'tests/timeline-temporal-context-runtime.test.mjs'
+      - 'tests/guided-overview.test.mjs'
+      - 'tests/playwright-certification-config.test.mjs'
       - 'tests/browser/project-import-review.spec.ts'
       - 'tests/browser/world-app-visibility.spec.ts'
+      - 'tests/browser/world-renderer-health.spec.ts'
       - 'tests/browser/world-webgpu.spec.ts'
       - 'tests/browser/world-performance-certification.spec.ts'
       - 'tests/browser/fixtures/world-performance-baseline.json'
@@ -401,6 +413,47 @@ jobs:
       - name: Certify built Pages runtime
         run: pnpm exec playwright test --config=playwright.pages.config.ts
 
+  guided-overview-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Certify guided chronology and regional world framing
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/guided-overview.spec.ts --project="Mobile Chrome"
+      - name: Certify journey playback and moment icons
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/journey-playback.spec.ts tests/browser/event-composition.spec.ts
+          --project="Desktop Chrome" --project="Mobile Chrome" --project="Reduced Motion"
+
+  viewport-date-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - name: Verify the viewport calendar contract
+        run: >-
+          pnpm exec vp test run --config vitest.config.ts
+          tests/timeline-ambient-context.test.mjs tests/axis-accent-clearance.test.mjs
+          tests/timeline-temporal-context-runtime.test.mjs tests/playwright-certification-config.test.mjs
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Certify anchored dates, deep zoom and contrast
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/anchored-viewport-dates.spec.ts tests/browser/deep-zoom-labels.spec.ts
+          tests/browser/colour-scheme-contrast.spec.ts --project="Mobile Chrome"
+
   application-shell-browser:
     runs-on: ubuntu-latest
     steps:
@@ -553,6 +606,24 @@ jobs:
           grep -F '[Reduced Motion]' /tmp/timeline-continuity-list.txt
       - run: pnpm test:timeline-continuity-browser
 
+  # Native experimental-backend certification must not prevent the
+  # production WebGL2 interaction and performance suites from executing.
+  world-webgpu-certification-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
+        run: |
+          pnpm exec playwright test --config=playwright.config.ts \
+            tests/browser/world-webgpu.spec.ts \
+            --project="Desktop Chrome"
+
   world-surface-certification-browser:
     runs-on: ubuntu-latest
     steps:
@@ -567,14 +638,10 @@ jobs:
         run: |
           pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-app-visibility.spec.ts \
+            tests/browser/world-renderer-health.spec.ts \
             --project="Desktop Chrome" \
             --project="Mobile Chrome" \
             --project="Tablet Touch"
-      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
-        run: |
-          pnpm exec playwright test --config=playwright.config.ts \
-            tests/browser/world-webgpu.spec.ts \
-            --project="Desktop Chrome"
       - name: Run WorldSurface interaction certification
         run: |
           pnpm exec playwright test --config=playwright.config.ts \

@@ -11,10 +11,12 @@ async function openInvestigation(page) {
 
 async function installReasoningFixture(page) {
   await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof Reflect.get(globalThis, "TimelineAgentAPI")?.getProject === "function",
+  );
   await page.evaluate(() => {
-    const raw = localStorage.getItem("timeline:v2");
-    if (!raw) throw new Error("Timeline state was not initialized.");
-    const state = JSON.parse(raw);
+    const api = Reflect.get(globalThis, "TimelineAgentAPI");
+    const state = api.getProject();
     const assertions = Array.from({ length: 29 }, (_, index) => ({
       id: `fact-${index + 1}`,
       text: `Evidence row ${index + 1}`,
@@ -53,6 +55,7 @@ async function installReasoningFixture(page) {
         file: null,
       },
     ];
+    const candidateIds = ["alice", "bob", "carol"];
     const newEntities = [
       ...(state.entities || []),
       {
@@ -64,7 +67,7 @@ async function installReasoningFixture(page) {
         identityResolution: "unresolved",
         attributes: {},
       },
-      ...["alice", "bob", "carol"].map((id) => ({
+      ...candidateIds.map((id) => ({
         id,
         type: "person",
         name: id.charAt(0).toUpperCase() + id.slice(1),
@@ -77,6 +80,16 @@ async function installReasoningFixture(page) {
       ...state,
       evidence: newEvidence,
       entities: newEntities,
+      relationships: [
+        ...state.relationships,
+        ...candidateIds.map((id) => ({
+          id: `interview-${id}`,
+          subjectId: "unknown-person-a",
+          predicate: "interviewed",
+          objectId: id,
+          itemIds: [],
+        })),
+      ],
       reasoning: {
         observations: [
           {
@@ -159,7 +172,7 @@ async function installReasoningFixture(page) {
         ],
       },
     };
-    localStorage.setItem("timeline:v2", JSON.stringify(newState));
+    api.replaceProject(newState);
   });
   await page.reload();
 }
@@ -225,6 +238,7 @@ test("mobile investigation workspace renders dense alternatives without applicat
   );
 
   await openInvestigation(page);
+  await expect(sheet.getByRole("tab", { selected: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -257,9 +271,8 @@ test("line-of-enquiry editor enforces rationale and persists through the app com
     .fill("The camera export is unavailable under the current preservation order.");
   await form.getByRole("button", { name: "Add enquiry" }).click();
 
-  await expect(page.locator(".investigation-card")).toContainText(
-    "Review the independent station camera.",
-  );
+  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
+    .filter({ hasText: "Review the independent station camera." })).toBeVisible();
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("timeline:v2") || "{}"));
   expect(
     stored.reasoning.linesOfEnquiry.some(
@@ -284,9 +297,8 @@ test("quality and indicator records are editable and remain qualitative", async 
     .locator('textarea[placeholder*="limitations"]')
     .fill("Clock offset remains unresolved.");
   await qualityForm.getByRole("button", { name: "Add quality review" }).click();
-  await expect(
-    page.locator(".investigation-panel:not([hidden]) .investigation-card"),
-  ).toContainText("Track source conflicts with witness timing.");
+  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
+    .filter({ hasText: "Track source conflicts with witness timing." })).toBeVisible();
   await expect(page.getByRole("button", { name: "Open GNSS track source" })).toBeVisible();
 
   await page.getByRole("tab", { name: "Indicators" }).click();
@@ -296,9 +308,8 @@ test("quality and indicator records are editable and remain qualitative", async 
   await indicatorForm.locator('input[placeholder="observation IDs"]').fill("obs-track");
   await indicatorForm.locator('input[placeholder="hypothesis IDs"]').fill("hyp-carol");
   await indicatorForm.getByRole("button", { name: "Add indicator" }).click();
-  await expect(
-    page.locator(".investigation-panel:not([hidden]) .investigation-card"),
-  ).toContainText("A matching track reaches the west exit.");
+  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
+    .filter({ hasText: "A matching track reaches the west exit." })).toBeVisible();
 
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("timeline:v2") || "{}"));
   const quality = stored.reasoning.informationReviews.find(

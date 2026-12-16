@@ -320,6 +320,7 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
   "chevron-left": ["m15 18-6-6 6-6"],
   "chevron-right": ["m9 18 6-6-6-6"],
   close: ["M6 6l12 12", "M18 6 6 18"],
+  link: ["M10 8H8a4 4 0 0 0 0 8h2", "M14 8h2a4 4 0 0 1 0 8h-2", "M9 12h6"],
 });
 
 function sanitizeMediaSource(value: unknown): string {

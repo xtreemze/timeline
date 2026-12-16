@@ -44,16 +44,26 @@ export function separateStructureNodes(
   const packRight = (positions: number[], start: number) => {
     for (let i = start; i < sorted.length; i++) {
       for (let j = 0; j < i; j++) {
-        const gap = clearance(sorted[i]!, sorted[j]!, scale);
-        if (gap > 0) positions[i] = Math.max(positions[i]!, positions[j]! + gap);
+        const node = sorted[i];
+        const neighbor = sorted[j];
+        const current = positions[i];
+        const previous = positions[j];
+        if (!node || !neighbor || current === undefined || previous === undefined) continue;
+        const gap = clearance(node, neighbor, scale);
+        if (gap > 0) positions[i] = Math.max(current, previous + gap);
       }
     }
   };
   const packLeft = (positions: number[], start: number, end: number) => {
     for (let i = start; i >= 0; i--) {
       for (let j = i + 1; j <= end; j++) {
-        const gap = clearance(sorted[i]!, sorted[j]!, scale);
-        if (gap > 0) positions[i] = Math.min(positions[i]!, positions[j]! - gap);
+        const node = sorted[i];
+        const neighbor = sorted[j];
+        const current = positions[i];
+        const next = positions[j];
+        if (!node || !neighbor || current === undefined || next === undefined) continue;
+        const gap = clearance(node, neighbor, scale);
+        if (gap > 0) positions[i] = Math.min(current, next - gap);
       }
     }
   };
@@ -67,7 +77,10 @@ export function separateStructureNodes(
     packLeft(left, sorted.length - 1, sorted.length - 1);
     // Each packing satisfies the same linear separation constraints. Their
     // average does too, while independently separated nodes remain unchanged.
-    for (let i = 0; i < x.length; i++) x[i] = (x[i]! + left[i]!) / 2;
+    for (const [i, right] of x.entries()) {
+      const other = left[i];
+      if (other !== undefined) x[i] = (right + other) / 2;
+    }
   }
-  return new Map(sorted.map((node, i) => [node.id, { x: x[i]!, y: node.y }]));
+  return new Map(sorted.map((node, i) => [node.id, { x: x[i] ?? node.x, y: node.y }]));
 }

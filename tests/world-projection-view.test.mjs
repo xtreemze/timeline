@@ -164,7 +164,7 @@ test("application model projects timed and timeless relationships into one world
   assert.ok(timelessInstances.every((instance) => instance.geographicAnchors.length === 0));
 });
 
-test("linked timeline category and tag colors carry into world edge and node semantics", () => {
+test("timeline category does not override relationship action hue; node semantic style remains supported", () => {
   const { view, getProjection } = harness();
   view.setModel({
     ...model,
@@ -183,7 +183,7 @@ test("linked timeline category and tag colors carry into world edge and node sem
 
   const projection = getProjection();
   const meeting = projection.edges.find((edge) => edge.id === "meeting");
-  assert.equal(meeting.style?.categoryColor, "#b42318");
+  assert.equal(meeting.style?.categoryColor, undefined, "category must not recolor a relationship action");
 
   const expectedBorder = canonicalSemanticHueColor(118);
   for (const entityId of ["alice", "bob"]) {

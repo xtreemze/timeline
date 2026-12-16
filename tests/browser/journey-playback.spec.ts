@@ -1,0 +1,277 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ colorScheme: "dark" });
+
+test("journey playback selects timed moments, skips a gap and exposes the route", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const instant = (value: string) => ({
+    type: "instant",
+    start: { value, precision: "minute" },
+    end: null,
+  });
+  const start = "2026-01-01T08:00+01:00";
+  const middle = "2026-01-01T10:10+01:00";
+  const replacement = "2026-01-01T09:10-06:00";
+  const finish = "2026-01-01T10:10-06:00";
+  const duringWait = "2026-01-01T04:50-05:00";
+  const project = {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+    format: "lum-project",
+    interchangeVersion: 1,
+    schemaVersion: 3,
+    projectKey: "journey-fixture",
+    revision: 1,
+    savedAt: "2026-01-01T00:00:00.000Z",
+    project: {
+      schemaVersion: 3,
+      relationships: [],
+      sources: [],
+      categories: [],
+      entities: [
+        {
+          id: "traveller",
+          name: "Anika",
+          type: "person",
+          alternateNames: [],
+          sourceIds: [],
+          attributes: {},
+        },
+      ],
+      occurrences: [
+        {
+          id: "start",
+          title: "Departure episode",
+          time: { ...instant(start), type: "interval", end: instant(middle).start },
+          attributes: {
+            moments: [
+              { id: "scheduled", name: "Scheduled departure", time: instant(start) },
+              { id: "recorded", name: "Aircraft departure", time: instant(middle) },
+            ],
+          },
+        },
+        { id: "replacement", title: "Replacement departure", time: instant(replacement), attributes: {} },
+        { id: "end", title: "Arrival", time: instant(finish), attributes: {} },
+        {
+          id: "notice",
+          title: "Report from the airport",
+          placeId: "office",
+          time: instant(duringWait),
+          attributes: {},
+        },
+      ].map((item) => ({
+        ...item,
+        participantContexts: [{ entityId: "traveller" }],
+        relationshipIds: [],
+        sourceIds: [],
+        confidence: null,
+      })),
+      places: [
+        {
+          id: "route",
+          name: "Route reference",
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [15, 50],
+              [12.5, 54],
+              [10, 52],
+            ],
+          },
+          sourceIds: [],
+          attributes: { route: { status: "schematic" } },
+        },
+        {
+          id: "flight",
+          name: "Replacement flight",
+          geometry: { type: "LineString", coordinates: [[10, 52], [-12, 55]] },
+          sourceIds: [],
+          attributes: { route: { status: "schematic" } },
+        },
+        ...[
+          { id: "origin", name: "Origin", coordinates: [15, 50] },
+          { id: "airport", name: "Wait airport", coordinates: [10, 52] },
+          { id: "office", name: "Sending office", coordinates: [5, 65] },
+          { id: "destination", name: "Destination airport", coordinates: [-12, 55] },
+        ].map(({ id, name, coordinates }) => ({
+          id, name, geometry: { type: "Point", coordinates }, sourceIds: [], attributes: {},
+        })),
+      ],
+      stories: [
+        {
+          id: "journey",
+          title: "Journey fixture",
+          occurrenceIds: ["end", "start", "notice", "replacement"],
+          placeIds: ["route", "flight", "origin", "airport", "destination"],
+          attributes: {
+            playbackLegs: [{
+              routeId: "route", fromPlaceId: "origin", toPlaceId: "airport",
+              travelMode: "road",
+              start: { occurrenceId: "start", momentId: "scheduled" },
+              end: { occurrenceId: "start", momentId: "recorded" },
+            }, {
+              routeId: "flight", fromPlaceId: "airport", toPlaceId: "destination",
+              travelMode: "flight",
+              start: { occurrenceId: "replacement" },
+              end: { occurrenceId: "end" },
+            }],
+            playbackIntervals: [
+              {
+                label: "Overnight wait at the airport",
+                placeId: "airport",
+                start: { occurrenceId: "start", momentId: "recorded" },
+                end: { occurrenceId: "replacement" },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  await page.addInitScript(() => {
+    document.addEventListener("worldviewportchange", (event) => {
+      const { camera } = (event as CustomEvent<{camera: {longitude: number; latitude: number; zoom: number}}>).detail;
+      const step = document.querySelector("#timeline-playback-step > strong")?.textContent;
+      const wait = document.querySelector<HTMLElement>("#timeline-playback-interval");
+      const dataset = document.documentElement.dataset;
+      dataset.testWorldCenter = [camera.longitude, camera.latitude].join(",");
+      dataset.testWorldZoom = String(camera.zoom);
+      if (wait && !wait.hidden) {
+        dataset.testWaitZoom ??= String(camera.zoom);
+        if (dataset.testWorldCenter !== "10,52" || dataset.testWorldZoom !== dataset.testWaitZoom) {
+          dataset.testMovedDuringWait = "true";
+        }
+      }
+      if (step === "Scheduled departure" && camera.longitude < 15 && camera.longitude > 10 && camera.latitude > 52.15) {
+        dataset.testFollowedBend = "true";
+        dataset.testRoadZoom = String(Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom));
+      }
+      if (step === "Scheduled departure" && dataset.testWorldCenter === "15,50") {
+        dataset.testOriginZoom ??= String(camera.zoom);
+        if (String(camera.zoom) !== dataset.testOriginZoom) dataset.testEasedInAtOrigin = "true";
+      }
+      if (step === "Replacement departure" && camera.longitude < 10 && camera.longitude > -12) {
+        dataset.testFlightZoom = String(Math.min(Number(dataset.testFlightZoom ?? Infinity), camera.zoom));
+      }
+    });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => "TimelineAgentAPI" in globalThis);
+  await page.locator("#import-json").setInputFiles({
+    name: "journey.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  await page.locator("#story-strip").getByRole("button", { name: "Journey fixture" }).click();
+  await expect(page.locator("#timeline-title")).toBeHidden();
+  const heading = page.locator(".timeline-project-heading");
+  const routeDisclosure = heading.locator("#journey-routes summary");
+  await expect(routeDisclosure).toHaveAccessibleName("Journey route");
+  await routeDisclosure.press("Enter");
+  await expect(page.getByText("Route reference · Airport endpoints")).toBeVisible();
+  await page.getByRole("button", { name: "Fit route" }).click();
+  await expect(page.locator("#journey-routes")).not.toHaveAttribute("open", "");
+  const interval = page.locator("#timeline-auto-seconds");
+  await interval.fill("2");
+  await interval.press("Tab");
+  // Allow the browser to process the pause request even under a busy runner.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await page.locator("#timeline-auto-toggle").click();
+  const progress = page.locator("#timeline-playback-progress");
+  await expect(progress).toContainText("1 / 5");
+  await expect(page.locator("#story-focus-position")).toBeHidden();
+  await expect(page.locator("#timeline-playback-meter")).toHaveCount(0);
+  await expect(progress).toContainText("Scheduled departure");
+  await expect(progress).toContainText("UTC · Jan 1, 2026, 07:00");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
+  await expect(progress).not.toContainText("between timestamps");
+  const playhead = page.locator("#timeline-playback-clock");
+  await page.clock.runFor(80);
+  await page.clock.fastForward(1020);
+  await expect(playhead).toHaveAttribute("data-interpolating", "true");
+  await expect(progress).toContainText("Scheduled departure");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
+  await page.clock.fastForward(950);
+  await expect(progress).toContainText("Aircraft departure");
+  const pageState = page.locator("html");
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
+  if (testInfo.project.use.reducedMotion === "reduce") {
+    await expect(pageState).not.toHaveAttribute("data-test-followed-bend", "true");
+    await expect(pageState).not.toHaveAttribute("data-test-eased-in-at-origin", "true");
+  } else {
+    await expect(pageState).toHaveAttribute("data-test-followed-bend", "true");
+    await expect(pageState).toHaveAttribute("data-test-eased-in-at-origin", "true");
+  }
+  const wait = page.locator("#timeline-playback-interval");
+  await expect(wait).toContainText("Overnight wait at the airport · 6h");
+  await expect(progress).not.toContainText("Map · Wait airport");
+  const airportZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
+  expect(airportZoom).toBeLessThan(5);
+  await page.clock.fastForward(2000);
+  await expect(progress).toContainText("Report from the airport");
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
+  await expect(pageState).toHaveAttribute("data-test-world-zoom", String(airportZoom));
+  await expect(pageState).not.toHaveAttribute("data-test-moved-during-wait", "true");
+  await expect(wait).toContainText("Overnight wait at the airport · 6h");
+  await expect(progress).toContainText("UTC · Jan 1, 2026, 09:50");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 04:50 UTC-05:00");
+  await expect(progress).not.toContainText("between timestamps");
+  if (isMobile) {
+    const chrome = await progress.evaluate((panel) => {
+      const box = panel.getBoundingClientRect();
+      const heading = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
+      const controls = [...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary")];
+      return {
+        fits: box.right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth,
+        gap: box.top - (heading?.bottom ?? 0),
+        titleHeight: heading?.height,
+        targets: controls.map((element) => element.getBoundingClientRect().width),
+      };
+    });
+    expect(chrome.fits).toBe(true);
+    expect(chrome.gap).toBeGreaterThanOrEqual(0);
+    expect(chrome.gap).toBeLessThanOrEqual(8);
+    expect(chrome.titleHeight).toBeLessThanOrEqual(48);
+    expect(chrome.targets).toHaveLength(4);
+    expect(Math.min(...chrome.targets)).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
+  }
+  await page.clock.fastForward(2000);
+  await expect(progress).toContainText("Replacement departure");
+  await page.clock.fastForward(1250);
+  await page.clock.fastForward(750);
+  await expect(progress).toContainText("5 / 5");
+  await expect(progress).toContainText("Arrival");
+  await expect(pageState).toHaveAttribute("data-test-world-center", "-12,55");
+  const arrivalZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
+  expect(arrivalZoom).toBeLessThan(5);
+  await expect(pageState).not.toHaveAttribute("data-test-moved-during-wait", "true");
+  if (testInfo.project.use.reducedMotion === "reduce") {
+    await expect(pageState).not.toHaveAttribute("data-test-flight-zoom", /.+/);
+  } else {
+    const roadZoom = Number(await pageState.getAttribute("data-test-road-zoom"));
+    const flightZoom = Number(await pageState.getAttribute("data-test-flight-zoom"));
+    expect(roadZoom).toBeLessThan(airportZoom);
+    expect(flightZoom).toBeGreaterThan(0);
+    expect(flightZoom).toBeLessThan(roadZoom);
+    expect(flightZoom).toBeLessThan(2);
+    expect(arrivalZoom).toBeGreaterThan(flightZoom);
+  }
+  await page.clock.fastForward(2000);
+  await expect(progress).toContainText("Complete");
+
+  // A reader who selects an event inside a story should be able to start there.
+  await page.getByRole("button", { name: "Next story occurrence" }).click();
+  await page.getByRole("button", { name: "Next story occurrence" }).click();
+  await interval.fill("4");
+  await interval.press("Tab");
+  await page.getByRole("button", { name: "Play slideshow" }).click();
+  await expect(progress).toContainText("Report from the airport", { timeout: 1_500 });
+  await expect(wait).toContainText("Overnight wait at the airport");
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
+});

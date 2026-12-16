@@ -115,6 +115,33 @@ test("CI discovers core browser contracts and runs each browser lane fatally", (
   }
 });
 
+test("guided navigation has a dedicated fatal mobile browser lane", () => {
+  const lane =
+    workflow.match(/guided-overview-browser:[\s\S]*?(?=\n {2}[a-z][a-z0-9-]+:|$)/)?.[0] ?? "";
+  assert.ok(lane, "missing guided navigation certification lane");
+  assert.match(lane, /pnpm exec playwright test --config=playwright\.config\.ts/);
+  assert.match(lane, /tests\/browser\/guided-overview\.spec\.ts/);
+  assert.match(lane, /--project="Mobile Chrome"/);
+  assert.doesNotMatch(lane, /continue-on-error:\s*true/);
+  assert.ok(workflow.includes("- 'tests/browser/guided-overview.spec.ts'"));
+});
+
+test("viewport calendar context has a dedicated fatal mobile certification lane", () => {
+  const lane =
+    workflow.match(/viewport-date-browser:[\s\S]*?(?=\n {2}[a-z][a-z0-9-]+:|$)/)?.[0] ?? "";
+  assert.ok(lane, "missing anchored viewport calendar certification lane");
+  for (const spec of [
+    "anchored-viewport-dates.spec.ts",
+    "deep-zoom-labels.spec.ts",
+    "colour-scheme-contrast.spec.ts",
+  ]) {
+    assert.ok(lane.includes(spec), `missing ${spec}`);
+    assert.ok(workflow.includes(`- 'tests/browser/${spec}'`));
+  }
+  assert.match(lane, /--project="Mobile Chrome"/);
+  assert.doesNotMatch(lane, /continue-on-error:\s*true/);
+});
+
 test("compiled Pages runtime is owned only by the production preview config", () => {
   assert.match(pagesConfig, /testMatch:\s*\[['"]pages-runtime\.spec\.ts['"]\]/);
   assert.match(pagesConfig, /baseURL:\s*['"]http:\/\/127\.0\.0\.1:4173\/timeline\/['"]/);
@@ -281,10 +308,10 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   );
   assert.match(buildPages, /run\("pnpm", \["exec", "vp", "build"\]\)/);
   assert.doesNotMatch(buildPages, /astro|esbuild/i);
-  if (/^  (?:'@esbuild\/|esbuild@)/m.test(pnpmLock)) {
+  if (/^ {2}(?:'@esbuild\/|esbuild@)/m.test(pnpmLock)) {
     assert.match(
       pnpmLock,
-      /^  storybook@/m,
+      /^ {2}storybook@/m,
       "esbuild may only be in the dependency graph as a Storybook dependency",
     );
     assert.match(pnpmWorkspace, /esbuild:\s*false/, "esbuild build scripts must stay blocked");
