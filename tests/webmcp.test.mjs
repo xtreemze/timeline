@@ -234,7 +234,7 @@ test("Memgraph MCP query rows import back into the matching Timeline collections
 
 test("browser runtime loads WebMCP before app and wires tools to canonical persistence/rendering", async () => {
   const [html, app, webmcpSource, memgraphSource] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/webmcp.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/memgraph-interchange.ts", import.meta.url), "utf8"),

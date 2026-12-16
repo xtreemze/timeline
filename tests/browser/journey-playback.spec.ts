@@ -129,6 +129,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
       ],
     },
   };
+  await page.clock.install();
   await page.addInitScript(() => localStorage.removeItem("lum:editing"));
   await page.addInitScript(() => {
     document.addEventListener("worldviewportchange", (event) => {
@@ -178,6 +179,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   const interval = page.locator("#timeline-auto-seconds");
   await interval.fill("2");
   await interval.press("Tab");
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
   await expect(progress).toContainText("1 / 5");
@@ -188,9 +190,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
   await expect(progress).not.toContainText("between timestamps");
   const playhead = page.locator("#timeline-playback-clock");
+  await page.clock.runFor(1100);
   await expect(playhead).toHaveAttribute("data-interpolating", "true");
   await expect(progress).toContainText("Scheduled departure");
   await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
+  await page.clock.runFor(950);
   await expect(progress).toContainText("Aircraft departure");
   const pageState = page.locator("html");
   await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
@@ -206,6 +210,7 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).not.toContainText("Map · Wait airport");
   const airportZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
   expect(airportZoom).toBeGreaterThan(7.5);
+  await page.clock.runFor(2000);
   await expect(progress).toContainText("Report from the airport");
   await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
   await expect(pageState).toHaveAttribute("data-test-world-zoom", String(airportZoom));
@@ -234,7 +239,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     expect(Math.min(...chrome.targets)).toBeGreaterThanOrEqual(44);
     await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
   }
+  await page.clock.runFor(2000);
   await expect(progress).toContainText("Replacement departure");
+  await page.clock.runFor(2000);
   await expect(progress).toContainText("5 / 5");
   await expect(progress).toContainText("Arrival");
   await expect(pageState).toHaveAttribute("data-test-world-center", "-12,55");
@@ -249,5 +256,6 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     expect(flightZoom).toBeGreaterThan(0);
     expect(flightZoom).toBeLessThan(roadZoom);
   }
+  await page.clock.runFor(2000);
   await expect(progress).toContainText("Complete");
 });

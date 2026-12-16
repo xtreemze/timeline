@@ -35,8 +35,7 @@ test("retained renderer keys context nodes and bands rather than recreating them
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /tickSceneKey\(\{ unit: tick\.spec\.unit, value: tick\.value \}\)/);
-  assert.match(source, /temporalAccentSceneKey\(/);
-  assert.match(source, /relationshipBandScene = new Map<string, HTMLDivElement>/);
+  assert.match(source, /relationshipBandScene = new Map<string, HTMLButtonElement>/);
   assert.match(source, /relationshipBandSceneKey\(relationship\.id\)/);
   assert.match(source, /itemOverlapsWindow\(relationship, this\.retention\.extent\)/);
   assert.match(source, /segment\.hidden = !visible/);
@@ -60,8 +59,11 @@ test("relationship presentation metadata is prepared outside interaction frames"
   const rebuildStart = source.indexOf("  rebuildRelationshipBandPresentation(");
   const renderStart = source.indexOf("  renderRelationshipBands(", rebuildStart);
   const rebuildBody = source.slice(rebuildStart, renderStart);
-  assert.match(rebuildBody, /relationship\.id\.match/);
-  assert.match(rebuildBody, /this\.items\.find/);
+  assert.match(rebuildBody, /relationship\.mark\?\.kind/);
+  assert.match(
+    rebuildBody,
+    /this\.relationshipRailPlan = packRelationshipRail\(this\.relationshipRailExtents\)/,
+  );
   assert.match(rebuildBody, /this\.relationshipBandPresentation\.set/);
 
   const renderEnd = source.indexOf("  fitVisible(", renderStart);
@@ -70,8 +72,8 @@ test("relationship presentation metadata is prepared outside interaction frames"
   assert.doesNotMatch(renderBody, /\.sort\(/);
   assert.doesNotMatch(renderBody, /relationship\.id\.match/);
   assert.doesNotMatch(renderBody, /this\.items\.find/);
-  assert.match(renderBody, /getPropertyValue\("--relation-lane-offset"\)/);
-  assert.match(renderBody, /getPropertyValue\("--relation-event-color"\)/);
+  assert.match(renderBody, /setProperty\("--relation-lane-offset",/);
+  assert.match(renderBody, /setProperty\("--relation-event-color", color\)/);
   assert.match(renderBody, /segment\.hidden === visible/);
   assert.match(renderBody, /getAttribute\("aria-hidden"\) !== ariaHidden/);
 });

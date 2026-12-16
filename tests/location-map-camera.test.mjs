@@ -120,7 +120,7 @@ test("map touch targets match the coarse-pointer interaction floor and editing h
   const [source, styles, html] = await Promise.all([
     readFile(new URL("../site/location-map.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
   assert.match(
     source,
@@ -146,7 +146,7 @@ test("map touch targets match the coarse-pointer interaction floor and editing h
 });
 
 test("place marker editor exposes the full runtime-supported diameter range", async () => {
-  const html = await readFile(new URL("../site/index.html", import.meta.url), "utf8");
+  const html = await readFile(new URL("../site/lum/index.html", import.meta.url), "utf8");
   assert.match(html, /Visual size <small>16–64 px<\/small>/);
   assert.match(html, /id="graph-place-marker-size"[^>]*min="16"[^>]*max="64"[^>]*placeholder="44"/);
 });
@@ -154,7 +154,7 @@ test("place marker editor exposes the full runtime-supported diameter range", as
 test("map runtime is local and basemap failure cannot remove semantic geometry", async () => {
   const [mapSource, html, packageSource, styles] = await Promise.all([
     readFile(new URL("../site/location-map.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
     readFile(new URL("../site/styles.css", import.meta.url), "utf8"),
   ]);
@@ -175,7 +175,7 @@ test("map runtime is local and basemap failure cannot remove semantic geometry",
 
 test("place editor exposes renderer-neutral marker path and area styling", async () => {
   const [html, spatialSource, appSource, mapSource, styles] = await Promise.all([
-    readFile(new URL("../site/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
     readFile(new URL("../site/spatial.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/location-map.ts", import.meta.url), "utf8"),

@@ -6132,6 +6132,30 @@ luum-occurrence-deck {
   padding-inline-start: 1rem;
 }
 
+/* A precision window is an epistemic band, not the duration of a moment. */
+.timeline-range-segment .timeline-moment-tick[data-moment-kind="precision-window"] {
+  width: var(--moment-length);
+  transform: translate(0, -50%);
+  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, var(--paper) 1px 3px);
+  outline: 1px dashed var(--ink);
+  height: 7px;
+}
+.is-portrait .timeline-range-segment .timeline-moment-tick[data-moment-kind="precision-window"] {
+  height: var(--moment-length);
+  width: 7px;
+  transform: translate(-50%, 0);
+}
+.timeline-range-segment .timeline-moment-tick[data-moment-kind="interval"] {
+  width: var(--moment-length);
+  height: 7px;
+  transform: translate(0, -50%);
+}
+.is-portrait .timeline-range-segment .timeline-moment-tick[data-moment-kind="interval"] {
+  height: var(--moment-length);
+  width: 7px;
+  transform: translate(-50%, 0);
+}
+
 .timeline-range-segment .timeline-moment-tick[aria-current="time"] {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
