@@ -3158,13 +3158,25 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
-  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : null;
+  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : undefined;
+  const chartRelationshipIds = new Set(state.stories.flatMap((story) => {
+    const config = storyGraphConfig(story);
+    return config ? structureRelationships(config).map((relationship) => relationship.id) : [];
+  }));
+  // Scope rendered material only; the complete projection above still drives canonical activation.
+  const scopedRelationshipOccurrences = projectTimelineOccurrences({
+    entities: state.entities,
+    relationships: state.relationships,
+  }, {
+    chartRelationshipIds,
+    structureRelationshipIds,
+    showPeriods: ui.showPeriods || Boolean(searchNeedle),
+  });
   const derivedTimelineOccurrences =
     (activeStory && !structure) || ui.categoryFilter !== "all"
       ? []
-      : relationshipOccurrences.filter((occurrence) => {
+      : scopedRelationshipOccurrences.filter((occurrence) => {
           if (representedRelationshipIds.has(occurrence.relationshipId)) return false;
-          if (structureRelationshipIds && !structureRelationshipIds.has(occurrence.relationshipId)) return false;
           if (!searchNeedle) return true;
           return [
             occurrence.title,
@@ -3192,18 +3204,36 @@ function renderTimeline() {
       })),
   ];
 
+  const axisItems = structure && activeStory ? storyTimelineItems(activeStory) : state.items.filter((item) =>
+    activeStory || ui.showPeriods || searchNeedle || item.kind !== "range" ||
+    item.id === timelineView?.focusedItemId?.() || !isLongPeriod({
+      start: temporal.sortKey(item.time?.start || item.start),
+      end: temporal.sortKey(item.time?.end || item.end),
+    }),
+  );
+  const axisRelationshipOccurrences = structure
+    ? scopedRelationshipOccurrences
+    : scopedRelationshipOccurrences.filter((occurrence) => !representedRelationshipIds.has(occurrence.relationshipId));
   const allTimelineCoordinates = [
-    ...(structure && activeStory ? storyTimelineItems(activeStory) : state.items).flatMap((item) => {
+    ...axisItems.flatMap((item) => {
       const coordinates = [temporal.sortKey(item.time?.start || item.start)];
       if (item.end || item.time?.end)
         coordinates.push(temporal.sortKey(item.time?.end || item.end));
       return coordinates.filter(Number.isFinite);
     }),
-    ...relationshipOccurrences.filter((occurrence) => !structureRelationshipIds || structureRelationshipIds.has(occurrence.relationshipId)).flatMap((occurrence) =>
+    ...axisRelationshipOccurrences.flatMap((occurrence) =>
       occurrence.end === null ? [occurrence.start] : [occurrence.start, occurrence.end],
     ),
   ].filter(Number.isFinite);
 
+  const visibleItemIds = new Set(visible.map((item) => item.id));
+  const visibleRelationshipIds = new Set(derivedTimelineOccurrences.map((occurrence) => occurrence.relationshipId));
+  for (const relationship of state.relationships) {
+    if ((relationship.itemIds || []).some((id) => visibleItemIds.has(id)) &&
+        (!structureRelationshipIds || structureRelationshipIds.has(relationship.id))) {
+      visibleRelationshipIds.add(relationship.id);
+    }
+  }
   const authoredParents = authoredParentIds(state.items);
   try {
     timelineView?.setItems(
@@ -3369,7 +3399,8 @@ function renderTimeline() {
         allCoordinates: allTimelineCoordinates,
         relationships: (() => {
           try {
-            return graph.temporalRelationProjection(state.relationships, temporal);
+            return graph.temporalRelationProjection(state.relationships, temporal)
+              .filter((band) => visibleRelationshipIds.has(band.id));
           } catch (error) {
             console.error("Failed to generate temporal relation projection:", error);
             return [];
