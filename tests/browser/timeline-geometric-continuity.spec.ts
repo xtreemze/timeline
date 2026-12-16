@@ -10,6 +10,18 @@ async function twoFrames(page: Page) {
   );
 }
 
+async function setFixtureOrientation(page: Page, orientation: "horizontal" | "vertical") {
+  await page.evaluate(async (value) => {
+    const controller = Reflect.get(globalThis, "__timelineContinuityController") as
+      | { setOrientation(value: string, options: { persist: boolean }): void }
+      | undefined;
+    if (!controller) throw new Error("Timeline continuity controller is unavailable.");
+    controller.setOrientation(value, { persist: false });
+    const transition = Reflect.get(document, "activeViewTransition") as ViewTransition | null;
+    await transition?.finished;
+  }, orientation);
+}
+
 async function installContinuityFixture(page: Page) {
   await page.evaluate(async () => {
     document.querySelector("#timeline-continuity-host")?.remove();
@@ -165,47 +177,46 @@ test.beforeEach(async ({ page }) => {
   await installContinuityFixture(page);
 });
 
-test("calc edge rail keeps event cards and connectors attached to the rendered axis", async ({
-  page,
-}) => {
-  const surface = page.locator("#timeline-continuity-host .timeline-surface");
-  await surface.evaluate((element) => {
-    (element as HTMLElement).style.setProperty("--timeline-axis-cross", "calc(100% - 72px)");
-  });
-  await page.evaluate(() => {
-    const controller = Reflect.get(globalThis, "__timelineContinuityController") as
-      | { refreshLayout(): void }
-      | undefined;
-    controller?.refreshLayout();
-  });
-  await twoFrames(page);
+for (const orientation of ["horizontal", "vertical"] as const) {
+  test(`calc edge rail keeps ${orientation} cards and connectors attached to the rendered axis`, async ({
+    page,
+  }) => {
+    await setFixtureOrientation(page, orientation);
+    const surface = page.locator("#timeline-continuity-host .timeline-surface");
+    await surface.evaluate((element) => {
+      (element as HTMLElement).style.setProperty("--timeline-axis-cross", "calc(100% - 72px)");
+    });
+    await page.evaluate(() => {
+      const controller = Reflect.get(globalThis, "__timelineContinuityController") as
+        | { refreshLayout(): void }
+        | undefined;
+      controller?.refreshLayout();
+    });
+    await twoFrames(page);
 
-  const geometry = await page.evaluate(() => {
-    const host = document.querySelector("#timeline-continuity-host");
-    const axis = host?.querySelector<HTMLElement>(".timeline-axis");
-    const terminal = host?.querySelector<HTMLElement>(
-      '.timeline-event[data-id="continuity-probe"] .timeline-event-terminal',
-    );
-    const connector = host?.querySelector<HTMLElement>(
-      '.timeline-event[data-id="continuity-probe"] .timeline-event-connector',
-    );
-    if (!axis || !terminal || !connector) {
-      throw new Error("Missing timeline rail geometry.");
-    }
+    const geometry = await surface.evaluate((element, direction) => {
+      const axis = element.querySelector<HTMLElement>(".timeline-axis");
+      const terminal = element.querySelector<HTMLElement>(
+        '.timeline-event[data-id="continuity-probe"] .timeline-event-terminal',
+      );
+      const connector = element.querySelector<HTMLElement>(
+        '.timeline-event[data-id="continuity-probe"] .timeline-event-connector',
+      );
+      if (!axis || !terminal || !connector) throw new Error("Missing timeline rail geometry.");
 
-    const axisRect = axis.getBoundingClientRect();
-    const terminalRect = terminal.getBoundingClientRect();
-    const connectorRect = connector.getBoundingClientRect();
-    return {
-      connectorGap: Math.abs(connectorRect.bottom - axisRect.top),
-      cardGap: axisRect.top - terminalRect.bottom,
-    };
+      const axisRect = axis.getBoundingClientRect();
+      const terminalRect = terminal.getBoundingClientRect();
+      const connectorRect = connector.getBoundingClientRect();
+      return direction === "horizontal"
+        ? { connectorGap: Math.abs(connectorRect.bottom - axisRect.top), cardGap: axisRect.top - terminalRect.bottom }
+        : { connectorGap: Math.abs(connectorRect.right - axisRect.left), cardGap: axisRect.left - terminalRect.right };
+    }, orientation);
+
+    expect(geometry.connectorGap).toBeLessThanOrEqual(1.5);
+    expect(geometry.cardGap).toBeGreaterThanOrEqual(8);
+    expect(geometry.cardGap).toBeLessThanOrEqual(24);
   });
-
-  expect(geometry.connectorGap).toBeLessThanOrEqual(1.5);
-  expect(geometry.cardGap).toBeGreaterThanOrEqual(8);
-  expect(geometry.cardGap).toBeLessThanOrEqual(24);
-});
+}
 
 for (const orientation of ["horizontal", "vertical"] as const) {
   test(`retained timeline preserves geometric continuity during ${orientation} drag`, async ({
@@ -216,12 +227,7 @@ for (const orientation of ["horizontal", "vertical"] as const) {
     const probe = await sampleProbe(page);
 
     if (orientation === "vertical") {
-      await page.evaluate(() => {
-        const controller = Reflect.get(globalThis, "__timelineContinuityController") as
-          | { setOrientation(value: string): void }
-          | undefined;
-        controller?.setOrientation("vertical");
-      });
+      await setFixtureOrientation(page, "vertical");
       await expect(root).toHaveAttribute("data-orientation", "portrait");
       await twoFrames(page);
     }
@@ -254,10 +260,10 @@ for (const orientation of ["horizontal", "vertical"] as const) {
 test("long range cards yield the temporal midpoint to exact-date events without moving the range", async ({
   page,
 }) => {
+  await setFixtureOrientation(page, "horizontal");
   await page.evaluate(() => {
     const controller = Reflect.get(globalThis, "__timelineContinuityController") as
       | {
-          setOrientation(value: string): void;
           setItems(items: unknown[]): void;
           fitAll(): void;
         }
@@ -266,7 +272,6 @@ test("long range cards yield the temporal midpoint to exact-date events without 
 
     const origin = Date.parse("2026-01-01T00:00:00Z");
     const day = 86_400_000;
-    controller.setOrientation("horizontal");
     controller.setItems([
       {
         id: "declutter-range",
@@ -311,14 +316,13 @@ test("long range cards yield the temporal midpoint to exact-date events without 
       return Number(match[1]);
     };
 
-    const segment = document.querySelector<HTMLElement>(
+    const range = document.querySelector<HTMLElement>(
       '#timeline-continuity-host .timeline-range-segment[data-id="declutter-range"]',
     );
-    if (!segment) throw new Error("Missing declutter range segment.");
-    const segmentStart = primaryTranslate(
-      '#timeline-continuity-host .timeline-range-segment[data-id="declutter-range"]',
-    );
-    const segmentWidth = Number.parseFloat(segment.style.width);
+    const track = range?.parentElement;
+    if (!track) throw new Error("Missing declutter range track.");
+    const segmentStart = new DOMMatrixReadOnly(track.style.transform).m41;
+    const segmentWidth = Number.parseFloat(track.style.width);
     const controller = Reflect.get(globalThis, "__timelineContinuityController") as
       | { committedLayout?: { anchorRatios?: Record<string, number> } }
       | undefined;
@@ -343,10 +347,10 @@ test("long range cards yield the temporal midpoint to exact-date events without 
 test("cluster aggregates reclaim the nearest timeline lane when their primary spans do not collide", async ({
   page,
 }) => {
+  await setFixtureOrientation(page, "vertical");
   await page.evaluate(() => {
     const controller = Reflect.get(globalThis, "__timelineContinuityController") as
       | {
-          setOrientation(value: string): void;
           setItems(items: unknown[]): void;
           fitAll(): void;
         }
@@ -358,6 +362,7 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
     const items: Array<{
       id: string;
       kind: "event";
+      group: string;
       title: string;
       start: number;
       startLabel: string;
@@ -370,6 +375,7 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
         {
           id: `group-${group}-a`,
           kind: "event",
+          group: `group-${group}`,
           title: `Group ${group} third`,
           start: origin + day * (base + 2),
           startLabel: "Third",
@@ -377,6 +383,7 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
         {
           id: `group-${group}-b`,
           kind: "event",
+          group: `group-${group}`,
           title: `Group ${group} first`,
           start: origin + day * base,
           startLabel: "First",
@@ -384,6 +391,7 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
         {
           id: `group-${group}-c`,
           kind: "event",
+          group: `group-${group}`,
           title: `Group ${group} second`,
           start: origin + day * (base + 1),
           startLabel: "Second",
@@ -391,6 +399,7 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
         {
           id: `group-${group}-d`,
           kind: "event",
+          group: `group-${group}`,
           title: `Group ${group} fourth`,
           start: origin + day * (base + 3),
           startLabel: "Fourth",
@@ -398,25 +407,19 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
       );
     }
 
-    controller.setOrientation("vertical");
     controller.setItems(items);
     controller.fitAll();
   });
 
   await twoFrames(page);
-  const clusters = page.locator("#timeline-continuity-host .timeline-cluster:visible");
+  const clusters = page.locator("#timeline-continuity-host .timeline-cluster-terminal:visible");
   await expect.poll(() => clusters.count()).toBe(3);
   await twoFrames(page);
 
   const geometry = await page.evaluate(() => {
-    const surface = document.querySelector<HTMLElement>(
-      "#timeline-continuity-host .timeline-surface",
-    );
-    if (!surface) throw new Error("Missing timeline surface.");
-    const surfaceRect = surface.getBoundingClientRect();
-    const axisValue = getComputedStyle(surface).getPropertyValue("--timeline-axis-cross").trim();
-    const parsed = Number.parseFloat(axisValue);
-    const axisCross = axisValue.endsWith("%") ? surfaceRect.width * (parsed / 100) : parsed;
+    const axis = document.querySelector<HTMLElement>("#timeline-continuity-host .timeline-axis");
+    if (!axis) throw new Error("Missing timeline axis.");
+    const axisLeft = axis.getBoundingClientRect().left;
 
     return [
       ...document.querySelectorAll<HTMLElement>("#timeline-continuity-host .timeline-cluster"),
@@ -428,8 +431,9 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
         const terminal = node.querySelector<HTMLElement>(".timeline-cluster-terminal");
         const rect = terminal?.getBoundingClientRect();
         return {
-          crossDistance: axisCross - Number(match[1]),
-          primary: Number(match[2]),
+          gap: axisLeft - (rect?.right ?? 0),
+          top: rect?.top ?? 0,
+          bottom: rect?.bottom ?? 0,
           width: rect?.width ?? 0,
           height: rect?.height ?? 0,
         };
@@ -438,17 +442,44 @@ test("cluster aggregates reclaim the nearest timeline lane when their primary sp
 
   expect(geometry).toHaveLength(3);
   for (const cluster of geometry) {
-    expect(cluster.crossDistance).toBeGreaterThanOrEqual(40);
-    expect(cluster.crossDistance).toBeLessThanOrEqual(52);
+    expect(cluster.gap).toBeGreaterThanOrEqual(8);
+    expect(cluster.gap).toBeLessThanOrEqual(24);
     expect(cluster.width).toBeGreaterThan(0);
     expect(cluster.height).toBeGreaterThan(0);
   }
 
-  const primary = geometry.map((cluster) => cluster.primary).sort((left, right) => left - right);
-  const [firstPrimary, secondPrimary, thirdPrimary] = primary;
-  if (firstPrimary === undefined || secondPrimary === undefined || thirdPrimary === undefined) {
-    throw new Error("Expected three cluster primary coordinates.");
+  const ordered = geometry.sort((left, right) => left.top - right.top);
+  for (const [index, cluster] of ordered.entries()) {
+    const next = ordered[index + 1];
+    if (next) expect(next.top - cluster.bottom).toBeGreaterThanOrEqual(8);
   }
-  expect(secondPrimary - firstPrimary).toBeGreaterThan(80);
-  expect(thirdPrimary - secondPrimary).toBeGreaterThan(80);
+});
+
+test("portrait card depth follows the nearby blocker instead of a distant wide card", async ({ page }) => {
+  await setFixtureOrientation(page, "vertical");
+  await page.evaluate(() => {
+    const controller = Reflect.get(globalThis, "__timelineContinuityController") as {
+      setItems(items: unknown[]): void;
+      fitAll(): void;
+    };
+    const time = Date.parse("2026-01-01T00:00:00Z");
+    controller.setItems([
+      { id: "wide", kind: "event", title: "An unusually wide label elsewhere on the chronology", start: time },
+      { id: "near", kind: "event", title: "In", start: time + 864_000_000 },
+      { id: "outer", kind: "event", title: "Out", start: time + 864_000_000 },
+    ]);
+    controller.fitAll();
+  });
+  const fixtures = page.locator("#timeline-continuity-host");
+  const inner = fixtures.locator('.timeline-event-terminal[data-id="near"]');
+  const outer = fixtures.locator('.timeline-event-terminal[data-id="outer"]');
+  await expect(inner).toBeVisible();
+  await expect(outer).toBeVisible();
+  await expect.poll(() => fixtures.evaluate((root) => {
+    const nearCard = root.querySelector('.timeline-event-terminal[data-id="near"]');
+    const outerCard = root.querySelector('.timeline-event-terminal[data-id="outer"]');
+    if (!nearCard || !outerCard) throw new Error("Missing portrait cards");
+    const gap = nearCard.getBoundingClientRect().left - outerCard.getBoundingClientRect().right;
+    return gap >= 6 && gap <= 12;
+  })).toBe(true);
 });

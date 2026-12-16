@@ -154,6 +154,7 @@ import {
 } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
+import type { FlatItem } from "../src/application/event-composition.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -530,8 +531,6 @@ const els = {
   occurrenceReaderTitle: requiredElement<HTMLElement>("#occurrence-reader-title"),
   occurrenceReaderBody: requiredElement<HTMLElement>("#occurrence-reader-body"),
   occurrenceReaderClose: requiredElement<HTMLButtonElement>("#occurrence-reader-close"),
-  occurrenceReaderMoments: requiredElement<HTMLButtonElement>("#occurrence-reader-moments"),
-  occurrenceReaderSpan: requiredElement<HTMLButtonElement>("#occurrence-reader-span"),
   occurrenceReaderPrev: requiredElement<HTMLButtonElement>("#occurrence-reader-prev"),
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
@@ -1438,7 +1437,13 @@ function authoredParentIds(items) {
   );
 }
 
-function eventCompositionForItem(item, authoredParents = new Set()) {
+function eventCompositionForItem(item, authoredParents = new Set()): {
+  group?: string;
+  lead?: boolean;
+  groupLabel?: string;
+  significance?: number;
+  moments?: FlatItem["moments"];
+} {
   const composition = item.extensions?.eventComposition;
   const group = composition?.cluster
     ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
@@ -1546,11 +1551,6 @@ function formatDateParts(value) {
 function formatDateInline(value) {
   const parts = formatDateParts(value);
   return parts.time ? `${parts.date}, ${parts.time}` : parts.date;
-}
-
-function hasAuthoredMoments(composition: unknown): boolean {
-  return Boolean(composition && typeof composition === "object" &&
-    "moments" in composition && Array.isArray(composition.moments) && composition.moments.length);
 }
 
 function recordedBoundary(
@@ -2196,12 +2196,6 @@ function syncTimelineContextControls() {
   const navigation = focused ? timelineView?.focusNavigationState?.() : null;
   const slot = els.timelineViewRoot.querySelector<HTMLElement>("[data-focus-context-actions]");
   const source = document.querySelector<HTMLElement>("#timeline-focus-context-controls");
-  const moments = document.querySelector<HTMLButtonElement>("#timeline-focus-moments");
-  if (moments) {
-    const item = focused ? getItem(timelineView?.focusedItemId?.() ?? "") : null;
-    moments.hidden = !els.occurrenceReader.hidden || !hasAuthoredMoments(item?.extensions?.eventComposition);
-    moments.onclick = item ? () => timelineView?.openOccurrenceMoments(item.id) : null;
-  }
   const controls = [els.focusPrev, els.focusNext, els.relatedZoom, els.relatedFit];
 
   if (focused && slot) {
@@ -6486,7 +6480,7 @@ function advancePresentation(delta: number, options: { focusEvent?: boolean } = 
 }
 
 function handlePresentationCommand(command: string, meta: PresentationCommandMeta = {}): boolean {
-  if (!navigationController || document.querySelector(".timeline-moment-dialog[open]")) return false;
+  if (!navigationController) return false;
   if (command === "toggle-auto") {
     if (!navigationController.auto.running || navigationController.auto.paused) {
       if (!prepareTimelinePlayback()) {
@@ -7811,8 +7805,19 @@ function openOccurrenceReader(id: string): void {
   const item = getItem(id);
   if (!item) return;
   readerItemId = id;
+  const recordedRange = item.kind === "range"
+    ? [
+        recordedBoundary(item.time?.start, item.start),
+        item.time?.openEnd ? "End not established" : recordedBoundary(item.time?.end, item.end),
+      ].filter(Boolean).join(" → ")
+    : undefined;
   const model = occurrenceReaderModel(
-    { ...item, placeId: placeForItem(item.id)?.id ?? null },
+    {
+      ...item,
+      placeId: placeForItem(item.id)?.id ?? null,
+      recordedRange,
+      moments: eventCompositionForItem(item).moments,
+    },
     state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
@@ -7823,10 +7828,6 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderPrev.disabled = index <= 0;
   els.occurrenceReaderNext.disabled = index < 0 || index >= sequence.length - 1;
   els.occurrenceReaderPosition.textContent = index >= 0 ? `${index + 1} of ${sequence.length}` : "";
-  els.occurrenceReaderSpan.hidden = item.kind !== "range" || !item.end;
-  els.occurrenceReaderSpan.onclick = () => timelineView?.openOccurrenceSpan(id);
-  els.occurrenceReaderMoments.hidden = !hasAuthoredMoments(item.extensions?.eventComposition);
-  els.occurrenceReaderMoments.onclick = () => timelineView?.openOccurrenceMoments(id);
   els.occurrenceReader.hidden = false;
   syncTimelineContextControls();
   surfaceHistory?.sync();
