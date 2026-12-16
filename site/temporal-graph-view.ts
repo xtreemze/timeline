@@ -137,7 +137,11 @@ function graphProjection(data: GraphData, structureModel?: Model): GraphProjecti
     edges: data.edges.map((edge) => {
       const predicate = edge.label || String(edge.id);
       const attributes = edge.properties?.attributes;
-      const label = relationshipDisplayLabel(attributes, predicate);
+      const label = relationshipDisplayLabel(
+        attributes,
+        predicate,
+        edge.oriented ? "inverseLabel" : "label",
+      );
       return {
         id: relationshipId(String(edge.id)),
         sourceId: entityId(String(edge.start)),
