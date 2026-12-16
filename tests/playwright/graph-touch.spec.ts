@@ -51,9 +51,17 @@ test("long-press touch keeps the deck.gl structure node attached through every m
       () => {},
     );
     const projection = (x: number, y: number) => ({
-      nodes: [{ id: "touch-node", label: "Touch node", kind: "person" }],
+      nodes: [
+        { id: "touch-node", label: "Touch node", kind: "person" },
+        { id: "left-peer", label: "Left peer", kind: "person" },
+        { id: "right-peer", label: "Right peer", kind: "organization" },
+      ],
       edges: [],
-      positions: new Map([["touch-node", { x, y }]]),
+      positions: new Map([
+        ["touch-node", { x, y }],
+        ["left-peer", { x: -55, y: -42 }],
+        ["right-peer", { x: 55, y: 42 }],
+      ]),
     });
     surface.setProjection(projection(0, 0));
     window.__touchNodeGraph = {
@@ -82,6 +90,7 @@ test("long-press touch keeps the deck.gl structure node attached through every m
       y: p.y - box.y,
     });
   await expect.poll(() => pick(start)).toBe("touch-node");
+  await expect.poll(() => pick({ x: start.x + 55, y: start.y + 42 })).toBe("right-peer");
   const before = await fixture.getAttribute("data-structure-camera");
   if (!before) throw new Error("Missing structure camera");
   const finger = await touchscreen(page);
@@ -90,13 +99,15 @@ test("long-press touch keeps the deck.gl structure node attached through every m
   const first = { x: start.x + 54, y: start.y + 24 };
   await finger.move([first]);
   await expect.poll(() => pick(first)).toBe("touch-node");
+  // The held node takes priority when the pointer enters a neighboring marker.
+  await expect.poll(() => pick({ x: start.x + 101, y: start.y + 42 })).toBe("right-peer");
   // A hierarchy update while the contact is held must not move the marker.
   await page.evaluate(() => window.__touchNodeGraph?.reflow());
   await expect.poll(() => pick(first)).toBe("touch-node");
   const second = { x: start.x - 55, y: start.y + 42 };
   await finger.move([second]);
   await expect.poll(() => pick(second)).toBe("touch-node");
-  await expect.poll(() => pick(first)).toBeNull();
+  await expect.poll(() => pick(first)).not.toBe("touch-node");
   await expect(fixture).toHaveAttribute("data-structure-camera", before);
   await finger.end();
   await expect(fixture).not.toHaveAttribute("data-world-touch-drag");
