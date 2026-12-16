@@ -18,6 +18,9 @@ import { storyRoutes } from "../src/projection/story-routes.ts";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   playbackGap,
+  playbackIntervals,
+  playbackReferenceClock,
+  type PlaybackInterval,
   type PlaybackPoint,
   type PlaybackStep,
   timelinePlayback,
@@ -777,6 +780,8 @@ const els = {
   autoSeconds: requiredElement<HTMLInputElement>("#timeline-auto-seconds"),
   autoStatus: requiredElement<HTMLElement>("#timeline-auto-status"),
   playbackProgress: requiredElement<HTMLElement>("#timeline-playback-progress"),
+  playbackStep: requiredElement<HTMLElement>("#timeline-playback-step"),
+  playbackInterval: requiredElement<HTMLElement>("#timeline-playback-interval"),
   journeyRoutes: requiredElement<HTMLDetailsElement>("#journey-routes"),
   journeyRouteList: requiredElement<HTMLElement>("#journey-route-list"),
   journeyRouteFit: requiredElement<HTMLButtonElement>("#journey-route-fit"),
@@ -819,6 +824,7 @@ let slideshowPlaying = false;
 let navigationController: NavigationControllerBundle | null = null;
 let playback: {
   readonly steps: PlaybackStep[];
+  readonly intervals: PlaybackInterval[];
   readonly scope: string;
   readonly items: TimelineItemRecord[];
   index: number;
@@ -6093,7 +6099,13 @@ function prepareTimelinePlayback(): boolean {
   const start = activeStory || waypoints?.length
     ? 0
     : Math.max(0, steps.findIndex((step) => step.occurrenceId === selectedId));
-  playback = { steps, index: start, scope: playbackScope(), items: state.items };
+  playback = {
+    steps,
+    intervals: playbackIntervals(steps, activeStory?.extensions?.playbackIntervals),
+    index: start,
+    scope: playbackScope(),
+    items: state.items,
+  };
   return focusPlaybackStep(start);
 }
 
@@ -6126,32 +6138,60 @@ function focusPlaybackStep(index: number): boolean {
   return true;
 }
 
+function renderPlaybackInterval(interval: PlaybackInterval | undefined): void {
+  const panel = els.playbackInterval;
+  if (!interval) {
+    panel.hidden = true;
+    panel.replaceChildren();
+    return;
+  }
+  const heading = `${interval.label} · ${interval.duration}`;
+  if (!panel.hidden && panel.dataset.startUtc === interval.startUtc &&
+      panel.dataset.endUtc === interval.endUtc && panel.firstElementChild?.textContent === heading) return;
+
+  const label = document.createElement("strong");
+  label.textContent = heading;
+  const dates = document.createElement("span");
+  dates.textContent = `${formatDateInline(interval.startUtc)} → ${formatDateInline(interval.endUtc)} UTC`;
+  panel.dataset.startUtc = interval.startUtc;
+  panel.dataset.endUtc = interval.endUtc;
+  panel.replaceChildren(label, dates);
+  panel.hidden = false;
+}
+
 function renderPlaybackProgress(autoState: AutoAdvanceState): void {
   const step = playback?.steps[playback.index];
   els.playbackProgress.hidden = !step;
   if (!step || !playback) {
-    els.playbackProgress.textContent = "";
+    els.playbackStep.replaceChildren();
+    renderPlaybackInterval(undefined);
     return;
   }
-  const next = playback.steps[playback.index + 1];
+  const index = playback.index;
+  const interval = playback.intervals.find(({ firstStep, lastStep }) =>
+    index >= firstStep && index <= lastStep);
+  const next = playback.steps[index + 1];
   const value = step.point.value;
-  const offset = /[+-]\d{2}:\d{2}$/.exec(value)?.[0] ?? (value.endsWith("Z") ? "+00:00" : "");
+  const utc = playbackReferenceClock(step.point, step.instant);
+  const offset = /[+-]\d{2}:\d{2}$/.exec(value)?.[0];
+  const zone = offset ? ` UTC${offset}` : value.endsWith("Z") ? " UTC" : "";
   const timeState = step.point.certainty === "approximate" ? "About " : "";
-  const zone = offset ? ` UTC${offset}` : "";
-  const gap = next ? playbackGap(step, next) : "";
+  const gap = next && (!interval || index === interval.lastStep) ? playbackGap(step, next) : "";
   const stateLabel = !autoState.running ? "Complete" : autoState.paused
     ? "Paused"
     : `Playing · ${Math.round(autoState.intervalMs / 1000)}s per step`;
   const title = document.createElement("strong");
   title.textContent = step.title;
   const detail = document.createElement("span");
-  detail.textContent = [
-    `${playback.index + 1} / ${playback.steps.length} · ${stateLabel}`,
-    `${timeState}${formatDateInline(value)}${zone}`,
-    gap,
-  ].filter(Boolean).join(" · ");
+  detail.textContent = [`${index + 1} / ${playback.steps.length} · ${stateLabel}`, gap]
+    .filter(Boolean).join(" · ");
   if (gap && next) detail.title = `Next: ${next.title}`;
-  els.playbackProgress.replaceChildren(title, detail);
+  const source = document.createElement("span");
+  source.textContent = `Source · ${timeState}${formatDateInline(value)}${zone}`;
+  const reference = document.createElement("span");
+  if (utc) reference.textContent = `UTC · ${timeState}${formatDateInline(utc)}`;
+  renderPlaybackInterval(interval);
+  els.playbackStep.replaceChildren(title, detail, ...(utc ? [reference, source] : [source]));
 }
 
 function renderAutoAdvanceState(autoState: AutoAdvanceState): void {

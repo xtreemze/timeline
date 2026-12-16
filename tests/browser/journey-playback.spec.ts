@@ -1,16 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+test.use({ colorScheme: "dark" });
+
 test("journey playback selects timed moments, skips a gap and exposes the route", async ({
   page,
-}) => {
+  isMobile,
+}, testInfo) => {
   const instant = (value: string) => ({
     type: "instant",
     start: { value, precision: "minute" },
     end: null,
   });
-  const start = "2026-01-01T10:00+01:00";
+  const start = "2026-01-01T08:00+01:00";
   const middle = "2026-01-01T10:10+01:00";
-  const finish = "2026-01-01T22:10+01:00";
+  const finish = "2026-01-01T09:10-06:00";
+  const duringWait = "2026-01-01T04:50-05:00";
   const project = {
     $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
     format: "lum-project",
@@ -47,6 +51,12 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           },
         },
         { id: "end", title: "Arrival", time: instant(finish), attributes: {} },
+        {
+          id: "notice",
+          title: "Report from the airport",
+          time: instant(duringWait),
+          attributes: {},
+        },
       ].map((item) => ({
         ...item,
         participantContexts: [{ entityId: "traveller" }],
@@ -73,9 +83,17 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
         {
           id: "journey",
           title: "Journey fixture",
-          occurrenceIds: ["end", "start"],
+          occurrenceIds: ["end", "start", "notice"],
           placeIds: ["route"],
-          attributes: {},
+          attributes: {
+            playbackIntervals: [
+              {
+                label: "Overnight wait at the airport",
+                start: { occurrenceId: "start", momentId: "recorded" },
+                end: { occurrenceId: "end" },
+              },
+            ],
+          },
         },
       ],
     },
@@ -98,11 +116,21 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await interval.press("Tab");
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
-  await expect(progress).toContainText("1 / 3");
+  await expect(progress).toContainText("1 / 4");
   await expect(progress).toContainText("Scheduled departure");
-  await expect(progress).toContainText("12h between timestamps");
+  await expect(progress).toContainText("UTC · Jan 1, 2026, 07:00");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
+  await expect(progress).toContainText("2h 10m between timestamps");
   await expect(progress).toContainText("Aircraft departure");
-  await expect(progress).toContainText("3 / 3");
+  const wait = page.locator("#timeline-playback-interval");
+  await expect(wait).toContainText("Overnight wait at the airport · 6h");
+  await expect(progress).toContainText("Report from the airport");
+  await expect(wait).toContainText("Overnight wait at the airport · 6h");
+  await expect(progress).toContainText("UTC · Jan 1, 2026, 09:50");
+  await expect(progress).toContainText("Source · Jan 1, 2026, 04:50 UTC-05:00");
+  await expect(progress).not.toContainText("between timestamps");
+  if (isMobile) await page.screenshot({ path: testInfo.outputPath("overnight-playback.png") });
+  await expect(progress).toContainText("4 / 4");
   await expect(progress).toContainText("Arrival");
   await expect(progress).toContainText("Complete");
 });

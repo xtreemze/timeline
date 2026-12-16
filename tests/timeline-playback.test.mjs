@@ -111,3 +111,72 @@ test("observed journey tracks retain gaps between recorded line segments", () =>
   assert.equal(route?.status, "observed");
   assert.deepEqual(route.paths, segments);
 });
+
+test("playback has one reference clock across midnight and preserves original local clocks", async () => {
+  const projection = await import("../src/projection/timeline-playback.ts");
+  const steps = timelinePlayback([
+    event("scheduled", "2026-03-05T23:47-05:00"),
+    event("missed", "2026-03-05T23:34-06:00"),
+  ]);
+  assert.equal(
+    typeof projection.playbackReferenceClock,
+    "function",
+    "playback exposes a UTC clock",
+  );
+  assert.deepEqual(
+    steps.map(({ point, instant }) => projection.playbackReferenceClock(point, instant)),
+    ["2026-03-06T04:47", "2026-03-06T05:34"],
+  );
+  assert.equal(steps[1].point.value, "2026-03-05T23:34-06:00");
+  assert.equal(
+    projection.playbackReferenceClock(point("2026-03-05T23:34"), steps[1].instant),
+    null,
+  );
+  assert.equal(
+    projection.playbackReferenceClock(point("2026-03-05", "day"), steps[1].instant),
+    null,
+  );
+  assert.equal(
+    projection.playbackReferenceClock(
+      point("2026-03-05T23:34:12.123-06:00", "millisecond"),
+      Date.parse("2026-03-06T05:34:12.123Z"),
+    ),
+    "2026-03-06T05:34:12.123",
+  );
+});
+
+test("one authored wait brackets intervening playback steps without replacing them", async () => {
+  const projection = await import("../src/projection/timeline-playback.ts");
+  const steps = timelinePlayback([
+    {
+      ...event("outbound", "2026-03-05T22:19-05:00"),
+      moments: [moment("scheduled", "2026-03-05T22:19-05:00")],
+    },
+    event("toward-morning", "2026-03-06T01:40-05:00"),
+    event("onward", "2026-03-06T12:00-05:00"),
+  ]);
+  const start = { occurrenceId: "outbound", momentId: "scheduled" };
+  const end = { occurrenceId: "onward" };
+  assert.equal(
+    typeof projection.playbackIntervals,
+    "function",
+    "playback can retain an authored waiting interval",
+  );
+  const [wait] = projection.playbackIntervals(steps, [
+    { label: "Overnight wait at the airport", start, end },
+    { label: "Unresolved", start, end: { occurrenceId: "other" } },
+    { label: "Backwards", start: end, end: start },
+  ]);
+  assert.deepEqual(
+    projection.playbackIntervals(steps.slice(1), [{ label: "Filtered", start, end }]),
+    [],
+  );
+  assert.equal(wait.label, "Overnight wait at the airport");
+  assert.equal(wait.firstStep, 0);
+  assert.equal(wait.lastStep, 2);
+  assert.equal(wait.duration, "13h 41m");
+  assert.deepEqual(
+    steps.slice(wait.firstStep, wait.lastStep + 1).map((step) => step.occurrenceId),
+    ["outbound", "toward-morning", "onward"],
+  );
+});

@@ -1362,7 +1362,10 @@
 
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
           <div class="journey-playback-overlay">
-            <div id="timeline-playback-progress" aria-live="polite" aria-atomic="true" hidden></div>
+            <div id="timeline-playback-progress" hidden>
+              <div id="timeline-playback-step" aria-live="polite" aria-atomic="true"></div>
+              <div id="timeline-playback-interval" aria-live="polite" hidden></div>
+            </div>
           <details id="journey-routes" hidden>
             <summary>Journey route</summary>
             <ul id="journey-route-list"></ul>

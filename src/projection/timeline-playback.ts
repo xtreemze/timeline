@@ -65,12 +65,75 @@ export function timelinePlayback(occurrences: readonly PlaybackOccurrence[]): Pl
     .sort((a, b) => a.instant - b.instant);
 }
 
+function durationLabel(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? `${hours}h` : "", rest ? `${rest}m` : ""].filter(Boolean).join(" ");
+}
+
 export function playbackGap(previous: PlaybackStep, next: PlaybackStep): string {
   if (!hasClock(previous.point) || !hasClock(next.point)) return "";
   const minutes = Math.round((next.instant - previous.instant) / 60_000);
-  if (minutes < 30) return "";
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  const duration = [hours ? `${hours}h` : "", rest ? `${rest}m` : ""].filter(Boolean).join(" ");
-  return `${duration} between timestamps`;
+  return minutes >= 30 ? `${durationLabel(minutes)} between timestamps` : "";
+}
+
+export function playbackReferenceClock(point: PlaybackPoint, time: number): string | null {
+  if (!hasClock(point) || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(point.value) || !Number.isFinite(time)) {
+    return null;
+  }
+  const clock = new Date(time).toISOString();
+  const fraction = point.precision === "millisecond";
+  const seconds = point.precision === "second";
+  return clock.slice(0, fraction ? -1 : seconds ? -5 : -8);
+}
+
+export interface PlaybackInterval {
+  readonly label: string;
+  readonly firstStep: number;
+  readonly lastStep: number;
+  readonly duration: string;
+  readonly startUtc: string;
+  readonly endUtc: string;
+}
+
+function matchesAnchor(step: PlaybackStep, anchor: unknown): boolean {
+  return (
+    !!anchor &&
+    typeof anchor === "object" &&
+    "occurrenceId" in anchor &&
+    anchor.occurrenceId === step.occurrenceId &&
+    ("momentId" in anchor ? anchor.momentId === step.momentId : step.momentId === undefined)
+  );
+}
+
+export function playbackIntervals(
+  steps: readonly PlaybackStep[],
+  authored: unknown,
+): PlaybackInterval[] {
+  if (!Array.isArray(authored)) return [];
+  return authored.flatMap((interval: unknown) => {
+    if (
+      !interval ||
+      typeof interval !== "object" ||
+      !("label" in interval) ||
+      typeof interval.label !== "string" ||
+      !interval.label.trim() ||
+      !("start" in interval) ||
+      !("end" in interval)
+    )
+      return [];
+
+    const firstStep = steps.findIndex((step) => matchesAnchor(step, interval.start));
+    const lastStep = steps.findIndex((step) => matchesAnchor(step, interval.end));
+    const start = steps[firstStep];
+    const end = steps[lastStep];
+    if (!start || !end || end.instant <= start.instant) return [];
+
+    const startUtc = playbackReferenceClock(start.point, start.instant);
+    const endUtc = playbackReferenceClock(end.point, end.instant);
+    if (!startUtc || !endUtc) return [];
+    const minutes = Math.round((end.instant - start.instant) / 60_000);
+    const duration = minutes ? durationLabel(minutes) : "<1m";
+    return [{ label: interval.label.trim(), firstStep, lastStep, duration, startUtc, endUtc }];
+  });
 }

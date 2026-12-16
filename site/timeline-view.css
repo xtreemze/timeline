@@ -6068,6 +6068,18 @@ luum-occurrence-deck {
   pointer-events: none;
 }
 
+#timeline-playback-step,
+#timeline-playback-interval:not([hidden]) {
+  display: grid;
+  gap: 0.15rem;
+}
+
+#timeline-playback-interval:not([hidden]) {
+  margin-block-start: 0.2rem;
+  padding-block-start: 0.35rem;
+  border-block-start: 2px solid var(--accent);
+}
+
 #journey-routes:not([hidden]) {
   justify-self: end;
   max-inline-size: min(20rem, 100%);

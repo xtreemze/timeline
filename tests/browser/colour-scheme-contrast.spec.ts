@@ -117,6 +117,7 @@ const READING_CHROME = [
   "#occurrence-reader",
   ".app-tool-dock",
   "#guide-panel",
+  "#timeline-playback-progress",
   ".timeline-cluster-members",
 ].join(", ");
 
