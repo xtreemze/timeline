@@ -293,3 +293,70 @@ test("canonical relationship preview crosses surfaces without changing selection
   await semanticA.evaluate((button) => button.dispatchEvent(new FocusEvent("blur")));
   await expect(eventA).not.toHaveClass(/is-emphasized/);
 });
+
+
+test("standing intervals stay in their structure, not the collapsed master timeline", async ({ page }) => {
+  const mixed = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "standing-ownership", subjectId: "a", predicate: "owns", objectId: "b", itemIds: [],
+        time: { type: "interval", start: { value: "2010-01-01", precision: "day" }, end: { value: "2015-01-01", precision: "day" } } },
+      { id: "standing-other", subjectId: "c", predicate: "owns", objectId: "d", itemIds: [],
+        time: { type: "interval", start: { value: "2020-01-01", precision: "day" }, end: null, openEnd: true } },
+      { id: "context-period", subjectId: "a", predicate: "advises", objectId: "c", itemIds: [],
+        time: { type: "interval", start: { value: "2010-02-01", precision: "day" }, end: { value: "2013-01-01", precision: "day" } } },
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "standing.lum.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const card = (id: string) => page.locator(`.timeline-event[data-id="${id}"], .timeline-range-segment[data-id="${id}"]`);
+  const band = (id: string) => page.locator(`.timeline-relation-segment[data-relationship-id="${id}"]`);
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(band("standing-ownership")).toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#toggle-periods").evaluate((el) => (el as HTMLElement).click());
+  await expect(card("standing-ownership")).toHaveCount(0);
+  await expect(card("context-period")).not.toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  await expect(card("standing-ownership")).not.toHaveCount(0);
+  await expect(card("standing-other")).toHaveCount(0);
+  await expect(card("context-period")).toHaveCount(0);
+  await page.locator("#story-exit").click();
+  await expect(card("standing-ownership")).toHaveCount(0);
+});
+
+test("dense structure rail exposes overflow members without adding hidden periods to master", async ({ page }) => {
+  const dense = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      ...["owns", "advises", "supports", "funds", "manages"].map((predicate, index) => ({
+        id: `rail-${index}`, subjectId: "a", predicate, objectId: "b", itemIds: [],
+        time: { type: "interval", start: { value: "2010-01-01", precision: "day" }, end: { value: "2010-02-01", precision: "day" } },
+      })),
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "rail.lum.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(dense)),
+  });
+  const timeline = page.locator("#timeline-view");
+  await expect(timeline.locator("[data-relationship-overflow]")).toHaveCount(0);
+  await page.getByRole("button", { name: "Structure A", exact: true }).click();
+  const overflow = timeline.locator("[data-relationship-overflow]").first();
+  await expect(overflow).toBeVisible();
+  await overflow.click();
+  const tray = page.locator(".timeline-cluster-members");
+  await expect(tray.locator("[data-relationship-member-id]")).toHaveCount(2);
+  await tray.locator("[data-relationship-member-id]").first().click();
+  await expect(tray).toHaveCount(0);
+});

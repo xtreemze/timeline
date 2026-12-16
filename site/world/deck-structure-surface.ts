@@ -434,7 +434,6 @@ export class DeckStructureSurface implements GraphSurface {
           selected,
           emphasized,
           subdued: !selected && !emphasized,
-          fallbackColor: source.style.fill || target.style.fill,
         },
         palette,
       );

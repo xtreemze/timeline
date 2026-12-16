@@ -10,7 +10,6 @@ import {
   type OccurrenceNodeSemanticStyle,
   type OccurrenceSemanticCategory,
   relationshipOccurrenceSemanticStyles,
-  withOccurrenceEdgeColor,
   withOccurrenceNodeStyle,
 } from "../src/presentation/occurrence-semantic-color.ts";
 import type {
@@ -140,10 +139,7 @@ function graphProjection(data: GraphData, structureModel?: Model): GraphProjecti
       targetId: entityId(String(edge.end)),
       label: edge.label || String(edge.id),
       temporalState: edge.temporalState,
-      attributes: withOccurrenceEdgeColor(
-        edge.properties?.attributes,
-        semantics?.categoryColorByRelationshipId.get(String(edge.id)),
-      ),
+      attributes: edge.properties?.attributes,
     })),
   };
 }

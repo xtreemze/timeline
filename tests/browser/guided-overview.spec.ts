@@ -77,9 +77,13 @@ for (const colorScheme of ["light", "dark"] as const) {
 
         await guide.getByRole("button", { name: /Decline/ }).click();
         await expect(guide.getByText("Survey", { exact: true })).toBeVisible();
+        const rail = page.locator(".timeline-guide-chapter-rail");
+        await expect(rail).toHaveAttribute("aria-label", "Decline");
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Survey");
         await cameraIsRegionalAt(18.0686, 59.3293);
         await guide.getByRole("button", { name: "Next step" }).click();
         await expect(guide.getByText("Funding vote")).toBeVisible();
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Funding vote");
         const extent = await page.evaluate(() => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
             ensureTimelineController: () => { getViewport: () => { start: number; end: number } };

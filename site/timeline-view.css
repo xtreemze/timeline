@@ -534,6 +534,93 @@
   left: calc(var(--relation-lane-offset));
   width: 4px;
 }
+/* Time kind is a shape, independent of relationship action hue. */
+.timeline-relation-segment[data-rail-kind="point"] {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.timeline-relation-segment[data-rail-kind="precision-window"] {
+  border-radius: 1px;
+  background: repeating-linear-gradient(135deg, transparent 0 2px, var(--relation-event-color, var(--story)) 2px 3px);
+  outline-style: dashed;
+}
+.timeline-relation-segment[data-rail-kind="open-end"] {
+  border-radius: 0;
+  outline-style: dashed;
+}
+.is-landscape .timeline-relation-segment[data-rail-kind="open-end"]::after {
+  content: "›";
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink);
+  font-size: 13px;
+}
+.is-portrait .timeline-relation-segment[data-rail-kind="open-end"]::after {
+  content: "⌄";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ink);
+  font-size: 13px;
+}
+.timeline-relation-segment.is-clipped-start,
+.timeline-relation-segment.is-clipped-end {
+  border-radius: 0;
+}
+.timeline-relation-segment[data-rail-kind="overflow"] {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 10px;
+  white-space: nowrap;
+  z-index: 1;
+}
+.is-landscape .timeline-relation-segment[data-rail-kind="overflow"] {
+  height: 14px;
+}
+.is-portrait .timeline-relation-segment[data-rail-kind="overflow"] {
+  width: 14px;
+  writing-mode: vertical-rl;
+}
+.timeline-guide-chapter-rail,
+.timeline-guide-lead-tick {
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  background: color-mix(in srgb, var(--ink) 15%, transparent);
+}
+.timeline-guide-chapter-rail {
+  border-radius: 3px;
+}
+.timeline-guide-lead-tick {
+  background: color-mix(in srgb, var(--ink) 50%, transparent);
+  border-radius: 1px;
+}
+.timeline-guide-lead-tick.is-current {
+  background: var(--focus);
+  outline: 1px solid var(--ink);
+}
+.is-landscape .timeline-guide-chapter-rail {
+  top: calc(var(--timeline-axis-cross) + 6px);
+  height: 5px;
+}
+.is-portrait .timeline-guide-chapter-rail {
+  left: calc(var(--timeline-axis-cross) + 6px);
+  width: 5px;
+}
+.is-landscape .timeline-guide-lead-tick {
+  top: calc(var(--timeline-axis-cross) + 4px);
+  height: 9px;
+}
+.is-portrait .timeline-guide-lead-tick {
+  left: calc(var(--timeline-axis-cross) + 4px);
+  width: 9px;
+}
 .timeline-range-segment {
   --event-color: var(--accent);
   position: absolute;
