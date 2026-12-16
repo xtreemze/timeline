@@ -72,3 +72,10 @@ test("a manifest without its media files says which are missing", async () => {
     .map(([name, bytes]) => new File([bytes], name));
   await assert.rejects(combineSelectedProjectFiles(onlyText), /missing/i);
 });
+
+
+test("single-file selection does not decode a portable project's binary parts as text", async () => {
+  const project = file("project.lum", "LUMPACK1");
+  project.text = async () => { throw new Error("must not read the entire file"); };
+  assert.equal(await combineSelectedProjectFiles([project]), project);
+});

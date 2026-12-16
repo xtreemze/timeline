@@ -225,3 +225,51 @@ test("readers can open cited PDFs and images from the occurrence", async ({ page
     await page.screenshot({ path: testInfo.outputPath("evidence-links-dark.png") });
   }
 });
+
+test("a single portable project opens and re-exports its embedded evidence", async ({ page }) => {
+  const { createPortableProjectFile, readPortableProjectFile } = await import("../../site/portable-project-file");
+  const bytes = "%PDF-1.4 fixture portable document";
+  const fixture = {
+    version: 4,
+    title: "Portable fixture",
+    categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
+    items: [{ id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["p"] }],
+    evidence: [{ id: "p", type: "pdf", title: "Filed exhibit" }],
+  };
+  const file = await createPortableProjectFile(fixture, [
+    { blob: new Blob([bytes], { type: "application/pdf" }), name: "exhibit.pdf", sourceIds: ["p"] },
+    { blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }), name: "unlinked.jpg", sourceIds: [] },
+  ]);
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof Reflect.get(globalThis, "TimelineAgentAPI") === "object");
+  await page.locator("#import-json").setInputFiles({
+    name: "fixture.lum", mimeType: file.type, buffer: Buffer.from(await file.arrayBuffer()),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("1 shown");
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await page.evaluate(() => {
+    window.open = (url) => {
+      Reflect.set(globalThis, "openedEvidence", fetch(String(url)).then((response) => response.text()));
+      return null;
+    };
+  });
+  await reader.getByRole("button", { name: /Filed exhibit/ }).click();
+  await page.waitForFunction(() => Boolean(Reflect.get(globalThis, "openedEvidence")));
+  expect(await page.evaluate(() => Reflect.get(globalThis, "openedEvidence"))).toBe(bytes);
+  await reader.getByRole("button", { name: "Close details" }).click();
+  await page.locator("#project-menu-toggle").click();
+  const saved = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Save project" }).click();
+  const download = await saved;
+  expect(download.suggestedFilename()).toBe("portable-fixture.lum");
+  const { readFile } = await import("node:fs/promises");
+  const downloadPath = await download.path();
+  if (!downloadPath) throw new Error("Portable file download is unavailable.");
+  const savedBytes = await readFile(downloadPath);
+  const roundTrip = await readPortableProjectFile(new Blob([new Uint8Array(savedBytes)]));
+  expect(roundTrip?.assets).toHaveLength(2);
+  expect(await roundTrip?.assets[0]?.blob.text()).toBe(bytes);
+  expect(roundTrip?.assets[0]?.sourceIds).toEqual(["p"]);
+});

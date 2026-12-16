@@ -131,3 +131,9 @@ media/<sha256>.png            each embedded image stored once, named by its cont
 - `lum bundle <project> --out <dir>` and `lum unbundle <dir|manifest> --output <project>` do the conversion. `lum split` / `lum join` do only the module step.
 - The app opens a bundle when the manifest and its parts are selected together, and also opens a selection of module files.
 - Splitting a large collection into several files (for example events by year) is intentionally not defined yet.
+
+## Single-file portable projects
+
+A `.lum` portable project carries the project and its local evidence bytes in one file. Use **Open project** to import it. **Save project** downloads another portable `.lum` file when the workspace contains local evidence files. Projects containing metadata and external links use the ordinary `.lum.json` export.
+
+The portable container starts with `LUMPACK1`, a four-byte unsigned big-endian header length, and a UTF-8 JSON header. The header contains the project and an `assets` array with each payload’s MIME type, filename, length, SHA-256, and source IDs. Uncompressed payloads follow in header order. Files without a source ID remain accessible as unlinked evidence in the workspace. The reader verifies each payload and stores it in browser-local evidence storage before opening the project. Original PDFs and images can be opened from their event citations after importing the file.
