@@ -117,7 +117,8 @@ function authoredEdgeLabels(
     const targetX = (target[0] - camera.target[0]) * scale;
     const horizontalLimit = Math.max(0, viewportWidth / 2 - halfWidth);
     const x = Math.max(-horizontalLimit, Math.min(horizontalLimit, targetX));
-    const above = source[1] <= target[1];
+    const gap = (target[1] - source[1]) * scale;
+    const above = gap >= edge.targetRadius + halfHeight * 2 + 30;
     const offsetY = above
       ? -(edge.targetRadius + 10 + halfHeight)
       : edge.targetRadius + 40 + halfHeight;
