@@ -132,7 +132,10 @@ export function inferFocusedRadialGraph(input: {
     relationshipIds.add(String(relationship.id));
     predicates.add(relationship.predicate);
     pairs.add(JSON.stringify([a, b].sort()));
-    for (const [from, to] of [[a, b], [b, a]]) {
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ]) {
       if (from === undefined || to === undefined) continue;
       const neighbours = adjacency.get(from) ?? new Set<string>();
       neighbours.add(to);
@@ -153,7 +156,8 @@ export function inferFocusedRadialGraph(input: {
     neighbours.size === ranked[1]?.[1].size ||
     neighbours.size * 5 < pairs.size * 4 ||
     neighbours.size * 5 < (adjacency.size - 1) * 4
-  ) return null;
+  )
+    return null;
   const visited = new Set([centerId]);
   const queue = [centerId];
   for (const id of queue) {
@@ -205,9 +209,8 @@ function scopeStructure<N extends StoryGraphNode, E extends StoryGraphEdge>(
   // A relation outside the visible time range is not part of the chart at that moment, so a member
   // appears only while at least one of its relations holds.
   const drawn = new Set([...config.descent, ...config.descentInverse, ...config.peer]);
-  const focusedIds = config.layout === "radial" && config.relationshipIds
-    ? new Set(config.relationshipIds)
-    : null;
+  const focusedIds =
+    config.layout === "radial" && config.relationshipIds ? new Set(config.relationshipIds) : null;
   const edges = data.edges.filter(
     (edge) =>
       (!focusedIds || focusedIds.has(String(edge.id))) &&

@@ -4535,7 +4535,6 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 /* Mode-specific controls share the existing footer and leave the timeline controls available. */
 [data-world-controls-slot][hidden],
 #structure-view-controls[hidden],
-#context-projection-toggle[hidden],
 .story-focus-controls > [hidden] {
   display: none;
 }
