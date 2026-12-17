@@ -156,6 +156,7 @@ import {
 } from "./occurrence-reader.ts";
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { auditTimelinePrecision } from "../src/domain/precision-audit.ts";
+import type { FlatItem } from "../src/application/event-composition.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -532,8 +533,6 @@ const els = {
   occurrenceReaderTitle: requiredElement<HTMLElement>("#occurrence-reader-title"),
   occurrenceReaderBody: requiredElement<HTMLElement>("#occurrence-reader-body"),
   occurrenceReaderClose: requiredElement<HTMLButtonElement>("#occurrence-reader-close"),
-  occurrenceReaderMoments: requiredElement<HTMLButtonElement>("#occurrence-reader-moments"),
-  occurrenceReaderSpan: requiredElement<HTMLButtonElement>("#occurrence-reader-span"),
   occurrenceReaderPrev: requiredElement<HTMLButtonElement>("#occurrence-reader-prev"),
   occurrenceReaderNext: requiredElement<HTMLButtonElement>("#occurrence-reader-next"),
   occurrenceReaderPosition: requiredElement<HTMLElement>("#occurrence-reader-position"),
@@ -1442,7 +1441,13 @@ function authoredParentIds(items) {
   );
 }
 
-function eventCompositionForItem(item, authoredParents = new Set()) {
+function eventCompositionForItem(item, authoredParents = new Set()): {
+  group?: string;
+  lead?: boolean;
+  groupLabel?: string;
+  significance?: number;
+  moments?: FlatItem["moments"];
+} {
   const composition = item.extensions?.eventComposition;
   const group = composition?.cluster
     ? { group: `cluster:${composition.cluster}`, ...(composition.clusterLead ? { lead: true } : {}) }
@@ -1550,11 +1555,6 @@ function formatDateParts(value) {
 function formatDateInline(value) {
   const parts = formatDateParts(value);
   return parts.time ? `${parts.date}, ${parts.time}` : parts.date;
-}
-
-function hasAuthoredMoments(composition: unknown): boolean {
-  return Boolean(composition && typeof composition === "object" &&
-    "moments" in composition && Array.isArray(composition.moments) && composition.moments.length);
 }
 
 function recordedBoundary(
@@ -2201,12 +2201,6 @@ function syncTimelineContextControls() {
   const navigation = focused ? timelineView?.focusNavigationState?.() : null;
   const slot = els.timelineViewRoot.querySelector<HTMLElement>("[data-focus-context-actions]");
   const source = document.querySelector<HTMLElement>("#timeline-focus-context-controls");
-  const moments = document.querySelector<HTMLButtonElement>("#timeline-focus-moments");
-  if (moments) {
-    const item = focused ? getItem(timelineView?.focusedItemId?.() ?? "") : null;
-    moments.hidden = !els.occurrenceReader.hidden || !hasAuthoredMoments(item?.extensions?.eventComposition);
-    moments.onclick = item ? () => timelineView?.openOccurrenceMoments(item.id) : null;
-  }
   const controls = [els.focusPrev, els.focusNext, els.relatedZoom, els.relatedFit];
 
   if (focused && slot) {
@@ -3208,6 +3202,36 @@ function syncGuide(): void {
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
 }
 
+function clearNavigationFocus(): void {
+  if (playback) {
+    playback = null;
+    navigationController?.auto.stop();
+  }
+  closeOccurrenceReader();
+  timelineView?.clearSelection({ transition: false });
+  applicationSelection.clear();
+  applicationEmphasis.reset();
+}
+
+function fitTimelineOverview(): void {
+  timelineView?.fitAll();
+  temporalGraphView?.fitToContent?.();
+}
+
+function closeGuide(): void {
+  guideUi.open = false;
+  guideUi.currentEventId = null;
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel) {
+    panel.currentIndex = null;
+    panel.chaptersOpen = true;
+  }
+  syncGuide();
+  clearNavigationFocus();
+  fitTimelineOverview();
+  document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
+}
+
 // The guide opens from the first chip of the story strip, so the crowded dock gains no button.
 function guideChip(): HTMLButtonElement | null {
   if ((guideUi.plan?.chapters.length ?? 0) === 0) return null;
@@ -3220,24 +3244,20 @@ function guideChip(): HTMLButtonElement | null {
   button.setAttribute("aria-controls", "guide-panel");
   button.setAttribute("aria-expanded", String(guideUi.open));
   button.addEventListener("click", () => {
-    guideUi.open = !guideUi.open;
-    if (playback) {
-      playback = null;
-      navigationController?.auto.stop();
+    if (guideUi.open) closeGuide();
+    else {
+      guideUi.open = true;
+      if (playback) {
+        playback = null;
+        navigationController?.auto.stop();
+      }
+      syncGuide();
     }
-    syncGuide();
   });
   return button;
 }
 
-document.querySelector("#guide-panel")?.addEventListener("guide-close", () => {
-  guideUi.open = false;
-  if (playback) {
-    playback = null;
-    navigationController?.auto.stop();
-  }
-  syncGuide();
-});
+document.querySelector("#guide-panel")?.addEventListener("guide-close", closeGuide);
 async function focusGuideWaypoint(
   panel: GuidedOverviewElement,
   eventId: string,
@@ -5217,7 +5237,11 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
 function exitStoryFocus(render = true) {
   ui.activeStoryId = null;
   ui.storyCursor = 0;
-  if (render) renderTimeline();
+  clearNavigationFocus();
+  if (render) {
+    renderTimeline();
+    fitTimelineOverview();
+  }
 }
 
 function syncCategoryHuePreview(source: HTMLInputElement = els.categoryHue): void {
@@ -5882,9 +5906,13 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
   const knownEntityIds = new Set(state.entities.map((entity) => String(entity.id)));
   const knownPlaceIds = new Set(state.places.map((place) => String(place.id)));
   return state.items.flatMap((item) => {
+    const composition = item.extensions?.eventComposition;
+    const attributes = composition && typeof composition === "object" && "significance" in composition
+      ? { significance: composition.significance }
+      : {};
     const linked = relationshipsByItem.get(String(item.id)) ?? [];
     if (linked.length === 0) {
-      // An event with no relationship is still shown on the map by its own place and participants.
+      // Events with a recorded place retain map context without relationship edges.
       const placement = standaloneOccurrencePlacement(item, {
         entityIds: knownEntityIds,
         placeIds: knownPlaceIds,
@@ -5905,7 +5933,7 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
           participantContexts: placement.participantEntityIds.map((entityId) => ({ entityId })),
           relationshipIds: [],
           confidence: null,
-          attributes: {},
+          attributes,
           start: Math.min(standaloneStart, standaloneEnd),
           end: Math.max(standaloneStart, standaloneEnd),
         },
@@ -5942,7 +5970,7 @@ function canonicalProjectionOccurrences(): ProjectionOccurrenceRecord[] {
         participantContexts: participantIds.map((entityId) => ({ entityId })),
         relationshipIds: linked.map((relationship) => relationship.id),
         confidence: null,
-        attributes: {},
+        attributes,
         start: Math.min(start, end),
         end: Math.max(start, end),
       },
@@ -6491,7 +6519,7 @@ function advancePresentation(delta: number, options: { focusEvent?: boolean } = 
 }
 
 function handlePresentationCommand(command: string, meta: PresentationCommandMeta = {}): boolean {
-  if (!navigationController || document.querySelector(".timeline-moment-dialog[open]")) return false;
+  if (!navigationController) return false;
   if (command === "toggle-auto") {
     if (!navigationController.auto.running || navigationController.auto.paused) {
       if (!prepareTimelinePlayback()) {
@@ -6537,6 +6565,10 @@ function handlePresentationCommand(command: string, meta: PresentationCommandMet
     }
     if (presentationIsFullscreen() && meta.source === "keyboard" && meta.event?.key === "Escape") {
       return false;
+    }
+    if (guideUi.open) {
+      closeGuide();
+      return true;
     }
     if (timelineView?.hasFocusedItem()) {
       timelineView.closeFocus();
@@ -7702,6 +7734,11 @@ els.timelineViewRoot.addEventListener("timelineviewportchange", (event) => {
   settledSpatialWindow.push(viewport, Boolean(event.detail?.committed));
 });
 
+els.timelineViewRoot.addEventListener("timelineoverview", () => {
+  clearNavigationFocus();
+  temporalGraphView?.fitToContent?.();
+});
+
 els.timelineViewRoot.addEventListener("timelinefocusmissing", (event) => {
   const id = (event as CustomEvent<{ id: string }>).detail?.id;
   const item = id ? getItem(id) : null;
@@ -7817,8 +7854,19 @@ function openOccurrenceReader(id: string): void {
   const item = getItem(id);
   if (!item) return;
   readerItemId = id;
+  const recordedRange = item.kind === "range"
+    ? [
+        recordedBoundary(item.time?.start, item.start),
+        item.time?.openEnd ? "End not established" : recordedBoundary(item.time?.end, item.end),
+      ].filter(Boolean).join(" → ")
+    : undefined;
   const model = occurrenceReaderModel(
-    { ...item, placeId: placeForItem(item.id)?.id ?? null },
+    {
+      ...item,
+      placeId: placeForItem(item.id)?.id ?? null,
+      recordedRange,
+      moments: eventCompositionForItem(item).moments,
+    },
     state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
@@ -7829,10 +7877,6 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderPrev.disabled = index <= 0;
   els.occurrenceReaderNext.disabled = index < 0 || index >= sequence.length - 1;
   els.occurrenceReaderPosition.textContent = index >= 0 ? `${index + 1} of ${sequence.length}` : "";
-  els.occurrenceReaderSpan.hidden = item.kind !== "range" || !item.end;
-  els.occurrenceReaderSpan.onclick = () => timelineView?.openOccurrenceSpan(id);
-  els.occurrenceReaderMoments.hidden = !hasAuthoredMoments(item.extensions?.eventComposition);
-  els.occurrenceReaderMoments.onclick = () => timelineView?.openOccurrenceMoments(id);
   els.occurrenceReader.hidden = false;
   syncTimelineContextControls();
   surfaceHistory?.sync();

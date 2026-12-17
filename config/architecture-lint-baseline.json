@@ -309,7 +309,7 @@
       "hoverOnlySelectors": {},
       "physicalInlineProperties": {
         "right": 34,
-        "left": 49,
+        "left": 47,
         "border-left": 6,
         "border-right": 3
       },
@@ -318,7 +318,6 @@
         "width: clamp(9rem, 20vw, 18rem);": 2,
         "max-width: min(24rem, 46vw);": 1,
         "width: min(30rem, calc(100dvw - 5.5rem));": 1,
-        "max-width: min(280px, 72vw);": 1,
         "inline-size: 100dvw;": 1,
         "inline-size: min(640px, calc(100dvw - 6.5rem));": 1,
         "inline-size: min(520px, calc(100dvw - 7.2rem));": 1,

@@ -29,11 +29,11 @@ test("connector and point emphasis follows the retained occurrence state", async
 
   assert.match(
     css,
-    /\.timeline-event:is\(\.is-hovered, \.is-focused, \.is-selected\) \.timeline-event-dot[\s\S]*transform:\s*scale\(1\.08\)/,
+    /\.timeline-event\.is-selected \.timeline-event-dot\s*\{\s*transform:\s*scale\(1\.08\)/,
   );
   assert.match(
     css,
-    /\.timeline-event:is\(\.is-hovered, \.is-focused, \.is-selected\) \.timeline-event-connector/,
+    /\.timeline-event\.is-selected \.timeline-event-connector,[\s\S]*?\.timeline-event\.is-selected \.timeline-event-connector-turn\s*\{\s*opacity:\s*1/,
   );
   assert.doesNotMatch(css, /transition:\s*all/);
 });
@@ -42,11 +42,13 @@ test("interaction positioning performs no per-card layout read and freezes label
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   const positionStart = source.indexOf("  positionRecord(");
-  const positionEnd = source.indexOf("  animateEntry(", positionStart);
+  const positionEnd = source.indexOf("  createTimelineTick(", positionStart);
   const positionBody = source.slice(positionStart, positionEnd);
-  assert.doesNotMatch(positionBody, /getBoundingClientRect/);
+  assert.equal((positionBody.match(/getBoundingClientRect/g) ?? []).length, 2);
+  assert.match(positionBody, /const sideCorrectionStart =\s*!this\.retention\.active &&[\s\S]*?\? terminal\.getBoundingClientRect\(\)/);
+  assert.match(positionBody, /if \(sideCorrectionStart\) \{\s*const sideCorrectionEnd = terminal\.getBoundingClientRect\(\)/);
   assert.doesNotMatch(positionBody, /querySelector/);
-  assert.match(positionBody, /_primaryLength/);
+  assert.match(positionBody, /committedLaneLimit\(this\.orientation, crossExtent, primaryLength\)/);
   assert.match(positionBody, /labelBeforeForPosition/);
   assert.match(positionBody, /record\.labelBefore = labelBefore/);
 
@@ -54,8 +56,7 @@ test("interaction positioning performs no per-card layout read and freezes label
   const helperEnd = source.indexOf("function itemOverlapsViewport(", helperStart);
   const helperBody = source.slice(helperStart, helperEnd);
   assert.match(helperBody, /previous !== null && interacting/);
-  assert.match(helperBody, /LABEL_BEFORE_ENTER_RATIO/);
-  assert.match(helperBody, /LABEL_BEFORE_EXIT_RATIO/);
+  assert.match(helperBody, /return ratio > 0\.5/);
 
   const clusterStart = source.indexOf("  positionCommittedClusters(");
   const clusterEnd = source.indexOf("  activateCommittedCluster(", clusterStart);
@@ -138,10 +139,11 @@ test("interaction surface geometry is cached for the epoch and invalidated at co
     source,
     /beginInteraction\(\): void \{[\s\S]{0,320}this\.interactionSurfaceRect = this\.surface\.getBoundingClientRect\(\)/,
   );
-  assert.match(
-    source,
-    /commitInteraction\(\): void \{[\s\S]{0,360}this\.interactionSurfaceRect = null/,
-  );
+  const commitStart = source.indexOf("  commitInteraction(): void {");
+  const commitEnd = source.indexOf("  scheduleInteractionRender(", commitStart);
+  const commitBody = source.slice(commitStart, commitEnd);
+  assert.match(commitBody, /this\.interactionSurfaceRect = null/);
+  assert.ok(commitBody.indexOf("this.interactionSurfaceRect = null") < commitBody.indexOf("this.retention = commitRetention"));
   const refreshStart = source.indexOf("  refreshLayout(): void {");
   const refreshEnd = source.indexOf("  runStructuralTransaction(", refreshStart);
   const refreshBody = source.slice(refreshStart, refreshEnd);
@@ -193,7 +195,7 @@ test("retained commits flush the final interaction frame and replan before their
   assert.equal((retainedBranch.match(/this\.render\(\)/g) || []).length, 1);
 });
 
-test("committed lane and side corrections are short, cancelable, and reduced-motion aware", async () => {
+test("committed rail and primary card corrections are short, cancelable, and reduced-motion aware", async () => {
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /LAYOUT_CORRECTION_DURATION_MS = 140/);
@@ -234,7 +236,7 @@ test("stable interaction-frame metadata writes are coalesced", async () => {
   const zoomBody = source.slice(zoomStart, zoomEnd);
   assert.match(zoomBody, /!this\.zoomSlider \|\| this\.retention\.active/);
   assert.match(zoomBody, /this\.zoomSlider\.disabled !== disabled/);
-  assert.match(zoomBody, /getAttribute\("aria-orientation"\) !== orientation/);
+  assert.match(zoomBody, /getAttribute\("aria-orientation"\) !== "horizontal"/);
   assert.match(zoomBody, /this\.zoomSlider\.value !== nextValue/);
   assert.match(zoomBody, /getAttribute\("aria-valuetext"\) !== label/);
 
@@ -267,6 +269,10 @@ test("structural axis relocation keeps the retained scene visually continuous", 
   assert.match(
     resolverBody,
     /getComputedStyle\(this\.surface\)\.getPropertyValue\("--timeline-axis-cross"\)/,
+  );
+  assert.match(
+    resolverBody,
+    /axisCrossFromRects\(\s*this\.stage\.getBoundingClientRect\(\),\s*this\.axis\.getBoundingClientRect\(\)/,
   );
   assert.match(resolverBody, /this\.retention\.active/);
   assert.match(resolverBody, /this\.lastRenderedAxisCross/);
