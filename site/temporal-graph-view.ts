@@ -4,14 +4,7 @@
  */
 
 import type { ApplicationSelection } from "../src/application/selection.ts";
-import { entityId, relationshipId, type EntityId } from "../src/domain/ids.ts";
-import {
-  addSemanticStyleConsensus,
-  type OccurrenceNodeSemanticStyle,
-  type OccurrenceSemanticCategory,
-  relationshipOccurrenceSemanticStyles,
-  withOccurrenceNodeStyle,
-} from "../src/presentation/occurrence-semantic-color.ts";
+import { type EntityId, entityId, relationshipId } from "../src/domain/ids.ts";
 import type {
   CanonicalSelection,
   GraphEdgeProjection,
@@ -22,10 +15,17 @@ import type {
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
 import {
-  scopeToStoryGraph,
   type StoryGraphConfig,
+  scopeToStoryGraph,
   storyGraphPositions,
 } from "../src/layout/story-graph-layout.ts";
+import {
+  addSemanticStyleConsensus,
+  type OccurrenceNodeSemanticStyle,
+  type OccurrenceSemanticCategory,
+  relationshipOccurrenceSemanticStyles,
+  withOccurrenceNodeStyle,
+} from "../src/presentation/occurrence-semantic-color.ts";
 
 interface Viewport {
   start: number;
@@ -515,16 +515,22 @@ class TemporalGraphViewController {
 
   private render(): void {
     const data = this.currentGraphData();
-    const projection = graphProjection(
+    let projection = graphProjection(
       data,
       this.storyGraph && !this.focusedId ? this.model : undefined,
     );
     if (this.storyGraph && !this.focusedId) {
       // Keep orientation metadata from the scoped graph; inverse relations have already been oriented.
       const placed = storyGraphPositions(this.storyGraph, data);
-      (projection as { positions?: GraphProjection["positions"] }).positions = new Map(
-        [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
-      );
+      projection = {
+        ...projection,
+        positions: new Map(
+          [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
+        ),
+        ...(this.storyGraph.layout === "radial"
+          ? { radialCenterId: entityId(this.storyGraph.centerId) }
+          : {}),
+      };
     }
     const selection = this.selection;
     if (selection) {
@@ -561,7 +567,7 @@ class TemporalGraphViewController {
     if (this.windowLabel) this.windowLabel.textContent = formatWindow(this.viewport);
 
     const graphIsEmpty = data.nodes.length === 0 && data.edges.length === 0;
-    const nextSignature = `${topologySignature(projection)}|${
+    const nextSignature = `${topologySignature(projection)}|${projection.radialCenterId ?? ""}|${
       projection.positions
         ? [...projection.positions]
             .map(([id, point]) => `${id}:${point.x},${point.y}`)

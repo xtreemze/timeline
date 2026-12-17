@@ -45,6 +45,8 @@ export interface GraphProjection {
    * marker collisions and applies manual offsets without changing these presentation slots.
    */
   readonly positions?: ReadonlyMap<EntityId, { readonly x: number; readonly y: number }>;
+  /** Keep radial positions on their authored circle during screen-space fitting. */
+  readonly radialCenterId?: EntityId;
 }
 
 export interface GraphSimulationState {
