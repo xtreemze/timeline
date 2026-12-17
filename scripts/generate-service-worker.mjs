@@ -54,6 +54,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method !== "GET" || request.headers.has("range")) return;
+  // Linked project reads opt into network revalidation and stay out of the shell cache.
+  if (request.cache === "no-cache" || request.cache === "no-store" || request.cache === "reload") return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;

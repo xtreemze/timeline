@@ -113,6 +113,7 @@ import {
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
 import { combineSelectedProjectFiles } from "./module-selection.ts";
+import { installProjectSourcePanel } from "./project-source-panel.ts";
 import { assertPortableSourceChecksum, createPortableProjectFile, PORTABLE_PROJECT_MIME, readPortableProjectFile } from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
@@ -827,7 +828,9 @@ function populateSemanticIconSuggestions() {
 }
 populateSemanticIconSuggestions();
 
+let startupSample: TimelineState | null = null;
 let state = loadState();
+const initialSampleJson = startupSample ? JSON.stringify(startupSample) : null;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -1962,7 +1965,8 @@ function loadState(): TimelineState {
   // Persisted current/legacy timelines still take precedence above this sample fallback.
   const sample = getSample();
   if (sample?.items && sample.items.length > 0) {
-    return normalizeTimeline(clone(sample));
+    startupSample = normalizeTimeline(clone(sample));
+    return startupSample;
   }
   return blankTimeline();
 }
@@ -6877,6 +6881,7 @@ els.projectImportReviewApprove.addEventListener("click", () => {
     syncApplicationSurfaces();
     timelineView?.closeFocus();
     applyImportedTimeline(verified, "Verified import");
+    projectSourcePanel.unlinkIfLinked();
   } catch (error) {
     showStatus(
       error instanceof Error ? error.message : "The staged project could not be verified.",
@@ -8644,6 +8649,7 @@ els.loadSample.addEventListener("click", () => {
     return;
   }
   state = normalizeTimeline(clone(sample), { strictGraph: true });
+  projectSourcePanel.unlinkIfLinked();
   collapseAllCategories();
   ui.search = "";
   ui.categoryFilter = "all";
@@ -9093,14 +9099,19 @@ function hasTimelineRecords(value: unknown): boolean {
   );
 }
 
-async function importProjectFile(file: File, statusPrefix = "Imported"): Promise<boolean> {
+interface SourceImportOptions {
+  automatic: boolean;
+  canApply: () => boolean;
+}
+
+async function importProjectFile(file: File, statusPrefix = "Imported", source?: SourceImportOptions): Promise<boolean> {
   try {
     const portable = await readPortableProjectFile(file);
     if (!portable && file.size > 5_000_000) throw new Error("JSON import is limited to 5 MB.");
     const raw = portable?.project ?? JSON.parse(await file.text());
     const staged = stageVerificationRequiredProjectImport(raw);
     if (staged) {
-      if (portable) throw new Error("Review the proposed project before packaging its evidence.");
+      if (portable || source) throw new Error("Open this proposal directly to review it before linking a project source.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
       renderProjectImportReview(review);
@@ -9125,7 +9136,9 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
         "That file has no occurrences or stories Lūm can open, so the current project was left unchanged.",
       );
     }
+    if (source && !source.canApply()) return false;
     if (
+      !source?.automatic &&
       (state.items.length || state.stories.length) &&
       !window.confirm("Replace the current timeline with the imported file?")
     ) {
@@ -9155,8 +9168,10 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       // Validate the graph before writing any package files, then commit the files together.
       const candidate = normalizeTimeline({ ...imported, evidence: [...records.values()] }, { strictGraph: true });
       await evidenceStore.putBlobs(blobs);
+      if (source && !source.canApply()) return false;
       timelineView?.closeFocus();
       applyImportedTimeline(candidate, `${statusPrefix} portable project`, converted?.warnings?.length ?? 0);
+      if (!source) projectSourcePanel.unlinkIfLinked();
       return true;
     }
     timelineView?.closeFocus();
@@ -9165,8 +9180,10 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       converted ? `${statusPrefix} interchange` : statusPrefix,
       converted?.warnings?.length || 0,
     );
+    if (!source) projectSourcePanel.unlinkIfLinked();
     return true;
   } catch (error) {
+    if (source) throw error;
     showStatus(error instanceof Error ? error.message : "Could not import that file.");
     return false;
   }
@@ -9206,6 +9223,7 @@ els.importInterchange.addEventListener("change", async () => {
       return;
     timelineView?.closeFocus();
     applyImportedTimeline(converted.timeline, "Imported interchange", converted.warnings.length);
+    projectSourcePanel.unlinkIfLinked();
     if (converted.warnings.length) console.warn("Interchange import warnings:", converted.warnings);
   } catch (error) {
     showStatus(error instanceof Error ? error.message : "Could not import that interchange file.");
@@ -9217,6 +9235,21 @@ els.importInterchange.addEventListener("change", async () => {
 function canonicalProjectJson(): string {
   return `${JSON.stringify(state, null, 2)}\n`;
 }
+
+const projectSourcePanel = installProjectSourcePanel(
+  requiredElement<HTMLDialogElement>("#linked-project-dialog"),
+  requiredElement<HTMLButtonElement>("#linked-project-open"),
+  {
+    open: (file, options) => importProjectFile(file, "Opened linked project", options),
+    snapshot: canonicalProjectJson,
+    empty: () => !(state.items.length || state.stories.length) ||
+      (initialSampleJson !== null && JSON.stringify(state) === initialSampleJson),
+    status: showStatus,
+    closeMenu: closeProjectMenu,
+    restoreFocus: () => els.projectMenuToggle.focus(),
+    startupUrl: import.meta.env.VITE_LUM_STARTUP_PROJECT,
+  },
+);
 
 function canonicalProjectFilename(): string {
   return `${slug(state.title)}.lum.json`;
@@ -9319,6 +9352,7 @@ els.clear.addEventListener("click", () => {
   )
     return;
   timelineView?.closeFocus();
+  projectSourcePanel.unlinkIfLinked();
   state = blankTimeline();
   collapseAllCategories();
   ui.search = "";

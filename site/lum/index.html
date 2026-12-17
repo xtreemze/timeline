@@ -1433,6 +1433,9 @@
                   <button id="import-json-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="object" aria-label="Open project" title="Open project" data-project-menu-close>
                     <span>Open project</span>
                   </button>
+                  <button id="linked-project-open" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="folder" aria-label="Project source">
+                    <span>Project source</span>
+                  </button>
                   <button id="import-interchange-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Import interchange" title="Import interchange" data-project-menu-close>
                     <span>Import interchange</span>
                   </button>
@@ -1503,6 +1506,30 @@
 
       </section>
     </section>
+    <dialog id="linked-project-dialog" class="linked-project-dialog" aria-labelledby="linked-project-heading">
+      <header class="linked-project-header">
+        <h2 id="linked-project-heading">Project source</h2>
+        <form method="dialog"><button type="submit" class="button secondary">Close</button></form>
+      </header>
+      <p id="linked-project-name">No linked source</p>
+      <p id="linked-project-status" role="status" aria-live="polite"></p>
+      <div class="linked-project-actions">
+        <button id="linked-project-check" type="button" class="button secondary" hidden>Check now</button>
+        <button id="linked-project-apply" type="button" class="button" hidden>Open update</button>
+        <button id="linked-project-unlink" type="button" class="button secondary" hidden>Disconnect</button>
+      </div>
+      <section id="linked-project-folder-controls" class="linked-project-fields" aria-label="Local folder" hidden>
+        <label for="linked-project-path">Project file path inside the folder</label>
+        <input id="linked-project-path" type="text" placeholder="build/project.lum.json" spellcheck="false" autocomplete="off">
+        <button id="linked-project-folder" type="button" class="button secondary">Choose folder</button>
+      </section>
+      <form id="linked-project-url-form" class="linked-project-fields">
+        <label for="linked-project-url">Online project file URL</label>
+        <input id="linked-project-url" type="text" inputmode="url" placeholder="https://example.com/project.lum.json" spellcheck="false" autocomplete="off" required>
+        <button id="linked-project-url-button" type="submit" class="button secondary">Link online file</button>
+      </form>
+    </dialog>
+
   </main>
 
 
