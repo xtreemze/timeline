@@ -7,7 +7,11 @@ test.use({ ...devices["Pixel 7"], storageState: { cookies: [], origins: [] } });
 const occ = (id: string, title: string, day: number, attributes: Record<string, unknown> = {}) => ({
   id,
   title,
-  time: { type: "instant", start: { value: `2001-04-${String(day).padStart(2, "0")}`, precision: "day" }, end: null },
+  time: {
+    type: "instant",
+    start: { value: `2001-04-${String(day).padStart(2, "0")}`, precision: "day" },
+    end: null,
+  },
   participantContexts: [{ entityId: "ana" }],
   relationshipIds: [],
   sourceIds: ["s1"],
@@ -33,13 +37,23 @@ const envelope = {
   savedAt: "2026-12-14T10:00:00.000Z",
   project: {
     schemaVersion: 3,
-    entities: [{ id: "ana", type: "person", name: "Ana", alternateNames: [], sourceIds: [], attributes: {} }],
+    entities: [
+      { id: "ana", type: "person", name: "Ana", alternateNames: [], sourceIds: [], attributes: {} },
+    ],
     relationships: [],
     occurrences,
     places: [],
     sources: [{ id: "s1", title: "Report", kind: "press", attributes: {} }],
     categories: [],
-    stories: [{ id: "st", title: "Authored fixture", occurrenceIds: occurrences.map((o) => o.id), placeIds: [], attributes: {} }],
+    stories: [
+      {
+        id: "st",
+        title: "Authored fixture",
+        occurrenceIds: occurrences.map((o) => o.id),
+        placeIds: [],
+        attributes: {},
+      },
+    ],
   },
 };
 
@@ -51,7 +65,9 @@ for (const colorScheme of ["light", "dark"] as const) {
     const page = await context.newPage();
     page.on("dialog", (dialog) => dialog.accept());
     await page.goto("/lum/");
-    await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+    await page.waitForFunction(
+      () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+    );
     await page.locator("#import-json").setInputFiles({
       name: "authored.lum.json",
       mimeType: "application/json",
@@ -59,18 +75,32 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     await expect
       .poll(() =>
-        page.evaluate(() => (globalThis as unknown as { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title),
+        page.evaluate(
+          () =>
+            (
+              globalThis as typeof globalThis & {
+                TimelineAgentAPI: { getProject(): { title: string } };
+              }
+            ).TimelineAgentAPI.getProject().title,
+        ),
       )
       .toBe("Authored fixture");
-    await page.evaluate(([start, end]) => {
-      const root = document.querySelector("#timeline-view") as HTMLElement & {
-        ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };
-      };
-      const controller = root.ensureTimelineController();
-      controller.viewport = { start, end };
-      controller.render();
-      controller.commitInteraction();
-    }, [Date.UTC(2001, 3, 1), Date.UTC(2001, 3, 19)] as const);
+    await page.evaluate(
+      ([start, end]) => {
+        const root = document.querySelector("#timeline-view") as HTMLElement & {
+          ensureTimelineController(): {
+            viewport: unknown;
+            render(): void;
+            commitInteraction(): void;
+          };
+        };
+        const controller = root.ensureTimelineController();
+        controller.viewport = { start, end };
+        controller.render();
+        controller.commitInteraction();
+      },
+      [Date.UTC(2001, 3, 1), Date.UTC(2001, 3, 19)] as const,
+    );
     await page.waitForTimeout(600);
 
     const tile = page.locator(".timeline-cluster-terminal");
@@ -85,9 +115,13 @@ for (const colorScheme of ["light", "dark"] as const) {
       .poll(() =>
         page.evaluate(() => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
-            ensureTimelineController(): { committedLayout: { clusters: Array<{ authored: boolean }> } };
+            ensureTimelineController(): {
+              committedLayout: { clusters: Array<{ authored: boolean }> };
+            };
           };
-          return root.ensureTimelineController().committedLayout.clusters.some((cluster) => cluster.authored);
+          return root
+            .ensureTimelineController()
+            .committedLayout.clusters.some((cluster) => cluster.authored);
         }),
       )
       .toBe(false);

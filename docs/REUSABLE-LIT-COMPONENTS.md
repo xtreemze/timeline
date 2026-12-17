@@ -54,4 +54,4 @@ This component deliberately does **not** grow slideshow sequencing, playback, sh
 
 ## Storybook
 
-Storybook (web-components on Vite) is the component catalogue; see [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). `site/component-lab.html` remains for Playwright-driven interaction tests. Every reusable component needs a story in `site/stories/`, enforced by `tests/storybook-policy.test.mjs`.
+Storybook (web-components on Vite) is the component catalogue; see [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md). `site/component-lab.html` remains for Playwright-driven interaction tests. Every reusable component needs a story in `site/ui/stories/`, enforced by `tests/storybook-policy.test.mjs`.

@@ -240,9 +240,9 @@ test("browser runtime loads WebMCP before app and wires tools to canonical persi
     readFile(new URL("../site/memgraph-interchange.ts", import.meta.url), "utf8"),
   ]);
 
-  const memgraphIndex = html.indexOf("./memgraph-interchange-shim.ts");
-  const webmcpIndex = html.indexOf("./webmcp-shim.ts");
-  const appIndex = html.indexOf("./app.ts");
+  const memgraphIndex = html.indexOf('src="/memgraph-interchange-shim.ts"');
+  const webmcpIndex = html.indexOf('src="/webmcp-shim.ts"');
+  const appIndex = html.indexOf('src="/app.ts"');
   assert.ok(memgraphIndex >= 0, "Memgraph interchange shim must be loaded");
   assert.ok(webmcpIndex > memgraphIndex, "WebMCP must load after Memgraph interchange");
   assert.ok(appIndex > webmcpIndex, "app must load after WebMCP");

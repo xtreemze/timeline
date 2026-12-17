@@ -48,7 +48,6 @@ test("presentation page has a dedicated responsive stylesheet", async () => {
   assert.match(css, /@media/);
 });
 
-
 test("Lūm presentation is the primary Pages landing page and the application has a dedicated build entry", async () => {
   const index = await read("site/index.html");
   const lum = await read("site/lum/index.html");
@@ -64,17 +63,22 @@ test("Lūm presentation is the primary Pages landing page and the application ha
 test("Pages deploy certifies the Lūm app route while Lighthouse audits the root landing page", async () => {
   const workflow = await read(".github/workflows/pages.yml");
   assert.match(workflow, /test -s dist\/lum\/index\.html/);
-  assert.match(workflow, /LUM_DEPLOYED_URL:\s*["']?\$\{\{ needs\.deploy\.outputs\.page_url \}\}lum\//);
+  assert.match(
+    workflow,
+    /LUM_DEPLOYED_URL:\s*["']?\$\{\{ needs\.deploy\.outputs\.page_url \}\}lum\//,
+  );
   assert.match(workflow, /LIGHTHOUSE_URL:\s*\$\{\{ needs\.deploy\.outputs\.page_url \}\}/);
 });
-
 
 test("GitHub Pages root is the Lūm landing page and points to the dedicated Lūm app route", async () => {
   const index = await read("site/index.html");
   const lum = await read("site/lum/index.html");
 
   assert.match(index, /<title>Lūm — weave the threads, explore the continuum<\/title>/);
-  assert.match(index, /rel=["']canonical["'] href=["']https:\/\/xtreemze\.github\.io\/timeline\/["']/);
+  assert.match(
+    index,
+    /rel=["']canonical["'] href=["']https:\/\/xtreemze\.github\.io\/timeline\/["']/,
+  );
   assert.match(index, /href=["']\.\/lum\/["'][^>]*>Open Lūm<\/a>/);
   assert.doesNotMatch(index, /id=["']app-shell["']/);
   assert.match(lum, /id=["']app-shell["']/);
@@ -95,7 +99,6 @@ test("legacy workspace route forwards to the canonical Lūm app route without Vi
   assert.doesNotMatch(workspace, /<link rel=["']canonical["'] href=["']\.\/lum\/["']/);
 });
 
-
 test("Pages deployment verifies the live root landing and Lūm application routes", async () => {
   const workflow = await read(".github/workflows/pages.yml");
   assert.match(workflow, /Certify deployed landing page/);
@@ -106,17 +109,18 @@ test("Pages deployment verifies the live root landing and Lūm application route
   assert.match(workflow, /id="app-shell"/);
 });
 
-
-test("Pages deployment is gated by the deployable site artifact, not the broad migration type suite", async () => {
+test("Pages deployment independently requires the migrated types and deployable site artifact", async () => {
   const workflow = await read(".github/workflows/pages.yml");
 
-  assert.doesNotMatch(workflow, /Check production TypeScript bindings/);
-  assert.doesNotMatch(workflow, /run:\s*pnpm types:migrated/);
-  assert.match(workflow, /pnpm build/);
+  const typeGate = workflow.match(/^  migrated-types:\n[\s\S]*?(?=^  build:)/m)?.[0] ?? "";
+  const buildGate = workflow.match(/^  build:\n[\s\S]*?(?=^  deploy:)/m)?.[0] ?? "";
+  assert.match(typeGate, /run:\s*pnpm types:migrated/);
+  assert.match(buildGate, /pnpm build/);
+  assert.doesNotMatch(buildGate, /pnpm types:migrated/);
+  assert.match(workflow, /^  deploy:\n\s+needs: \[build, migrated-types\]/m);
   assert.match(workflow, /data-site-generator="vite"/);
   assert.match(workflow, /id="app-shell"/);
 });
-
 
 test("Lūm subroute keeps Vite inputs root-resolved without rewriting deployed asset URLs through a base tag", async () => {
   const lum = await read("site/lum/index.html");
