@@ -3299,7 +3299,8 @@ async function focusGuideWaypoint(
   index: number,
 ): Promise<void> {
   const waypoint = guideUi.plan?.path[index];
-  if (!waypoint || waypoint.eventId !== eventId) return;
+  const timeline = timelineView;
+  if (!timeline || !waypoint || waypoint.eventId !== eventId) return;
   const direction = panel.currentIndex !== null && index < panel.currentIndex ? -1 : 1;
   panel.currentIndex = index;
   guideUi.currentEventId = eventId;
@@ -3308,11 +3309,28 @@ async function focusGuideWaypoint(
   await panel.updateComplete;
   if (!guideUi.open || panel.currentIndex !== index || guideUi.plan?.path[index] !== waypoint)
     return;
-  timelineView?.setGuideContext(guideRailContext(guideUi.plan, index));
-  timelineView?.focusItem(eventId, {
+  timeline.setGuideContext(guideRailContext(guideUi.plan, index));
+  timeline.focusItem(eventId, {
     direction,
     extent: { start: waypoint.extent.from, end: waypoint.extent.to },
+    // Let the live world animate the waypoint while the guide rail updates.
+    transition: false,
   });
+  const plan = guideUi.plan;
+  const upcoming = plan?.path[index + direction];
+  if (!upcoming) return;
+  const prepareUpcoming = () => {
+    if (playback || !guideUi.open || panel.currentIndex !== index || guideUi.plan !== plan) return;
+    const target = timeline.focusViewport(upcoming.eventId, {
+      start: upcoming.extent.from,
+      end: upcoming.extent.to,
+    });
+    if (target) {
+      temporalGraphView?.prepareWindow?.(timeline.spatialViewport(target), upcoming.eventId);
+    }
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(prepareUpcoming);
+  else requestAnimationFrame(prepareUpcoming);
 }
 
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
@@ -6473,6 +6491,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
     const target = timelineView?.focusViewport(next.occurrenceId, extent);
     if (timelineView && target) {
       session.viewportTransition = { from: timelineView.getViewport(), to: target };
+      temporalGraphView?.prepareWindow?.(timelineView.spatialViewport(target), next.occurrenceId);
     }
   }
 
@@ -7787,6 +7806,11 @@ const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
     temporalGraphView?.previewWindow?.(viewport);
   },
 );
+
+els.timelineViewRoot.addEventListener("timelineviewportprepare", (event) => {
+  const { viewport, focusId } = event.detail;
+  temporalGraphView?.prepareWindow?.(viewport, focusId);
+});
 
 els.timelineViewRoot.addEventListener("timelineviewportchange", (event) => {
   const viewport = event.detail?.viewport || null;

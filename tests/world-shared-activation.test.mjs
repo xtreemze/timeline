@@ -192,7 +192,7 @@ test("world temporal previews activate the visible node/edge set without committ
   assert.deepEqual(edgeIds(getProjection()), ["later"]);
 });
 
-test("empty transient timeline windows retain the last visible preview until the gesture commits", () => {
+test("empty transient timeline windows remove logical membership during the gesture", () => {
   const { view, getProjection, getCommittedProjection } = harness();
   view.setModel(model);
   view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
@@ -213,14 +213,49 @@ test("empty transient timeline windows retain the last visible preview until the
   view.previewWindow(gap);
   assert.deepEqual(
     edgeIds(getProjection()),
-    ["later"],
-    "presentation continuity keeps the most recent preview topology through an empty interval",
+    [],
+    "exiting rows belong to animation, not to the logical time window",
   );
   assert.deepEqual(edgeIds(getCommittedProjection()), ["meeting"]);
 
   view.setWindow(gap);
   assert.deepEqual(getCommittedProjection().edges, []);
   assert.deepEqual(getProjection().instances, []);
+});
+
+test("returning to the committed window still reconciles an intervening preview", () => {
+  const { view, getProjection } = harness();
+  view.setModel(model);
+  const committed = { ...window, activeOccurrenceIds: ["meeting"] };
+  view.setWindow(committed);
+  view.previewWindow({ ...window, activeOccurrenceIds: ["later"] });
+  assert.deepEqual(edgeIds(getProjection()), ["later"]);
+  assert.equal(view.setWindow(committed), true);
+  assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
+});
+
+test("a prepared destination has no effect until timeline navigation reaches it", () => {
+  const { view, getProjection, getCommittedProjection, windows } = harness();
+  view.setModel(model);
+  view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
+  const destination = {
+    start: Date.parse("2026-09-24T09:00:00Z"),
+    end: Date.parse("2026-09-24T11:00:00Z"),
+    activeOccurrenceIds: ["later"],
+  };
+  const current = getProjection();
+  const windowCount = windows.length;
+  view.prepareWindow(destination);
+  assert.equal(getProjection(), current);
+  assert.equal(windows.length, windowCount);
+  view.previewWindow(destination);
+  const prepared = getProjection();
+  assert.deepEqual(edgeIds(prepared), ["later"]);
+  view.previewWindow(destination);
+  assert.equal(getProjection(), prepared, "repeated previews reuse the prepared projection");
+  assert.equal(getCommittedProjection(), current);
+  view.setWindow(destination);
+  assert.equal(getCommittedProjection(), prepared);
 });
 
 test("without a shared active set the world keeps its standalone temporal query", () => {
@@ -257,8 +292,13 @@ test("TimelineSurface publishes activation from the logical viewport, never from
 
   const emit =
     /emitViewport\(committed: boolean\): void \{([\s\S]*?)\n {2}\}/.exec(view)?.[1] ?? "";
-  assert.match(emit, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
-  assert.doesNotMatch(emit, /OccurrenceIds\([^)]*(renderWindow|retention)/);
+  const prepare =
+    /spatialViewport\(window: TemporalWindow = this\.viewport\) \{([\s\S]*?)\n {2}\}/.exec(
+      view,
+    )?.[1] ?? "";
+  assert.match(emit, /viewport: this\.spatialViewport\(\)/);
+  assert.match(prepare, /isolatedViewportOccurrenceIds\(this\.occurrences, window\)/);
+  assert.doesNotMatch(`${emit}\n${prepare}`, /OccurrenceIds\([^)]*(renderWindow|retention)/);
   assert.match(app, /createSettledTemporalWindowSink/);
   const listener =
     /addEventListener\("timelineviewportchange", \(event\) => \{([\s\S]*?)\n\}\);/.exec(app)?.[1] ??
@@ -302,7 +342,7 @@ test("TimelineSurface keeps canonical occurrence activation distinct from relati
   const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
   assert.match(view, /occurrences\?: TimelineOccurrenceIdentity\[\]/);
   assert.match(view, /this\.occurrences = Array\.isArray\(options\.occurrences\)/);
-  assert.match(view, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
+  assert.match(view, /isolatedViewportOccurrenceIds\(this\.occurrences, window\)/);
 });
 
 test("transient timeline viewport bursts preview cheaply and collapse to one settled spatial update", () => {

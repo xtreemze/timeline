@@ -43,7 +43,7 @@ import type { WorldProjection } from "../../src/projection/world-projection.ts";
 import { TimelineTemporal } from "../temporal-standards.ts";
 
 export interface WorldProjectionRuntime {
-  setProjection(projection: WorldProjection): void;
+  setProjection(projection: WorldProjection, temporal?: boolean): void;
   previewProjection?(projection: WorldProjection): void;
   setTemporalWindow(window: WorldViewViewport): void;
   setContextRelationships?(ids: readonly RelationshipId[]): void;
@@ -56,6 +56,11 @@ export interface WorldProjectionRuntime {
   refresh(): void;
   getRenderProjection(): WorldProjection | null;
   destroy(): void;
+}
+
+interface WorldWindowProjection {
+  readonly projection: WorldProjection;
+  readonly contextualIds: readonly RelationshipId[] | undefined;
 }
 
 interface InputEntity {
@@ -136,6 +141,20 @@ export interface WorldViewViewport {
    * world falls back to its own standalone temporal query.
    */
   readonly activeOccurrenceIds?: readonly string[];
+}
+
+function sameWorldWindow(a: WorldViewViewport | null, b: WorldViewViewport | null): boolean {
+  const left = a?.activeOccurrenceIds;
+  const right = b?.activeOccurrenceIds;
+  return (
+    a?.start === b?.start &&
+    a?.end === b?.end &&
+    (left === right ||
+      (left !== undefined &&
+        right !== undefined &&
+        left.length === right.length &&
+        left.every((id, index) => id === right[index])))
+  );
 }
 
 interface WorldTemporalWindow {
@@ -392,7 +411,12 @@ export class WorldProjectionView {
   #timelessIds: readonly CanonicalOccurrenceId[] = Object.freeze([]);
   #viewport: WorldTemporalWindow | null = null;
   #sharedActiveIds: readonly string[] | null = null;
-  #previewActiveIds: readonly string[] | null = null;
+  #previewProjection: WorldProjection | null = null;
+  #prepared: {
+    readonly viewport: WorldViewViewport;
+    readonly focusId: string | null;
+    readonly result: WorldWindowProjection;
+  } | null = null;
   #focusId: string | null = null;
   #focusFraming: WorldFocusFraming | undefined;
   #pickedIds: readonly CanonicalOccurrenceId[] = Object.freeze([]);
@@ -409,6 +433,7 @@ export class WorldProjectionView {
   }
 
   setModel(model: WorldViewModel): void {
+    this.#prepared = null;
     const entities = Array.isArray(model.entities) ? model.entities : [];
     const places = canonicalPlaces(Array.isArray(model.places) ? model.places : []);
 
@@ -530,11 +555,7 @@ export class WorldProjectionView {
     this.#render();
   }
 
-  /**
-   * Applies the shared temporal window. Returns false, without re-rendering,
-   * when the window and active set are unchanged: the timeline re-publishes
-   * its committed viewport after every settled gesture, including taps.
-   */
+  /** Displays the active set during a gesture while the force scene stays settled. */
   previewWindow(viewport: WorldViewViewport | null): void {
     const next =
       viewport && Number.isFinite(viewport.start) && Number.isFinite(viewport.end)
@@ -543,19 +564,31 @@ export class WorldProjectionView {
     if (next) this.#runtime.setTemporalWindow(next);
     if (!this.#runtime.previewProjection) return;
 
-    const requestedActiveIds = Array.isArray(viewport?.activeOccurrenceIds)
+    const activeIds = Array.isArray(viewport?.activeOccurrenceIds)
       ? Object.freeze(viewport.activeOccurrenceIds.map(String))
       : null;
-    const nextActiveIds =
-      requestedActiveIds !== null && requestedActiveIds.length === 0
-        ? (this.#previewActiveIds ?? this.#sharedActiveIds ?? requestedActiveIds)
-        : requestedActiveIds;
-    if (requestedActiveIds !== null && requestedActiveIds.length > 0) {
-      this.#previewActiveIds = requestedActiveIds;
-    }
-    this.#runtime.previewProjection(this.#projectionFor(next, nextActiveIds).projection);
+    const prepared = this.#prepared;
+    const result =
+      prepared && prepared.focusId === this.#focusId && sameWorldWindow(prepared.viewport, viewport)
+        ? prepared.result
+        : this.#projectionFor(next, activeIds);
+    if (result.projection === this.#previewProjection) return;
+    this.#previewProjection = result.projection;
+    this.#runtime.previewProjection(result.projection);
   }
 
+  /** Builds the next known target without changing the displayed window or force scene. */
+  prepareWindow(viewport: WorldViewViewport, focusId = this.#focusId): void {
+    if (this.#prepared?.focusId === focusId && sameWorldWindow(this.#prepared.viewport, viewport))
+      return;
+    this.#prepared = {
+      viewport,
+      focusId,
+      result: this.#projectionFor(viewport, viewport.activeOccurrenceIds ?? null, focusId),
+    };
+  }
+
+  /** Settles the shared window and skips redundant commits when no preview intervened. */
   setWindow(viewport: WorldViewViewport | null): boolean {
     const next =
       viewport && Number.isFinite(viewport.start) && Number.isFinite(viewport.end)
@@ -567,6 +600,7 @@ export class WorldProjectionView {
     const previous = this.#viewport;
     const previousActiveIds = this.#sharedActiveIds;
     if (
+      !this.#previewProjection &&
       previous?.start === next?.start &&
       previous?.end === next?.end &&
       (previousActiveIds === nextActiveIds ||
@@ -579,9 +613,7 @@ export class WorldProjectionView {
     }
     this.#viewport = next;
     this.#sharedActiveIds = nextActiveIds;
-    this.#previewActiveIds =
-      nextActiveIds !== null && nextActiveIds.length > 0 ? nextActiveIds : null;
-    this.#render();
+    this.#render(true);
     return true;
   }
 
@@ -593,7 +625,7 @@ export class WorldProjectionView {
     this.#focusId = next;
     if (!next) this.#runtime.clearFocus?.();
     if (previousContextual || this.#contextRelationships(next) !== undefined) {
-      this.#render();
+      this.#render(true, next !== null);
       return true;
     }
     this.#focusCurrent();
@@ -630,6 +662,7 @@ export class WorldProjectionView {
       next.length === this.#pickedIds.length && next.every((id, index) => id === this.#pickedIds[index]);
     if (same) return;
     this.#pickedIds = next;
+    this.#prepared = null;
     this.#render();
   }
 
@@ -678,17 +711,13 @@ export class WorldProjectionView {
   #projectionFor(
     viewport: WorldTemporalWindow | null,
     sharedActiveIds: readonly string[] | null,
-  ): {
-    readonly projection: WorldProjection;
-    readonly contextualIds: readonly RelationshipId[] | undefined;
-  } {
+    focusId = this.#focusId,
+  ): WorldWindowProjection {
     const base = sharedActiveIds
       ? this.#sharedActivation(sharedActiveIds, viewport)
       : this.#standaloneActivation(viewport);
-    const contextualIds = this.#contextRelationships(this.#focusId);
-    const contextualOccurrence = this.#focusId
-      ? this.#occurrenceByStringId.get(this.#focusId)
-      : undefined;
+    const contextualIds = this.#contextRelationships(focusId);
+    const contextualOccurrence = focusId ? this.#occurrenceByStringId.get(focusId) : undefined;
     const picked = this.#pickedIds.length > 0;
     const activeIds: readonly CanonicalOccurrenceId[] = picked
       ? this.#pickedIds
@@ -745,16 +774,29 @@ export class WorldProjectionView {
     });
   }
 
-  #render(): void {
-    const { projection, contextualIds } = this.#projectionFor(
-      this.#viewport,
-      this.#sharedActiveIds,
-    );
-
-    this.#runtime.setProjection(projection);
+  #render(temporal = false, focusChanged = !temporal): void {
+    const prepared = this.#prepared;
+    const viewport = this.#viewport && {
+      ...this.#viewport,
+      ...(this.#sharedActiveIds ? { activeOccurrenceIds: this.#sharedActiveIds } : {}),
+    };
+    const settlesPrepared =
+      !focusChanged &&
+      prepared?.focusId === this.#focusId &&
+      sameWorldWindow(prepared.viewport, viewport);
+    const matchesPrepared =
+      prepared && prepared.focusId === this.#focusId && (settlesPrepared || focusChanged);
+    const { projection, contextualIds } = matchesPrepared
+      ? prepared.result
+      : this.#projectionFor(this.#viewport, this.#sharedActiveIds);
+    if (settlesPrepared) this.#prepared = null;
+    this.#previewProjection = null;
+    this.#runtime.setProjection(projection, temporal);
     this.#runtime.setContextRelationships?.(contextualIds ?? Object.freeze([]));
     if (this.#viewport) this.#runtime.setTemporalWindow(this.#viewport);
-    this.#focusCurrent();
+    // Explicit navigation can resize the map before its destination settles.
+    // Ordinary scrubbing keeps the camera under the reader's control.
+    if (focusChanged || settlesPrepared) this.#focusCurrent();
   }
 
   #entityPresentationFor(

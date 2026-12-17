@@ -38,6 +38,7 @@ export interface WorldApplicationView {
   setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
+  prepareWindow?(viewport: WorldViewViewport, focusId?: string | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setPicked?(ids: readonly string[]): void;
   setSelection(selection: ApplicationSelection | null): void;
@@ -165,7 +166,10 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#view.previewWindow(viewport);
   }
 
-
+  prepareWindow(viewport: WorldViewViewport, focusId?: string | null): void {
+    this.#assertAlive();
+    this.#view.prepareWindow(viewport, focusId);
+  }
 
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();

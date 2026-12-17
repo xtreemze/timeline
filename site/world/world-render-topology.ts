@@ -33,6 +33,7 @@ export class WorldRenderTopologyIndex {
   #placeIdsByEntity = new Map<EntityId, readonly PlaceId[]>();
   #instanceIdsByPlace = new Map<PlaceId, readonly WorldInstanceId[]>();
   #lanes = new Map<RelationshipId, number>();
+  #visibleNeighbors = new Map<string, ReadonlySet<string>>();
 
   constructor(projection: WorldProjection) {
     this.replace(projection);
@@ -44,6 +45,12 @@ export class WorldRenderTopologyIndex {
 
   get lanes(): ReadonlyMap<RelationshipId, number> {
     return this.#lanes;
+  }
+
+  hasVisibleEdgeBetween(left: string, right: string): boolean {
+    return left < right
+      ? this.#visibleNeighbors.get(left)?.has(right) === true
+      : this.#visibleNeighbors.get(right)?.has(left) === true;
   }
 
   replace(projection: WorldProjection): void {
@@ -112,7 +119,16 @@ export class WorldRenderTopologyIndex {
     }
 
     const lanes = new Map<RelationshipId, number>();
+    const visibleNeighbors = new Map<string, Set<string>>();
     for (const group of groups.values()) {
+      const visible = group.find((edge) => edge.visible);
+      if (visible) {
+        const { sourceInstanceId: source, targetInstanceId: target } = visible;
+        const [left, right] = source < target ? [source, target] : [target, source];
+        const neighbors = visibleNeighbors.get(left);
+        if (neighbors) neighbors.add(right);
+        else visibleNeighbors.set(left, new Set([right]));
+      }
       group.sort((left, right) => String(left.id).localeCompare(String(right.id)));
       if (group.length === 1) {
         const [onlyEdge] = group;
@@ -153,6 +169,7 @@ export class WorldRenderTopologyIndex {
       ]),
     );
     this.#lanes = lanes;
+    this.#visibleNeighbors = visibleNeighbors;
   }
 
   applyDelta(delta: WorldProjectionDelta, projection: WorldProjection): void {

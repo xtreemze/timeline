@@ -41,29 +41,24 @@ test("magnified render positions invert back to the stored offset (drag stays ho
   }
 });
 
-test("offset scale draws the force layout at a fixed, looser spacing than the marker radius at every zoom", () => {
+test("local graph spacing responds gently to map zoom with bounded growth and contraction", () => {
   const typical = 500;
-  const collisionRadiusMeters =
-    WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_FORCE_COLLISION_METERS_PER_PX;
-  const radii = [];
-  for (const zoom of [6, 10, 14, 18]) {
-    const scale = worldPresentationOffsetScale(zoom, 100, typical, 0);
-    const metersPerPixel = 40_075_016.686 / 512 / 2 ** zoom;
-    const collisionRadiusPx = (collisionRadiusMeters * scale) / metersPerPixel;
-    radii.push(collisionRadiusPx);
-    assert.ok(
-      Math.abs(collisionRadiusPx - WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_NODE_SPACING_SCALE) <=
-        1e-9,
-      "physical collision radius must project to the marker radius times the drawn spacing",
-    );
+  for (const count of [2, 100]) {
+    const radiusAt = (zoom) =>
+      worldLocalRadiusPx(typical * worldPresentationOffsetScale(zoom, count, typical), zoom);
+    const baseline = radiusAt(6);
+    assert.ok(radiusAt(0) >= baseline * 0.9 - 1e-9 && radiusAt(0) < baseline);
+    assert.ok(Math.abs(radiusAt(9) / baseline - 2 ** 0.15) < 1e-9);
+    assert.ok(radiusAt(20) <= baseline * 1.15 + 1e-9 && radiusAt(20) >= radiusAt(9));
   }
-
-  for (let index = 1; index < radii.length; index += 1) {
-    assert.ok(Math.abs(radii[index] - radii[0]) <= 1e-9);
-  }
-  // Contract change: zoom may widen the local graph slightly, never shrink it, and is bounded.
-  assert.equal(worldFloatingGraphRadiusPx(3), WORLD_LOCAL_GRAPH_RADIUS_PX);
-  assert.equal(worldFloatingGraphRadiusPx(20), WORLD_LOCAL_GRAPH_RADIUS_PX * 2);
+  const scale = worldPresentationOffsetScale(6, 100, typical);
+  const physicalRadius = WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_FORCE_COLLISION_METERS_PER_PX;
+  assert.ok(
+    Math.abs(
+      worldLocalRadiusPx(physicalRadius * scale, 6) -
+        WORLD_ENTITY_MIN_HIT_RADIUS_PX * WORLD_NODE_SPACING_SCALE,
+    ) < 1e-9,
+  );
 });
 
 test("entity altitude separation tapers continuously as detail zoom increases", () => {
@@ -121,6 +116,22 @@ test("offset scale respects the available viewport radius", () => {
   );
 });
 
+test("a sparse neighborhood draws compactly while a busy neighborhood retains room", () => {
+  const zoom = 9;
+  const typical = 1_080;
+  const radius = (count) =>
+    worldLocalRadiusPx(typical * worldPresentationOffsetScale(zoom, count, typical, 0), zoom);
+  assert.ok(
+    radius(2) >= 66 && radius(2) <= 94,
+    "the linked pair leaves room inside a phone viewport",
+  );
+  assert.ok(
+    radius(6) > radius(2) && radius(6) < radius(24),
+    "clearance grows with local congestion",
+  );
+  assert.ok(radius(24) >= 165, "a busy neighborhood retains room for its relationships and labels");
+});
+
 test("offset scale changes continuously across nearby zoom values", () => {
   const typical = 500;
   const low = worldPresentationOffsetScale(7, 100, typical, 0);
@@ -129,20 +140,28 @@ test("offset scale changes continuously across nearby zoom values", () => {
 
   assert.notEqual(near, low);
   assert.notEqual(farther, near);
-  // Collision-matched spacing is constant in pixels, so only metres/pixel changes.
-  const expectedRatio = 2 ** -0.01;
+  const expectedRatio = 2 ** (-0.01 * 0.95);
   assert.ok(Math.abs(near / low - expectedRatio) < 1e-9);
   assert.ok(Math.abs(farther / near - expectedRatio) < 1e-9);
 });
 
 test("graph-limited offset scale follows the bounded zoom-dependent graph radius", () => {
   const typical = 10_000;
-  const low = worldPresentationOffsetScale(7, 100, typical, 0);
-  const near = worldPresentationOffsetScale(7.01, 100, typical, 0);
+  const low = worldPresentationOffsetScale(7, 24, typical, 0);
+  const near = worldPresentationOffsetScale(7.01, 24, typical, 0);
   const expectedRatio =
     (worldFloatingGraphRadiusPx(7.01) / worldFloatingGraphRadiusPx(7)) * 2 ** -0.01;
   assert.ok(Math.abs(near / low - expectedRatio) < 1e-9);
-  assert.ok(Math.abs(worldLocalRadiusPx(typical * low, 7, 0) - 448) < 1e-9);
+  assert.ok(Math.abs(worldLocalRadiusPx(typical * low, 7, 0) - 320 * 2 ** 0.05) < 1e-9);
+});
+
+test("busy graphs retain extra layout room on wide viewports without a steeper zoom response", () => {
+  const offset = 10_000;
+  const radius = (zoom, count) =>
+    worldLocalRadiusPx(offset * worldPresentationOffsetScale(zoom, count, offset, 0, 620), zoom);
+  assert.ok(radius(6, 100) >= 600);
+  assert.ok(radius(6, 24) <= 320);
+  assert.ok(radius(9, 100) / radius(6, 100) <= 1.15);
 });
 
 test("decluster readability grows with node footprint but is capped by the viewport", () => {
@@ -189,7 +208,7 @@ test("floating render positions invert back to the stored altitude and offset", 
 });
 
 test("zoom gives the local graph bounded extra room", () => {
-  assert.equal(worldFloatingGraphRadiusPx(3), WORLD_LOCAL_GRAPH_RADIUS_PX);
+  assert.equal(worldFloatingGraphRadiusPx(6), WORLD_LOCAL_GRAPH_RADIUS_PX);
   assert.ok(worldFloatingGraphRadiusPx(8) > worldFloatingGraphRadiusPx(4));
-  assert.ok(worldFloatingGraphRadiusPx(30) <= WORLD_LOCAL_GRAPH_RADIUS_PX * 2);
+  assert.ok(worldFloatingGraphRadiusPx(30) <= WORLD_LOCAL_GRAPH_RADIUS_PX * 1.15);
 });

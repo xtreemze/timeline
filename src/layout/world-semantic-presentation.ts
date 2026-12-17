@@ -416,36 +416,51 @@ export function declutterWorldLabels<T>(
  * out in metres around a place, which can become sub-pixel at regional zoom.
  * Magnification may compensate for camera scale so the stored offsets stay
  * untouched, but it must preserve the force body's screen-space contract:
- * the default physical collision radius may never project larger than the
- * rendered node radius. Sugiyama/D3 own graph spacing; the camera owns zoom.
+ * a local neighborhood gets only the extra clearance its density warrants.
+ * Sugiyama/D3 own graph spacing; the camera owns zoom.
  */
 export const WORLD_LOCAL_GRAPH_RADIUS_PX = 320;
-/** Drawn spacing relative to the force layout's edge-to-edge packing. */
+/** Maximum extra room for a busy neighborhood's labels and incident edges. */
 export const WORLD_NODE_SPACING_SCALE = 2.6;
+const WORLD_COMPACT_SPACING_SCALE = 1.2;
+const WORLD_COMPACT_MEMBER_COUNT = 3;
+const WORLD_FULL_SPACING_MEMBER_COUNT = 12;
 const WORLD_METERS_PER_PIXEL_AT_ZOOM_0 = 40_075_016.686 / 512;
 
-/** Zoom at which a local graph starts to gain extra room. */
-const WORLD_GRAPH_ROOM_START_ZOOM = 3;
-/** Extra readable radius gained per zoom level past the start, as a share of the base. */
-const WORLD_GRAPH_ROOM_PER_ZOOM = 0.1;
-/** The graph never claims more than this multiple of the base radius. */
-const WORLD_GRAPH_ROOM_MAX_SCALE = 2;
+const WORLD_GRAPH_SPACING_REFERENCE_ZOOM = 6;
+const WORLD_GRAPH_SPACING_ZOOM_EXPONENT = 0.05;
+const WORLD_GRAPH_SPACING_MIN_SCALE = 0.9;
+const WORLD_GRAPH_SPACING_MAX_SCALE = 1.15;
+const WORLD_BASE_RADIUS_MEMBER_CAPACITY = 24;
+const WORLD_MAX_GRAPH_DENSITY_RADIUS_SCALE = 2;
+
+function worldGraphSpacingScale(zoom: number): number {
+  const scale =
+    2 ** ((zoom - WORLD_GRAPH_SPACING_REFERENCE_ZOOM) * WORLD_GRAPH_SPACING_ZOOM_EXPONENT);
+  return Math.max(WORLD_GRAPH_SPACING_MIN_SCALE, Math.min(WORLD_GRAPH_SPACING_MAX_SCALE, scale));
+}
 
 /**
- * Readable radius of one place-local graph. Zoom is allowed a small, bounded
- * effect: zooming into a dense neighbourhood gives its graph extra room, so
- * the 2D graph is not frozen while the map magnifies beneath it. Overlap that
- * remains between neighbouring places is a separate, later concern.
+ * The available radius follows the same bounded zoom response as local graph
+ * spacing. Marker, label, and edge stroke sizes are set independently in pixels.
  */
-export function worldFloatingGraphRadiusPx(zoom: number): number {
-  if (!Number.isFinite(zoom)) return WORLD_LOCAL_GRAPH_RADIUS_PX;
-  const extra = Math.max(0, zoom - WORLD_GRAPH_ROOM_START_ZOOM) * WORLD_GRAPH_ROOM_PER_ZOOM;
-  return WORLD_LOCAL_GRAPH_RADIUS_PX * Math.min(WORLD_GRAPH_ROOM_MAX_SCALE, 1 + extra);
+export function worldFloatingGraphRadiusPx(zoom: number, localEntityCount = 0): number {
+  // Give busier neighborhoods room in proportion to their approximate
+  // occupied area. Keep this allowance independent of camera zoom.
+  const densityScale = Math.max(
+    1,
+    Math.min(
+      WORLD_MAX_GRAPH_DENSITY_RADIUS_SCALE,
+      Math.sqrt(Math.max(0, localEntityCount) / WORLD_BASE_RADIUS_MEMBER_CAPACITY),
+    ),
+  );
+  const zoomScale = Number.isFinite(zoom) ? worldGraphSpacingScale(zoom) : 1;
+  return WORLD_LOCAL_GRAPH_RADIUS_PX * densityScale * zoomScale;
 }
 
 export function worldPresentationOffsetScale(
   zoom: number,
-  entityCount: number,
+  localEntityCount: number,
   typicalOffsetMeters: number,
   latitude = 0,
   maxRadiusPx = Number.POSITIVE_INFINITY,
@@ -453,20 +468,27 @@ export function worldPresentationOffsetScale(
   if (!Number.isFinite(zoom) || !Number.isFinite(typicalOffsetMeters) || typicalOffsetMeters <= 0) {
     return 1;
   }
-  // Dense scenes may skip expensive/readability-oriented LOD work, but that
-  // cannot disable collision normalization: a fixed metre force body would
-  // otherwise grow beyond its fixed-pixel marker as the camera zooms in.
-  void entityCount;
   const cosine = Math.max(0.05, Math.cos((latitude * Math.PI) / 180));
   const metersPerPixel = (WORLD_METERS_PER_PIXEL_AT_ZOOM_0 * cosine) / 2 ** zoom;
   const viewportRadius =
     Number.isFinite(maxRadiusPx) && maxRadiusPx > 0 ? maxRadiusPx : Number.POSITIVE_INFINITY;
-  // The force layout packs markers edge to edge; draw it a little looser so
-  // neighbouring markers keep a visible gap and their labels do not collide.
+  const density = Math.max(
+    0,
+    Math.min(
+      1,
+      (localEntityCount - WORLD_COMPACT_MEMBER_COUNT) /
+        (WORLD_FULL_SPACING_MEMBER_COUNT - WORLD_COMPACT_MEMBER_COUNT),
+    ),
+  );
+  const spacing =
+    WORLD_COMPACT_SPACING_SCALE +
+    (WORLD_NODE_SPACING_SCALE - WORLD_COMPACT_SPACING_SCALE) * density;
   const collisionMatchedRadiusPx =
-    (typicalOffsetMeters / WORLD_FORCE_COLLISION_METERS_PER_PX) * WORLD_NODE_SPACING_SCALE;
+    (typicalOffsetMeters / WORLD_FORCE_COLLISION_METERS_PER_PX) *
+    spacing *
+    worldGraphSpacingScale(zoom);
   const targetRadiusPx = Math.min(
-    worldFloatingGraphRadiusPx(zoom),
+    worldFloatingGraphRadiusPx(zoom, localEntityCount),
     viewportRadius,
     collisionMatchedRadiusPx,
   );

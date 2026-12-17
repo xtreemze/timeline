@@ -931,8 +931,9 @@ test("active globe pan defers camera-facing layer rebuilds until interaction set
   );
 });
 
-test("active pinch defers zoom-derived semantic layer rebuilds until interaction settles", () => {
+test("active pinch pairs each live camera update with correctly normalized graph geometry", () => {
   const { calls, runtime } = harness();
+  runtime.createTextLayer = (props) => ({ type: "text", props });
   const surface = new DeckWorldSurface({}, runtime, {
     longitude: 18.0686,
     latitude: 59.3293,
@@ -940,7 +941,30 @@ test("active pinch defers zoom-derived semantic layer rebuilds until interaction
     bearing: 0,
     pitch: 20,
   });
-  surface.setProjection(projection());
+  const initial = projection();
+  surface.setProjection(
+    createWorldProjection({
+      instances: initial.instances.map((instance) => ({
+        ...instance,
+        label: instance.canonicalId,
+      })),
+      edges: initial.edges,
+    }),
+  );
+  const pixelDimensions = () => {
+    const markers = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props;
+    const labels = renderedLayer(calls, DECK_WORLD_LAYER_IDS.labels).props;
+    const edges = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props;
+    assert.equal(markers.radiusUnits, "pixels");
+    assert.equal(labels.sizeUnits, "pixels");
+    assert.equal(edges.widthUnits, "pixels");
+    return {
+      hitRadius: markers.getRadius(markers.data[0]),
+      labelSizes: labels.data.map((label) => labels.getSize(label)),
+      edgeWidth: edges.getWidth(edges.data[0]),
+    };
+  };
+  const beforeDimensions = pixelDimensions();
 
   const layerRenderCount = () =>
     calls.setProps.filter((props) => Array.isArray(props.layers)).length;
@@ -953,14 +977,28 @@ test("active pinch defers zoom-derived semantic layer rebuilds until interaction
 
   assert.equal(
     layerRenderCount(),
-    beforeZoom,
-    "screen scale, local offsets, altitude, and LOD must not rebuild semantic layers mid-pinch",
+    beforeZoom + 1,
+    "the live zoom delivers updated node and edge geometry in the same frame",
   );
   assert.equal(
     calls.setProps.at(-1).viewState.zoom,
     8.75,
     "controlled deck viewState still tracks every live zoom update",
   );
+  assert.deepEqual(pixelDimensions(), beforeDimensions);
+
+  const nodes = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data;
+  const edgeLayer = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props;
+  const edge = edgeLayer.getPath(edgeLayer.data[0]);
+  for (const [index, endpoint] of [edge[0], edge.at(-1)].entries()) {
+    const position = nodes[index].position;
+    assert.ok(endpoint.every((coordinate, axis) => Math.abs(coordinate - position[axis]) < 1e-10));
+  }
+  const tethers = renderedLayer(calls, DECK_WORLD_LAYER_IDS.tethers).props.data;
+  for (const tether of tethers) {
+    const node = nodes.find((point) => point.worldInstanceId === tether.worldInstanceId);
+    assert.deepEqual(tether.path, [[18.0686, 59.3293, 20], node.position]);
+  }
 
   calls.deckProps.onInteractionStateChange({
     isZooming: false,
@@ -974,7 +1012,7 @@ test("active pinch defers zoom-derived semantic layer rebuilds until interaction
   );
 });
 
-test("force deltas during camera zoom keep semantic presentation frozen until interaction settles", () => {
+test("force deltas during camera zoom keep using the live graph scale", () => {
   const { calls, runtime } = harness();
   const surface = new DeckWorldSurface({}, runtime, {
     longitude: 18.0686,
@@ -1003,6 +1041,12 @@ test("force deltas during camera zoom keep semantic presentation frozen until in
     interactionState: { isZooming: true },
   });
   assert.equal(surface.getCamera().zoom, 9, "camera itself must continue through the zoom gesture");
+  const zoomed = surface.getRenderedInstanceContinuity().get(bobId);
+  assert.ok(zoomed);
+  assert.ok(
+    zoomed.offsetScale < before.offsetScale / 6,
+    "the graph compensates for the 8× map zoom",
+  );
 
   const moved = createWorldProjection({
     instances: initial.instances.map((instance) =>
@@ -1026,13 +1070,13 @@ test("force deltas during camera zoom keep semantic presentation frozen until in
   );
   assert.equal(
     during.offsetScale,
-    before.offsetScale,
-    "force-driven renders must not recompute semantic offset magnification from live zoom",
+    zoomed.offsetScale,
+    "force-driven renders use the same live scale as the zoom frame",
   );
   assert.equal(
     during.floatMeters,
-    before.floatMeters,
-    "force-driven renders must not recompute presentation altitude from live zoom",
+    zoomed.floatMeters,
+    "force-driven renders use the same live altitude as the zoom frame",
   );
 
   calls.deckProps.onInteractionStateChange({
@@ -1042,19 +1086,19 @@ test("force deltas during camera zoom keep semantic presentation frozen until in
 
   const settled = surface.getRenderedInstanceContinuity().get(bobId);
   assert.ok(settled);
-  assert.notEqual(
+  assert.equal(
     settled.offsetScale,
-    before.offsetScale,
-    "semantic offset magnification reconciles once after camera motion settles",
+    zoomed.offsetScale,
+    "releasing the camera preserves the displayed graph scale",
   );
-  assert.notEqual(
+  assert.equal(
     settled.floatMeters,
-    before.floatMeters,
-    "presentation altitude reconciles once after camera motion settles",
+    zoomed.floatMeters,
+    "releasing the camera preserves the displayed graph altitude",
   );
 });
 
-test("zoom presentation eases from its frozen value to the live zoom instead of snapping when the gesture settles", () => {
+test("graph geometry stays steady while the remaining zoom presentation settles", () => {
   const frames = [];
   const container = {
     ownerDocument: {
@@ -1085,13 +1129,16 @@ test("zoom presentation eases from its frozen value to the live zoom instead of 
     viewState: { ...camera, zoom: 9 },
     interactionState: { isZooming: true },
   });
+  const held = surface.getRenderedInstanceContinuity().get(bobId);
+  assert.ok(held);
+  assert.ok(held.offsetScale < before.offsetScale / 6);
   calls.deckProps.onInteractionStateChange({ isZooming: false, inTransition: false });
 
   const atSettle = surface.getRenderedInstanceContinuity().get(bobId);
   assert.equal(
     atSettle.offsetScale,
-    before.offsetScale,
-    "settling a gesture must not snap the offset magnification",
+    held.offsetScale,
+    "settling a gesture preserves the offset magnification from the last live zoom frame",
   );
 
   runFrame(1000);
@@ -1105,10 +1152,10 @@ test("zoom presentation eases from its frozen value to the live zoom instead of 
   const live = reference.getRenderedInstanceContinuity().get(bobId);
 
   assert.equal(finished.offsetScale, live.offsetScale, "the ease must end on the live zoom value");
-  assert.ok(
-    Math.min(before.offsetScale, live.offsetScale) < midway.offsetScale &&
-      midway.offsetScale < Math.max(before.offsetScale, live.offsetScale),
-    "midway through the ease the magnification sits between the frozen and live values",
+  assert.equal(
+    midway.offsetScale,
+    held.offsetScale,
+    "semantic easing keeps the graph geometry steady",
   );
 });
 
@@ -1639,6 +1686,96 @@ test("temporal handoff preserves the exact Deck frame before presentation metric
   );
 });
 
+test("timeline exits paint through an unpickable overlay and can reverse from the current opacity", () => {
+  let time = 0;
+  const frames = new Map();
+  let nextFrame = 0;
+  const container = {
+    ownerDocument: {
+      defaultView: {
+        performance: { now: () => time },
+        requestAnimationFrame(callback) {
+          frames.set(++nextFrame, callback);
+          return nextFrame;
+        },
+        cancelAnimationFrame(handle) {
+          frames.delete(handle);
+        },
+      },
+    },
+  };
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface(container, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 6,
+    bearing: 0,
+    pitch: 0,
+  });
+  const full = projection();
+  const partial = createWorldProjection({ instances: [full.instances[0]], edges: [] });
+  surface.setProjection(full);
+  surface.previewProjection(partial);
+  assert.equal(surface.getAccessibleSnapshot().entities.length, 1);
+  assert.deepEqual(surface.getAccessibleSnapshot().relationships, []);
+
+  const frame = (timestamp) => {
+    time = timestamp;
+    for (const [handle, callback] of [...frames]) {
+      frames.delete(handle);
+      callback(time);
+    }
+  };
+  const edgeLayer = () => renderedLayer(calls, "lum-world-temporal-paths").props;
+  const edges = () => edgeLayer().data.filter((row) => row.relationshipId === "meeting");
+  const alpha = () => edgeLayer().getColor(edges()[0])[3];
+  assert.equal(edgeLayer().pickable, false);
+  const opaque = alpha();
+  frame(70);
+  const fading = alpha();
+  assert.ok(fading > 0 && fading < opaque);
+  surface.previewProjection(full);
+  assert.ok(Math.abs(alpha() - fading) <= 1, "reversing starts from the displayed alpha");
+  frame(500);
+  assert.ok(!renderedLayers(calls).some((layer) => layer.props.id === "lum-world-temporal-paths"));
+
+  const incoming = createProjectedWorldInstance({
+    ...full.instances[1],
+    id: worldInstanceId("incoming", "other-meeting"),
+    canonicalId: "incoming",
+  });
+  surface.previewProjection(
+    createWorldProjection({
+      instances: [full.instances[0], incoming],
+      edges: [
+        createProjectedWorldEdge({
+          ...full.edges[0],
+          id: "incoming-edge",
+          targetInstanceId: incoming.id,
+        }),
+      ],
+    }),
+  );
+  frame(525);
+  const markerLayer = renderedLayer(calls, "lum-world-temporal-markers").props;
+  const enteringMarker = markerLayer.data.find((row) => row.datum.entityId === "incoming");
+  assert.ok(
+    markerLayer.getFillColor(enteringMarker)[3] > 0,
+    "the incoming node is already fading in",
+  );
+  const delayedEdge = edgeLayer().data.find((row) => row.relationshipId === "incoming-edge");
+  assert.equal(
+    edgeLayer().getColor(delayedEdge)[3],
+    0,
+    "the edge waits for its endpoints to appear",
+  );
+  frame(615);
+  const enteredEdge = edgeLayer().data.find((row) => row.relationshipId === "incoming-edge");
+  assert.ok(edgeLayer().getColor(enteredEdge)[3] > 0);
+  surface.destroy();
+  assert.equal(frames.size, 0);
+});
+
 test("temporal relationship joins and disconnects update immediately without renderer transitions", () => {
   const { calls, runtime, setPickResult } = harness();
   const surface = new DeckWorldSurface({}, runtime, {
@@ -1693,6 +1830,36 @@ test("temporal relationship joins and disconnects update immediately without ren
   assert.equal(rejoinedLayer.props.data[0], joined, "rejoin keeps the stable temporal row");
   assert.ok(rejoinedLayer.props.getWidth(rejoinedLayer.props.data[0]) > 0);
   assert.equal(rejoinedLayer.props.getPath(rejoinedLayer.props.data[0]).length, 9);
+});
+
+test("a fading edge follows the last rendered position of a subsequently departing endpoint", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface(
+    {
+      ownerDocument: { defaultView: { requestAnimationFrame: () => 1 } },
+    },
+    runtime,
+    { longitude: 18.0686, latitude: 59.3293, zoom: 6, bearing: 0, pitch: 0 },
+  );
+  const full = projection();
+  const [alice, bob] = full.instances;
+  const layerPath = () => {
+    const layer = renderedLayer(calls, "lum-world-temporal-paths").props;
+    return layer.getPath(layer.data.find((row) => row.relationshipId === "meeting"));
+  };
+  surface.setProjection(full);
+  surface.previewProjection(createWorldProjection({ instances: [alice, bob], edges: [] }));
+  const firstEndpoint = layerPath().at(-1);
+  const moved = createProjectedWorldInstance({
+    ...bob,
+    localOffset: { eastMeters: 3_000, northMeters: 800 },
+  });
+  surface.previewProjection(createWorldProjection({ instances: [alice, moved], edges: [] }));
+  const currentEndpoint = layerPath().at(-1);
+  assert.notDeepEqual(currentEndpoint, firstEndpoint);
+  surface.previewProjection(createWorldProjection({ instances: [alice], edges: [] }));
+  assert.deepEqual(layerPath().at(-1), currentEndpoint);
+  surface.destroy();
 });
 
 test("d3-dag route hints guide relationship geometry while preserving live endpoints", () => {
@@ -2493,6 +2660,7 @@ test("deck picking translates directly to canonical world hits with the shared p
     pitch: 20,
   });
   const instanceId = worldInstanceId("alice", "meeting");
+  surface.setProjection(projection());
 
   setPickResult({
     layer: { id: DECK_WORLD_LAYER_IDS.entities },
@@ -2523,6 +2691,8 @@ test("deck picking translates directly to canonical world hits with the shared p
       DECK_WORLD_LAYER_IDS.places,
     ],
   });
+  surface.setProjection(createWorldProjection({ instances: [], edges: [] }));
+  assert.equal(surface.pick({ x: 10, y: 20 }), null, "stale entity hits cannot survive removal");
 });
 
 const OVERVIEW_CAMERA = Object.freeze({
