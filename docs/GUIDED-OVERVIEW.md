@@ -7,7 +7,7 @@ A reader who opens a large project should grasp it in a minute and still be able
 1. **Overview.** Totals (events, chapters, years) and the chapters on one shared time axis, so the reader sees where the weight of the project sits before reading anything.
 2. **Chapter.** A story that is a sequence of events. Each chapter shows its years, its event count and a short summary.
 3. **Lead event.** The few events that carry a chapter. The stepper walks them from the first chapter to the last, crossing chapter boundaries.
-4. **Detail.** Stepping selects the event and fits the timeline to its precision-aware extent, including the duration of a compound event. The world surface rotates to its geographic context and frames the region at country-border scale. Outside the guide, range-event focus likewise frames the duration rather than its neighbors; instantaneous free-exploration focus retains its local context.
+4. **Detail.** Stepping selects the event and fits the timeline to its precision-aware extent, including the duration of a compound event. The world surface frames the geographic context at country-border scale unless a focused relational hub makes a structure projection more informative. Outside the guide, range-event focus likewise frames the duration rather than its neighbors; instantaneous free-exploration focus retains its local context.
 
 The Close guide icon closes the guide and leaves the selected event and viewport as they are.
 
@@ -40,6 +40,12 @@ Once any story carries a `guide`, the tour is exactly the curated stories; the r
 `walkthrough.records` lists chapter occurrences by `eventId`, with an optional `momentId` and short `label`. These records are selectable within the stop. `compareIds` lists the chapter occurrences that stay picked together on the timeline and World surface. Their recorded extents determine the comparison window. The selected occurrence and the comparison membership are independent.
 
 `routeStoryId` can display another story's existing geographic route at the stop. Set `fitComparison` to frame the compared places on entering a stop whose events span multiple regions. `explore` accepts labelled links with `storyIds`, either one story or multiple compatible structures for comparison. **Back to Guide** restores the waypoint and its default comparison after exploration.
+
+## Context-sensitive projection
+
+The selected guide record, its explicit comparison scope (when applicable), or a selected narrative story overview can prefer a radial structure instead of the map. A single connected centre must have at least three distinct neighbours and account for at least 80% of distinct unordered pairs and other participants; ties do not qualify. The same rule is used in real and fictional projects. Repeated actions do not inflate hub strength, and all in-scope actions retain their individual IDs, direction, time and sources. A route, multiple referenced places, or an explicit geographic comparison keeps the map. Scope uses the actual linked occurrence IDs, not matching names or unrelated relationships between the same people.
+
+This is disposable presentation state: it never adds a chart story or changes the guide, timeline selection, canonical locations or evidentiary meaning. Explicit authored structures take precedence. The view control switches between map and structure for that context; navigating to a different context restores the derived default. An inferred centre is a reading aid, not a finding of authority, responsibility or guilt.
 
 ## Design rules
 

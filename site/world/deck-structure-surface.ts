@@ -597,64 +597,75 @@ export class DeckStructureSurface implements GraphSurface {
         const shared = this.#projection.comparisonSharedIds?.has(node.id);
         return { node, label, priority: direct ? 5 : hub ? 4 : shared ? 3 : 1 };
       });
-    let nodeLabelPlacement: ReturnType<typeof placeStructureLabels> | undefined;
+    const edgeLabels = edges
+      .filter((edge) => !placeLabels || edges.length <= 18 || edge.emphasized || edge.selected)
+      .map((edge) => ({
+        id: `relationship:${edge.id}`,
+        priority: edge.selected ? 6 : edge.emphasized ? 3 : 0,
+        label: {
+          kind: "relationship-label",
+          text: edge.label,
+          position:
+            edge.path.length === 3
+              ? edge.path[1]
+              : [
+                  (edge.path[0][0] + edge.path[1][0]) / 2,
+                  (edge.path[0][1] + edge.path[1][1]) / 2,
+                  0,
+                ],
+          offset: [0, -9],
+          emphasized: edge.emphasized,
+          color: edge.style.color,
+        } as LabelDatum,
+      }));
+    const captions = [
+      ...nodeLabels.map(({ node, label, priority }) => ({
+        id: `entity:${node.id}`,
+        label,
+        priority,
+        radiusPx: this.#markerRadii.get(node.id) ?? 0,
+      })),
+      ...edgeLabels.map((caption) => ({ ...caption, radiusPx: 0 })),
+    ];
+    let labelPlacement: ReturnType<typeof placeStructureLabels> | undefined;
     if (placeLabels) {
       const { clientWidth: width, clientHeight: height } = this.#container;
       const scale = 2 ** this.#camera.zoom;
       const [cx, cy] = this.#camera.target;
-      const markers = nodes.map(({ id, position }) => ({
-        id,
+      const screen = (position: WorldRenderPosition) => ({
         x: (position[0] - cx) * scale + width / 2,
         y: (position[1] - cy) * scale + height / 2,
+      });
+      const markers = nodes.map(({ id, position }) => ({
+        id,
+        ...screen(position),
         radiusPx: this.#markerRadii.get(id) ?? 0,
       }));
-      const markerById = new Map(markers.map((marker) => [marker.id, marker]));
-      nodeLabelPlacement = placeStructureLabels(
-        nodeLabels.flatMap(({ node, label, priority }) => {
-          const marker = markerById.get(node.id);
-          if (!marker) return [];
+      // Relationship captions use the same collision budget as entity captions.
+      // Every edge remains drawn and pickable even when its text cannot fit.
+      labelPlacement = placeStructureLabels(
+        captions.map(({ id, label, priority, radiusPx }) => {
           const size = worldGraphLabelSize(label);
-          return [
-            {
-              ...marker,
-              width: label.text.length * size * 0.64 + 4,
-              height: size + 4,
-              offset: label.offset,
-              anchor: label.anchor ?? "middle",
-              priority,
-            },
-          ];
+          return {
+            id,
+            ...screen(label.position),
+            radiusPx,
+            width: label.text.length * size * 0.64 + 4,
+            height: size + 4,
+            offset: label.offset,
+            anchor: label.anchor ?? "middle",
+            priority,
+          };
         }),
         markers,
         { left: 4, right: width - 4, top: 4, bottom: height - 4 },
       );
     }
-    const labels: LabelDatum[] = [
-      ...nodeLabels.flatMap(({ node, label }) => {
-        if (!nodeLabelPlacement) return [label];
-        const placement = nodeLabelPlacement.get(node.id);
-        return placement ? [{ ...label, ...placement }] : [];
-      }),
-      ...edges
-        .filter((edge) => !placeLabels || edges.length <= 18 || edge.emphasized || edge.selected)
-        .map(
-          (edge): LabelDatum => ({
-            kind: "relationship-label",
-            text: edge.label,
-            position:
-              edge.path.length === 3
-                ? edge.path[1]
-                : [
-                    (edge.path[0][0] + edge.path[1][0]) / 2,
-                    (edge.path[0][1] + edge.path[1][1]) / 2,
-                    0,
-                  ],
-            offset: [0, -9],
-            emphasized: edge.emphasized,
-            color: edge.style.color,
-          }),
-        ),
-    ];
+    const labels: LabelDatum[] = captions.flatMap(({ id, label }) => {
+      if (!labelPlacement) return [label];
+      const placement = labelPlacement.get(id);
+      return placement ? [{ ...label, ...placement }] : [];
+    });
     const edgeColor = (edge: Pick<EdgeDatum, "style" | "selected" | "emphasized">) =>
       worldColorBytes(edge.style.color, deckGraphEdgeAlpha(edge.selected, edge.emphasized));
     const layers = [
