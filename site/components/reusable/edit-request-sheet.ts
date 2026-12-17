@@ -109,7 +109,10 @@ export class ReusableEditRequestSheetElement extends LitElement {
   }
 
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") this.close();
+    if (event.key !== "Escape" || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.close();
   };
 
   close(): void {
@@ -181,11 +184,12 @@ export class ReusableEditRequestSheetElement extends LitElement {
           <select name="intent">${this.intents.map((intent) => html`<option value=${intent}>${intent}</option>`)}</select>
         </label>
         <label>What should change, and why
-          <textarea name="note" rows="4"></textarea>
+          <textarea name="note" rows="4" inputmode="text" autocapitalize="sentences" spellcheck="true" aria-describedby="dictation-hint"></textarea>
         </label>
         <label>Specific suggestions, one per line (optional)
-          <textarea name="suggestions" rows="2"></textarea>
+          <textarea name="suggestions" rows="2" inputmode="text" autocapitalize="sentences" spellcheck="true" aria-describedby="dictation-hint"></textarea>
         </label>
+        <p id="dictation-hint" class="warn">Use your device’s voice typing to dictate into either text field.</p>
         <label>Evidence (optional). Refer to it in the text as [E1], [E2]
           <input type="file" multiple @change=${(event: Event) => {
             this.files = Array.from((event.target as HTMLInputElement).files ?? []);
