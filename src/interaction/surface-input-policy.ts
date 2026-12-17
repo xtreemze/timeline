@@ -36,7 +36,9 @@ interface SurfaceKeyboardEventLike {
   readonly ctrlKey?: unknown;
   readonly metaKey?: unknown;
   readonly defaultPrevented?: unknown;
+  readonly isComposing?: unknown;
   readonly target?: unknown;
+  readonly composedPath?: () => unknown[];
 }
 
 function record(value: unknown): Readonly<Record<string, unknown>> | null {
@@ -131,20 +133,34 @@ const NATIVE_KEYBOARD_TARGET_TAGS = new Set([
   "TEXTAREA",
 ]);
 
+// Document capture listeners see the shadow host as event.target. The first
+// element of the composed path is the actual focused control (if exposed).
+function keyboardTarget(event: SurfaceKeyboardEventLike): SurfaceKeyboardTargetLike | null {
+  return record(event.composedPath?.()[0] ?? event.target) as SurfaceKeyboardTargetLike | null;
+}
+
+function keyboardTargetTag(target: SurfaceKeyboardTargetLike | null): string {
+  return typeof target?.tagName === "string" ? target.tagName.toUpperCase() : "";
+}
+
+export function surfaceKeyboardTargetIsEditable(event: SurfaceKeyboardEventLike): boolean {
+  const target = keyboardTarget(event);
+  return (
+    target?.isContentEditable === true ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(keyboardTargetTag(target))
+  );
+}
+
 /**
  * Camera navigation must never steal keys from focused controls or browser /
  * platform shortcuts. The check is structural so the pure interaction core
  * stays independent of DOM constructors.
  */
 export function surfaceKeyboardMayNavigate(event: SurfaceKeyboardEventLike): boolean {
-  if (event.defaultPrevented === true) return false;
+  if (event.defaultPrevented === true || event.isComposing === true) return false;
   if (event.altKey === true || event.ctrlKey === true || event.metaKey === true) return false;
-
-  const target = record(event.target) as SurfaceKeyboardTargetLike | null;
-  if (!target) return true;
-  if (target.isContentEditable === true) return false;
-  const tagName = typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";
-  return !NATIVE_KEYBOARD_TARGET_TAGS.has(tagName);
+  if (surfaceKeyboardTargetIsEditable(event)) return false;
+  return !NATIVE_KEYBOARD_TARGET_TAGS.has(keyboardTargetTag(keyboardTarget(event)));
 }
 
 /**

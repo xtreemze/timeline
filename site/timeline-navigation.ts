@@ -1,5 +1,6 @@
 import {
   surfaceKeyboardMayNavigate,
+  surfaceKeyboardTargetIsEditable,
   surfaceKeyboardTargetOwnsNavigation,
 } from "../src/interaction/surface-input-policy.ts";
 
@@ -13,18 +14,17 @@ const MIN_INTERVAL_MS = 2_000;
 const MAX_INTERVAL_MS = 3_600_000;
 const AXIS_THRESHOLD = 0.68;
 
-function isEditableTarget(target: unknown): boolean {
-  return (
-    target instanceof Element &&
-    Boolean(
-      target.closest("input, textarea, select, [contenteditable='true'], [contenteditable='']"),
-    )
-  );
-}
-
 export function commandFromKeyboard(event: unknown, activeNavigation: boolean): string | null {
-  if (!event || isEditableTarget((event as any)?.target)) return null;
-  const key = (event as any)?.key;
+  const keyboard = event as KeyboardEvent | null;
+  if (
+    !keyboard ||
+    keyboard.defaultPrevented ||
+    keyboard.isComposing ||
+    surfaceKeyboardTargetIsEditable(keyboard)
+  ) {
+    return null;
+  }
+  const key = keyboard.key;
   if (["MediaPlayPause", "Play", "Pause"].includes(key)) return "toggle-auto";
   if (key === "MediaPlay") return "resume-auto";
   if (key === "MediaPause" || key === "MediaStop") return "pause-auto";
@@ -33,8 +33,8 @@ export function commandFromKeyboard(event: unknown, activeNavigation: boolean): 
   if (["BrowserBack", "Escape"].includes(key)) return "back";
   if (
     !activeNavigation ||
-    surfaceKeyboardTargetOwnsNavigation(event) ||
-    !surfaceKeyboardMayNavigate(event)
+    surfaceKeyboardTargetOwnsNavigation(keyboard) ||
+    !surfaceKeyboardMayNavigate(keyboard)
   ) {
     return null;
   }
@@ -249,7 +249,8 @@ class NavigationController {
         const command = commandFromKeyboard(event, this.isNavigationActive());
         if (!command) {
           if (
-            !isEditableTarget(event.target) &&
+            !event.isComposing &&
+            !surfaceKeyboardTargetIsEditable(event) &&
             !(event.target as any).closest?.("[data-auto-control]")
           ) {
             this.auto?.noteInteraction();
