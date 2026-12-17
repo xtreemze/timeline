@@ -135,7 +135,10 @@ import {
 import {
   guideInputSignature,
   guideWaypointIndex,
+  isWalkthroughGuideStory,
   planGuidedOverview,
+  type GuideExploration,
+  type GuideRecord,
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
@@ -1010,6 +1013,9 @@ els.timelineViewRoot.addEventListener("timelineemphasischange", (event) => {
 });
 els.timelineViewRoot.addEventListener("timelinerelationshipselect", (event) => {
   const { selection } = (event as CustomEvent<{ selection: ApplicationSelection }>).detail;
+  if (readingMode && selection.itemId && currentWalkthroughStop()) {
+    focusGuideRecord({ eventId: selection.itemId });
+  }
   applicationSelection.select(selection, "timeline");
 });
 els.timelineViewRoot.addEventListener("pointercancel", () => applicationEmphasis.clear("timeline-pointer"));
@@ -3072,7 +3078,7 @@ function renderBrowserStories() {
     }
     list.replaceChildren(...cards);
   };
-  renderGroup(state.stories.filter((story) => !storyGraphConfig(story)), els.browserStoryList, els.browserStoryCount, false);
+  renderGroup(state.stories.filter((story) => !storyGraphConfig(story) && !isWalkthroughGuideStory(story.extensions)), els.browserStoryList, els.browserStoryCount, false);
   renderGroup(state.stories.filter((story) => storyGraphConfig(story)), els.browserStructureList, els.browserStructureCount, true);
 }
 
@@ -3127,7 +3133,9 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 }
 
 function renderStoryStrip(): void {
-  const stories = state.stories.filter((story) => story.itemIds.length > 0 || storyGraphConfig(story));
+  const stories = state.stories.filter((story) =>
+    !isWalkthroughGuideStory(story.extensions) && (story.itemIds.length > 0 || storyGraphConfig(story)),
+  );
   const selectedIds = new Set(selectedStructures().map(({ story }) => story.id));
   els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId && !selectedIds.size);
   const groups = [
@@ -3182,6 +3190,8 @@ const guideUi = {
   plan: null as GuidedOverview | null,
   autoOffered: false,
   currentEventId: null as string | null,
+  edition: "walkthrough" as "walkthrough" | "chronology",
+  returnFromStory: false,
 };
 
 function guideInput() {
@@ -3207,16 +3217,26 @@ function syncGuide(): void {
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (!panel) return;
   const input = guideInput();
-  const signature = guideInputSignature(input);
+  const signature = guideUi.edition + guideInputSignature(input);
   if (signature !== guideUi.signature) {
     guideUi.signature = signature;
-    guideUi.plan = planGuidedOverview(input);
+    guideUi.plan = planGuidedOverview(input, guideUi.edition);
+    const hasWalkthrough = input.stories.some((story) => isWalkthroughGuideStory(story.attributes));
+    panel.heading = guideUi.plan.chapters.some((chapter) => chapter.walkthrough)
+      ? "Five-minute walkthrough"
+      : "Overview";
+    panel.editionLabel = hasWalkthrough
+      ? guideUi.edition === "walkthrough" ? "Full chronology" : "Five-minute walkthrough"
+      : "";
     panel.labels = Object.fromEntries(
-      guideUi.plan.path.map((waypoint) => {
-        const item = getItem(waypoint.eventId);
+      [...new Set([
+        ...guideUi.plan.path.map(({ eventId }) => eventId),
+        ...guideUi.plan.chapters.flatMap((chapter) => chapter.walkthrough?.records.map(({ eventId }) => eventId) ?? []),
+      ])].map((eventId) => {
+        const item = getItem(eventId);
         return [
-          waypoint.eventId,
-          { title: item?.title ?? waypoint.eventId, when: (item?.start ?? "").slice(0, 10) },
+          eventId,
+          { title: item?.title ?? eventId, when: (item?.start ?? "").slice(0, 10) },
         ];
       }),
     );
@@ -3235,6 +3255,18 @@ function syncGuide(): void {
   panel.hidden = !guideUi.open;
   timelineView?.setGuideContext(guideUi.open ? guideRailContext(guideUi.plan, panel.currentIndex) : null);
   document.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
+}
+
+function currentWalkthroughStop() {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (!guideUi.open || panel?.currentIndex == null) return undefined;
+  const waypoint = guideUi.plan?.path[panel.currentIndex];
+  return guideUi.plan?.chapters.find((chapter) => chapter.id === waypoint?.chapterId)?.walkthrough;
+}
+
+function syncGuideRoutes(): void {
+  const routeId = currentWalkthroughStop()?.routeStoryId;
+  syncJourneyRoutes(getStory(routeId ?? ui.activeStoryId));
 }
 
 function clearNavigationFocus(): void {
@@ -3256,6 +3288,7 @@ function fitTimelineOverview(): void {
 function closeGuide(): void {
   guideUi.open = false;
   guideUi.currentEventId = null;
+  guideUi.returnFromStory = false;
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (panel) {
     panel.currentIndex = null;
@@ -3263,6 +3296,7 @@ function closeGuide(): void {
   }
   syncGuide();
   clearNavigationFocus();
+  syncGuideRoutes();
   fitTimelineOverview();
   document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
 }
@@ -3309,15 +3343,78 @@ async function focusGuideWaypoint(
   if (!guideUi.open || panel.currentIndex !== index || guideUi.plan?.path[index] !== waypoint)
     return;
   timelineView?.setGuideContext(guideRailContext(guideUi.plan, index));
-  timelineView?.focusItem(eventId, {
+  closeOccurrenceReader();
+  syncGuideRoutes();
+  focusGuideRecord({ eventId }, direction, waypoint.extent);
+  const stop = currentWalkthroughStop();
+  if (stop?.routeStoryId) temporalGraphView?.fitStoryRoutes?.();
+  else if (stop?.fitComparison) temporalGraphView?.fitToContent?.();
+}
+
+function focusGuideRecord(
+  record: GuideRecord,
+  direction = 1,
+  waypointExtent?: { from: number; to: number },
+): void {
+  const stop = currentWalkthroughStop();
+  const compared = stop?.compareIds.includes(record.eventId) ? stop : undefined;
+  const frame = compared?.frame ?? waypointExtent;
+  // Use the reader's existing comparison scope. The focused record remains the single selection.
+  if (stop) timelineView?.setPicked(new Set(compared?.compareIds ?? []));
+  timelineView?.focusItem(record.eventId, {
     direction,
-    extent: { start: waypoint.extent.from, end: waypoint.extent.to },
+    momentId: record.momentId,
+    extent: frame ? { start: frame.from, end: frame.to } : undefined,
   });
 }
 
 document.querySelector("#guide-panel")?.addEventListener("guide-focus", (event) => {
   const { eventId, index } = (event as CustomEvent<GuideFocusDetail>).detail;
   void focusGuideWaypoint(event.currentTarget as GuidedOverviewElement, eventId, index);
+});
+
+document.querySelector("#guide-panel")?.addEventListener("guide-record", (event) => {
+  if (!currentWalkthroughStop()) return;
+  closeOccurrenceReader();
+  focusGuideRecord((event as CustomEvent<GuideRecord>).detail);
+});
+
+function restoreGuideStop(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel?.currentIndex == null) return;
+  const waypoint = guideUi.plan?.path[panel.currentIndex];
+  if (waypoint) void focusGuideWaypoint(panel, waypoint.eventId, waypoint.index);
+}
+
+document.querySelector("#guide-panel")?.addEventListener("guide-return", restoreGuideStop);
+document.querySelector("#guide-panel")?.addEventListener("guide-fit-route", () => {
+  if (currentWalkthroughStop()?.routeStoryId) temporalGraphView?.fitStoryRoutes?.();
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-read", (event) => {
+  const { eventId } = (event as CustomEvent<GuideRecord>).detail;
+  if (currentWalkthroughStop()) openOccurrenceReader(eventId);
+});
+document.querySelector("#guide-panel")?.addEventListener("guide-edition", (event) => {
+  const panel = event.currentTarget as GuidedOverviewElement;
+  guideUi.edition = guideUi.edition === "walkthrough" ? "chronology" : "walkthrough";
+  guideUi.currentEventId = null;
+  panel.currentIndex = null;
+  clearNavigationFocus();
+  syncGuide();
+  syncGuideRoutes();
+  fitTimelineOverview();
+});
+
+document.querySelector("#guide-panel")?.addEventListener("guide-explore", (event) => {
+  const { storyIds } = (event as CustomEvent<GuideExploration>).detail;
+  if (!currentWalkthroughStop() || !storyIds.length) return;
+  guideUi.returnFromStory = true;
+  clearNavigationFocus();
+  focusStory(storyIds[0]);
+  for (const id of storyIds.slice(1)) {
+    const story = getStory(id);
+    if (story && storyGraphConfig(story) && !ui.structureIds.has(id)) toggleStructure(id);
+  }
 });
 
 els.timelineViewRoot.addEventListener("timelineguideactivate", (event) => {
@@ -3343,7 +3440,8 @@ function renderTimeline() {
     playback = null;
     navigationController?.auto.stop();
   }
-  syncJourneyRoutes(structure ? null : activeStory);
+  if (structure) syncJourneyRoutes(null);
+  else syncGuideRoutes();
   els.visibleCount.textContent = `${visible.length} shown`;
   els.empty.hidden = state.items.length > 0;
   els.filteredEmpty.hidden = state.items.length === 0 || visible.length > 0;
@@ -3361,7 +3459,9 @@ function renderTimeline() {
     els.storyFocusPosition.hidden = Boolean(structure);
     els.storyPrev.hidden = Boolean(structure);
     els.storyNext.hidden = Boolean(structure);
-    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structures" : "Exit story");
+    setSemanticControlIcon(els.storyExit, "close", guideUi.returnFromStory
+      ? "Back to Guide"
+      : structure ? "Exit structures" : "Exit story");
     els.storyFocusDescription.textContent =
       activeStory.description ||
       (structure ? "Navigate the timeline to explore how these relationships change." : "Only the items selected for this story are shown, in narrative order.");
@@ -5295,13 +5395,17 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
 }
 
 function exitStoryFocus(render = true) {
+  const resumeGuide = guideUi.returnFromStory && render;
+  guideUi.returnFromStory = false;
   ui.activeStoryId = null;
   ui.structureIds.clear();
   ui.storyCursor = 0;
   clearNavigationFocus();
   if (render) {
+    if (resumeGuide) guideUi.open = true;
     renderTimeline();
-    fitTimelineOverview();
+    if (resumeGuide) restoreGuideStop();
+    else fitTimelineOverview();
   }
 }
 
@@ -6249,6 +6353,9 @@ function syncJourneyRoutes(story: StoryRecord | null): void {
     missed: "Scheduled, missed",
     observed: "Recorded aircraft positions",
   };
+  const routeLabels = routes.map((route) => `${route.name} · ${labels[route.status]}`);
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (panel) panel.routeLabels = routeLabels;
   els.journeyRouteList.replaceChildren(...routes.map((route) => {
     const row = document.createElement("li");
     row.dataset.routeStatus = route.status;
@@ -7841,6 +7948,15 @@ els.timelineViewRoot.addEventListener("timelineorientationchange", (event) => {
 els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   const focused = Boolean(event.detail?.focused);
   const cardFocused = focused && event.detail?.presentationSurface === "card";
+  const stop = currentWalkthroughStop();
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  if (stop && panel) {
+    const eventId = event.detail?.id;
+    panel.activeRecord = focused && eventId ? { eventId, momentId: event.detail?.momentId } : null;
+    if (focused && stop.compareIds.includes(eventId)) {
+      timelineView?.setPicked(new Set(stop.compareIds));
+    }
+  }
   let focusSelection: ReturnType<typeof selectionForTimelineFocus> | null = null;
   if (focused) {
     focusSelection =
@@ -7945,9 +8061,10 @@ function openOccurrenceReader(id: string): void {
 }
 
 els.timelineViewRoot.addEventListener("timelinemomentactivate", (event) => {
-  const { selection } = (
-    event as CustomEvent<{ selection: ApplicationSelection | null }>
+  const { selection, eventId, momentId } = (
+    event as CustomEvent<{ selection: ApplicationSelection | null; eventId?: string; momentId?: string }>
   ).detail;
+  if (eventId && momentId && currentWalkthroughStop()) focusGuideRecord({ eventId, momentId });
   if (selection) applicationSelection.select(selection, "app");
 });
 
@@ -8355,15 +8472,30 @@ function handleWorldSelectionChange(event: Event): void {
         id,
         ...(selectedItemId ? { itemId: selectedItemId } : {}),
       };
+      if (readingMode && selectedItemId && currentWalkthroughStop()) {
+        focusGuideRecord({ eventId: selectedItemId });
+      }
       const changed = applicationSelection.select(worldSelection, "world");
       if (!changed) {
         timelineView?.setSelection(worldSelection);
         syncOccurrenceComposerSelection(worldSelection);
-        setOccurrenceComposerOpen(true);
+        if (!readingMode) setOccurrenceComposerOpen(true);
       }
       return;
     }
 
+    const stop = currentWalkthroughStop();
+    if (readingMode && stop && selection.kind === "place") {
+      const eventIds = new Set(stop.compareIds);
+      const hits = canonicalProjectionOccurrences().filter(
+        (occurrence) => eventIds.has(String(occurrence.id)) && String(occurrence.placeId) === id,
+      );
+      const [hit] = hits;
+      if (hit && hits.length === 1) {
+        focusGuideRecord({ eventId: String(hit.id) });
+        return;
+      }
+    }
     applicationSelection.select({ kind: selection.kind, id }, "world");
     return;
   }

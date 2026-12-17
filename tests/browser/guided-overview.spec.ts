@@ -357,3 +357,78 @@ test.describe("returning to the project overview", () => {
   });
 
 });
+
+test("walkthrough comparisons retain the stop when exploring and restoring records", async ({ page }, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 800 });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  const walkthrough = {
+    ...project,
+    stories: [
+      { id: "opening", title: "Compare two records", itemIds: ["a", "b"], extensions: {
+        guide: { order: 1, leadIds: ["a"], summary: "Follow the survey and the vote together.", walkthrough: {
+          compareIds: ["a", "b"],
+          records: [{ eventId: "a", label: "Survey record" }, { eventId: "b", label: "Vote record" }],
+          explore: [{ label: "Survey structure", storyIds: ["structure"] }],
+        } },
+      } },
+      { id: "conclusion", title: "Return", itemIds: ["c"], extensions: {
+        guide: { order: 2, leadIds: ["c"], walkthrough: {} },
+      } },
+      { id: "structure", title: "Survey structure", itemIds: ["a", "b"], extensions: {
+        graph: { layout: "generations", entityIds: ["surveyors", "lens"], descent: ["surveys"] },
+      } },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "walkthrough.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(walkthrough)),
+  });
+  const guide = page.locator("#guide-panel");
+  await page.evaluate(() => {
+    document.addEventListener("timelinepickchange", (event) => {
+      document.documentElement.dataset.guidePicks = JSON.stringify((event as CustomEvent).detail.ids);
+    });
+  });
+  await guide.getByRole("button", { name: "Start" }).click();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  const focus = () => page.evaluate(() => {
+    const controller = (document.querySelector("#timeline-view") as HTMLElement & {
+      ensureTimelineController: () => { focusedItemId: () => string; getViewport: () => { start: number; end: number } };
+    }).ensureTimelineController();
+    return { eventId: controller.focusedItemId(), ...controller.getViewport() };
+  });
+  await expect.poll(focus).toMatchObject({ eventId: "a" });
+  await expect(page.locator("html")).toHaveAttribute("data-guide-picks", '["a","b"]');
+  const opening = await focus();
+  expect(opening.start).toBeLessThanOrEqual(Date.UTC(1998, 3, 2));
+  expect(opening.end).toBeGreaterThanOrEqual(Date.UTC(1999, 9, 14));
+  await guide.getByText("Records", { exact: true }).click();
+  await guide.getByRole("button", { name: "Vote record" }).click();
+  await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect(guide.getByRole("button", { name: "Vote record" })).toHaveAttribute("aria-pressed", "true");
+  await page.screenshot({ path: testInfo.outputPath("walkthrough-dark-phone.png") });
+  await guide.getByRole("button", { name: "Back to Guide" }).click();
+  await expect.poll(focus).toMatchObject(opening);
+  // Deck's public selection event is also emitted by its accessible action picker.
+  await page.locator("#temporal-graph-view").evaluate((root) => {
+    root.dispatchEvent(new CustomEvent("worldselectionchange", {
+      bubbles: true, detail: { selection: { kind: "relationship", id: "r2" } },
+    }));
+  });
+  await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(page.locator("html")).toHaveAttribute("data-guide-picks", '["a","b"]');
+  await guide.getByRole("button", { name: "Survey structure" }).click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "structures");
+  await page.locator("#story-exit").click();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect.poll(focus).toMatchObject(opening);
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect.poll(focus).toMatchObject({ eventId: "c" });
+});

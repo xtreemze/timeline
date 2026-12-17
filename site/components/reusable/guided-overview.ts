@@ -32,6 +32,9 @@ export class GuidedOverviewElement extends LitElement {
     currentIndex: { type: Number, attribute: "current-index", reflect: true },
     heading: {},
     chaptersOpen: { type: Boolean, attribute: "chapters-open", reflect: true },
+    activeRecord: { attribute: false },
+    editionLabel: { attribute: false },
+    routeLabels: { attribute: false },
   };
 
   declare plan: GuidedOverview | null;
@@ -39,6 +42,9 @@ export class GuidedOverviewElement extends LitElement {
   declare currentIndex: number | null;
   declare heading: string;
   declare chaptersOpen: boolean;
+  declare activeRecord: { eventId: string; momentId?: string } | null;
+  declare editionLabel: string;
+  declare routeLabels: readonly string[];
 
   constructor() {
     super();
@@ -47,6 +53,9 @@ export class GuidedOverviewElement extends LitElement {
     this.currentIndex = null;
     this.heading = "Overview";
     this.chaptersOpen = true;
+    this.activeRecord = null;
+    this.editionLabel = "";
+    this.routeLabels = [];
   }
 
   static override styles = css`
@@ -94,6 +103,19 @@ export class GuidedOverviewElement extends LitElement {
     .step-text strong, .step-text span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
     .step-text span { color: var(--muted); }
     .position { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .stop-caption { margin: 0; padding: 0 0.75rem 0.25rem; }
+    .stop-tools { display: flex; align-items: start; gap: 0.5rem; padding: 0 0.5rem 0.25rem; overflow: auto; }
+    .stop-tools details { flex: 1 1 auto; min-inline-size: 0; }
+    .stop-tools summary { min-block-size: 44px; align-content: center; cursor: pointer; }
+    .stop-tools summary:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+    .stop-records { display: flex; flex-wrap: wrap; gap: 0.25rem; padding-block-end: 0.25rem; }
+    .stop-records button[aria-pressed="true"] { border-color: var(--story); box-shadow: inset 0 -2px var(--story); }
+    .short-caption { display: none; }
+    .route-labels { margin: 0.25rem 0; padding-inline-start: 1.5rem; }
+    @media (max-height: 500px) {
+      .stop-caption { display: none; }
+      .short-caption { display: block; margin: 0 0 0.25rem; }
+    }
   `;
 
   private emitFocus(chapterId: string, eventId: string, index: number): void {
@@ -131,6 +153,8 @@ export class GuidedOverviewElement extends LitElement {
     const chapterOfCurrent = current
       ? plan.chapters.find((c) => c.id === current.chapterId)
       : undefined;
+    const stop = chapterOfCurrent?.walkthrough;
+    const activeLabel = stop && this.activeRecord ? this.labels[this.activeRecord.eventId] ?? label : label;
     return html`
       ${this.chaptersOpen ? html`<header>
         <div>
@@ -139,6 +163,7 @@ export class GuidedOverviewElement extends LitElement {
             ${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}
           </p>
         </div>
+        ${this.editionLabel ? html`<button type="button" @click=${() => this.emitAction("guide-edition")}>${this.editionLabel}</button>` : nothing}
       </header>` : nothing}
       <ol aria-label="Chapters, in reading order" ?hidden=${!this.chaptersOpen}>
         ${plan.chapters.map(
@@ -169,8 +194,8 @@ export class GuidedOverviewElement extends LitElement {
         <div class="step-text" aria-live="polite">
           ${
             current
-              ? html`<strong>${label?.title ?? current.eventId}</strong
-                ><span>${chapterOfCurrent?.title}${label?.when ? ` · ${label.when}` : ""}</span>`
+              ? html`<strong>${stop ? chapterOfCurrent?.title : label?.title ?? current.eventId}</strong
+                ><span>${stop ? activeLabel?.title : chapterOfCurrent?.title}${activeLabel?.when ? ` · ${activeLabel.when}` : ""}</span>`
               : html`<strong>Start the guided path</strong>`
           }
         </div>
@@ -178,6 +203,34 @@ export class GuidedOverviewElement extends LitElement {
         <button type="button" aria-label=${current ? "Next step" : "Start"} ?disabled=${current ? current.index >= plan.path.length - 1 : false} @click=${() => this.step(1)}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
         <button type="button" aria-label="Close guide" title="Close guide" @click=${() => this.dispatchEvent(new CustomEvent("guide-close", { bubbles: true, composed: true }))}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
       </footer>
+      ${stop && !this.chaptersOpen ? html`
+        <p class="stop-caption">${chapterOfCurrent?.summary}</p>
+        <div class="stop-tools">
+          <details>
+            <summary>Records</summary>
+            <p class="short-caption">${chapterOfCurrent?.summary}</p>
+            <div class="stop-records">
+              ${stop.records.map((record) => html`<button type="button"
+                aria-pressed=${String(record.eventId === this.activeRecord?.eventId && record.momentId === this.activeRecord?.momentId)}
+                @click=${() => this.emitAction("guide-record", record)}>
+                ${record.label ?? this.labels[record.eventId]?.title ?? record.eventId}</button>`)}
+              ${stop.explore.map((target) => html`<button type="button"
+                @click=${() => this.emitAction("guide-explore", target)}>${target.label}</button>`)}
+              ${this.activeRecord ? html`<button type="button"
+                @click=${() => this.emitAction("guide-read", this.activeRecord)}>Read selected record</button>` : nothing}
+            </div>
+          </details>
+          ${stop.routeStoryId && this.routeLabels.length ? html`<details>
+            <summary>Route</summary>
+            <ul class="route-labels">${this.routeLabels.map((label) => html`<li>${label}</li>`)}</ul>
+            <button type="button" @click=${() => this.emitAction("guide-fit-route")}>Fit route</button>
+          </details>` : nothing}
+          <button type="button" @click=${() => this.emitAction("guide-return")}>Back to Guide</button>
+        </div>` : nothing}
     `;
+  }
+
+  private emitAction(name: string, detail?: unknown): void {
+    this.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   }
 }
