@@ -666,7 +666,9 @@ test("dense structure rail exposes overflow members without adding hidden period
   await expect(tray).toHaveCount(0);
 });
 
-test("a failed structure surface is disposed and the next structure can recover", async ({ page }) => {
+test("a failed structure surface is disposed and the next structure can recover", async ({
+  page,
+}) => {
   await page.goto("/lum/");
   await page.waitForFunction(
     () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
@@ -684,21 +686,31 @@ test("a failed structure surface is disposed and the next structure can recover"
     Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
       configurable: true,
       value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
-        if (document.documentElement.dataset.testBlockGraphics && /^(?:experimental-)?webgl2?$/.test(type)) return null;
+        if (
+          document.documentElement.dataset.testBlockGraphics &&
+          /^(?:experimental-)?webgl2?$/.test(type)
+        )
+          return null;
         return Reflect.apply(original, this, [type, ...args]);
       },
     });
   });
   const chart = page.locator("#story-chart");
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
-  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "failed");
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer-state",
+    "failed",
+  );
   await expect(chart.getByRole("alert")).toContainText("Graphics unavailable");
   await expect(page.locator("#timeline-surface")).toBeVisible();
   await page.locator("#story-exit").click();
   await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
   await page.evaluate(() => delete document.documentElement.dataset.testBlockGraphics);
   await page.getByRole("button", { name: "Structure B", exact: true }).click();
-  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer-state",
+    "ready",
+  );
   await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
   await expect(page.locator("#timeline-surface")).toBeVisible();
 });
@@ -708,7 +720,7 @@ test("radial structure imports and selects its center", async ({ page, isMobile 
   await page.waitForFunction(
     () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
   );
-  page.on("dialog", dialog => dialog.accept());
+  page.on("dialog", (dialog) => dialog.accept());
   const radial = {
     ...project,
     relationships: [
@@ -723,12 +735,14 @@ test("radial structure imports and selects its center", async ({ page, isMobile 
         id: "radial",
         title: "Office structure",
         itemIds: ["ea"],
-        extensions: { graph: {
-          layout: "radial",
-          centerId: "a",
-          entityIds: ["a", "b", "c", "d"],
-          descent: ["owns", "manages"],
-        } },
+        extensions: {
+          graph: {
+            layout: "radial",
+            centerId: "a",
+            entityIds: ["a", "b", "c", "d"],
+            descent: ["owns", "manages"],
+          },
+        },
       },
     ],
   };
@@ -737,15 +751,22 @@ test("radial structure imports and selects its center", async ({ page, isMobile 
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(radial)),
   });
-  await page.getByRole("group", { name: "Structures", exact: true })
-    .getByRole("button", { name: "Office structure", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Structures", exact: true })
+    .getByRole("button", { name: "Office structure", exact: true })
+    .click();
   const chart = page.locator("#story-chart");
   const surface = chart.locator(".story-chart-canvas");
   await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
   await expect(page.locator("#timeline-surface")).toBeVisible();
-  await chart.evaluate(root => root.addEventListener("worldselectionchange", event => {
-    root.setAttribute("data-test-selection", JSON.stringify((event as CustomEvent).detail.selection));
-  }));
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) => {
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      );
+    }),
+  );
   const bounds = await surface.boundingBox();
   const cameraData = await surface.getAttribute("data-structure-camera");
   if (!bounds || !cameraData) throw new Error("Missing radial chart surface");
@@ -756,7 +777,9 @@ test("radial structure imports and selects its center", async ({ page, isMobile 
     if (isMobile) await page.touchscreen.tap(x, y);
     else await page.mouse.click(x, y);
     await expect(chart).toHaveAttribute(
-      "data-test-selection", JSON.stringify({ kind: "entity", id: "a" }), { timeout: 500 },
+      "data-test-selection",
+      JSON.stringify({ kind: "entity", id: "a" }),
+      { timeout: 500 },
     );
   }).toPass();
   await page.emulateMedia({ colorScheme: "dark" });

@@ -501,17 +501,27 @@ test("the project fact audit requires the radial center to belong to the structu
   const project = {
     entities: [{ id: "a" }, { id: "b" }],
     relationships: [{ id: "edge", subjectId: "a", objectId: "b", predicate: "records" }],
-    stories: [{
-      id: "radial",
-      attributes: { graph: {
-        layout: "radial", entityIds: ["a", "b"], centerId: "missing", descent: ["records"],
-      } },
-    }],
+    stories: [
+      {
+        id: "radial",
+        attributes: {
+          graph: {
+            layout: "radial",
+            entityIds: ["a", "b"],
+            centerId: "missing",
+            descent: ["records"],
+          },
+        },
+      },
+    ],
   };
-  assert.ok(auditProjectFacts(project).some(finding =>
-    finding.kind === "invalid-story" && finding.related.includes("missing")));
+  assert.ok(
+    auditProjectFacts(project).some(
+      (finding) => finding.kind === "invalid-story" && finding.related.includes("missing"),
+    ),
+  );
   project.stories[0].attributes.graph.centerId = "a";
-  assert.ok(!auditProjectFacts(project).some(finding => finding.kind === "invalid-story"));
+  assert.ok(!auditProjectFacts(project).some((finding) => finding.kind === "invalid-story"));
 });
 
 test("duplicate action facts are reported without treating different dates as duplicates", () => {

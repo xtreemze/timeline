@@ -18,12 +18,12 @@ import { parallelStructureEdgeLanes } from "../../src/layout/story-graph-layout.
 import { separateStructureNodes } from "../../src/layout/structure-collision-layout.ts";
 import type { WorldRenderPosition } from "../../src/layout/world-geographic-position.ts";
 import {
+  type WorldEdgeStyle,
+  type WorldNodeStyle,
   worldColorBytes,
   worldEdgeStyle,
   worldNodeStyle,
   worldNodeStyleFootprintRadiusPx,
-  type WorldEdgeStyle,
-  type WorldNodeStyle,
 } from "../../src/layout/world-graph-style.ts";
 import {
   planarEdgeArrowhead,
@@ -66,7 +66,9 @@ type EdgeDatum = {
   kind: "relationship";
   id: RelationshipId;
   label: string;
-  path: readonly [WorldRenderPosition, WorldRenderPosition] | readonly [WorldRenderPosition, WorldRenderPosition, WorldRenderPosition];
+  path:
+    | readonly [WorldRenderPosition, WorldRenderPosition]
+    | readonly [WorldRenderPosition, WorldRenderPosition, WorldRenderPosition];
   style: WorldEdgeStyle;
   selected: boolean;
   emphasized: boolean;
@@ -306,7 +308,8 @@ export class DeckStructureSurface implements GraphSurface {
   #updateProjection(projection: GraphProjection) {
     if (this.#destroyed) return;
     this.#projection = projection;
-    if (this.#drag && !this.#preferredPosition(this.#drag.entityId)) this.#finishDrag(this.#drag.pointerId);
+    if (this.#drag && !this.#preferredPosition(this.#drag.entityId))
+      this.#finishDrag(this.#drag.pointerId);
     if (
       !this.#hasFit &&
       projection.nodes.length &&
@@ -334,9 +337,13 @@ export class DeckStructureSurface implements GraphSurface {
     this.#render();
   }
   #publishHover(selection: CanonicalSelection | null): void {
-    const handled = !this.#container.dispatchEvent(new CustomEvent("worldemphasischange", {
-      bubbles: true, cancelable: true, detail: { selection },
-    }));
+    const handled = !this.#container.dispatchEvent(
+      new CustomEvent("worldemphasischange", {
+        bubbles: true,
+        cancelable: true,
+        detail: { selection },
+      }),
+    );
     if (!handled) this.setEmphasis(selection);
   }
   readonly #clearLocalHover = (): void => {
@@ -435,17 +442,20 @@ export class DeckStructureSurface implements GraphSurface {
         let spacing = Infinity;
         for (const other of nodes) {
           if (other.id === node.id) continue;
-          spacing = Math.min(spacing, Math.hypot(
-            node.position[0] - other.position[0], node.position[1] - other.position[1],
-          ) * scale);
+          spacing = Math.min(
+            spacing,
+            Math.hypot(node.position[0] - other.position[0], node.position[1] - other.position[1]) *
+              scale,
+          );
         }
         const radius = worldNodeStyleFootprintRadiusPx(node.style);
         const ratio = Math.min(1, Math.max(0.35, (spacing - 4) / (radius * 2)));
-        if (ratio < 1) node.style = {
-          ...node.style,
-          radius: node.style.radius * ratio,
-          borderWidth: node.style.borderWidth * ratio,
-        };
+        if (ratio < 1)
+          node.style = {
+            ...node.style,
+            radius: node.style.radius * ratio,
+            borderWidth: node.style.borderWidth * ratio,
+          };
       }
     } else {
       this.#resolvedPositions = separateStructureNodes(
@@ -465,11 +475,13 @@ export class DeckStructureSurface implements GraphSurface {
     }
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const activeEdges = this.#projection.edges.filter((edge) => edge.temporalState !== "inactive");
-    const lanes = parallelStructureEdgeLanes(activeEdges.map((edge) => ({
-      id: edge.id,
-      start: edge.sourceId,
-      end: edge.targetId,
-    })));
+    const lanes = parallelStructureEdgeLanes(
+      activeEdges.map((edge) => ({
+        id: edge.id,
+        start: edge.sourceId,
+        end: edge.targetId,
+      })),
+    );
     const edges: EdgeDatum[] = activeEdges.flatMap((edge) => {
       const source = nodeById.get(edge.sourceId),
         target = nodeById.get(edge.targetId);
@@ -495,10 +507,10 @@ export class DeckStructureSurface implements GraphSurface {
       const dx = end[0] - start[0];
       const dy = end[1] - start[1];
       const length = Math.hypot(dx, dy);
-      const shift = (lanes.get(edge.id) ?? 0) * 32 / 2 ** this.#camera.zoom;
+      const shift = ((lanes.get(edge.id) ?? 0) * 32) / 2 ** this.#camera.zoom;
       const bend: WorldRenderPosition = [
-        (start[0] + end[0]) / 2 - (length > 0 ? dy / length * shift : 0),
-        (start[1] + end[1]) / 2 + (length > 0 ? dx / length * shift : 0),
+        (start[0] + end[0]) / 2 - (length > 0 ? (dy / length) * shift : 0),
+        (start[1] + end[1]) / 2 + (length > 0 ? (dx / length) * shift : 0),
         0,
       ];
       return [
@@ -526,40 +538,53 @@ export class DeckStructureSurface implements GraphSurface {
       return path ? [{ ...edge, path }] : [];
     });
     const labels: LabelDatum[] = [
-      ...nodes.filter(node =>
-        !radialCenter || this.#container.clientWidth >= 560 || nodes.length <= 18 ||
-        node.id === radialCenter || node.selected ||
-        (interacted?.kind === "entity" && interacted.id === node.id),
-      ).map((node): LabelDatum => {
-        const [x, y] = node.position;
-        const length = Math.hypot(x, y);
-        const labelDistance = worldNodeStyleFootprintRadiusPx(node.style) + 10;
-        const radialLabel = radialCenter && node.id !== radialCenter && length > 0;
-        const horizontal = radialLabel ? x / length : 0;
-        return {
-          kind: "entity-label",
-          text: node.label,
-          position: node.position,
-          offset: radialLabel ? [horizontal * labelDistance, y / length * labelDistance] : [0, labelDistance],
-          anchor: horizontal > 0.3 ? "start" : horizontal < -0.3 ? "end" : "middle",
-          emphasized: node.emphasized,
-          color: node.selected || node.emphasized ? node.style.fill : palette.ink,
-        };
-      }),
-      ...edges.filter(edge => !radialCenter || edges.length <= 18 || edge.emphasized || edge.selected).map(
-        (edge): LabelDatum => ({
-          kind: "relationship-label",
-          text: edge.label,
-          position: edge.path.length === 3 ? edge.path[1] : [
-            (edge.path[0][0] + edge.path[1][0]) / 2,
-            (edge.path[0][1] + edge.path[1][1]) / 2,
-            0,
-          ],
-          offset: [0, -9],
-          emphasized: edge.emphasized,
-          color: edge.style.color,
+      ...nodes
+        .filter(
+          (node) =>
+            !radialCenter ||
+            this.#container.clientWidth >= 560 ||
+            nodes.length <= 18 ||
+            node.id === radialCenter ||
+            node.selected ||
+            (interacted?.kind === "entity" && interacted.id === node.id),
+        )
+        .map((node): LabelDatum => {
+          const [x, y] = node.position;
+          const length = Math.hypot(x, y);
+          const labelDistance = worldNodeStyleFootprintRadiusPx(node.style) + 10;
+          const radialLabel = radialCenter && node.id !== radialCenter && length > 0;
+          const horizontal = radialLabel ? x / length : 0;
+          return {
+            kind: "entity-label",
+            text: node.label,
+            position: node.position,
+            offset: radialLabel
+              ? [horizontal * labelDistance, (y / length) * labelDistance]
+              : [0, labelDistance],
+            anchor: horizontal > 0.3 ? "start" : horizontal < -0.3 ? "end" : "middle",
+            emphasized: node.emphasized,
+            color: node.selected || node.emphasized ? node.style.fill : palette.ink,
+          };
         }),
-      ),
+      ...edges
+        .filter((edge) => !radialCenter || edges.length <= 18 || edge.emphasized || edge.selected)
+        .map(
+          (edge): LabelDatum => ({
+            kind: "relationship-label",
+            text: edge.label,
+            position:
+              edge.path.length === 3
+                ? edge.path[1]
+                : [
+                    (edge.path[0][0] + edge.path[1][0]) / 2,
+                    (edge.path[0][1] + edge.path[1][1]) / 2,
+                    0,
+                  ],
+            offset: [0, -9],
+            emphasized: edge.emphasized,
+            color: edge.style.color,
+          }),
+        ),
     ];
     const edgeColor = (edge: Pick<EdgeDatum, "style" | "selected" | "emphasized">) =>
       worldColorBytes(edge.style.color, deckGraphEdgeAlpha(edge.selected, edge.emphasized));
@@ -674,12 +699,7 @@ export class DeckStructureSurface implements GraphSurface {
         // during the hold; moving before the threshold still belongs to camera.
         const id = initialId ?? pickNode();
         const position = id ? this.#position(id) : null;
-        if (
-          !id ||
-          !position ||
-          !this.#arbiter.claim(input.pointerId, Date.now())
-        )
-          return;
+        if (!id || !position || !this.#arbiter.claim(input.pointerId, Date.now())) return;
         this.#cameraSuspended = true;
         this.#suppressClick = true;
         this.#drag = {

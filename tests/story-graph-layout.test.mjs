@@ -39,8 +39,14 @@ test("a story opts into the generation layout through its graph extension", () =
 test("stories without a valid graph extension keep the free graph", () => {
   assert.equal(storyGraphConfig(null), null);
   assert.equal(storyGraphConfig({ id: "s" }), null);
-  assert.equal(storyGraphConfig({ extensions: { graph: { layout: "spiral", entityIds: ["a"] } } }), null);
-  assert.equal(storyGraphConfig({ extensions: { graph: { layout: "generations", entityIds: [] } } }), null);
+  assert.equal(
+    storyGraphConfig({ extensions: { graph: { layout: "spiral", entityIds: ["a"] } } }),
+    null,
+  );
+  assert.equal(
+    storyGraphConfig({ extensions: { graph: { layout: "generations", entityIds: [] } } }),
+    null,
+  );
 });
 
 test("scoping keeps only the story's entities and the edges between them", () => {
@@ -51,8 +57,14 @@ test("scoping keeps only the story's entities and the edges between them", () =>
       { id: "e2", start: "mum", end: "stranger", label: "parentOf" },
     ],
   });
-  assert.deepEqual(scoped.nodes.map((node) => node.id), ["gran", "mum"]);
-  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["e1"]);
+  assert.deepEqual(
+    scoped.nodes.map((node) => node.id),
+    ["gran", "mum"],
+  );
+  assert.deepEqual(
+    scoped.edges.map((edge) => edge.id),
+    ["e1"],
+  );
 });
 
 test("descent, inverse descent and peer predicates decide the generations", () => {
@@ -86,7 +98,10 @@ test("only the declared kinship predicates are drawn between the story's entitie
       { id: "e2", start: "gran", end: "mum", label: "names" },
     ],
   });
-  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["e1"]);
+  assert.deepEqual(
+    scoped.edges.map((edge) => edge.id),
+    ["e1"],
+  );
 });
 
 test("members whose only relations are outside the time window drop out of the chart", () => {
@@ -97,8 +112,14 @@ test("members whose only relations are outside the time window drop out of the c
       { id: "e2", start: "mum", end: "kid", label: "parentOf", temporalState: "inactive" },
     ],
   });
-  assert.deepEqual(scoped.nodes.map((node) => node.id), ["gran", "mum"]);
-  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["e1"]);
+  assert.deepEqual(
+    scoped.nodes.map((node) => node.id),
+    ["gran", "mum"],
+  );
+  assert.deepEqual(
+    scoped.edges.map((edge) => edge.id),
+    ["e1"],
+  );
 });
 
 test("the same relation recorded twice is drawn once, keeping the one that holds in the window", () => {
@@ -106,11 +127,26 @@ test("the same relation recorded twice is drawn once, keeping the one that holds
     nodes: [{ id: "gran" }, { id: "mum" }],
     edges: [
       { id: "event-edge", start: "gran", end: "mum", label: "parentOf", temporalState: "inactive" },
-      { id: "standing-edge", start: "gran", end: "mum", label: "parentOf", temporalState: "active" },
-      { id: "event-edge-2", start: "gran", end: "mum", label: "parentOf", temporalState: "timeless" },
+      {
+        id: "standing-edge",
+        start: "gran",
+        end: "mum",
+        label: "parentOf",
+        temporalState: "active",
+      },
+      {
+        id: "event-edge-2",
+        start: "gran",
+        end: "mum",
+        label: "parentOf",
+        temporalState: "timeless",
+      },
     ],
   });
-  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["standing-edge"]);
+  assert.deepEqual(
+    scoped.edges.map((edge) => edge.id),
+    ["standing-edge"],
+  );
 });
 
 test("an inverse descent edge is turned so every arrow points from the higher level to the lower one", () => {
@@ -125,7 +161,12 @@ test("an inverse descent edge is turned so every arrow points from the higher le
 });
 
 test("two nodes joined by two relations show one line, keeping the descent one", () => {
-  const both = { ...config, entityIds: ["owner", "firm"], descent: ["owns"], descentInverse: ["manages"] };
+  const both = {
+    ...config,
+    entityIds: ["owner", "firm"],
+    descent: ["owns"],
+    descentInverse: ["manages"],
+  };
   const scoped = scopeToStoryGraph(both, {
     nodes: [{ id: "owner" }, { id: "firm" }],
     edges: [
@@ -133,11 +174,19 @@ test("two nodes joined by two relations show one line, keeping the descent one",
       { id: "o", start: "owner", end: "firm", label: "owns" },
     ],
   });
-  assert.deepEqual(scoped.edges.map((edge) => edge.id), ["o"]);
+  assert.deepEqual(
+    scoped.edges.map((edge) => edge.id),
+    ["o"],
+  );
 });
 
 test("positions from scoped data keep the higher level on the upper row", () => {
-  const both = { ...config, entityIds: ["owner", "firm", "manager"], descent: ["owns"], descentInverse: ["manages"] };
+  const both = {
+    ...config,
+    entityIds: ["owner", "firm", "manager"],
+    descent: ["owns"],
+    descentInverse: ["manages"],
+  };
   const scoped = scopeToStoryGraph(both, {
     nodes: [{ id: "owner" }, { id: "firm" }, { id: "manager" }],
     edges: [
@@ -158,7 +207,10 @@ test("radial structures keep the hub at the origin and hold authored slots acros
     descent: ["charges", "investigates"],
   };
   assert.deepEqual(storyGraphConfig({ extensions: { graph } }), graph);
-  assert.equal(storyGraphConfig({ extensions: { graph: { ...graph, centerId: "stranger" } } }), null);
+  assert.equal(
+    storyGraphConfig({ extensions: { graph: { ...graph, centerId: "stranger" } } }),
+    null,
+  );
 
   const full = storyGraphPositions(graph, {
     nodes: [{ id: "partner" }, { id: "kid" }, { id: "gran" }, { id: "mum" }],
@@ -175,7 +227,12 @@ test("radial structures keep the hub at the origin and hold authored slots acros
 });
 
 test("radial structures preserve distinct relationships between the same two entities", () => {
-  const graph = { ...config, layout: "radial", centerId: "mum", descent: ["charges", "investigates"] };
+  const graph = {
+    ...config,
+    layout: "radial",
+    centerId: "mum",
+    descent: ["charges", "investigates"],
+  };
   const scoped = scopeToStoryGraph(graph, {
     nodes: [{ id: "mum" }, { id: "kid" }, { id: "partner" }, { id: "stranger" }],
     edges: [
@@ -185,8 +242,14 @@ test("radial structures preserve distinct relationships between the same two ent
       { id: "outside", start: "mum", end: "stranger", label: "charges" },
     ],
   });
-  assert.deepEqual(scoped.edges.map(({ id }) => id), ["charge", "inquiry"]);
-  assert.deepEqual(scoped.nodes.map(({ id }) => id), ["mum", "kid"]);
+  assert.deepEqual(
+    scoped.edges.map(({ id }) => id),
+    ["charge", "inquiry"],
+  );
+  assert.deepEqual(
+    scoped.nodes.map(({ id }) => id),
+    ["mum", "kid"],
+  );
 });
 
 test("parallel structure edges take separate lanes regardless of direction", async () => {

@@ -4,14 +4,7 @@
  */
 
 import type { ApplicationSelection } from "../src/application/selection.ts";
-import { entityId, relationshipId, type EntityId } from "../src/domain/ids.ts";
-import {
-  addSemanticStyleConsensus,
-  type OccurrenceNodeSemanticStyle,
-  type OccurrenceSemanticCategory,
-  relationshipOccurrenceSemanticStyles,
-  withOccurrenceNodeStyle,
-} from "../src/presentation/occurrence-semantic-color.ts";
+import { type EntityId, entityId, relationshipId } from "../src/domain/ids.ts";
 import type {
   CanonicalSelection,
   GraphEdgeProjection,
@@ -22,10 +15,17 @@ import type {
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
 import {
-  scopeToStoryGraph,
   type StoryGraphConfig,
+  scopeToStoryGraph,
   storyGraphPositions,
 } from "../src/layout/story-graph-layout.ts";
+import {
+  addSemanticStyleConsensus,
+  type OccurrenceNodeSemanticStyle,
+  type OccurrenceSemanticCategory,
+  relationshipOccurrenceSemanticStyles,
+  withOccurrenceNodeStyle,
+} from "../src/presentation/occurrence-semantic-color.ts";
 
 interface Viewport {
   start: number;

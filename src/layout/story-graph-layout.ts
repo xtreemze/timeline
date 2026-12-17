@@ -23,10 +23,8 @@ interface StoryGraphScope {
   readonly peer: readonly string[];
 }
 
-export type StoryGraphConfig = StoryGraphScope & (
-  | { readonly layout: "generations" }
-  | { readonly layout: "radial"; readonly centerId: string }
-);
+export type StoryGraphConfig = StoryGraphScope &
+  ({ readonly layout: "generations" } | { readonly layout: "radial"; readonly centerId: string });
 
 export interface StoryGraphNode {
   readonly id: string | number;
@@ -43,7 +41,11 @@ export interface StoryGraphEdge {
 
 function strings(value: unknown): string[] {
   return Array.isArray(value)
-    ? [...new Set(value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0))]
+    ? [
+        ...new Set(
+          value.filter((entry): entry is string => typeof entry === "string" && entry.length > 0),
+        ),
+      ]
     : [];
 }
 
@@ -64,7 +66,11 @@ export function storyGraphConfig(story: unknown): StoryGraphConfig | null {
   };
   if (graph["layout"] === "generations") return { layout: "generations", ...scope };
   const centerId = graph["centerId"];
-  if (graph["layout"] === "radial" && typeof centerId === "string" && entityIds.includes(centerId)) {
+  if (
+    graph["layout"] === "radial" &&
+    typeof centerId === "string" &&
+    entityIds.includes(centerId)
+  ) {
     return { layout: "radial", ...scope, centerId };
   }
   return null;
@@ -124,10 +130,10 @@ export function storyGraphPositions(
     const members = config.entityIds.filter((id) => id !== config.centerId);
     const positions = new Map<string, GenerationPosition>();
     if (visible.has(config.centerId)) positions.set(config.centerId, { x: 0, y: 0, rank: 0 });
-    const radius = Math.max(220, members.length * 195 / (2 * Math.PI));
+    const radius = Math.max(220, (members.length * 195) / (2 * Math.PI));
     members.forEach((id, index) => {
       if (!visible.has(id)) return;
-      const angle = 2 * Math.PI * index / members.length - Math.PI / 2;
+      const angle = (2 * Math.PI * index) / members.length - Math.PI / 2;
       positions.set(id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle), rank: 1 });
     });
     return positions;

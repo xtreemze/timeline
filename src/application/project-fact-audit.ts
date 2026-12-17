@@ -22,12 +22,12 @@
  */
 
 import { entityId, placeId } from "../domain/ids.ts";
-import { relationshipFactKey, type CanonicalTemporalExtent } from "../domain/relationship.ts";
+import { type CanonicalTemporalExtent, relationshipFactKey } from "../domain/relationship.ts";
 import type { ActorParticipationContext } from "../domain/semantics.ts";
-import { type ProjectLike } from "./project-property-graph.ts";
 import { auditCaseFileStandards } from "./case-file-standards.ts";
 import { auditEventAssessments } from "./event-assessments.ts";
 import { auditEventComposition, eventSignificance } from "./event-composition.ts";
+import type { ProjectLike } from "./project-property-graph.ts";
 import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
 type Rec = Readonly<Record<string, unknown>>;
@@ -96,7 +96,9 @@ function list(value: unknown): readonly Rec[] {
 }
 
 function strings(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
 function str(value: unknown): string {
@@ -126,20 +128,27 @@ function factTime(value: unknown): CanonicalTemporalExtent | null | undefined {
   const type = value["type"];
   const start = value["start"];
   const end = value["end"];
-  if ((type !== "instant" && type !== "interval") ||
-      (start !== null && !isRecord(start)) ||
-      (end !== undefined && end !== null && !isRecord(end))) return undefined;
-  return { ...value, type, start, ...(end !== undefined ? { end } : {}) };
+  if (
+    (type !== "instant" && type !== "interval") ||
+    (start !== null && !isRecord(start)) ||
+    (end !== undefined && end !== null && !isRecord(end))
+  )
+    return undefined;
+  return { ...value, type, start, ...(end === undefined ? {} : { end }) };
 }
 
 function auditRelationshipKey(relationship: Rec, subject: string, object: string): string | null {
   const predicate = str(relationship["predicate"]);
   const time = factTime(relationship["time"]);
-  if (!predicate.trim() || !subject.trim() || !object.trim() || time === undefined) return null;
+  if (!(predicate.trim() && subject.trim() && object.trim()) || time === undefined) return null;
   const place = str(relationship["placeId"]).trim();
   return relationshipFactKey({
-    subjectId: entityId(subject), objectId: entityId(object), predicate,
-    time, role: str(relationship["role"]), occurrenceType: str(relationship["occurrenceType"]),
+    subjectId: entityId(subject),
+    objectId: entityId(object),
+    predicate,
+    time,
+    role: str(relationship["role"]),
+    occurrenceType: str(relationship["occurrenceType"]),
     subjectContext: factContext(relationship["subjectContext"]),
     objectContext: factContext(relationship["objectContext"]),
     ...(place ? { placeId: placeId(place) } : {}),
@@ -150,9 +159,9 @@ function auditRelationshipKey(relationship: Rec, subject: string, object: string
 export function normalizeName(value: string): string {
   return value
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[̀-ͯ]/gu, "")
     .toLowerCase()
-    .replace(/\b(dr|dra|sr|sra|lic|ing|don|dona)\b\.?/g, " ")
+    .replace(/\b(dr|dra|sr|sra|lic|ing|don|dona)\b\.?/gu, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
 }
@@ -180,7 +189,7 @@ function editDistance(a: string, b: string): number {
 export function nameMatchReason(left: string, right: string): DuplicateReason | null {
   const a = normalizeName(left);
   const b = normalizeName(right);
-  if (!a || !b) return null;
+  if (!(a && b)) return null;
   if (a === b) return "same-name";
   const shorter = a.length <= b.length ? a : b;
   const longer = shorter === a ? b : a;
@@ -189,16 +198,24 @@ export function nameMatchReason(left: string, right: string): DuplicateReason | 
   const tokensB = new Set(b.split(" "));
   const smaller = tokensA.size <= tokensB.size ? tokensA : tokensB;
   const larger = smaller === tokensA ? tokensB : tokensA;
-  if (smaller.size >= 2 && [...smaller].every((token) => larger.has(token))) return "contained-name";
+  if (smaller.size >= 2 && [...smaller].every((token) => larger.has(token)))
+    return "contained-name";
   // Same words except one, spelled one edit differently. Short labels such as "Group A" and
   // "Group B", and numbered labels, are distinct (the same rule as the in-app audit).
   const wordsA = a.split(" ");
   const wordsB = b.split(" ");
   if (wordsA.length === wordsB.length) {
-    const differing = wordsA.map((word, index) => [word, wordsB[index] as string] as const).filter(([x, y]) => x !== y);
+    const differing = wordsA
+      .map((word, index) => [word, wordsB[index] as string] as const)
+      .filter(([x, y]) => x !== y);
     if (differing.length === 1) {
       const [x = "", y = ""] = differing[0] ?? [];
-      if (!(/^\d+$/.test(x) || /^\d+$/.test(y)) && x.length >= 4 && y.length >= 4 && editDistance(x, y) <= 1) {
+      if (
+        !(/^\d+$/u.test(x) || /^\d+$/u.test(y)) &&
+        x.length >= 4 &&
+        y.length >= 4 &&
+        editDistance(x, y) <= 1
+      ) {
         return "similar-spelling";
       }
     }
@@ -222,10 +239,13 @@ function pairwiseDuplicates(
       const left = records[i] as Rec;
       const right = records[j] as Rec;
       // `attributes.distinctFrom` lists ids a reviewer confirmed are different things.
-      const distinct = (record: Rec): readonly string[] => strings(((record["attributes"] ?? {}) as Rec)["distinctFrom"]);
-      if (distinct(left).includes(str(right["id"])) || distinct(right).includes(str(left["id"]))) continue;
+      const distinct = (record: Rec): readonly string[] =>
+        strings(((record["attributes"] ?? {}) as Rec)["distinctFrom"]);
+      if (distinct(left).includes(str(right["id"])) || distinct(right).includes(str(left["id"])))
+        continue;
       let reason: DuplicateReason | null = null;
-      for (const a of nameOf(left)) for (const b of nameOf(right)) reason = reason ?? nameMatchReason(a, b);
+      for (const a of nameOf(left))
+        for (const b of nameOf(right)) reason = reason ?? nameMatchReason(a, b);
       if (!reason) continue;
       findings.push({
         kind: "near-duplicate",
@@ -242,7 +262,10 @@ function pairwiseDuplicates(
 }
 
 function precisionReasons(time: unknown): PrecisionReason[] {
-  const extent = (time ?? {}) as { start?: { certainty?: unknown } | null; end?: { certainty?: unknown } | null };
+  const extent = (time ?? {}) as {
+    start?: { certainty?: unknown } | null;
+    end?: { certainty?: unknown } | null;
+  };
   const described = describeTemporalExtent(time as never);
   const reasons: PrecisionReason[] = [];
   if (described.weakPrecision) reasons.push("coarse-date");
@@ -253,9 +276,17 @@ function precisionReasons(time: unknown): PrecisionReason[] {
   return reasons;
 }
 
-
 // These are review candidates, not a ban on genuinely material acts of identification.
-const RESEARCH_PREDICATES = new Set(["identifies", "names", "mentions", "lists", "describes", "observes", "traces", "refersTo"]);
+const RESEARCH_PREDICATES = new Set([
+  "identifies",
+  "names",
+  "mentions",
+  "lists",
+  "describes",
+  "observes",
+  "traces",
+  "refersTo",
+]);
 
 function timeSpan(time: unknown): ReturnType<typeof parseTemporalSpan> {
   const date = describeTemporalExtent(time as never).edtf;
@@ -268,26 +299,38 @@ function checkActionTime(edge: Rec, occurrence: Rec, findings: AuditFinding[]): 
   const action = timeSpan(edge["time"]);
   const id = str(edge["id"]);
   const related = [str(occurrence["id"])];
-  if (!action) {
-    findings.push({
-      kind: "edge-time-missing", severity: "warning", recordKind: "relationship", id, related,
-      message: "An untimed action is grouped with a dated occurrence.",
-      suggestion: "Do not inherit the card date. Verify the action's own timing or keep it untimed and ungrouped as context.",
-    });
-  } else {
+  if (action) {
     // EDTF comparison is calendar-based. Do not assert a conflict from clock/time-zone
     // ambiguity or declared approximation; human source review owns those decisions.
     const actionDate = describeTemporalExtent(edge["time"] as never).edtf ?? "";
     const parentDate = describeTemporalExtent(occurrence["time"] as never).edtf ?? "";
-    if (/[T?~]/.test(actionDate + parentDate)) return;
-    if ((action.to !== null && parent.from !== null && action.to < parent.from) ||
-        (parent.to !== null && action.from !== null && parent.to < action.from)) {
+    if (/[T?~]/u.test(actionDate + parentDate)) return;
+    if (
+      (action.to !== null && parent.from !== null && action.to < parent.from) ||
+      (parent.to !== null && action.from !== null && parent.to < action.from)
+    ) {
       findings.push({
-        kind: "edge-time-mismatch", severity: "warning", recordKind: "relationship", id, related,
+        kind: "edge-time-mismatch",
+        severity: "warning",
+        recordKind: "relationship",
+        id,
+        related,
         message: "The action's calendar extent does not overlap its grouped occurrence.",
-        suggestion: "Move the action to the independently dated occurrence or correct the dates from evidence; do not backdate it.",
+        suggestion:
+          "Move the action to the independently dated occurrence or correct the dates from evidence; do not backdate it.",
       });
     }
+  } else {
+    findings.push({
+      kind: "edge-time-missing",
+      severity: "warning",
+      recordKind: "relationship",
+      id,
+      related,
+      message: "An untimed action is grouped with a dated occurrence.",
+      suggestion:
+        "Do not inherit the card date. Verify the action's own timing or keep it untimed and ungrouped as context.",
+    });
   }
 }
 
@@ -305,47 +348,102 @@ function auditStoryStructure(
     const members = strings(story["occurrenceIds"]);
     const graph = attrs["graph"] as Rec | undefined;
     const guide = attrs["guide"] as Rec | undefined;
-    const report = (kind: AuditKind, message: string, related: string[], severity: AuditFinding["severity"] = "warning") =>
-      findings.push({ kind, severity, recordKind: "story", id, related, message });
+    const report = (
+      kind: AuditKind,
+      message: string,
+      related: string[],
+      severity: AuditFinding["severity"] = "warning",
+    ) => findings.push({ kind, severity, recordKind: "story", id, related, message });
     const invalidMembers = members.filter((member) => !occurrences.has(member));
     const invalidPlaces = strings(story["placeIds"]).filter((place) => !placeIds.has(place));
-    if (invalidMembers.length || invalidPlaces.length) report("invalid-story", "Story references unknown occurrences or places.", [...invalidMembers, ...invalidPlaces], "error");
-    if (new Set(members).size !== members.length) report("invalid-story", "Story repeats occurrence references.", members);
+    if (invalidMembers.length || invalidPlaces.length)
+      report(
+        "invalid-story",
+        "Story references unknown occurrences or places.",
+        [...invalidMembers, ...invalidPlaces],
+        "error",
+      );
+    if (new Set(members).size !== members.length)
+      report("invalid-story", "Story repeats occurrence references.", members);
     if (graph && (graph["layout"] === "generations" || graph["layout"] === "radial")) {
       const scope = strings(graph["entityIds"]);
       const scoped = new Set(scope);
       const invalid = scope.filter((entity) => !entityIds.has(entity));
-      const predicates = new Set([...strings(graph["descent"]), ...strings(graph["descentInverse"]), ...strings(graph["peer"])]);
+      const predicates = new Set([
+        ...strings(graph["descent"]),
+        ...strings(graph["descentInverse"]),
+        ...strings(graph["peer"]),
+      ]);
       if (invalid.length || !scope.length || scoped.size !== scope.length || !predicates.size) {
-        report("invalid-story", "Structure chart needs distinct existing entities and declared layout predicates.", invalid, "error");
+        report(
+          "invalid-story",
+          "Structure chart needs distinct existing entities and declared layout predicates.",
+          invalid,
+          "error",
+        );
       }
       if (graph["layout"] === "radial" && !scoped.has(str(graph["centerId"]))) {
-        report("invalid-story", "Radial chart needs a center among its members.", [str(graph["centerId"])], "error");
+        report(
+          "invalid-story",
+          "Radial chart needs a center among its members.",
+          [str(graph["centerId"])],
+          "error",
+        );
       }
       const linked = new Set<string>();
       for (const edge of edges) {
         const a = str(edge["subjectId"]);
         const b = str(edge["objectId"]);
         if (scoped.has(a) && scoped.has(b) && predicates.has(str(edge["predicate"]))) {
-          linked.add(a); linked.add(b);
+          linked.add(a);
+          linked.add(b);
         }
       }
       const isolated = scope.filter((entity) => entityIds.has(entity) && !linked.has(entity));
-      if (isolated.length) report("story-graph-isolate", "Chart members have no in-scope relationship matching its declared layout predicates.", isolated);
-      if (guide && guide["skip"] !== true) report("invalid-guide", "Chart stories are structure, not chronological guide chapters.", []);
+      if (isolated.length)
+        report(
+          "story-graph-isolate",
+          "Chart members have no in-scope relationship matching its declared layout predicates.",
+          isolated,
+        );
+      if (guide && guide["skip"] !== true)
+        report(
+          "invalid-guide",
+          "Chart stories are structure, not chronological guide chapters.",
+          [],
+        );
     } else if (guide && guide["skip"] !== true && Array.isArray(guide["leadIds"])) {
       const leads = strings(guide["leadIds"]);
-      const valid = leads.filter((lead) => members.includes(lead) && timeSpan(occurrences.get(lead)?.["time"]));
+      const valid = leads.filter(
+        (lead) => members.includes(lead) && timeSpan(occurrences.get(lead)?.["time"]),
+      );
       const invalid = leads.filter((lead) => !valid.includes(lead));
       if (invalid.length || leads.length !== new Set(leads).size || !valid.length) {
-        report("invalid-guide", "Guide leads must be distinct dated members of this chapter.", invalid);
+        report(
+          "invalid-guide",
+          "Guide leads must be distinct dated members of this chapter.",
+          invalid,
+        );
       }
       const selected = valid.map((lead) => eventSignificance(occurrences.get(lead) as Rec));
-      const omitted = members.filter((member) => !leads.includes(member) && occurrences.has(member) && timeSpan(occurrences.get(member)?.["time"]));
+      const omitted = members.filter(
+        (member) =>
+          !leads.includes(member) &&
+          occurrences.has(member) &&
+          timeSpan(occurrences.get(member)?.["time"]),
+      );
       if (selected.length) {
         const weak = Math.min(...selected);
-        const stronger = omitted.filter((member) => eventSignificance(occurrences.get(member) as Rec) >= weak + 2);
-        if (stronger.length) report("guide-priority", "Curated guide omits substantially higher-rated chapter events; review the prioritization, not the facts.", stronger, "info");
+        const stronger = omitted.filter(
+          (member) => eventSignificance(occurrences.get(member) as Rec) >= weak + 2,
+        );
+        if (stronger.length)
+          report(
+            "guide-priority",
+            "Curated guide omits substantially higher-rated chapter events; review the prioritization, not the facts.",
+            stronger,
+            "info",
+          );
       }
     }
   }
@@ -356,7 +454,10 @@ export interface AuditOptions {
   readonly duplicateScanLimit?: number;
 }
 
-export function auditProjectFacts(project: ProjectLike, options: AuditOptions = {}): AuditFinding[] {
+export function auditProjectFacts(
+  project: ProjectLike,
+  options: AuditOptions = {},
+): AuditFinding[] {
   const findings: AuditFinding[] = [];
   const limit = options.duplicateScanLimit ?? 3000;
   const entities = list(project.entities);
@@ -390,26 +491,41 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
       const key = auditRelationshipKey(relationship, subjectId, objectId);
       if (key !== null) {
         const original = factOwners.get(key);
-        if (original !== undefined) {
+        if (original === undefined) factOwners.set(key, id);
+        else {
           findings.push({
-            kind: "duplicate-action", severity: "warning", recordKind: "relationship", id, related: [original],
+            kind: "duplicate-action",
+            severity: "warning",
+            recordKind: "relationship",
+            id,
+            related: [original],
             message: "Another edge records the same canonical action fact.",
-            suggestion: "Reconcile the records and retain both sources on one stable relationship. Do not merge actions with different times or roles.",
+            suggestion:
+              "Reconcile the records and retain both sources on one stable relationship. Do not merge actions with different times or roles.",
           });
-        } else factOwners.set(key, id);
+        }
       }
     } else {
       findings.push({
-        kind: "orphan-edge", severity: "error", recordKind: "relationship", id,
+        kind: "orphan-edge",
+        severity: "error",
+        recordKind: "relationship",
+        id,
         message: "Action lacks two distinct, existing entity endpoints.",
-        suggestion: "Resolve the actual subject and object, or retain an independently supported standalone occurrence. Never invent an actor.",
+        suggestion:
+          "Resolve the actual subject and object, or retain an independently supported standalone occurrence. Never invent an actor.",
       });
     }
     if (RESEARCH_PREDICATES.has(str(relationship["predicate"]))) {
       findings.push({
-        kind: "research-action", severity: "warning", recordKind: "relationship", id,
-        message: "Predicate may describe research or documentation rather than the historical action.",
-        suggestion: "Keep it only if the act itself is material and independently dated; otherwise record source provenance, a participant role, or an assessment without inheriting the incident date.",
+        kind: "research-action",
+        severity: "warning",
+        recordKind: "relationship",
+        id,
+        message:
+          "Predicate may describe research or documentation rather than the historical action.",
+        suggestion:
+          "Keep it only if the act itself is material and independently dated; otherwise record source provenance, a participant role, or an assessment without inheriting the incident date.",
       });
     }
     for (const [field, known, label] of [
@@ -428,31 +544,61 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     }
     const place = str(relationship["placeId"]);
     if (place && !placeIds.has(place)) {
-      findings.push({ kind: "missing-reference", severity: "error", recordKind: "relationship", id, message: `placeId "${place}" is not a place in this project.` });
+      findings.push({
+        kind: "missing-reference",
+        severity: "error",
+        recordKind: "relationship",
+        id,
+        message: `placeId "${place}" is not a place in this project.`,
+      });
     }
     for (const occurrenceId of strings(relationship["itemIds"])) {
-      if (!occurrenceIds.has(occurrenceId)) {
-        findings.push({ kind: "missing-reference", severity: "error", recordKind: "relationship", id, message: `itemIds names "${occurrenceId}", which is not an occurrence.` });
-      } else {
+      if (occurrenceIds.has(occurrenceId)) {
         const occurrence = occurrenceById.get(occurrenceId) as Rec;
         if (!strings(occurrence["relationshipIds"]).includes(id)) {
           findings.push({
-            kind: "edge-link-mismatch", severity: "warning", recordKind: "relationship", id, related: [occurrenceId],
+            kind: "edge-link-mismatch",
+            severity: "warning",
+            recordKind: "relationship",
+            id,
+            related: [occurrenceId],
             message: "The edge names an occurrence that does not reference it back.",
-            suggestion: "Reconcile the occurrence grouping; leave a standalone relationship ungrouped when appropriate.",
+            suggestion:
+              "Reconcile the occurrence grouping; leave a standalone relationship ungrouped when appropriate.",
           });
         }
         checkActionTime(relationship, occurrence, findings);
+      } else {
+        findings.push({
+          kind: "missing-reference",
+          severity: "error",
+          recordKind: "relationship",
+          id,
+          message: `itemIds names "${occurrenceId}", which is not an occurrence.`,
+        });
       }
     }
     const cited = strings(relationship["sourceIds"]);
     for (const sourceId of cited) {
       if (!sourceIds.has(sourceId)) {
-        findings.push({ kind: "missing-reference", severity: "error", recordKind: "relationship", id, message: `sourceIds names "${sourceId}", which is not a source.` });
+        findings.push({
+          kind: "missing-reference",
+          severity: "error",
+          recordKind: "relationship",
+          id,
+          message: `sourceIds names "${sourceId}", which is not a source.`,
+        });
       }
     }
     if (cited.length === 0) {
-      findings.push({ kind: "unsourced", severity: "warning", recordKind: "relationship", id, reasons: ["unsourced"], message: "Relationship cites no source." });
+      findings.push({
+        kind: "unsourced",
+        severity: "warning",
+        recordKind: "relationship",
+        id,
+        reasons: ["unsourced"],
+        message: "Relationship cites no source.",
+      });
     }
     const time = describeTemporalExtent(relationship["time"] as never);
     const reasons = precisionReasons(relationship["time"]);
@@ -472,9 +618,7 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
     const id = str(occurrence["id"]);
     const attributes = (occurrence["attributes"] ?? {}) as Rec;
     const time = describeTemporalExtent(occurrence["time"] as never);
-    if (!time.edtf) {
-      findings.push({ kind: "weak-precision", severity: "warning", recordKind: "occurrence", id, message: "Occurrence has no time." });
-    } else {
+    if (time.edtf) {
       const reasons = precisionReasons(occurrence["time"]);
       if (reasons.length > 0) {
         findings.push({
@@ -486,33 +630,77 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
           message: `Time ${time.edtf}: ${reasons.join(", ")}.`,
         });
       }
+    } else {
+      findings.push({
+        kind: "weak-precision",
+        severity: "warning",
+        recordKind: "occurrence",
+        id,
+        message: "Occurrence has no time.",
+      });
     }
     const note = str(attributes["dateNote"]);
     if (note) {
-      findings.push({ kind: "date-note", severity: "info", recordKind: "occurrence", id, message: note });
+      findings.push({
+        kind: "date-note",
+        severity: "info",
+        recordKind: "occurrence",
+        id,
+        message: note,
+      });
     }
     const cited = strings(occurrence["sourceIds"]);
     if (cited.length === 0) {
-      findings.push({ kind: "unsourced", severity: "warning", recordKind: "occurrence", id, reasons: ["unsourced"], message: "Occurrence cites no source." });
+      findings.push({
+        kind: "unsourced",
+        severity: "warning",
+        recordKind: "occurrence",
+        id,
+        reasons: ["unsourced"],
+        message: "Occurrence cites no source.",
+      });
     }
     for (const sourceId of cited) {
       if (!sourceIds.has(sourceId)) {
-        findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `sourceIds names "${sourceId}", which is not a source.` });
+        findings.push({
+          kind: "missing-reference",
+          severity: "error",
+          recordKind: "occurrence",
+          id,
+          message: `sourceIds names "${sourceId}", which is not a source.`,
+        });
       }
     }
     const place = str(occurrence["placeId"]);
     if (place && !placeIds.has(place)) {
-      findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `placeId "${place}" is not a place in this project.` });
+      findings.push({
+        kind: "missing-reference",
+        severity: "error",
+        recordKind: "occurrence",
+        id,
+        message: `placeId "${place}" is not a place in this project.`,
+      });
     }
     for (const relationshipId of strings(occurrence["relationshipIds"])) {
       const edge = relationshipById.get(relationshipId);
       if (!edge) {
-        findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `relationshipIds names "${relationshipId}", which is not a relationship.` });
+        findings.push({
+          kind: "missing-reference",
+          severity: "error",
+          recordKind: "occurrence",
+          id,
+          message: `relationshipIds names "${relationshipId}", which is not a relationship.`,
+        });
       } else if (!strings(edge["itemIds"]).includes(id)) {
         findings.push({
-          kind: "edge-link-mismatch", severity: "warning", recordKind: "relationship", id: relationshipId, related: [id],
+          kind: "edge-link-mismatch",
+          severity: "warning",
+          recordKind: "relationship",
+          id: relationshipId,
+          related: [id],
           message: "The occurrence names an edge that does not reference it back.",
-          suggestion: "Reconcile the occurrence grouping; do not require a card for every valid action.",
+          suggestion:
+            "Reconcile the occurrence grouping; do not require a card for every valid action.",
         });
         checkActionTime(edge, occurrence, findings);
       }
@@ -521,13 +709,19 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
       for (const field of ["entityId", "representedEntityId", "organizationId"]) {
         const entityId = str(context[field]);
         if (!entityId) continue;
-        if (!entityIds.has(entityId)) {
-          findings.push({ kind: "missing-reference", severity: "error", recordKind: "occurrence", id, message: `Participant ${field} "${entityId}" is not an entity.` });
-        } else {
+        if (entityIds.has(entityId)) {
           used.add(entityId);
           const occurrences = participation.get(entityId) ?? new Set<string>();
           occurrences.add(id);
           participation.set(entityId, occurrences);
+        } else {
+          findings.push({
+            kind: "missing-reference",
+            severity: "error",
+            recordKind: "occurrence",
+            id,
+            message: `Participant ${field} "${entityId}" is not an entity.`,
+          });
         }
       }
     }
@@ -536,13 +730,23 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
   for (const entity of entities) {
     const id = str(entity["id"]);
     if (!used.has(id)) {
-      findings.push({ kind: "orphan-entity", severity: "warning", recordKind: "entity", id, message: `"${str(entity["name"])}" takes part in no valid relationship or occurrence.` });
+      findings.push({
+        kind: "orphan-entity",
+        severity: "warning",
+        recordKind: "entity",
+        id,
+        message: `"${str(entity["name"])}" takes part in no valid relationship or occurrence.`,
+      });
     } else if (!connected.has(id)) {
       findings.push({
-        kind: "participant-only-entity", severity: "warning", recordKind: "entity", id,
+        kind: "participant-only-entity",
+        severity: "warning",
+        recordKind: "entity",
+        id,
         related: [...(participation.get(id) ?? [])],
         message: `"${str(entity["name"])}" participates in occurrences but has no valid action edge.`,
-        suggestion: "Retain a source-backed true unary occurrence where no second entity exists. Otherwise add only a supported concrete action or preserve the contextual mention outside graph topology.",
+        suggestion:
+          "Retain a source-backed true unary occurrence where no second entity exists. Otherwise add only a supported concrete action or preserve the contextual mention outside graph topology.",
       });
     }
   }
@@ -550,14 +754,20 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
 
   if (entities.length <= limit) {
     findings.push(
-      ...pairwiseDuplicates("entity", entities, (entity) => [str(entity["name"]), ...strings(entity["alternateNames"])].filter(Boolean)),
+      ...pairwiseDuplicates("entity", entities, (entity) =>
+        [str(entity["name"]), ...strings(entity["alternateNames"])].filter(Boolean),
+      ),
     );
   }
   if (places.length <= limit) {
-    findings.push(...pairwiseDuplicates("place", places, (place) => [str(place["name"])].filter(Boolean)));
+    findings.push(
+      ...pairwiseDuplicates("place", places, (place) => [str(place["name"])].filter(Boolean)),
+    );
   }
   if (sources.length <= limit) {
-    findings.push(...pairwiseDuplicates("source", sources, (source) => [str(source["title"])].filter(Boolean)));
+    findings.push(
+      ...pairwiseDuplicates("source", sources, (source) => [str(source["title"])].filter(Boolean)),
+    );
   }
   findings.push(...auditEventComposition(occurrences));
   findings.push(...auditCaseFileStandards(project as never));
@@ -566,7 +776,10 @@ export function auditProjectFacts(project: ProjectLike, options: AuditOptions = 
 }
 
 export function summarizeAudit(findings: readonly AuditFinding[]): Record<AuditKind, number> {
-  const summary = Object.fromEntries(AUDIT_KINDS.map((kind) => [kind, 0])) as Record<AuditKind, number>;
+  const summary = Object.fromEntries(AUDIT_KINDS.map((kind) => [kind, 0])) as Record<
+    AuditKind,
+    number
+  >;
   for (const finding of findings) summary[finding.kind] += 1;
   return summary;
 }
