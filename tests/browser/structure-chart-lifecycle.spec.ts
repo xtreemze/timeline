@@ -30,6 +30,96 @@ const project = {
   ],
 };
 
+test("the Structures strip compares two selectable charts and supports holding and dragging their shared node", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  const left = { layout: "radial", centerId: "a", entityIds: ["a", "b"], descent: ["owns"] };
+  const right = { layout: "radial", centerId: "c", entityIds: ["c", "b", "d"], descent: ["owns"] };
+  const comparison = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "shared", subjectId: "c", predicate: "owns", objectId: "b", itemIds: ["eb"] },
+    ],
+    stories: [
+      { ...project.stories[0], extensions: { graph: left } },
+      { ...project.stories[1], extensions: { graph: right } },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "compare.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(comparison)),
+  });
+  const structures = page
+    .locator("#story-strip")
+    .getByRole("group", { name: "Structures", exact: true });
+  const first = structures.getByRole("button", { name: "Structure A", exact: true });
+  const second = structures.getByRole("button", { name: "Structure B", exact: true });
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toBeVisible();
+  await expect(page.locator("#visible-count")).toHaveText("1 shown");
+  await second.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const chart = page.locator("#story-chart");
+  const surface = chart.locator(".story-chart-canvas");
+  await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(surface).toHaveAttribute("data-structure-camera", /zoom/);
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) => {
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      );
+    }),
+  );
+  const bounds = await surface.boundingBox();
+  const camera = JSON.parse((await surface.getAttribute("data-structure-camera")) ?? "null");
+  if (!bounds || !camera) throw new Error("Missing comparison camera");
+  const point = {
+    x: bounds.x + bounds.width / 2 - camera.target[0] * 2 ** camera.zoom,
+    y: bounds.y + bounds.height / 2 - camera.target[1] * 2 ** camera.zoom,
+  };
+  const pick = async ({ x, y }: typeof point) => {
+    if (isMobile) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(chart).toHaveAttribute("data-test-selection", '{"kind":"entity","id":"b"}', {
+      timeout: 500,
+    });
+  };
+  await expect(() => pick(point)).toPass();
+  const cdp = isMobile ? await page.context().newCDPSession(page) : null;
+  if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  else await page.mouse.down();
+  await expect(surface).toHaveAttribute("data-world-touch-drag", "active");
+  const drop = { x: point.x + 42, y: point.y + 24 };
+  if (cdp) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [drop] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(drop.x, drop.y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(surface).not.toHaveAttribute("data-world-touch-drag", "active");
+  await chart.evaluate((root) => root.removeAttribute("data-test-selection"));
+  await pick(drop);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#visible-count")).toHaveText("1 shown");
+  await second.click();
+  await expect(chart).toBeHidden();
+});
+
 test("closing and switching structural charts releases the old interactive canvas", async ({
   page,
 }) => {

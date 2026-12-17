@@ -15,7 +15,10 @@ import type {
   GraphSurfaceFactory,
 } from "../../src/layout/graph-surface.ts";
 import { parallelStructureEdgeLanes } from "../../src/layout/story-graph-layout.ts";
-import { separateStructureNodes } from "../../src/layout/structure-collision-layout.ts";
+import {
+  placeStructureLabels,
+  separateStructureNodes,
+} from "../../src/layout/structure-collision-layout.ts";
 import type { WorldRenderPosition } from "../../src/layout/world-geographic-position.ts";
 import {
   type WorldEdgeStyle,
@@ -97,6 +100,7 @@ export function fitStructureCamera(
   positions: readonly Point[],
   width: number,
   height: number,
+  radial = false,
 ): Camera {
   if (!positions.length) return { target: [0, 0, 0], zoom: 0 };
   let left = Infinity,
@@ -111,7 +115,7 @@ export function fitStructureCamera(
   }
   // The same fixed padding on a short landscape canvas can consume nearly
   // the entire graph and stack even two generation rows on top of each other.
-  const horizontalPadding = Math.min(FIT_PADDING_PX, width * 0.2);
+  const horizontalPadding = Math.min(radial ? 115 : FIT_PADDING_PX, width * (radial ? 0.14 : 0.2));
   const verticalPadding = Math.min(FIT_PADDING_PX, height * 0.2);
   const availableWidth = Math.max(1, width - horizontalPadding * 2);
   const availableHeight = Math.max(1, height - verticalPadding * 2);
@@ -146,6 +150,7 @@ export class DeckStructureSurface implements GraphSurface {
   readonly #arbiter = createWorldTouchDragArbiter();
   readonly #offsets = new Map<EntityId, Point>();
   #resolvedPositions: ReadonlyMap<string, Point> = new Map();
+  #markerRadii = new Map<EntityId, number>();
   #lastDropped: EntityId | undefined;
   #projection = EMPTY;
   #selection: CanonicalSelection | null = null;
@@ -204,7 +209,12 @@ export class DeckStructureSurface implements GraphSurface {
       },
       onClick: (info: DeckRuntimePickingInfo) => {
         if (this.#destroyed || this.#suppressClick) return;
-        this.#userSelection(selectionFor(info));
+        const hit = selectionFor(info);
+        const id =
+          !hit && typeof info.x === "number" && typeof info.y === "number"
+            ? this.#markerAt({ x: info.x, y: info.y })
+            : null;
+        this.#userSelection(hit ?? (id ? { kind: "entity", id } : null));
       },
       onViewStateChange: ({ viewState }: { viewState: Camera & { zoomX?: number } }) => {
         if (this.#destroyed || this.#cameraSuspended) return;
@@ -215,7 +225,7 @@ export class DeckStructureSurface implements GraphSurface {
           zoom: clampZoom(viewState.zoomX ?? viewState.zoom),
         };
         this.#publishCamera();
-        if (oldZoom !== this.#camera.zoom) this.#render();
+        if (oldZoom !== this.#camera.zoom || this.#usesLabelPlacement()) this.#render();
       },
     });
     container.addEventListener("pointerdown", this.#down, true);
@@ -292,12 +302,17 @@ export class DeckStructureSurface implements GraphSurface {
         }),
         this.#container.clientWidth,
         this.#container.clientHeight,
+        this.#usesLabelPlacement(),
       ),
     );
   }
   #themeChanged = () => {
     if (!this.#destroyed) this.#render();
   };
+
+  #usesLabelPlacement(): boolean {
+    return Boolean(this.#projection.radialOrigins?.size || this.#projection.comparisonSharedIds);
+  }
 
   setProjection(projection: GraphProjection): void {
     this.#updateProjection(projection);
@@ -431,25 +446,26 @@ export class DeckStructureSurface implements GraphSurface {
         },
       ];
     });
-    const radialCenter = this.#projection.radialCenterId;
-    if (radialCenter) {
-      // Horizontal packing is specific to rows. A radial overview instead reduces
-      // visible markers at dense zoom levels while keeping the circle intact.
-      this.#resolvedPositions = new Map();
+    const radialOrigins = this.#projection.radialOrigins;
+    const placeLabels = this.#usesLabelPlacement();
+    if (placeLabels) {
+      // Size ring markers from their automatic slots. A held node must not
+      // shrink when it crosses another marker; the collision pass clears space.
       const scale = 2 ** this.#camera.zoom;
       for (const node of nodes) {
-        if (node.id === radialCenter) continue;
+        const base = this.#projection.positions?.get(node.id);
+        if (!base) continue;
         let spacing = Infinity;
         for (const other of nodes) {
-          if (other.id === node.id) continue;
+          const otherBase = this.#projection.positions?.get(other.id);
+          if (other.id === node.id || !otherBase) continue;
           spacing = Math.min(
             spacing,
-            Math.hypot(node.position[0] - other.position[0], node.position[1] - other.position[1]) *
-              scale,
+            Math.hypot(base.x - otherBase.x, base.y - otherBase.y) * scale,
           );
         }
         const radius = worldNodeStyleFootprintRadiusPx(node.style);
-        const ratio = Math.min(1, Math.max(0.35, (spacing - 4) / (radius * 2)));
+        const ratio = Math.min(1, Math.max(0.24, (spacing - 6) / (radius * 2)));
         if (ratio < 1)
           node.style = {
             ...node.style,
@@ -457,21 +473,23 @@ export class DeckStructureSurface implements GraphSurface {
             borderWidth: node.style.borderWidth * ratio,
           };
       }
-    } else {
-      this.#resolvedPositions = separateStructureNodes(
-        nodes.map((node) => ({
-          id: node.id,
-          x: node.position[0],
-          y: node.position[1],
-          radiusPx: worldNodeStyleFootprintRadiusPx(node.style),
-        })),
-        this.#camera.zoom,
-        this.#drag?.entityId ?? this.#lastDropped,
-      );
-      for (const node of nodes) {
-        const p = this.#resolvedPositions.get(node.id);
-        if (p) node.position = [p.x, p.y, 0];
-      }
+    }
+    this.#markerRadii = new Map(
+      nodes.map((node) => [node.id, worldNodeStyleFootprintRadiusPx(node.style)]),
+    );
+    this.#resolvedPositions = separateStructureNodes(
+      nodes.map((node) => ({
+        id: node.id,
+        x: node.position[0],
+        y: node.position[1],
+        radiusPx: this.#markerRadii.get(node.id) ?? 0,
+      })),
+      this.#camera.zoom,
+      this.#drag?.entityId ?? this.#lastDropped,
+    );
+    for (const node of nodes) {
+      const p = this.#resolvedPositions.get(node.id);
+      if (p) node.position = [p.x, p.y, 0];
     }
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const activeEdges = this.#projection.edges.filter((edge) => edge.temporalState !== "inactive");
@@ -537,37 +555,85 @@ export class DeckStructureSurface implements GraphSurface {
         );
       return path ? [{ ...edge, path }] : [];
     });
-    const labels: LabelDatum[] = [
-      ...nodes
-        .filter(
-          (node) =>
-            !radialCenter ||
-            this.#container.clientWidth >= 560 ||
-            nodes.length <= 18 ||
-            node.id === radialCenter ||
-            node.selected ||
-            (interacted?.kind === "entity" && interacted.id === node.id),
-        )
-        .map((node): LabelDatum => {
-          const [x, y] = node.position;
-          const length = Math.hypot(x, y);
-          const labelDistance = worldNodeStyleFootprintRadiusPx(node.style) + 10;
-          const radialLabel = radialCenter && node.id !== radialCenter && length > 0;
-          const horizontal = radialLabel ? x / length : 0;
-          return {
-            kind: "entity-label",
-            text: node.label,
-            position: node.position,
-            offset: radialLabel
+    const nodeLabels = nodes
+      .filter((node) => {
+        const origin = radialOrigins?.get(node.id);
+        const base = this.#projection.positions?.get(node.id);
+        return (
+          !origin ||
+          this.#container.clientWidth >= 560 ||
+          nodes.length <= 18 ||
+          (base?.x === origin.x && base.y === origin.y) ||
+          node.selected ||
+          (interacted?.kind === "entity" && interacted.id === node.id)
+        );
+      })
+      .map((node) => {
+        const origin = radialOrigins?.get(node.id);
+        const base = this.#projection.positions?.get(node.id);
+        const x = origin && base ? base.x - origin.x : 0;
+        const y = origin && base ? base.y - origin.y : 0;
+        const length = Math.hypot(x, y);
+        const labelDistance = worldNodeStyleFootprintRadiusPx(node.style) + 10;
+        const horizontal = length > 0 ? x / length : 0;
+        const label: LabelDatum = {
+          kind: "entity-label",
+          text: node.label,
+          position: node.position,
+          offset:
+            length > 0
               ? [horizontal * labelDistance, (y / length) * labelDistance]
               : [0, labelDistance],
-            anchor: horizontal > 0.3 ? "start" : horizontal < -0.3 ? "end" : "middle",
-            emphasized: node.emphasized,
-            color: node.selected || node.emphasized ? node.style.fill : palette.ink,
-          };
+          anchor: horizontal > 0.3 ? "start" : horizontal < -0.3 ? "end" : "middle",
+          emphasized: node.emphasized,
+          color: node.selected || node.emphasized ? node.style.fill : palette.ink,
+        };
+        const direct =
+          node.selected || (interacted?.kind === "entity" && interacted.id === node.id);
+        const hub = origin && length === 0;
+        const shared = this.#projection.comparisonSharedIds?.has(node.id);
+        return { node, label, priority: direct ? 5 : hub ? 4 : shared ? 3 : 1 };
+      });
+    let nodeLabelPlacement: ReturnType<typeof placeStructureLabels> | undefined;
+    if (placeLabels) {
+      const { clientWidth: width, clientHeight: height } = this.#container;
+      const scale = 2 ** this.#camera.zoom;
+      const [cx, cy] = this.#camera.target;
+      const markers = nodes.map(({ id, position }) => ({
+        id,
+        x: (position[0] - cx) * scale + width / 2,
+        y: (position[1] - cy) * scale + height / 2,
+        radiusPx: this.#markerRadii.get(id) ?? 0,
+      }));
+      const markerById = new Map(markers.map((marker) => [marker.id, marker]));
+      nodeLabelPlacement = placeStructureLabels(
+        nodeLabels.flatMap(({ node, label, priority }) => {
+          const marker = markerById.get(node.id);
+          if (!marker) return [];
+          const size = worldGraphLabelSize(label);
+          return [
+            {
+              ...marker,
+              width: label.text.length * size * 0.64 + 4,
+              height: size + 4,
+              offset: label.offset,
+              anchor: label.anchor ?? "middle",
+              priority,
+            },
+          ];
         }),
+        markers,
+        { left: 4, right: width - 4, top: 4, bottom: height - 4 },
+      );
+    }
+    const labels: LabelDatum[] = [
+      ...nodeLabels.flatMap(({ node, label }) => {
+        if (!nodeLabelPlacement) return [label];
+        const placement = nodeLabelPlacement.get(node.id);
+        return placement ? [{ ...label, ...placement }] : [];
+      }),
       ...edges
-        .filter((edge) => !radialCenter || edges.length <= 18 || edge.emphasized || edge.selected)
+        .filter((edge) => !placeLabels || edges.length <= 18 || edge.emphasized || edge.selected)
         .map(
           (edge): LabelDatum => ({
             kind: "relationship-label",
@@ -651,7 +717,7 @@ export class DeckStructureSurface implements GraphSurface {
     this.#holdTimer = this.#commitTimer = null;
   }
   #restoreCamera() {
-    if (this.#cameraSuspended && !this.#drag) {
+    if (!this.#destroyed && this.#cameraSuspended && !this.#drag) {
       this.#cameraSuspended = false;
       this.#deck.setProps({ controller: this.#controller() });
     }
@@ -659,6 +725,23 @@ export class DeckStructureSurface implements GraphSurface {
   #block(event: Event) {
     event.preventDefault();
     event.stopImmediatePropagation();
+  }
+  #markerAt(point: Point): EntityId | null {
+    const scale = 2 ** this.#camera.zoom;
+    const x = (point.x - this.#container.clientWidth / 2) / scale + this.#camera.target[0];
+    const y = (point.y - this.#container.clientHeight / 2) / scale + this.#camera.target[1];
+    let nearest: EntityId | null = null;
+    let closest = Infinity;
+    for (const [id, radius] of this.#markerRadii) {
+      const position = this.#position(id);
+      if (!position) continue;
+      const distance = Math.hypot(position.x - x, position.y - y) * scale;
+      if (distance <= radius + WORLD_PICKING_RADIUS_PX && distance < closest) {
+        nearest = id;
+        closest = distance;
+      }
+    }
+    return nearest;
   }
   #down = (event: PointerEvent) => {
     if (this.#destroyed || event.button !== 0) return;
@@ -681,10 +764,10 @@ export class DeckStructureSurface implements GraphSurface {
             layerIds: [DECK_WORLD_LAYER_IDS.entityIcons],
           }),
         );
-        return hit?.kind === "entity" ? (hit.id as EntityId) : null;
+        return hit?.kind === "entity" ? (hit.id as EntityId) : this.#markerAt(input.point);
       } catch {
         // Deck may still be uploading the marker after its selection style changes.
-        return null;
+        return this.#markerAt(input.point);
       }
     };
     const initialId = pickNode();
@@ -756,6 +839,8 @@ export class DeckStructureSurface implements GraphSurface {
     }
     this.#drag = null;
     delete this.#container.dataset.worldTouchDrag;
+    // Let the terminal pointer event reach the native recognizer before re-enabling pan.
+    setTimeout(() => this.#restoreCamera(), 0);
     try {
       if (capture?.hasPointerCapture(pointerId)) capture.releasePointerCapture(pointerId);
     } catch {

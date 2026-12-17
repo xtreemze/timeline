@@ -263,3 +263,69 @@ test("parallel structure edges take separate lanes regardless of direction", asy
   assert.equal(lanes.get("q"), -0.5);
   assert.equal(lanes.get("r"), 0);
 });
+
+test("comparison scopes each structure separately and bridges the two rings with canonical shared nodes", () => {
+  const graph = (centerId, member, predicate) => ({
+    layout: "radial",
+    centerId,
+    entityIds: [centerId, member, "shared", "shared-company"],
+    descent: [predicate],
+    descentInverse: [],
+    peer: [],
+  });
+  const comparison = {
+    layout: "comparison",
+    graphs: [graph("left", "left-only", "charges"), graph("right", "right-only", "investigates")],
+  };
+  const data = {
+    nodes: ["left", "right", "left-only", "right-only", "shared", "shared-company"].map((id) => ({
+      id,
+    })),
+    edges: [
+      { id: "lr", start: "left", end: "left-only", label: "charges" },
+      { id: "rr", start: "right", end: "right-only", label: "investigates" },
+      { id: "ls", start: "left", end: "shared", label: "charges" },
+      { id: "rs", start: "right", end: "shared", label: "investigates" },
+      { id: "lc", start: "left", end: "shared-company", label: "charges" },
+      { id: "rc", start: "right", end: "shared-company", label: "investigates" },
+      { id: "cross", start: "left-only", end: "right-only", label: "charges" },
+      { id: "wrong", start: "left", end: "shared", label: "investigates" },
+    ],
+  };
+  const scoped = scopeToStoryGraph(comparison, data);
+  assert.deepEqual(
+    scoped.edges.map(({ id }) => id),
+    ["lr", "rr", "ls", "rs", "lc", "rc"],
+  );
+  assert.equal(scoped.nodes.filter(({ id }) => id === "shared").length, 1);
+  const positions = storyGraphPositions(comparison, scoped);
+  assert.ok(positions.get("left").x < positions.get("shared").x);
+  assert.ok(positions.get("shared").x < positions.get("right").x);
+  assert.notEqual(positions.get("shared").y, positions.get("shared-company").y);
+  assert.ok(positions.get("left-only").x < positions.get("shared").x);
+  assert.ok(positions.get("right-only").x > positions.get("shared").x);
+  assert.equal(positions.get("left").y, positions.get("right").y);
+  const later = {
+    nodes: scoped.nodes.filter(({ id }) => id !== "shared-company"),
+    edges: scoped.edges.slice(0, 4),
+  };
+  assert.deepEqual(storyGraphPositions(comparison, later).get("shared"), positions.get("shared"));
+
+  const third = {
+    ...config,
+    entityIds: ["ancestor", "shared"],
+    descent: ["parents"],
+    descentInverse: [],
+    peer: [],
+  };
+  const multi = { ...comparison, graphs: [...comparison.graphs, third] };
+  const multiScope = scopeToStoryGraph(multi, {
+    nodes: [...data.nodes, { id: "ancestor" }],
+    edges: [...data.edges, { id: "parents", start: "ancestor", end: "shared", label: "parents" }],
+  });
+  const multiPositions = storyGraphPositions(multi, multiScope);
+  assert.equal(multiPositions.size, multiScope.nodes.length);
+  assert.equal(multiPositions.get("shared").x, 0);
+  assert.ok(multiScope.edges.some(({ id }) => id === "parents"));
+  assert.notDeepEqual(multiPositions.get("ancestor"), multiPositions.get("left"));
+});
