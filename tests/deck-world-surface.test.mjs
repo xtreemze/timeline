@@ -1510,7 +1510,7 @@ test("real globe keyboard transition reuses the timeline weighted motion horizon
   assert.match(source, /1 - Math\.exp\(-WEIGHTED_GLOBE_DECAY \* t\)/);
 });
 
-test("real globe direct pan shapes pointer input but leaves release physics to deck.gl", async () => {
+test("real globe direct pan shares release timing while deck.gl owns native geometry and history", async () => {
   const source = await readFile(
     new URL("../site/world/deck-world-bindings.ts", import.meta.url),
     "utf8",
@@ -1526,6 +1526,9 @@ test("real globe direct pan shapes pointer input but leaves release physics to d
   assert.match(source, /current\[1\] \+ \(raw\[1\] - current\[1\]\) \* response/);
   assert.match(source, /event\.type === "panend"\) this\.#clearWeightedPan\(\)/);
   assert.match(source, /event\.type === "pinchstart" \|\| event\.type === "multipanstart"/);
+  assert.match(source, /TimelineMotion\.RELEASE_SAMPLE_WINDOW_MS/);
+  assert.match(source, /transitionEasing: TimelineMotion\.releaseMomentumEasing/);
+  assert.match(source, /finally \{\s*this\.inertia = nativeInertia/);
   assert.doesNotMatch(source, /override _onPanMove\(/);
   assert.doesNotMatch(source, /override _onPanMoveEnd\(/);
   assert.doesNotMatch(source, /protected override updateViewport\(/);
