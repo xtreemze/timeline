@@ -376,15 +376,19 @@ test.describe("Narrow mobile screen contracts", () => {
       [...element.children].map((child) => child.id || child.className),
     );
     const dockMetrics = () =>
-      dock.evaluate((element) => ({
-        scrollWidth: element.scrollWidth,
-        height: element.getBoundingClientRect().height,
-        composerWidth: element.querySelector("#occurrence-composer")!.getBoundingClientRect().width,
-        controls: [...element.querySelectorAll(".app-footer-zone")].map((zone) => ({
-          width: zone.getBoundingClientRect().width,
-          height: zone.getBoundingClientRect().height,
-        })),
-      }));
+      dock.evaluate((element) => {
+        const composer = element.querySelector("#occurrence-composer");
+        if (!composer) throw new Error("Missing occurrence composer in mobile dock.");
+        return {
+          scrollWidth: element.scrollWidth,
+          height: element.getBoundingClientRect().height,
+          composerWidth: composer.getBoundingClientRect().width,
+          controls: [...element.querySelectorAll(".app-footer-zone")].map((zone) => ({
+            width: zone.getBoundingClientRect().width,
+            height: zone.getBoundingClientRect().height,
+          })),
+        };
+      });
     const before = await dockMetrics();
 
     const terminal = page
