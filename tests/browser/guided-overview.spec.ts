@@ -432,3 +432,46 @@ test("walkthrough comparisons retain the stop when exploring and restoring recor
   await guide.getByRole("button", { name: "Next step" }).click();
   await expect.poll(focus).toMatchObject({ eventId: "c" });
 });
+
+test("a hub-focused guide step uses structure, permits map override, and restores geography on the next step", async ({ page }, testInfo) => {
+  const hubProject = {
+    ...project,
+    entities: [
+      ...project.entities,
+      { id: "scribe", type: "person", name: "Royal Scribe" },
+      { id: "keeper", type: "person", name: "Royal Keeper" },
+    ],
+    relationships: [
+      ...project.relationships,
+      { id: "summons", subjectId: "surveyors", predicate: "summons", objectId: "scribe", placeId: "stockholm", itemIds: ["a"] },
+      { id: "petitions", subjectId: "keeper", predicate: "petitions", objectId: "surveyors", placeId: "stockholm", itemIds: ["a"] },
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  page.on("dialog", dialog => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "hub-guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(hubProject)),
+  });
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: /Decline/ }).click();
+  const chart = page.locator("#story-chart");
+  const toggle = page.locator("#context-projection-toggle");
+  await expect(chart).toBeVisible();
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(guide).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-label", "Show map view");
+  await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+  await toggle.click();
+  await expect(chart).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-label", "Show structure view");
+  await toggle.click();
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("contextual-radial-guide.png") });
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect(guide.getByText("Funding vote")).toBeVisible();
+  await expect(chart).toBeHidden();
+  await expect(toggle).toBeHidden();
+});

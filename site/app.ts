@@ -142,7 +142,11 @@ import {
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
-import { storyGraphConfig, type StructureGraphConfig } from "../src/layout/story-graph-layout.ts";
+import {
+  inferFocusedRadialGraph,
+  storyGraphConfig,
+  type StructureGraphConfig,
+} from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import {
   formatResourceLink,
@@ -778,6 +782,7 @@ const els = {
   storyChart: requiredElement<HTMLElement>("#story-chart"),
   worldControls: requiredElement<HTMLElement>("[data-world-controls-slot]"),
   structureControls: requiredElement<HTMLElement>("#structure-view-controls"),
+  contextProjectionToggle: requiredElement<HTMLButtonElement>("#context-projection-toggle"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
   presentationFullscreenToggle: requiredElement<HTMLButtonElement>(
     "#presentation-fullscreen-toggle",
@@ -921,14 +926,65 @@ let storyChartLoading = false;
 let storyChartId: string | null = null;
 let storyChartModel: unknown = null;
 let storyChartViewport: unknown = null;
+let contextualMapOverride: string | null = null;
+let contextualChartKey: string | null = null;
+let pendingContextFit = false;
 
-function syncStoryChart(): void {
+/** Contextual projection is view state: do not select a structure story or
+ * change the guide's membership, timeline scope, or canonical selection. */
+function contextualStoryGraph() {
+  if (ui.mode === "edit") return null;
+  const story = getStory(ui.activeStoryId);
+  const stop = currentWalkthroughStop();
+  if (stop?.routeStoryId || stop?.fitComparison ||
+      (story && storyRoutes(state.places, story.placeIds ?? []).length)) return null;
+  const focusedId = timelineView?.focusedItemId?.() ?? null;
+  const occurrenceIds = focusedId
+    ? stop?.compareIds.includes(focusedId) ? stop.compareIds : [focusedId]
+    : story?.itemIds ?? [];
+  if (!occurrenceIds.length) return null;
+  const scope = new Set(occurrenceIds.map(String));
+  const placeIds = canonicalProjectionOccurrences().flatMap((occurrence) =>
+    scope.has(String(occurrence.id)) && occurrence.placeId ? [String(occurrence.placeId)] : [],
+  );
+  const graph = inferFocusedRadialGraph({
+    occurrenceIds,
+    relationships: state.relationships,
+    placeIds,
+    geographicPriority: storyRoutes(state.places, placeIds).length > 0,
+  });
+  return graph ? { graph, key: JSON.stringify(["context", [...scope].sort(), graph]) } : null;
+}
+
+function storyChartPresentation() {
   const structures = selectedStructures();
-  const config: StructureGraphConfig | undefined =
+  const explicit: StructureGraphConfig | undefined =
     structures.length > 1
       ? { layout: "comparison", graphs: structures.map(({ graph }) => graph) }
       : structures[0]?.graph;
-  const chartId = config ? JSON.stringify(structures.map(({ story }) => story.id)) : null;
+  const context = explicit ? null : contextualStoryGraph();
+  if (context?.key !== contextualChartKey) {
+    contextualChartKey = context?.key ?? null;
+    contextualMapOverride = null;
+  }
+  const contextual = context && contextualMapOverride !== context.key ? context : null;
+  return {
+    config: explicit ?? contextual?.graph,
+    chartId: explicit ? JSON.stringify(structures.map(({ story }) => story.id)) : contextual?.key ?? null,
+    context,
+  };
+}
+
+function syncStoryChart(): void {
+  const { config, chartId, context } = storyChartPresentation();
+  els.contextProjectionToggle.hidden = !context;
+  const mapOverride = Boolean(context && !config);
+  setSemanticControlIcon(
+    els.contextProjectionToggle,
+    mapOverride ? "relation" : "place",
+    mapOverride ? "Show structure view" : "Show map view",
+  );
+  if (!config) pendingContextFit = false;
   // Keep the live surface and manual offsets while changing the comparison.
   if (storyChartView && !config) {
     applicationEmphasis.reset();
@@ -952,11 +1008,19 @@ function syncStoryChart(): void {
     ])
       .then(([{ TemporalGraphView }, { createDeckStructureSurfaceFactory }, { createDeckWorldRuntime }, { realDeckWorldBindings }]) => {
         // The user may have closed or switched the chart while the chunk loaded.
-        if (!selectedStructures().length) return;
+        if (!storyChartPresentation().config) return;
         storyChartView = TemporalGraphView.create(els.storyChart, createDeckStructureSurfaceFactory(createDeckWorldRuntime(realDeckWorldBindings))) as StoryChartView | null;
         syncStoryChart();
       })
-      .catch((error) => console.error("Failed to initialize the story chart:", error))
+      .catch((error) => {
+        console.error("Failed to initialize the story chart:", error);
+        // Keep a geographic presentation available if the optional chart fails.
+        const { context: failedContext } = storyChartPresentation();
+        if (failedContext) {
+          contextualMapOverride = failedContext.key;
+          syncStoryChart();
+        }
+      })
       .finally(() => {
         storyChartLoading = false;
       });
@@ -971,8 +1035,17 @@ function syncStoryChart(): void {
   if (storyChartId !== chartId) {
     storyChartId = chartId;
     storyChartView.resetView();
+    pendingContextFit = Boolean(context);
   }
 }
+
+els.contextProjectionToggle.addEventListener("click", () => {
+  if (!contextualChartKey) return;
+  contextualMapOverride = contextualMapOverride === contextualChartKey ? null : contextualChartKey;
+  syncStoryChart();
+  syncTimelineContextControls();
+  schedulePresentationGeometryRefresh({ recenterGraph: true });
+});
 
 let surfaceHistory: SurfaceHistoryController | null = null;
 // Projects open for reading; editing tools appear once the reader asks.
@@ -1275,6 +1348,7 @@ function refreshPresentationGeometry({ recenterGraph = false } = {}) {
   timelineView?.refreshLayout?.();
   presentationMap?.refresh?.();
   if (recenterGraph) temporalGraphView?.refreshLayout?.();
+  storyChartView?.refreshLayout();
 }
 
 function schedulePresentationGeometryRefresh({ recenterGraph = false } = {}) {
@@ -2237,8 +2311,8 @@ function syncTimelineContextControls() {
   els.focusNext.hidden = !focused;
   els.focusPrev.disabled = !focused || navigation?.previous !== true;
   els.focusNext.disabled = !focused || navigation?.next !== true;
-  els.relatedZoom.hidden = !focused;
-  els.relatedFit.hidden = !focused;
+  els.relatedZoom.hidden = !focused || !els.storyChart.hidden;
+  els.relatedFit.hidden = !focused || !els.storyChart.hidden;
   els.relatedZoom.disabled = !focused || !focusedGraphContextAvailable;
   els.relatedFit.disabled = !focused || !focusedGraphContextAvailable;
 
@@ -7889,6 +7963,10 @@ const settledSpatialWindow = createSettledTemporalWindowSink<unknown>(
     temporalGraphView?.setWindow(viewport);
     storyChartViewport = viewport;
     storyChartView?.setWindow(viewport);
+    if (pendingContextFit && storyChartView) {
+      pendingContextFit = false;
+      storyChartView.resetView();
+    }
   },
   (viewport) => {
     temporalGraphView?.previewWindow?.(viewport);
@@ -7987,6 +8065,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
     focused ? event.detail?.id : null,
     focused ? "regional" : undefined,
   );
+  syncStoryChart();
   focusedGraphContextAvailable = focused && Boolean(temporalGraphView?.hasContext?.());
   temporalGraphView?.setPresentationMode?.(presentationModeActive());
   syncContextualPresentationPanels();
