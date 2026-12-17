@@ -62,6 +62,9 @@ test("the Structures strip compares two selectable charts and supports holding a
     .getByRole("group", { name: "Structures", exact: true });
   const first = structures.getByRole("button", { name: "Structure A", exact: true });
   const second = structures.getByRole("button", { name: "Structure B", exact: true });
+  const heading = page.locator(".timeline-project-heading");
+  const initialHeading = await heading.boundingBox();
+  if (!initialHeading) throw new Error("Missing Structures navigation");
   await first.click();
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(second).toBeVisible();
@@ -69,6 +72,9 @@ test("the Structures strip compares two selectable charts and supports holding a
   await second.click();
   await expect(first).toHaveAttribute("aria-pressed", "true");
   await expect(second).toHaveAttribute("aria-pressed", "true");
+  const comparisonHeading = await heading.boundingBox();
+  if (!comparisonHeading) throw new Error("Missing comparison navigation");
+  expect(comparisonHeading.height).toBeLessThanOrEqual(initialHeading.height + 2);
   await expect(page.locator("#visible-count")).toHaveText("2 shown");
   const chart = page.locator("#story-chart");
   const surface = chart.locator(".story-chart-canvas");
@@ -311,8 +317,7 @@ test("deck structure picks and drags nodes after switching, then returns camera 
     JSON.stringify({ kind: "relationship", id: "rb" }),
   );
   // A fresh empty-space gesture must restore the native orthographic controller.
-  const center = await point(0, 80);
-  const background = { x: center.x + 95, y: center.y };
+  const background = { x: root.x + 95, y: root.y };
   const panEnd = { x: background.x + 50, y: background.y };
   // Selecting a relationship opens the occurrence composer. Use unobscured
   // canvas space, and verify that the gesture actually targets the graph.

@@ -5139,7 +5139,7 @@ luum-occurrence-deck {
 }
 
 .timeline-view[data-orientation="landscape"]
-  .timeline-project-heading:has(.story-focus:not([hidden]))
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5168,7 +5168,7 @@ luum-occurrence-deck {
   #presentation-stage[data-event-focused="true"][data-has-context-graph="true"][data-timeline-orientation="horizontal"]:has(
     .timeline-focus-view:popover-open
   )
-  .timeline-project-heading:has(.story-focus:not([hidden]))
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5853,22 +5853,22 @@ luum-occurrence-deck {
 
 /* Keep the editable project title reachable above the story at narrow widths. */
 @media (max-width: 600px) {
-  :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden])) {
+  :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
     --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
   }
 
-  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden])) {
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
     flex-wrap: wrap;
   }
 
   #app-shell[data-reading="false"]
     #presentation-stage
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-    :is(.story-focus-header:not([hidden]), .timeline-project-heading:has(.story-focus:not([hidden])) > .timeline-project-title) {
+    :is(.story-focus-header:not([hidden], [data-structure]), .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) > .timeline-project-title) {
     flex: 1 0 100%;
   }
 
-  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden])) .timeline-project-title input {
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) .timeline-project-title input {
     min-block-size: var(--size-control);
     min-height: var(--size-control);
   }
