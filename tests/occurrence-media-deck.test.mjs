@@ -42,6 +42,22 @@ test("occurrence deck normalizes image and context frames without inventing empt
   ]);
 });
 
+test("occurrence deck preserves PDF sources and local blob identity without adding empty frames", () => {
+  const blob = new Blob(["synthetic PDF"], { type: "application/pdf" });
+  const sha256 = "a".repeat(64);
+  const frames = normalizeOccurrenceDeckFrames([
+    { kind: "pdf", src: " archive.pdf ", caption: " Report " },
+    { kind: "pdf", blob, mimeType: "application/pdf", sha256 },
+    { kind: "pdf", src: " " },
+  ]);
+  assert.deepEqual(frames, [
+    { kind: "pdf", src: "archive.pdf", alt: "", caption: "Report" },
+    { kind: "pdf", blob, mimeType: "application/pdf", sha256, alt: "", caption: "" },
+  ]);
+  assert.equal(frames[1].blob, blob);
+  assert.equal(deckNavigationMode(frames.length), "dots");
+});
+
 test("occurrence deck uses no controls for one frame, dots for small sets, and a counter for large sets", () => {
   assert.equal(deckNavigationMode(0), "none");
   assert.equal(deckNavigationMode(1), "none");
@@ -162,7 +178,7 @@ test("occurrence deck surfaces use theme tokens and expose touch-safe image mani
   );
   assert.match(
     composer,
-    /transform:\s*translate3d\(var\(--occurrence-image-pan-x, 0px\), var\(--occurrence-image-pan-y, 0px\), 0\)\s*scale\(var\(--occurrence-image-zoom, 1\)\)/,
+    /transform:\s*translate3d\(\s*var\(--occurrence-image-pan-x, 0px\),\s*var\(--occurrence-image-pan-y, 0px\),\s*0\s*\)\s*scale\(var\(--occurrence-image-zoom, 1\)\)/,
   );
   assert.match(
     css,
@@ -217,7 +233,10 @@ test("occurrence deck bounds hot-path DOM work and releases transient state", as
 
   assert.match(source, /createRef, ref/);
   assert.match(source, /occurrenceDeckFramesEqual/);
-  assert.match(source, /if \(!occurrenceChanged && !framesChanged && !indexChanged\) return;/);
+  assert.match(
+    source,
+    /if \(!\(occurrenceChanged \|\| framesChanged \|\| indexChanged\)\) return;/,
+  );
   assert.match(source, /if \(framesChanged\) \{[\s\S]*releaseUnusedBlobUrls\(nextFrames\)/);
   assert.match(source, /imageTransformFrame = requestAnimationFrame/);
   assert.match(source, /cancelAnimationFrame\(this\.imageTransformFrame\)/);

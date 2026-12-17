@@ -33,7 +33,7 @@ export interface OccurrenceDeckInput {
 }
 
 const IMAGE_ZOOM_STEPS = Object.freeze([0.5, 0.75, 1, 1.25, 1.5, 2, 3] as const);
-const IMAGE_MIN_ZOOM = 0.5;
+const IMAGE_MIN_ZOOM = IMAGE_ZOOM_STEPS[0];
 const IMAGE_RESET_ZOOM = 1;
 const IMAGE_MAX_ZOOM = 3;
 const SWIPE_THRESHOLD_PX = 52;

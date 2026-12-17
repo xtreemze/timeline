@@ -15,12 +15,16 @@ test("embed timeline and graph stay domain-neutral and expose host branding toke
       /src\/domain|src\/application|timeline-view|world-projection|occurrence|project-repository/,
     );
     assert.match(source, /luum-embed-select/);
-    assert.match(source, /--luum-embed-ink/);
-    assert.match(source, /--luum-embed-paper/);
-    assert.match(source, /--luum-embed-accent/);
-    assert.match(source, /--luum-embed-font/);
+    assert.match(source, /import \{ embedThemeStyles \} from "\.\/embed-theme\.ts"/);
+    assert.match(source, /static styles = \[\s*embedThemeStyles,/);
+    assert.match(source, /var\(--_luum-paper\)/);
+    assert.match(source, /var\(--_luum-accent\)/);
   }
 
+  assert.match(theme, /color:\s*var\(--luum-embed-ink,/);
+  assert.match(theme, /font-family:\s*var\(\s*--luum-embed-font,/);
+  assert.match(theme, /--_luum-paper:\s*var\(--luum-embed-paper,/);
+  assert.match(theme, /--_luum-accent:\s*var\(--luum-embed-accent,/);
   assert.match(theme, /--luum-embed-focus/);
   assert.match(theme, /--luum-embed-radius/);
   assert.match(theme, /--luum-embed-shadow/);
@@ -59,7 +63,6 @@ test("production build exposes a stable cross-project embed module entry", async
   assert.match(vite, /embed\/luum-embed\.js/);
 });
 
-
 test("embed bundle exposes domain-neutral media viewing without duplicating slideshow authority", async () => {
   const [entry, viewer] = await Promise.all([
     readFile(new URL("../site/embed-entry.ts", import.meta.url), "utf8"),
@@ -77,7 +80,10 @@ test("embed selection uses capability-gated element-scoped view transitions", as
   const [timeline, graph, motion] = await Promise.all([
     readFile(new URL("../site/components/reusable/embed-timeline.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/components/reusable/embed-graph.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/components/reusable/project-site-motion.ts", import.meta.url), "utf8"),
+    readFile(
+      new URL("../site/components/reusable/project-site-motion.ts", import.meta.url),
+      "utf8",
+    ),
   ]);
 
   assert.match(motion, /startViewTransition/);

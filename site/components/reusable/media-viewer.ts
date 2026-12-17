@@ -21,7 +21,7 @@ function clamp(value: number, minimum: number, maximum: number): number {
  * Domain-neutral zoomable image and PDF viewer.
  *
  * Owns pointer, pinch, wheel and keyboard image navigation. It intentionally
- * knows nothing about occurrence selection, slideshow frames or app state.
+ * has no dependency on host selection, sequencing or app state.
  */
 export class ReusableMediaViewerElement extends LitElement {
   static override properties = {
@@ -411,7 +411,7 @@ export class ReusableMediaViewerElement extends LitElement {
     this.pageCount = 0;
     this.status = "Loading PDF…";
     try {
-      const { loadPdfDocument } = await import("./pdf-document.ts");
+      const { loadPdfDocument } = await import("../pdf-document.ts");
       if (version !== this.documentVersion || !this.isConnected) return;
       this.pdfLoading = loadPdfDocument(this.src);
       const pdf = await this.pdfLoading.promise;
@@ -442,7 +442,7 @@ export class ReusableMediaViewerElement extends LitElement {
     this.pdfRender = null;
     try {
       const page = await pdf.getPage(this.page);
-      const { renderPdfToCanvas } = await import("./pdf-document.ts");
+      const { renderPdfToCanvas } = await import("../pdf-document.ts");
       await this.updateComplete;
       if (version !== this.renderVersion || !this.isConnected) return;
       const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas");
