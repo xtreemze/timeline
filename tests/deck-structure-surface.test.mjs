@@ -289,3 +289,56 @@ test("ring captions leave room for the label of a shared member between the two 
     surface.destroy();
   }
 });
+
+test("dense radial captions share screen space without overlapping the hub or each other", () => {
+  const { surface, container, layer, camera } = structureHarness();
+  container.clientWidth = 390;
+  container.clientHeight = 210;
+  const nodes = [{ id: "hub", label: "Central institution", kind: "organization" }];
+  const positions = new Map([["hub", { x: 0, y: 0 }]]);
+  const edges = [];
+  for (let i = 0; i < 16; i++) {
+    const id = `member-${i}`;
+    const angle = (2 * Math.PI * i) / 16;
+    nodes.push({ id, label: `Member ${i}`, kind: "person" });
+    positions.set(id, { x: 500 * Math.cos(angle), y: 500 * Math.sin(angle) });
+    edges.push({
+      id: `edge-${i}`,
+      sourceId: id,
+      targetId: "hub",
+      label: "petitions",
+      temporalState: "active",
+    });
+  }
+  try {
+    surface.setProjection({
+      nodes,
+      positions,
+      edges,
+      radialOrigins: new Map(nodes.map(({ id }) => [id, { x: 0, y: 0 }])),
+    });
+    const { zoom } = camera();
+    const scale = 2 ** zoom;
+    const labels = layer("lum-world-labels").data;
+    assert.ok(labels.some((label) => label.text === "Central institution"));
+    assert.equal(layer("lum-world-relationships").data.length, 16);
+    const boxes = labels.map((label) => {
+      const x = label.position[0] * scale + label.offset[0];
+      const y = label.position[1] * scale + label.offset[1];
+      const width = label.text.length * 6.4;
+      const left = x - (label.anchor === "start" ? 0 : label.anchor === "end" ? width : width / 2);
+      return { x: left, right: left + width, y };
+    });
+    for (let i = 0; i < boxes.length; i++)
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i],
+          b = boxes[j];
+        assert.ok(
+          Math.abs(a.y - b.y) >= 10 || a.right <= b.x || b.right <= a.x,
+          `captions ${i} and ${j} overlap`,
+        );
+      }
+  } finally {
+    surface.destroy();
+  }
+});

@@ -163,10 +163,10 @@ const ITEM_SEMANTIC_REFINEMENTS =
   },
 
   "rapunzel-taken": { icon: "hair" },
-  "rapunzel-raised": { icon: "hair" },
-  "rapunzel-confined": { icon: "hair" },
+  "rapunzel-raised": { icon: "child" },
+  "rapunzel-confined": { icon: "tower" },
   "rapunzel-obeys": { icon: "hair" },
-  "rapunzel-prince-hears": { icon: "hair" },
+  "rapunzel-prince-hears": { icon: "search" },
   "rapunzel-trusts-prince": { icon: "hair" },
   "rapunzel-banished": { icon: "witch" },
   "rapunzel-prince-deceived": { icon: "witch" },
@@ -175,7 +175,7 @@ const ITEM_SEMANTIC_REFINEMENTS =
   "frog-king-gift": { label: "Golden-ball gift", icon: "ball" },
   "frog-ball-lost": { label: "Golden ball lost", icon: "ball" },
   "frog-offers-help": { icon: "frog" },
-  "frog-promise": { label: "Companionship promise", icon: "frog" },
+  "frog-promise": { label: "Companionship promise", icon: "decision" },
   "frog-ball-retrieved": {
     label: "Golden ball recovered",
     icon: "ball",
@@ -202,6 +202,7 @@ const ITEM_SEMANTIC_REFINEMENTS =
 
 const PLACE_ICON_REFINEMENTS = Object.freeze({
   "pigs-market-place": "market",
+  "snow-forest-ridge-place": "road",
   "place-three-little-pigs-straw-seller-s-field": "field",
   "place-three-little-pigs-straw-house-meadow": "meadow",
   "place-three-little-pigs-stick-house-grove": "forest",
@@ -867,7 +868,9 @@ export function extendSampleCase(sample) {
       for (const other of namesake) {
         other.attributes ??= {};
         const attributes = other.attributes;
-        attributes.distinctFrom = [...new Set([...((attributes.distinctFrom as string[]) ?? []), id])];
+        attributes.distinctFrom = [
+          ...new Set([...((attributes.distinctFrom as string[]) ?? []), id]),
+        ];
       }
       sample.entities.push({
         id,
@@ -956,6 +959,12 @@ export function extendSampleCase(sample) {
   });
   patchRelationship(sample, "rel-cinderella-herald-slipper", {
     placeId: "place-cinderella-ashenvale-village-search-route",
+  });
+
+  // The earlier banishment explains the later deception without inventing a
+  // contemporaneous action by Rapunzel or changing the banishment's time/place.
+  patchRelationship(sample, "rel-rapunzel-banished", {
+    itemIds: ["rapunzel-banished", "rapunzel-prince-deceived"],
   });
 
   sample.title = "Nine classic tales — distributed fictional casebook";

@@ -24,7 +24,15 @@ interface StoryGraphScope {
 }
 
 export type StoryGraphConfig = StoryGraphScope &
-  ({ readonly layout: "generations" } | { readonly layout: "radial"; readonly centerId: string });
+  (
+    | { readonly layout: "generations" }
+    | {
+        readonly layout: "radial";
+        readonly centerId: string;
+        /** Derived focus scope, never part of authored story configuration. */
+        readonly relationshipIds?: readonly string[];
+      }
+  );
 
 export type StructureGraphConfig =
   | StoryGraphConfig
@@ -83,6 +91,94 @@ export function storyGraphConfig(story: unknown): StoryGraphConfig | null {
   return null;
 }
 
+interface FocusedRadialRelationship {
+  readonly id: string | number;
+  readonly subjectId: string | number;
+  readonly objectId: string | number;
+  readonly predicate: string;
+  readonly itemIds?: readonly (string | number)[];
+  readonly placeId?: string | number | null;
+}
+
+/**
+ * Prefer topology when the focused records form a connected, geographically
+ * local hub. Count distinct neighbours and unordered pairs, not repeated facts.
+ * Use canonical action IDs to avoid importing unrelated edges between members.
+ * A route or an intentional multi-place comparison always takes precedence.
+ */
+export function inferFocusedRadialGraph(input: {
+  readonly occurrenceIds: readonly (string | number)[];
+  readonly relationships: readonly FocusedRadialRelationship[];
+  readonly placeIds?: readonly (string | number)[];
+  readonly geographicPriority?: boolean;
+}): StoryGraphConfig | null {
+  if (input.geographicPriority) return null;
+  const occurrenceIds = new Set(input.occurrenceIds.map(String));
+  if (!occurrenceIds.size) return null;
+  const represented = new Set<string>();
+  const places = new Set((input.placeIds ?? []).map(String));
+  const adjacency = new Map<string, Set<string>>();
+  const relationshipIds = new Set<string>();
+  const predicates = new Set<string>();
+  const pairs = new Set<string>();
+  for (const relationship of input.relationships) {
+    const linked = (relationship.itemIds ?? []).map(String).filter((id) => occurrenceIds.has(id));
+    if (!linked.length) continue;
+    const a = String(relationship.subjectId);
+    const b = String(relationship.objectId);
+    if (a === b || !a || !b || !relationship.predicate) continue;
+    for (const id of linked) represented.add(id);
+    if (relationship.placeId != null) places.add(String(relationship.placeId));
+    relationshipIds.add(String(relationship.id));
+    predicates.add(relationship.predicate);
+    pairs.add(JSON.stringify([a, b].sort()));
+    for (const [from, to] of [
+      [a, b],
+      [b, a],
+    ]) {
+      if (from === undefined || to === undefined) continue;
+      const neighbours = adjacency.get(from) ?? new Set<string>();
+      neighbours.add(to);
+      adjacency.set(from, neighbours);
+    }
+  }
+  if (places.size > 1 || represented.size !== occurrenceIds.size) return null;
+  const ranked = [...adjacency].sort(
+    ([a, left], [b, right]) => right.size - left.size || a.localeCompare(b),
+  );
+  const first = ranked[0];
+  if (!first) return null;
+  const [centerId, neighbours] = first;
+  // A genuinely dominant centre must cover at least 80% of the distinct pairs
+  // and participants. Ties and small two-spoke shapes are not meaningful hubs.
+  if (
+    neighbours.size < 3 ||
+    neighbours.size === ranked[1]?.[1].size ||
+    neighbours.size * 5 < pairs.size * 4 ||
+    neighbours.size * 5 < (adjacency.size - 1) * 4
+  )
+    return null;
+  const visited = new Set([centerId]);
+  const queue = [centerId];
+  for (const id of queue) {
+    for (const neighbour of adjacency.get(id) ?? []) {
+      if (visited.has(neighbour)) continue;
+      visited.add(neighbour);
+      queue.push(neighbour);
+    }
+  }
+  if (visited.size !== adjacency.size) return null;
+  return {
+    layout: "radial",
+    centerId,
+    entityIds: [centerId, ...[...adjacency.keys()].filter((id) => id !== centerId).sort()],
+    relationshipIds: [...relationshipIds].sort(),
+    descent: [],
+    descentInverse: [],
+    peer: [...predicates].sort(),
+  };
+}
+
 export function scopeToStoryGraph<N extends StoryGraphNode, E extends StoryGraphEdge>(
   config: StructureGraphConfig,
   data: { nodes: N[]; edges: E[] },
@@ -113,8 +209,11 @@ function scopeStructure<N extends StoryGraphNode, E extends StoryGraphEdge>(
   // A relation outside the visible time range is not part of the chart at that moment, so a member
   // appears only while at least one of its relations holds.
   const drawn = new Set([...config.descent, ...config.descentInverse, ...config.peer]);
+  const focusedIds =
+    config.layout === "radial" && config.relationshipIds ? new Set(config.relationshipIds) : null;
   const edges = data.edges.filter(
     (edge) =>
+      (!focusedIds || focusedIds.has(String(edge.id))) &&
       inScope.has(String(edge.start)) &&
       inScope.has(String(edge.end)) &&
       drawn.has(String(edge.label ?? "")) &&
@@ -122,7 +221,7 @@ function scopeStructure<N extends StoryGraphNode, E extends StoryGraphEdge>(
   );
   if (config.layout === "radial" || compare) {
     const connected = new Set(edges.flatMap((edge) => [String(edge.start), String(edge.end)]));
-    if (config.layout === "radial") connected.add(config.centerId);
+    if (config.layout === "radial" && !focusedIds) connected.add(config.centerId);
     return { nodes: data.nodes.filter((node) => connected.has(String(node.id))), edges };
   }
   // One line per pair of nodes: the first declared relation (descent before inverse descent
