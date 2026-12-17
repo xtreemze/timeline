@@ -44,6 +44,7 @@ export interface WorldApplicationView {
   setEmphasis(selection: ApplicationSelection | null): void;
   setPresentationMode(active: boolean): void;
   hasContext(): boolean;
+  fitToContent(): void;
   fitContext(): boolean;
   zoomContext(): boolean;
   refreshLayout(): void;
@@ -168,7 +169,9 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
 
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
-    this.#view.setFocus(id, framing);
+    if (!this.#view.setFocus(id, framing)) return;
+    this.#restartBudget();
+    this.#schedule();
   }
 
   setPicked(ids: readonly string[]): void {
@@ -218,6 +221,10 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
   hasContext(): boolean {
     this.#assertAlive();
     return this.#view.hasContext();
+  }
+
+  fitToContent(): void {
+    this.#runtime.fitToContent();
   }
 
   fitContext(): boolean {
