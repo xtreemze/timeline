@@ -1,8 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
-
-import { ReusableComposerElement } from "../../components/reusable/composer.ts";
 import type { ComposerOption } from "../../components/reusable/composer.ts";
+import { ReusableComposerElement } from "../../components/reusable/composer.ts";
 
 if (!customElements.get("story-composer")) {
   customElements.define("story-composer", class extends ReusableComposerElement {});

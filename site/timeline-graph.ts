@@ -616,7 +616,9 @@ function withinOneEdit(left: string, right: string): boolean {
 /** Same words except one word spelled one letter differently; short labels such as "A" and "B" are distinct. */
 function similarSpelling(x: string[], y: string[]): boolean {
   if (x.length !== y.length) return false;
-  const differing = x.map((token, index) => [token, y[index] as string]).filter(([a, b]) => a !== b);
+  const differing = x
+    .map((token, index) => [token, y[index] as string])
+    .filter(([a, b]) => a !== b);
   if (differing.length !== 1) return false;
   const [a = "", b = ""] = differing[0] ?? [];
   if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
@@ -1433,11 +1435,7 @@ function windowGraph(
       if (!relationship || !state) return { ...edge, temporalState: "inactive" };
 
       const structurallyTimeless = !relationship.time && state.changes.length === 0 && state.active;
-      const explicitWindowState = relationshipWindowState(
-        relationship,
-        viewport,
-        temporal,
-      );
+      const explicitWindowState = relationshipWindowState(relationship, viewport, temporal);
       const temporalState = state.changedInWindow
         ? "changed"
         : structurallyTimeless

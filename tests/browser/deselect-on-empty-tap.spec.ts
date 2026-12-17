@@ -49,7 +49,10 @@ for (const profile of [
       });
       await expect(page.locator("#visible-count")).toHaveText(/shown/);
       await page.waitForTimeout(1200);
-      await page.getByRole("button", { name: "Got it" }).click({ timeout: 1000 }).catch(() => undefined);
+      await page
+        .getByRole("button", { name: "Got it" })
+        .click({ timeout: 1000 })
+        .catch(() => undefined);
       await page.evaluate(
         ([start, end]) => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
@@ -70,7 +73,10 @@ for (const profile of [
           };
           return root.ensureTimelineController().focusedId;
         });
-      await page.locator(".timeline-event-terminal").first().evaluate((el: HTMLElement) => el.click());
+      await page
+        .locator(".timeline-event-terminal")
+        .first()
+        .evaluate((el: HTMLElement) => el.click());
       await expect.poll(focused).not.toBeNull();
       await page.waitForTimeout(900);
 

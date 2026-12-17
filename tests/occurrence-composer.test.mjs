@@ -12,7 +12,6 @@ import {
 import {
   acceptComposerSuggestion,
   advanceComposerMultiOption,
-  toggleComposerMultiOption,
   composerCompletionSuffix,
   composerCursorSection,
   composerEditableSections,
@@ -20,6 +19,7 @@ import {
   occurrenceComposerSuggestions,
   parseOccurrenceSentence,
   replaceComposerTail,
+  toggleComposerMultiOption,
 } from "../site/occurrence-composer-model.ts";
 
 test("occurrence sentence maps grammar into canonical authoring slots", () => {
@@ -894,7 +894,11 @@ test("caret over the time section suggests the live timeline center with iconogr
   assert.equal(suggestions[0]?.kind, "time");
   assert.equal(suggestions[0]?.icon, "milestone");
   assert.equal(suggestions[0]?.insertText, "on 2026-09-28T10:00:00Z");
-  const applied = acceptComposerSuggestion(sentence, suggestions[0], parseOccurrenceSentence(sentence).stage);
+  const applied = acceptComposerSuggestion(
+    sentence,
+    suggestions[0],
+    parseOccurrenceSentence(sentence).stage,
+  );
   assert.deepEqual(parseOccurrenceSentence(applied.value).time, {
     kind: "instant",
     start: "2026-09-28T10:00:00Z",
@@ -1010,7 +1014,12 @@ test("ambiguous entity names complete by canonical ID", () => {
 test("composer reuses existing tags and categories as contextual suggestions", () => {
   const cases = [
     { input: "Alice meets Bob [tags: fri", kind: "tag", label: "friend", tags: ["friend"] },
-    { input: "Alice meets Bob [tags: friend|wo", kind: "tag", label: "work", tags: ["friend", "work"] },
+    {
+      input: "Alice meets Bob [tags: friend|wo",
+      kind: "tag",
+      label: "work",
+      tags: ["friend", "work"],
+    },
     { input: "Alice meets Bob [category: obs", kind: "category", label: "Observation", tags: [] },
   ];
   for (const { input, kind, label, tags } of cases) {
@@ -1021,10 +1030,16 @@ test("composer reuses existing tags and categories as contextual suggestions", (
       tags: ["friend", "family", "work"],
       predicates: [],
     });
-    const suggestion = suggestions.find((candidate) => candidate.kind === kind && candidate.label === label);
+    const suggestion = suggestions.find(
+      (candidate) => candidate.kind === kind && candidate.label === label,
+    );
     assert.ok(suggestion?.multiSelect && suggestion.replaceRange, input);
     assert.equal(suggestion.selected, false);
-    const accepted = acceptComposerSuggestion(input, suggestion, parseOccurrenceSentence(input).stage);
+    const accepted = acceptComposerSuggestion(
+      input,
+      suggestion,
+      parseOccurrenceSentence(input).stage,
+    );
     const parsed = parseOccurrenceSentence(accepted.value);
     assert.equal(parsed.stage, "complete", accepted.value);
     assert.deepEqual(parsed.options.tags, tags);
