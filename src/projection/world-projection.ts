@@ -76,6 +76,8 @@ export interface ProjectedWorldEdge {
 export interface WorldProjection {
   readonly instances: readonly ProjectedWorldInstance[];
   readonly edges: readonly ProjectedWorldEdge[];
+  /** Active geographic context that has no entity endpoints. */
+  readonly placeAnchors?: readonly SpatialAnchor[];
 }
 
 function finite(value: number, label: string): number {
@@ -320,5 +322,13 @@ export function createWorldProjection(projection: WorldProjection): WorldProject
   return Object.freeze({
     instances: Object.freeze(instances),
     edges: Object.freeze(edges),
+    ...(projection.placeAnchors?.length
+      ? {
+          placeAnchors: Object.freeze(
+            projection.placeAnchors.map(createSpatialAnchor)
+              .sort((left, right) => left.placeId.localeCompare(right.placeId)),
+          ),
+        }
+      : {}),
   });
 }
