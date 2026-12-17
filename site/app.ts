@@ -4237,6 +4237,8 @@ function collectMediaForm() {
 
 function appendMediaRow() {
   const template = els.itemMediaRows[0];
+  if (!template?.parentElement) throw new Error("Missing photo editor template.");
+  const parent = template.parentElement;
   const row = template.cloneNode(true) as HTMLElement;
   const slot = els.itemMediaRows.length + 1;
   row.dataset.mediaSlot = String(slot);
@@ -4246,7 +4248,7 @@ function appendMediaRow() {
     input.id = input.id.replace(/item-media-\d+-/, `item-media-${slot}-`);
     input.value = "";
   }
-  template.parentElement!.append(row);
+  parent.append(row);
   els.itemMediaRows.push(row);
   return row;
 }

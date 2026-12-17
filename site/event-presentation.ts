@@ -353,14 +353,13 @@ export function normalizeMedia(value: unknown): Media[] {
     if (!raw || typeof raw !== "object") continue;
     const src = sanitizeMediaSource((raw as any).src || (raw as any).url);
     if (!src) continue;
+    const momentId = (raw as Record<string, unknown>)["momentId"];
     media.push({
       src,
       alt: typeof (raw as any).alt === "string" ? (raw as any).alt.trim().slice(0, 240) : "",
       caption:
         typeof (raw as any).caption === "string" ? (raw as any).caption.trim().slice(0, 320) : "",
-      ...(typeof (raw as any).momentId === "string" && (raw as any).momentId
-        ? { momentId: (raw as any).momentId }
-        : {}),
+      ...(typeof momentId === "string" && momentId ? { momentId } : {}),
     });
   }
   return media;
