@@ -885,6 +885,7 @@ const ui = {
   mode: "view",
   editorOpen: false,
   browserOpen: false,
+  resumeComposerAfterBrowse: false,
   investigationOpen: false,
   importReviewOpen: false,
   collapsedCategoryIds: new Set(state.categories.map((category) => category.id)),
@@ -2344,7 +2345,10 @@ function syncApplicationSurfaces() {
 
 function closeLargeUtilitySurfaces(except = "") {
   if (except !== "editor") ui.editorOpen = false;
-  if (except !== "browser") ui.browserOpen = false;
+  if (except !== "browser") {
+    ui.browserOpen = false;
+    ui.resumeComposerAfterBrowse = false;
+  }
   if (except !== "investigation") {
     ui.investigationOpen = false;
     investigationWorkspace?.setOpen(false);
@@ -3051,13 +3055,20 @@ function setEditorSurfaceOpen(open) {
   syncApplicationSurfaces();
 }
 
-function setBrowserSurfaceOpen(open) {
+function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   if (ui.mode === "edit" || ui.importReviewOpen) return;
-  ui.browserOpen = Boolean(open);
+  const resumeComposer = !open && ui.browserOpen && restoreContext && ui.resumeComposerAfterBrowse;
+  if (open && !ui.browserOpen) ui.resumeComposerAfterBrowse = els.occurrenceComposer.active;
+  ui.browserOpen = open;
   if (ui.browserOpen) {
     els.occurrenceComposer.hide();
     closeLargeUtilitySurfaces("browser");
     closeProjectMenu();
+  } else {
+    ui.resumeComposerAfterBrowse = false;
+    // Dismissal returns to the suspended composer, with its draft intact.
+    // Choosing another browser record closes without restoring the old context.
+    if (resumeComposer && !readingMode) els.occurrenceComposer.show();
   }
   syncApplicationSurfaces();
   if (ui.browserOpen) {
@@ -7277,10 +7288,10 @@ els.panelOpeners.forEach((button) => {
   button.addEventListener("click", () => setActivePanel(button.dataset.openPanel));
 });
 els.controlPanelClose?.addEventListener("click", () => setEditorSurfaceOpen(false));
-els.browserToggle?.addEventListener("click", () => setBrowserSurfaceOpen(!ui.browserOpen));
-els.browserClose?.addEventListener("click", () => setBrowserSurfaceOpen(false));
+els.browserToggle?.addEventListener("click", () => setBrowserSurfaceOpen(!ui.browserOpen, true));
+els.browserClose?.addEventListener("click", () => setBrowserSurfaceOpen(false, true));
 els.browserSheet.addEventListener("click", (event) => {
-  if (event.target === els.browserSheet) setBrowserSurfaceOpen(false);
+  if (event.target === els.browserSheet) setBrowserSurfaceOpen(false, true);
 });
 els.projectImportReviewApprove.addEventListener("click", () => {
   const review = pendingProjectImportReview;
@@ -7340,7 +7351,7 @@ surfaceHistory = createSurfaceHistory({
     ),
   closeTopSurface: () => {
     if (!els.occurrenceReader.hidden) closeOccurrenceReader();
-    else if (ui.browserOpen) setBrowserSurfaceOpen(false);
+    else if (ui.browserOpen) setBrowserSurfaceOpen(false, true);
     else if (ui.editorOpen) setEditorSurfaceOpen(false);
     else if (ui.investigationOpen) setInvestigationSurfaceOpen(false);
     else if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
@@ -7370,7 +7381,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (ui.browserOpen) {
     event.preventDefault();
-    setBrowserSurfaceOpen(false);
+    setBrowserSurfaceOpen(false, true);
     return;
   }
 });
