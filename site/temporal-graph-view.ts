@@ -4,14 +4,7 @@
  */
 
 import type { ApplicationSelection } from "../src/application/selection.ts";
-import { entityId, relationshipId, type EntityId } from "../src/domain/ids.ts";
-import {
-  addSemanticStyleConsensus,
-  type OccurrenceNodeSemanticStyle,
-  type OccurrenceSemanticCategory,
-  relationshipOccurrenceSemanticStyles,
-  withOccurrenceNodeStyle,
-} from "../src/presentation/occurrence-semantic-color.ts";
+import { type EntityId, entityId, relationshipId } from "../src/domain/ids.ts";
 import type {
   CanonicalSelection,
   GraphEdgeProjection,
@@ -22,10 +15,17 @@ import type {
   GraphTemporalState,
 } from "../src/layout/graph-surface.ts";
 import {
+  type StructureGraphConfig,
   scopeToStoryGraph,
-  type StoryGraphConfig,
-  storyGraphPositions,
+  storyGraphPlacement,
 } from "../src/layout/story-graph-layout.ts";
+import {
+  addSemanticStyleConsensus,
+  type OccurrenceNodeSemanticStyle,
+  type OccurrenceSemanticCategory,
+  relationshipOccurrenceSemanticStyles,
+  withOccurrenceNodeStyle,
+} from "../src/presentation/occurrence-semantic-color.ts";
 
 interface Viewport {
   start: number;
@@ -181,7 +181,7 @@ class TemporalGraphViewController {
   private pointerHeldUntil: number;
   private cachedEdgesWhileHeld: GraphEdgeProjection[] | null;
   private edgeUpdateDelayTimer: ReturnType<typeof globalThis.setTimeout> | 0;
-  private storyGraph: StoryGraphConfig | null = null;
+  private storyGraph: StructureGraphConfig | null = null;
   private releaseTimelineTracking: (() => void) | null = null;
   private destroyed = false;
 
@@ -337,8 +337,8 @@ class TemporalGraphViewController {
     this.render();
   }
 
-  /** Scopes the graph to one story's entities and lays them out in generation rows; null restores the free graph. */
-  setStoryGraph(config: StoryGraphConfig | null): void {
+  /** Scopes the graph to the selected structures; null restores the free graph. */
+  setStoryGraph(config: StructureGraphConfig | null): void {
     if (JSON.stringify(config) === JSON.stringify(this.storyGraph)) return;
     this.storyGraph = config;
     this.signature = "";
@@ -515,16 +515,21 @@ class TemporalGraphViewController {
 
   private render(): void {
     const data = this.currentGraphData();
-    const projection = graphProjection(
+    let projection = graphProjection(
       data,
       this.storyGraph && !this.focusedId ? this.model : undefined,
     );
     if (this.storyGraph && !this.focusedId) {
       // Keep orientation metadata from the scoped graph; inverse relations have already been oriented.
-      const placed = storyGraphPositions(this.storyGraph, data);
-      (projection as { positions?: GraphProjection["positions"] }).positions = new Map(
-        [...placed].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
-      );
+      const { positions, radialOrigins, sharedIds } = storyGraphPlacement(this.storyGraph, data);
+      projection = {
+        ...projection,
+        positions: new Map(
+          [...positions].map(([id, position]) => [entityId(id), { x: position.x, y: position.y }]),
+        ),
+        radialOrigins: new Map([...radialOrigins].map(([id, origin]) => [entityId(id), origin])),
+        ...(sharedIds ? { comparisonSharedIds: new Set(sharedIds.map(entityId)) } : {}),
+      };
     }
     const selection = this.selection;
     if (selection) {
