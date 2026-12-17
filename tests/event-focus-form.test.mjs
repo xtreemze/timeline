@@ -19,14 +19,19 @@ test("single-event display includes year", () => {
   assert.match(picker.formatDisplay("2026-09-19", "", "event"), /2026/);
 });
 
-test("media is capped at three images and unsafe protocols are removed", () => {
+test("all safe event images and their moment links are retained in order", () => {
+  const fixtures = Array.from({ length: 6 }, (_, index) => ({
+    src: `https://example.test/${index}.jpg`,
+    alt: `Photo ${index}`,
+    caption: `Context ${index}`,
+    ...(index === 4 ? { momentId: "m2" } : {}),
+  }));
   const media = presentation.normalizeMedia([
-    { src: "https://example.test/a.jpg", alt: "A" },
-    { src: "https://example.test/b.jpg", alt: "B" },
-    { src: "https://example.test/c.jpg", alt: "C" },
-    { src: "https://example.test/d.jpg", alt: "D" },
+    ...fixtures.slice(0, 3),
+    { src: "javascript:alert(1)" },
+    ...fixtures.slice(3),
   ]);
-  assert.equal(media.length, 3);
+  assert.deepEqual(media, fixtures);
   assert.equal(presentation.normalizeMedia([{ src: "javascript:alert(1)" }]).length, 0);
 });
 

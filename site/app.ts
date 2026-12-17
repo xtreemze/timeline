@@ -227,6 +227,7 @@ interface MediaRecord {
   src: string;
   alt?: string;
   caption?: string;
+  momentId?: string;
 }
 
 interface TagRecord {
@@ -654,6 +655,7 @@ const els = {
   itemDescription: requiredElement<HTMLTextAreaElement>("#item-description"),
   itemMediaDetails: requiredElement<HTMLDetailsElement>("#item-media-details"),
   itemMediaRows: requiredElements<HTMLElement>("[data-media-slot]"),
+  itemMediaAdd: requiredElement<HTMLButtonElement>("#item-media-add"),
   itemTagsDetails: requiredElement<HTMLDetailsElement>("#item-tags-details"),
   itemTagRows: requiredElements<HTMLElement>("[data-tag-slot]"),
   itemRelationChangesDetails: requiredElement<HTMLDetailsElement>("#item-relation-changes-details"),
@@ -4219,7 +4221,12 @@ function collectMediaForm() {
     const caption = parts.caption.value.trim();
     if (!src) continue;
     if (!alt) throw new Error("Every event photo needs alt text.");
-    media.push({ src, alt, caption });
+    media.push({
+      src,
+      alt,
+      caption,
+      ...(row.dataset.momentId ? { momentId: row.dataset.momentId } : {}),
+    });
   }
   const normalized = presentation.normalizeMedia(media);
   if (normalized.length !== media.length) {
@@ -4228,14 +4235,37 @@ function collectMediaForm() {
   return normalized;
 }
 
+function appendMediaRow() {
+  const template = els.itemMediaRows[0];
+  if (!template?.parentElement) throw new Error("Missing photo editor template.");
+  const parent = template.parentElement;
+  const row = template.cloneNode(true) as HTMLElement;
+  const slot = els.itemMediaRows.length + 1;
+  row.dataset.mediaSlot = String(slot);
+  delete row.dataset.momentId;
+  requiredDescendant<HTMLElement>(row, "p").textContent = `Photo ${slot}`;
+  for (const input of row.querySelectorAll("input")) {
+    input.id = input.id.replace(/item-media-\d+-/, `item-media-${slot}-`);
+    input.value = "";
+  }
+  parent.append(row);
+  els.itemMediaRows.push(row);
+  return row;
+}
+
 function fillMediaForm(media) {
   const normalized = presentation.normalizeMedia(media);
+  const slotCount = Math.max(3, normalized.length);
+  while (els.itemMediaRows.length < slotCount) appendMediaRow();
+  while (els.itemMediaRows.length > slotCount) els.itemMediaRows.pop()?.remove();
   els.itemMediaRows.forEach((row, index) => {
     const parts = mediaRowParts(row);
     const entry = normalized[index];
     parts.src.value = entry?.src || "";
     parts.alt.value = entry?.alt || "";
     parts.caption.value = entry?.caption || "";
+    if (entry?.momentId) row.dataset.momentId = entry.momentId;
+    else delete row.dataset.momentId;
   });
   els.itemMediaDetails.open = normalized.length > 0;
 }
@@ -7721,6 +7751,9 @@ els.itemInferenceRun?.addEventListener("click", () => {
 });
 els.itemInferenceClear?.addEventListener("click", () => {
   clearInferenceDraft();
+});
+els.itemMediaAdd.addEventListener("click", () => {
+  mediaRowParts(appendMediaRow()).src.focus();
 });
 els.itemForm.addEventListener("input", markInferenceStale);
 els.itemForm.addEventListener("change", markInferenceStale);
