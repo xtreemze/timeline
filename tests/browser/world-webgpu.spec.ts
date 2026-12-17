@@ -5,12 +5,13 @@ import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
 /**
  * The WorldSurface keeps WebGL2 as the production default while WebGPU remains
  * an explicitly opted-in certification backend via `?renderer=webgpu`.
- * CI uses Mesa's software Vulkan implementation for native WebGPU rendering.
+ * CI enables Vulkan composition; the independent probe reports the adapter
+ * actually selected by Chromium.
  */
 test.use({
-  // SwiftShader independently failed WebGPU canvas presentation on this
-  // runner (even with Xvfb). Use the alternative Mesa Vulkan backend and
-  // require a genuine canvas draw, not merely successful device creation.
+  // The default compositor independently failed WebGPU canvas presentation
+  // on this runner (even with Xvfb). Enable Vulkan composition and require a
+  // genuine canvas draw, not merely successful device creation.
   channel: "chromium",
   launchOptions: {
     args: [
@@ -120,6 +121,9 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
     "data-world-renderer",
     "webgl",
   );
+  const baselineBox = await graphCanvasBox(page);
+  await expect.poll(async () => (await entityPixels(page, baselineBox)).count).toBeGreaterThan(100);
+  await page.screenshot({ path: testInfo.outputPath("webgl-baseline.png"), clip: baselineBox });
 
   await page.goto("/lum/?renderer=webgpu");
   const container = page.locator(".temporal-graph-canvas").first();
@@ -127,7 +131,14 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
   await expect(container.locator('[role="status"]')).toContainText(/World view: [1-9]/);
 
   const box = await graphCanvasBox(page);
-  await expect.poll(async () => (await entityPixels(page, box)).count).toBeGreaterThan(100);
+  try {
+    await expect.poll(async () => (await entityPixels(page, box)).count).toBeGreaterThan(100);
+  } finally {
+    // Preserve the actual GPU pixels on either outcome so a missing marker,
+    // incorrect alpha, or framing mismatch can be distinguished from silence.
+    await page.screenshot({ path: testInfo.outputPath("webgpu-native.png"), clip: box });
+    console.log("Native WebGPU entity pixels", await entityPixels(page, box));
+  }
   await expect(container).toHaveAttribute("data-world-renderer", "webgpu");
   const before = await page.screenshot({ clip: box });
   await page.getByRole("button", { name: "Zoom in" }).click();

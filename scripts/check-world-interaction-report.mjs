@@ -38,7 +38,9 @@ function complementarySkip(title, project) {
 }
 
 export function verifyWorldInteractionReport(report) {
-  const issues = [];
+  const issues = (report.errors ?? []).map(
+    (error) => `report error: ${error.message ?? String(error)}`,
+  );
   const tests = new Map();
   const walk = (suite) => {
     for (const spec of suite.specs ?? []) {
