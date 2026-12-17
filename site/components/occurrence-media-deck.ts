@@ -8,6 +8,7 @@ import {
   resolveOccurrenceDeckIndex,
   stepOccurrenceDeckIndex,
 } from "../occurrence-media-deck-model.ts";
+import { openMediaExplorer } from "./media-explorer.ts";
 
 export interface OccurrenceDeckChangeDetail {
   readonly occurrenceId: string;
@@ -18,7 +19,7 @@ export interface OccurrenceDeckInput {
   readonly occurrenceId: string;
   readonly frames: readonly (
     | Readonly<{
-        kind: "image" | "video" | "audio";
+        kind: "image" | "video" | "audio" | "pdf";
         src?: string;
         blob?: Blob;
         mimeType?: string;
@@ -40,7 +41,6 @@ const SWIPE_MAX_DURATION_MS = 700;
 const DOUBLE_TAP_MAX_DELAY_MS = 320;
 const DOUBLE_TAP_MAX_DISTANCE_PX = 28;
 const KEYBOARD_PAN_PX = 36;
-
 
 interface MutablePointerPoint {
   x: number;
@@ -671,6 +671,13 @@ export class LuumOccurrenceDeckElement extends LitElement {
       `;
     }
 
+    if (frame.kind === "pdf") {
+      return html`<div class="timeline-occurrence-deck-native-media-viewport">
+        <button type="button" class="timeline-occurrence-deck-open-pdf"
+          @click=${() => openMediaExplorer({ kind: "pdf", src: frame.src, blob: frame.blob, title: frame.alt || frame.caption || "PDF document" })}>Open PDF</button>
+      </div>
+      ${frame.caption ? html`<p class="timeline-occurrence-deck-caption">${frame.caption}</p>` : nothing}`;
+    }
     const src = this.mediaSource(frame);
     if (frame.kind === "video") {
       return html`
@@ -742,6 +749,8 @@ export class LuumOccurrenceDeckElement extends LitElement {
           @error=${() => this.onMediaError(this.activeIndex)}
         />
       </div>
+      <button type="button" class="timeline-occurrence-deck-expand-image"
+        aria-label="Explore image" @click=${() => openMediaExplorer({ kind: "image", src, blob: frame.blob, title: frame.alt || frame.caption || "Image" })}>Expand</button>
       ${
         frame.caption
           ? html`<p class="timeline-occurrence-deck-caption">${frame.caption}</p>`

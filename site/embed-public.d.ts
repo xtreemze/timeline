@@ -49,7 +49,6 @@ declare global {
   }
 }
 
-
 export declare const PROJECT_SITE_KIT_VERSION: "0.6.0";
 
 export declare class ProjectTimelineElement extends LuumEmbedTimelineElement {}
@@ -62,10 +61,7 @@ export interface ProjectCapabilityContext {
 export interface ProjectCapabilityAdapter {
   mount(
     context: ProjectCapabilityContext,
-  ):
-    | void
-    | ProjectCapabilityCleanup
-    | Promise<void | ProjectCapabilityCleanup>;
+  ): void | ProjectCapabilityCleanup | Promise<void | ProjectCapabilityCleanup>;
 }
 export interface ProjectCapabilityErrorDetail {
   readonly error: unknown;
@@ -76,6 +72,9 @@ export declare class ProjectCapabilityHostElement extends HTMLElement {
 
 export declare class ProjectMediaViewerElement extends HTMLElement {
   src: string;
+  kind: "image" | "pdf";
+  readonly page: number;
+  readonly pageCount: number;
   alt: string;
   caption: string;
   minZoom: number;
@@ -83,9 +82,7 @@ export declare class ProjectMediaViewerElement extends HTMLElement {
   zoom: number;
   resetView(): void;
 }
-export declare function runProjectViewTransition(
-  update: () => void | Promise<void>,
-): Promise<void>;
+export declare function runProjectViewTransition(update: () => void | Promise<void>): Promise<void>;
 
 declare global {
   interface HTMLElementTagNameMap {

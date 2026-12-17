@@ -115,6 +115,7 @@ const READING_CHROME = [
   "#reading-hint",
   "#status.visible",
   "#occurrence-reader",
+  ".media-explorer",
   ".app-tool-dock",
   "#project-menu",
   ".app-browser-panel",
@@ -158,7 +159,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       const progress = page.locator("#timeline-playback-progress");
       await expect(progress).toBeVisible();
       await expect(page.locator("#reading-hint")).toBeHidden();
-      const notice = await page.locator("#status.visible").boundingBox({ timeout: 500 }).catch(() => null);
+      const notice = await page
+        .locator("#status.visible")
+        .boundingBox({ timeout: 500 })
+        .catch(() => null);
       const playback = await progress.boundingBox();
       if (notice && playback) expect(notice.y).toBeGreaterThanOrEqual(playback.y + playback.height);
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
@@ -172,7 +176,8 @@ for (const colorScheme of ["light", "dark"] as const) {
         .evaluate((button: HTMLButtonElement) => button.click());
       await expect(page.getByRole("complementary", { name: "Event details" })).toBeVisible();
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
-      if (isMobile) await page.screenshot({ path: testInfo.outputPath("event-detail-contrast.png") });
+      if (isMobile)
+        await page.screenshot({ path: testInfo.outputPath("event-detail-contrast.png") });
     });
   });
 }
