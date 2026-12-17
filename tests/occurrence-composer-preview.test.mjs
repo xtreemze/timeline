@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { occurrenceComposerSuggestions } from "../site/occurrence-composer-model.ts";
+import {
+  acceptComposerSuggestion,
+  occurrenceComposerSuggestions,
+  parseOccurrenceSentence,
+} from "../site/occurrence-composer-model.ts";
 import * as previewModule from "../site/occurrence-composer-preview.ts";
 import {
   projectComposerPreview,
@@ -10,7 +14,7 @@ import {
 } from "../site/occurrence-composer-preview.ts";
 import { worldNodeMarker } from "../site/world/world-node-marker.ts";
 import { WORLD_DARK_PALETTE, worldNodeStyle } from "../src/layout/world-graph-style.ts";
-import { canonicalSemanticHueColor } from "../src/presentation/semantic-color.ts";
+import { canonicalSemanticHueColor, semanticColorHex } from "../src/presentation/semantic-color.ts";
 
 const entities = [
   { id: "alice", name: "Alice", icon: "person" },
@@ -65,7 +69,8 @@ test("inline node style edits change the World marker before approval", () => {
   );
   assert.deepEqual(marker, expected);
   const svg = decodeURIComponent(marker.url.split(",")[1]);
-  assert.match(svg, /fill="#876543"/);
+  assert.ok(svg.includes(`fill="${semanticColorHex("#876543", "dark", "ambient")}"`));
+  assert.doesNotMatch(svg, /fill="#876543"/);
 });
 
 test("hovered category and tag suggestions appear in the preview before acceptance", () => {
@@ -85,6 +90,72 @@ test("hovered category and tag suggestions appear in the preview before acceptan
     icon: "tag",
   });
   assert.deepEqual(tagged.tags, ["important"]);
+});
+
+test("multi-select hover previews the accepted edit without replacing unrelated options", () => {
+  const categories = [
+    { id: "family", name: "Family" },
+    { id: "danger", name: "Danger" },
+    { id: "observation", name: "Observation" },
+  ];
+  const tags = ["work", "urgent", "travel"];
+  const scenarios = [
+    {
+      input: "@alice meets @bob [categories: Fam|Danger, tags: work|urgent]",
+      token: "Fam",
+      label: "Family",
+      kind: "category",
+      expected: ["Family", "Danger"],
+    },
+    {
+      input: "@alice meets @bob [categories: Family|Danger]",
+      token: "Danger",
+      label: "Observation",
+      kind: "category",
+      expected: ["Family", "Danger", "Observation"],
+    },
+    {
+      input: "@alice meets @bob [categories: Family|Danger, tags: work|urgent]",
+      token: "urgent",
+      label: "work",
+      kind: "tag",
+      expected: ["urgent"],
+    },
+    {
+      input: "@alice meets @bob [categories: Family|Danger, tags: wor|urgent]",
+      token: "wor",
+      label: "work",
+      kind: "tag",
+      expected: ["work", "urgent"],
+    },
+    {
+      input: "@alice meets @bob [categories: Family|Danger, tags: work|urgent]",
+      token: "urgent",
+      label: "travel",
+      kind: "tag",
+      expected: ["work", "urgent", "travel"],
+    },
+  ];
+  for (const { input, token, label, kind, expected } of scenarios) {
+    const suggestion = occurrenceComposerSuggestions(input, {
+      entities,
+      places: [],
+      categories,
+      tags,
+      cursorOffset: input.indexOf(token) + token.length,
+    }).find((candidate) => candidate.kind === kind && candidate.label === label);
+    assert.ok(suggestion?.multiSelect, label);
+    const accepted = parseOccurrenceSentence(
+      acceptComposerSuggestion(input, suggestion, "options").value,
+    );
+    const field = kind === "category" ? "categories" : "tags";
+    assert.deepEqual(accepted.options[field], expected, label);
+    const original = projectComposerPreview(input, entities);
+    const preview = projectComposerPreview(input, entities, suggestion, [], categories, tags);
+    assert.deepEqual(preview.categories, accepted.options.categories, label);
+    assert.deepEqual(preview.tags, accepted.options.tags, label);
+    assert.deepEqual(projectComposerPreview(input, entities), original);
+  }
 });
 
 test("composer mini-world uses the same category fill and tag border semantics as World", () => {
@@ -246,14 +317,26 @@ test("investigation action proposes an open question, preserving the unresolved 
 });
 
 test("icon completion offers a named visual icon to preview", () => {
-  const text = "Alice(icon: pi";
+  const text = "Alice(icon: per";
   const suggestions = occurrenceComposerSuggestions(text, {
     entities: [],
     places: [],
     categories: [],
     cursorOffset: text.length,
   });
-  assert.deepEqual(suggestions.find((suggestion) => suggestion.label === "icon: pig")?.icon, "pig");
+  const person = suggestions.find((suggestion) => suggestion.label === "icon: person");
+  assert.equal(person?.icon, "person");
+  assert.equal(projectComposerPreview(text, entities, person).subject?.icon, "person");
+  assert.ok(!suggestions.some((suggestion) => suggestion.icon === "pig"));
+  const legacyQuery = "Alice(icon: pi";
+  assert.ok(
+    !occurrenceComposerSuggestions(legacyQuery, {
+      entities: [],
+      places: [],
+      categories: [],
+      cursorOffset: legacyQuery.length,
+    }).some((suggestion) => suggestion.icon === "pig"),
+  );
 });
 
 test("known place anchors the mini world preview without inventing coordinates", () => {

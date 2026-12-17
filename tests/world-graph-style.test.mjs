@@ -317,8 +317,10 @@ test("entity and place authored size share diameter semantics above the minimum 
       type: "person",
       attributes: { style: { size: 48 } },
     }),
-    26,
+    24 + WORLD_NODE_DEFAULT_BORDER_WIDTH_PX,
   );
+  assert.equal(worldNodeStyleFootprintRadiusPx(entity), 26.5);
+  assert.equal(worldPlaceFootprintRadiusPx({ marker: { size: 48 } }), 24 + place.borderWidth);
 });
 
 test("edges colour by relationship type unless they carry their own style, including style aliases", () => {
@@ -343,7 +345,7 @@ test("edges colour by relationship type unless they carry their own style, inclu
   );
   assert.deepEqual(
     [own.color, own.width, own.dashed, own.arrow],
-    [semanticColorHex("#010203", "light", "ambient"), 5, true, false],
+    [semanticColorHex("#010203", "light", "ambient", semanticHue("#3e6d5b")), 5, true, false],
   );
 
   const aliased = worldEdgeStyle(
@@ -389,7 +391,7 @@ test("preview lifts subdued edge colour while selection uses the full semantic c
     },
     WORLD_LIGHT_PALETTE,
   );
-  assert.equal(endpoint.color, semanticColorHex("#123456", "light", "preview"));
+  assert.equal(endpoint.color, semanticColorHex("#abcdef", "light", "preview"));
 
   const category = worldEdgeStyle(
     {
@@ -400,8 +402,47 @@ test("preview lifts subdued edge colour while selection uses the full semantic c
     },
     WORLD_LIGHT_PALETTE,
   );
-  assert.equal(category.color, semanticColorHex("#aabbcc", "light", "preview"));
+  assert.equal(category.color, semanticColorHex("#abcdef", "light", "preview"));
   assert.equal(category.width, 1);
+});
+
+test("explicit relationship hue outranks fallback colours in each presentation state", () => {
+  for (const palette of [WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE]) {
+    for (const state of [{}, { selected: true }, { emphasized: true }, { subdued: true }]) {
+      for (const key of ["color", "stroke", "lineColor"]) {
+        const input = {
+          predicate: "calls",
+          ...state,
+          attributes: { style: { [key]: "#d48436", categoryColor: "#55aadd" } },
+          fallbackColor: "#229955",
+        };
+        const actual = worldEdgeStyle(input, palette);
+        assertSameHue(actual.color, "#d48436");
+        assert.equal(
+          actual.color,
+          worldEdgeStyle(
+            {
+              ...input,
+              fallbackColor: undefined,
+              attributes: { style: { [key]: "#d48436" } },
+            },
+            palette,
+          ).color,
+        );
+      }
+    }
+  }
+  assertSameHue(
+    worldEdgeStyle(
+      {
+        predicate: "calls",
+        fallbackColor: "#229955",
+        attributes: { style: { categoryColor: "#55aadd" } },
+      },
+      WORLD_LIGHT_PALETTE,
+    ).color,
+    "#55aadd",
+  );
 });
 
 test("visible relationship strokes keep a full CSS-pixel floor", () => {
@@ -482,7 +523,9 @@ test("force footprint exactly matches rendered geometry and the mobile target", 
 
 test("threats, protection, petitions and ownership have separate semantic action hues", () => {
   for (const palette of [WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE]) {
-    const colors = ["threatens", "protects", "petitions", "owns"].map((predicate) => worldEdgeStyle({ predicate }, palette).color);
+    const colors = ["threatens", "protects", "petitions", "owns"].map(
+      (predicate) => worldEdgeStyle({ predicate }, palette).color,
+    );
     assert.equal(new Set(colors).size, colors.length);
   }
 });
