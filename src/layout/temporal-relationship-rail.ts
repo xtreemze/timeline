@@ -185,6 +185,7 @@ export interface GuideRailContext {
   readonly start: number;
   readonly end: number;
   readonly leads: readonly (RailExtent & { readonly current: boolean })[];
+  readonly comparison?: { readonly ids: readonly string[]; readonly window: { readonly start: number; readonly end: number } };
 }
 
 export function guideRailContext(
@@ -197,11 +198,16 @@ export function guideRailContext(
   const chapter = guide.chapters.find((entry) => entry.id === waypoint.chapterId);
   if (!chapter) return null;
   const ids = new Set(chapter.leadIds);
+  const stop = chapter.walkthrough;
   return {
     id: chapter.id,
     title: chapter.title,
     start: chapter.from,
     end: chapter.to,
+    ...(stop?.frame ? { comparison: {
+      ids: stop.compareIds,
+      window: { start: stop.frame.from, end: stop.frame.to },
+    } } : {}),
     leads: guide.path
       .filter((entry) => entry.chapterId === chapter.id && ids.has(entry.eventId))
       .map((entry) => ({

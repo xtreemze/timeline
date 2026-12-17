@@ -41,6 +41,27 @@ export interface GuideChapter {
   /** Position on the whole-project axis, 0 to 1. */
   readonly axis: { readonly start: number; readonly end: number };
   readonly leadIds: readonly string[];
+  readonly walkthrough?: GuideWalkthroughStop;
+}
+
+export interface GuideRecord {
+  readonly eventId: string;
+  readonly momentId?: string;
+  readonly label?: string;
+}
+
+export interface GuideExploration {
+  readonly label: string;
+  readonly storyIds: readonly string[];
+}
+
+export interface GuideWalkthroughStop {
+  readonly records: readonly GuideRecord[];
+  readonly compareIds: readonly string[];
+  readonly frame: { readonly from: number; readonly to: number } | null;
+  readonly fitComparison?: boolean;
+  readonly routeStoryId?: string;
+  readonly explore: readonly GuideExploration[];
 }
 
 export interface GuideWaypoint {
@@ -63,6 +84,12 @@ const DEFAULT_LEADS = 5;
 const str = (value: unknown): string => (typeof value === "string" ? value : "");
 const rec = (value: unknown): Rec => (value && typeof value === "object" ? (value as Rec) : {});
 
+export function isWalkthroughGuideStory(attributes: Rec | undefined): boolean {
+  const guide = rec(rec(attributes)["guide"]);
+  const stop = guide["walkthrough"];
+  return guide["skip"] !== true && Boolean(stop && typeof stop === "object" && !Array.isArray(stop));
+}
+
 function bounds(time: unknown): { from: number; to: number } | null {
   const edtf = describeTemporalExtent(time as never).edtf;
   if (!edtf) return null;
@@ -71,7 +98,10 @@ function bounds(time: unknown): { from: number; to: number } | null {
   return { from: span.from, to: span.to };
 }
 
-export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
+export function planGuidedOverview(
+  input: GuidedOverviewInput,
+  edition: "walkthrough" | "chronology" = "walkthrough",
+): GuidedOverview {
   const dated = new Map<string, { occurrence: Rec; from: number; to: number }>();
   for (const occurrence of input.occurrences) {
     const at = bounds(occurrence["time"]);
@@ -85,11 +115,15 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
   const fallbackLeads = input.defaultLeads ?? DEFAULT_LEADS;
 
   // Once an editor curates one chapter, the tour is exactly the curated chapters.
-  const curatedOnly = input.stories.some((story) => {
+  const isWalkthrough = (story: GuideStoryInput) => isWalkthroughGuideStory(story.attributes);
+  const walkthroughOnly = edition === "walkthrough" && input.stories.some(isWalkthrough);
+  const stories = input.stories.filter((story) => isWalkthrough(story) === walkthroughOnly);
+  const storyIds = new Set(input.stories.map((story) => story.id));
+  const curatedOnly = stories.some((story) => {
     const guide = rec(rec(story.attributes)["guide"]);
     return Object.keys(guide).length > 0 && guide["skip"] !== true;
   });
-  const drafts = input.stories.flatMap((story) => {
+  const drafts = stories.flatMap((story) => {
     const attributes = rec(story.attributes);
     const guide = rec(attributes["guide"]);
     if (attributes["graph"] || guide["skip"] === true) return [];
@@ -126,6 +160,31 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
       .sort((a, b) => a.from - b.from || a.id.localeCompare(b.id))
       .map((m) => m.id);
     const order = Number(guide["order"]);
+    const walkthrough = rec(guide["walkthrough"]);
+    const records = (Array.isArray(walkthrough["records"]) ? walkthrough["records"] : [])
+      .flatMap((value): GuideRecord[] => {
+        const record = rec(value);
+        const eventId = str(record["eventId"]);
+        const momentId = str(record["momentId"]);
+        const label = str(record["label"]);
+        if (!memberIds.has(eventId)) return [];
+        return [{ eventId, ...(momentId ? { momentId } : {}), ...(label ? { label } : {}) }];
+      });
+    const compareIds = [...new Set(
+      (Array.isArray(walkthrough["compareIds"]) ? walkthrough["compareIds"] : [])
+        .map(str).filter((id) => memberIds.has(id)),
+    )];
+    const compared = members.filter(({ id }) => compareIds.includes(id));
+    const routeStoryId = str(walkthrough["routeStoryId"]);
+    const explore = (Array.isArray(walkthrough["explore"]) ? walkthrough["explore"] : [])
+      .flatMap((value): GuideExploration[] => {
+        const link = rec(value);
+        const label = str(link["label"]);
+        const targets = Array.isArray(link["storyIds"])
+          ? [...new Set(link["storyIds"].map(str).filter((id) => storyIds.has(id)))]
+          : [];
+        return label && targets.length ? [{ label, storyIds: targets }] : [];
+      });
     return [
       {
         order: Number.isFinite(order) ? order : null,
@@ -141,6 +200,17 @@ export function planGuidedOverview(input: GuidedOverviewInput): GuidedOverview {
             end: Math.max((end - from) / width, (start - from) / width + 0.004),
           },
           leadIds: curated ?? computed,
+          ...(walkthroughOnly ? { walkthrough: {
+            records,
+            compareIds,
+            frame: compared.length ? {
+              from: Math.min(...compared.map((member) => member.from)),
+              to: Math.max(...compared.map((member) => member.to)),
+            } : null,
+            ...(walkthrough["fitComparison"] === true ? { fitComparison: true } : {}),
+            ...(storyIds.has(routeStoryId) ? { routeStoryId } : {}),
+            explore,
+          } } : {}),
         } satisfies GuideChapter,
       },
     ];

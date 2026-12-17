@@ -4656,7 +4656,7 @@ export class TimelineViewController {
         tick.addEventListener("click", () => {
           this.root.dispatchEvent(new CustomEvent("timelinemomentactivate", {
             bubbles: true,
-            detail: { selection: this.relationshipForItem(record.item) },
+            detail: { selection: this.relationshipForItem(record.item), eventId: itemId, momentId: grouped ? undefined : moment.id },
           }));
         });
         existing.set(key, tick);
@@ -5544,7 +5544,10 @@ export class TimelineViewController {
       this.hideLegacyFocusView(true);
 
       if (moveViewport) {
-        this.viewport = this.focusViewport(id, options.extent) ?? this.viewport;
+        const comparison = this.guideContext?.comparison;
+        const extent = options.extent ??
+          (comparison?.ids.includes(id) ? comparison.window : undefined);
+        this.viewport = this.focusViewport(id, extent) ?? this.viewport;
       }
 
       this.root.dispatchEvent(
@@ -5553,6 +5556,7 @@ export class TimelineViewController {
           detail: {
             focused: true,
             id,
+            momentId: options.momentId,
             relationshipId: item.relationshipId,
             selection: this.relationshipForItem(item),
             presentationSurface: "card",

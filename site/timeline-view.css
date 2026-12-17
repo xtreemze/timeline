@@ -571,14 +571,14 @@
   border-radius: 3px;
 }
 .is-landscape .timeline-guide-chapter-rail {
-  inset-block-start: calc(var(--timeline-axis-cross) + 6px);
+  inset-block-start: calc(var(--timeline-axis-cross) + 18px);
   inset-inline-start: var(--timeline-tick-position);
   inline-size: var(--guide-duration);
   block-size: 5px;
 }
 .is-portrait .timeline-guide-chapter-rail {
   inset-block-start: var(--timeline-tick-position);
-  inset-inline-start: calc(var(--timeline-axis-cross) + 6px);
+  inset-inline-start: calc(var(--timeline-axis-cross) + 18px);
   block-size: var(--guide-duration);
   inline-size: 5px;
 }
@@ -6065,7 +6065,8 @@ luum-occurrence-deck {
   display: none;
 }
 .timeline-guide-lead-tick {
-  --tick-cross: calc(var(--timeline-axis-cross) + 9px);
+  /* Keep the tap target beyond the expanded range handle at coincident dates. */
+  --tick-cross: calc(var(--timeline-axis-cross) + 20px);
   --tick-color: color-mix(in srgb, var(--ink) 53%, transparent);
 }
 .timeline-detail-tick:is(:hover, :focus-visible, .is-emphasized) {

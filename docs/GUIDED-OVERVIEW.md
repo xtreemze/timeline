@@ -31,8 +31,15 @@ An editor or agent curates by setting `attributes.guide` on a story:
 | `leadIds` | Exact lead events, in path order. Unknown ids are dropped. |
 | `leads` | How many computed leads to keep when `leadIds` is absent. |
 | `skip` | `true` keeps the story out of the tour. |
+| `walkthrough` | Optional authored stop. The Guide opens on these stops and offers **Full chronology** for the other chapters. Use one lead per stop. |
 
 Once any story carries a `guide`, the tour is exactly the curated stories; the rest stay reachable from the story list. A project with at least one curated story opens on the guide once; other projects show a "Guide" chip first in the story strip.
+
+### Walkthrough stops
+
+`walkthrough.records` lists chapter occurrences by `eventId`, with an optional `momentId` and short `label`. These records are selectable within the stop. `compareIds` lists the chapter occurrences that stay picked together on the timeline and World surface. Their recorded extents determine the comparison window. The selected occurrence and the comparison membership are independent.
+
+`routeStoryId` can display another story's existing geographic route at the stop. Set `fitComparison` to frame the compared places on entering a stop whose events span multiple regions. `explore` accepts labelled links with `storyIds`, either one story or multiple compatible structures for comparison. **Back to Guide** restores the waypoint and its default comparison after exploration.
 
 ## Design rules
 
