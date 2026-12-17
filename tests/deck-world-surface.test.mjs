@@ -130,10 +130,10 @@ test("narrow mobile detail zoom releases modest clusters even when the readabili
   );
 
   assert.equal(
-    clusterTargetPlaceIds(projection.instances, projection.edges, 14, nodeRadiusPx, 0, "collapsed")
+    clusterTargetPlaceIds(projection.instances, projection.edges, 7, nodeRadiusPx, 0, "collapsed")
       .length,
     8,
-    "an invalid/zero viewport budget never forces topology open",
+    "before the unconditional local-detail handoff, a zero viewport budget never forces topology open",
   );
 });
 
@@ -426,7 +426,7 @@ test("world camera controls meet the 44px touch-target floor", async () => {
   assert.match(rule, /block-size:\s*2\.75rem/);
 });
 
-function harness() {
+function harness({ viewport = true } = {}) {
   const calls = {
     globeViews: [],
     scatterLayers: [],
@@ -471,6 +471,7 @@ function harness() {
         },
         getViewports(rect) {
           calls.viewportQueries.push(rect ?? null);
+          if (!viewport) return [];
           return [
             {
               project(coordinates) {
@@ -638,7 +639,21 @@ test("retained world topology rebuilds when geographic context changes", () => {
   topology.applyDelta(diffWorldProjection(before, after), after);
 
   const stockholm = topology.interactionNeighborhood([{ kind: "place", id: "stockholm" }]);
-  assert.deepEqual([...stockholm.entityIds], ["bob"]);
+  assert.deepEqual(
+    [...stockholm.entityIds].sort(),
+    ["alice", "bob"],
+    "the incident edge also exposes its remote endpoint",
+  );
+  assert.deepEqual([...stockholm.relationshipIds], ["meeting"]);
+  assert.deepEqual(
+    [...topology.interactionNeighborhood([{ kind: "entity", id: "alice" }]).placeIds],
+    ["copenhagen"],
+    "moved entity must no longer be anchored in Stockholm",
+  );
+  assert.deepEqual(
+    [...topology.interactionNeighborhood([{ kind: "entity", id: "bob" }]).placeIds],
+    ["stockholm"],
+  );
 
   const copenhagen = topology.interactionNeighborhood([{ kind: "place", id: "copenhagen" }]);
   assert.deepEqual([...copenhagen.entityIds].sort(), ["alice", "bob"]);
@@ -1024,10 +1039,9 @@ test("force deltas during camera zoom keep semantic presentation frozen until in
     before.position.longitude,
     "D3/force-resolved position updates must keep rendering while the camera owns zoom",
   );
-  assert.equal(
-    during.offsetScale,
-    before.offsetScale,
-    "force-driven renders must not recompute semantic offset magnification from live zoom",
+  assert.ok(
+    Math.abs(during.offsetScale - before.offsetScale) <= 1e-10,
+    "force-driven renders must not recompute semantic offset magnification from live zoom (within floating point roundoff)",
   );
   assert.equal(
     during.floatMeters,
@@ -1113,6 +1127,8 @@ test("zoom presentation eases from its frozen value to the live zoom instead of 
 });
 
 test("inertial globe release settles before globe-to-local controller handoff", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const { calls, runtime } = harness();
   class WeightedGlobeController {}
   class LocalController {}
@@ -1173,6 +1189,8 @@ test("inertial globe release settles before globe-to-local controller handoff", 
     "controlled camera feedback must preserve the controller's release easing",
   );
 
+  // deck.gl announces actual transition start after receiving the target.
+  calls.deckProps.onInteractionStateChange({ inTransition: true, isPanning: true });
   const releaseStartUpdates = calls.setProps.length;
   calls.deckProps.onViewStateChange({
     viewState: {
@@ -1190,7 +1208,23 @@ test("inertial globe release settles before globe-to-local controller handoff", 
     "intermediate inertia frames must not overwrite the transition with a plain viewState",
   );
 
+  // Supply the final controller frame before marking the transition idle.
+  calls.deckProps.onViewStateChange({
+    viewState: { longitude: 18.0686, latitude: 59.3293, zoom: 11.6, bearing: 0, pitch: 20 },
+    interactionState: { inTransition: true, isPanning: true },
+  });
   calls.deckProps.onInteractionStateChange({ inTransition: false, isPanning: false });
+  assert.equal(
+    calls.setProps.some((props) => Array.isArray(props.views)),
+    false,
+    "idle tail waits for the quiet interval",
+  );
+  vi.advanceTimersByTime(179);
+  assert.equal(
+    calls.setProps.some((props) => Array.isArray(props.views)),
+    false,
+  );
+  vi.advanceTimersByTime(1);
   const swap = calls.setProps.findLast((props) => Array.isArray(props.views));
   assert.ok(swap, "the deferred spatial-mode swap must occur after interaction settles");
   assert.equal(swap.views[0], localView);
@@ -1670,15 +1704,19 @@ test("temporal relationship joins and disconnects update immediately without ren
     .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.relationships);
   assert.ok(disconnectedLayer);
   assert.equal(disconnectedLayer.props.transitions, undefined);
-  assert.equal(disconnectedLayer.props.data.length, 1, "departing relation row is retained");
-  const disconnected = disconnectedLayer.props.data[0];
-  assert.equal(disconnected, joined, "temporal row identity is retained across disconnection");
-  assert.equal(disconnectedLayer.props.getColor(disconnected)[3], 0);
-  assert.equal(disconnectedLayer.props.getWidth(disconnected), 0);
+  assert.equal(
+    disconnectedLayer.props.data.length,
+    0,
+    "departed endpoints remove the edge from the visible draw list",
+  );
+  // The slot remains internally retained for a rejoin; even a stale GPU hit
+  // must be rejected against current canonical projection membership.
+  assert.equal(disconnectedLayer.props.getColor(joined)[3], 0);
+  assert.equal(disconnectedLayer.props.getWidth(joined), 0);
   assert.deepEqual(surface.getAccessibleSnapshot().relationships, []);
 
   setPickResult({
-    object: disconnected,
+    object: joined,
     layer: { id: DECK_WORLD_LAYER_IDS.relationships },
     x: 0,
     y: 0,
@@ -1782,7 +1820,8 @@ test("reduced motion uses the same immediate relationship geometry", () => {
     .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.relationships);
   assert.ok(disconnectedLayer);
   assert.equal(disconnectedLayer.props.transitions, undefined);
-  const disconnected = disconnectedLayer.props.data[0];
+  assert.equal(disconnectedLayer.props.data.length, 0);
+  const disconnected = joinedLayer.props.data[0];
   assert.equal(disconnectedLayer.props.getWidth(disconnected), 0);
   assert.equal(disconnectedLayer.props.getColor(disconnected)[3], 0);
 });
@@ -1823,18 +1862,9 @@ test("DeckWorldSurface renders places, globe-visible paths, and elevated entity 
   assert.equal(tethers.props.pickable, false);
   assert.ok(tethers.props.data.length > 0, "floating entities hang from their place");
   const relationship = relationships.props.data[0];
-  const tether = tethers.props.data[0];
-  assert.equal(tethers.props.getWidth(tether), 1, "visible tethers keep a full CSS-pixel stroke");
-  // The fake runtime provides basic getColor for path layers
-  // Note: tether layer accessors may not be functions in the fake runtime
-  const tetherColor =
-    typeof tethers.props.getColor === "function"
-      ? tethers.props.getColor(tethers.props.data[0])
-      : [0, 0, 0, 20];
-  const relationshipColor =
-    typeof relationships.props.getColor === "function"
-      ? relationships.props.getColor(relationship)
-      : [0, 0, 0, 100];
+  assert.equal(tethers.props.getWidth, 1, "visible tethers keep a full CSS-pixel stroke");
+  const tetherColor = tethers.props.getColor;
+  const relationshipColor = relationships.props.getColor(relationship);
   assert.ok(
     tetherColor[3] < relationshipColor[3],
     "geographic tethers are lower-alpha than semantic relationship edges",
@@ -1845,7 +1875,19 @@ test("DeckWorldSurface renders places, globe-visible paths, and elevated entity 
   // constant on-screen height, with only a damped share of their simulated
   // altitude (1000 m vs 1200 m) so heights stay similar.
   const [alice, bob] = entities.props.data;
-  assert.deepEqual(alice.position.slice(0, 2), [18.0686, 59.3293]);
+  // The spread step displaces co-located entity markers while their tethers
+  // retain the geographic anchor; it must not change authored terrain position.
+  assert.ok(alice.position[0] < places.props.data[0].position[0]);
+  assert.ok(Math.abs(alice.position[1] - places.props.data[0].position[1]) < 1e-8);
+  for (const entity of [alice, bob]) {
+    const tether = tethers.props.data.find((item) =>
+      item.path.some((point) =>
+        point.every((coordinate, index) => coordinate === entity.position[index]),
+      ),
+    );
+    assert.ok(tether, "each floating marker remains connected to its authored anchor");
+    assert.deepEqual(tether.path[0], places.props.data[0].position);
+  }
   assert.ok(alice.position[2] > 1020, `entity floats above the place (${alice.position[2]})`);
   assert.ok(bob.position[0] > 18.0686);
   assert.ok(bob.position[2] > alice.position[2], "higher simulated altitude stays higher");
@@ -1986,7 +2028,7 @@ test("panning camera latitude does not rescale anchored local graph geometry", (
   surface.setCamera({
     longitude: 18.0686,
     latitude: 59.3293,
-    zoom: 11.9,
+    zoom: 7,
     bearing: 0,
     pitch: 20,
   });
@@ -2546,6 +2588,8 @@ test("focus moves the globe camera to a rendered canonical target", () => {
     zoom: 5,
     bearing: 0,
     pitch: 20,
+    minZoom: WORLD_CAMERA_MIN_ZOOM,
+    maxZoom: WORLD_CAMERA_MAX_ZOOM,
   });
 });
 
@@ -2594,6 +2638,8 @@ test("double-click/double-tap focuses the canonical entity picked under the poin
     zoom: 5,
     bearing: 0,
     pitch: 20,
+    minZoom: WORLD_CAMERA_MIN_ZOOM,
+    maxZoom: WORLD_CAMERA_MAX_ZOOM,
   });
 });
 
@@ -2845,7 +2891,7 @@ test("DeckWorldSurface switches to local geographic view only at high zoom", () 
   surface.setCamera({
     longitude: 18.0686,
     latitude: 59.3293,
-    zoom: 11.9,
+    zoom: DEFAULT_WORLD_SPATIAL_MODE_POLICY.exitLocalBelowZoom,
     bearing: 0,
     pitch: 20,
   });
@@ -3072,8 +3118,15 @@ test("node, edge, arrow, icon, tether, and label geometry always update without 
   runtime.createIconLayer = (props) => ({ type: "icon", props });
   runtime.createTextLayer = (props) => ({ type: "text", props });
 
+  const base = projection();
+  const scene = createWorldProjection({
+    instances: base.instances.map((item) =>
+      createProjectedWorldInstance({ ...item, label: item.canonicalId }),
+    ),
+    edges: base.edges.map((edge) => createProjectedWorldEdge({ ...edge, label: "met" })),
+  });
   const surface = new DeckWorldSurface({}, runtime);
-  surface.setProjection(projection());
+  surface.setProjection(scene);
   surface.setCamera({
     longitude: 18.0686,
     latitude: 59.3293,
@@ -3086,15 +3139,15 @@ test("node, edge, arrow, icon, tether, and label geometry always update without 
 
   surface.setNodeDragSink({
     begin() {
-      surface.setProjection(projection());
+      surface.setProjection(scene);
       return true;
     },
     update() {
-      surface.setProjection(projection());
+      surface.setProjection(scene);
       return true;
     },
     release() {
-      surface.setProjection(projection());
+      surface.setProjection(scene);
       return true;
     },
     cancel() {},
@@ -3148,7 +3201,7 @@ test("node, edge, arrow, icon, tether, and label geometry always update without 
   );
   assertTransitionFree();
 
-  surface.setProjection(projection());
+  surface.setProjection(scene);
   assertTransitionFree();
 });
 
@@ -3425,7 +3478,7 @@ function largeProjection(count, overrides = {}) {
 }
 
 test("incremental render reuses prior datum object references for unchanged rows (issue #445 Priority 3)", () => {
-  const { calls, runtime } = harness();
+  const { calls, runtime } = harness({ viewport: false });
   const surface = new DeckWorldSurface({}, runtime);
 
   surface.setProjection(largeProjection(500));
@@ -3482,7 +3535,7 @@ test("incremental render reuses prior datum object references for unchanged rows
 });
 
 test("incremental render only replaces datums whose selection actually changed", () => {
-  const { calls, runtime } = harness();
+  const { calls, runtime } = harness({ viewport: false });
   const surface = new DeckWorldSurface({}, runtime);
   surface.setProjection(largeProjection(50));
 
@@ -3496,7 +3549,12 @@ test("incremental render only replaces datums whose selection actually changed",
   for (const datum of secondEntities) {
     if (datum !== byId.get(datum.worldInstanceId)) changed += 1;
   }
-  assert.equal(changed, 1);
+  assert.equal(changed, 3, "selection and the two connected neighbors change emphasis");
+  for (const datum of secondEntities) {
+    const prior = byId.get(datum.worldInstanceId);
+    assert.deepEqual(datum.position, prior.position);
+    assert.equal(datum === prior, !["entity-9", "entity-10", "entity-11"].includes(datum.entityId));
+  }
   assert.equal(secondEntities.find((datum) => datum.entityId === "entity-10").selected, true);
 });
 
@@ -3601,9 +3659,21 @@ test("partially revealed entities retain the 44px acquisition target", () => {
 
 test("zooming out groups nearby entities without losing canonical identity", () => {
   const { calls, runtime } = harness();
-  const surface = new DeckWorldSurface({}, runtime);
-  surface.setProjection(clusterableProjection());
-  surface.setCamera({ longitude: 0, latitude: 0, zoom: 0, bearing: 0, pitch: 0 });
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(overviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
 
   const render = calls.setProps.at(-1);
   const layer = render.layers.find(
@@ -3612,14 +3682,32 @@ test("zooming out groups nearby entities without losing canonical identity", () 
   const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
   assert.ok(cluster);
   const memberIds = cluster.clusterMembers.map((member) => member.entityId).sort();
-  assert.deepEqual(memberIds, ["alice", "bob", "charlie"]);
+  assert.deepEqual(memberIds, [
+    "overview-5",
+    "overview-6",
+    "overview-7",
+    "overview-8",
+    "overview-9",
+  ]);
 });
 
-test("picking a cluster resolves to one of its real canonical member entities", () => {
+test("activating a cluster reveals its real members without changing canonical selection or camera", () => {
   const { calls, runtime, setPickResult } = harness();
-  const surface = new DeckWorldSurface({}, runtime);
-  surface.setProjection(clusterableProjection());
-  surface.setCamera({ longitude: 0, latitude: 0, zoom: 0, bearing: 0, pitch: 0 });
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(overviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
 
   const render = calls.setProps.at(-1);
   const layer = render.layers.find(
@@ -3628,18 +3716,55 @@ test("picking a cluster resolves to one of its real canonical member entities", 
   const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
   assert.ok(cluster);
 
-  setPickResult({ object: cluster, layer: { id: DECK_WORLD_LAYER_IDS.entities }, x: 1, y: 2 });
-  const hit = surface.pick({ x: 1, y: 2 });
-
-  assert.equal(hit.kind, "entity");
-  assert.ok(["alice", "bob", "charlie"].includes(hit.entityId));
+  const camera = surface.getCamera();
+  const selection = surface.getAccessibleSnapshot().selection;
+  const picked = { object: cluster, layer: { id: DECK_WORLD_LAYER_IDS.entities }, x: 1, y: 2 };
+  setPickResult(picked);
+  assert.equal(
+    surface.pick({ x: 1, y: 2 }),
+    null,
+    "aggregate is not an arbitrary canonical entity",
+  );
+  calls.deckProps.onClick(picked);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const expanded = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props;
+  const visible = expanded.data.filter(
+    (datum) => datum.kind === "entity" && expanded.getRadius(datum) > 0,
+  );
+  assert.deepEqual(
+    visible.map((datum) => datum.entityId).sort(),
+    overviewProjection()
+      .instances.map((instance) => instance.canonicalId)
+      .sort(),
+  );
+  assert.equal(surface.getAccessibleSnapshot().selection, selection);
+  assert.deepEqual(surface.getCamera(), camera);
 });
 
-test("detail zoom fades the retained place-cluster envelope to zero and restores members", () => {
+test("detail zoom restores every member and zooming out recreates the same canonical cluster", () => {
   const { calls, runtime } = harness();
-  const surface = new DeckWorldSurface({}, runtime);
-  surface.setProjection(clusterableProjection());
-  surface.setCamera({ longitude: 0, latitude: 0, zoom: 8, bearing: 0, pitch: 0 });
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(overviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({
+    longitude: 18,
+    latitude: 59,
+    zoom: WORLD_CLUSTER_DETAIL_ZOOM_CEILING,
+    bearing: 0,
+    pitch: 0,
+  });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
 
   const render = calls.setProps.at(-1);
   const layer = render.layers.find(
@@ -3648,10 +3773,33 @@ test("detail zoom fades the retained place-cluster envelope to zero and restores
   const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
   const members = layer.props.data.filter((datum) => datum.kind === "entity");
 
-  assert.ok(cluster, "cluster row stays retained for reversible motion");
-  assert.equal(layer.props.getRadius(cluster), 0, "expanded place cluster is no longer visible");
-  assert.equal(members.length, 3);
+  assert.ok(
+    !cluster || layer.props.getRadius(cluster) === 0,
+    "expanded place cluster is no longer visible",
+  );
+  assert.equal(members.length, 10);
   assert.ok(members.every((datum) => layer.props.getRadius(datum) > 0));
+  assert.deepEqual(
+    members.map((datum) => datum.entityId).sort(),
+    overviewProjection()
+      .instances.map((instance) => instance.canonicalId)
+      .sort(),
+  );
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0.6, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const restored = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.find(
+    (datum) => datum.kind === "cluster",
+  );
+  assert.ok(restored);
+  assert.deepEqual(restored.clusterMembers.map((member) => member.entityId).sort(), [
+    "overview-5",
+    "overview-6",
+    "overview-7",
+    "overview-8",
+    "overview-9",
+  ]);
+  surface.destroy();
 });
 
 function harnessWithLocalView() {
@@ -3740,11 +3888,13 @@ test("a globe<->local view switch carries the current camera into the new view's
 });
 
 test("live zoom defers the globe/local controller swap until interaction settles", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const { calls, runtime } = harnessWithLocalView();
   const surface = new DeckWorldSurface({}, runtime, {
     longitude: 18.0686,
     latitude: 59.3293,
-    zoom: 11.9,
+    zoom: DEFAULT_WORLD_SPATIAL_MODE_POLICY.enterLocalAtZoom - 0.1,
     bearing: 0,
     pitch: 20,
   });
@@ -3774,6 +3924,10 @@ test("live zoom defers the globe/local controller swap until interaction settles
     inTransition: false,
   });
 
+  assert.equal(mapSwitchCount(), 0, "idle must survive quiet interval before controller swap");
+  vi.advanceTimersByTime(179);
+  assert.equal(mapSwitchCount(), 0);
+  vi.advanceTimersByTime(1);
   assert.equal(mapSwitchCount(), 1);
   const viewSwitch = calls.setProps.find((props) => props.views?.[0]?.type === "map");
   assert.ok(viewSwitch);
