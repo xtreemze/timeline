@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
 
-import { ReusableMediaViewerElement } from "../components/reusable/media-viewer.ts";
+import { ReusableMediaViewerElement } from "../../components/reusable/media-viewer.ts";
 
 if (!customElements.get("story-media-viewer")) {
   customElements.define("story-media-viewer", class extends ReusableMediaViewerElement {});

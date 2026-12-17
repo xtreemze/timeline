@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
 
-import { ReusableEditRequestSheetElement } from "../components/reusable/edit-request-sheet.ts";
+import { ReusableEditRequestSheetElement } from "../../components/reusable/edit-request-sheet.ts";
 
 if (!customElements.get("story-edit-request-sheet")) {
   customElements.define(

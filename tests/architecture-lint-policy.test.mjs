@@ -217,3 +217,45 @@ test("renderer adapter exception is restricted to the established GraphSurface s
   assert.match(result.stderr, /src\/layout\/other-surface\.ts: renderer-neutral-core/);
   assert.doesNotMatch(result.stderr, /src\/layout\/graph-surface\.ts: renderer-neutral-core/);
 });
+
+test("renderer-neutral core permits local temporal windows and document payloads", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "src", "layout"), { recursive: true });
+  const file = path.join(root, "src", "layout", "extent.ts");
+  await writeFile(file, [
+    "// The window denotes an interval, not a browser window.",
+    'type Kind = "precision-window";',
+    "export function plan(window: { start: number }, document: unknown) {",
+    "  const result = { document, start: window.start };",
+    "  return result.document;",
+    "}",
+  ].join("\n"));
+  const clean = run(root);
+  assert.equal(clean.status, 0, clean.stderr);
+
+  // The local binding above must not hide unbound globals in a sibling scope.
+  await writeFile(file, [
+    "function extent(window: { start: number }) { return window.start; }",
+    "export const viewport = window.innerWidth;",
+  ].join("\n"));
+  const unsafe = run(root);
+  assert.notEqual(unsafe.status, 0);
+  assert.match(unsafe.stderr, /renderer-neutral-core/);
+});
+
+test("renderer-neutral core rejects explicit global object access and browser types", async () => {
+  const root = await fixture();
+  await mkdir(path.join(root, "src", "layout"), { recursive: true });
+  const file = path.join(root, "src", "layout", "unsafe.ts");
+  for (const source of [
+    "export const viewport = globalThis.window.innerWidth;",
+    'export const doc = globalThis["document"];',
+    "export const width = (node: HTMLElement) => node.clientWidth;",
+    "export const { document } = globalThis;",
+  ]) {
+    await writeFile(file, source);
+    const result = run(root);
+    assert.notEqual(result.status, 0, source);
+    assert.match(result.stderr, /renderer-neutral-core/, source);
+  }
+});
