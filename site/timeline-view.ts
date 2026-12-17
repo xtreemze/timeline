@@ -795,6 +795,7 @@ export class TimelineViewController {
   wheelPanCoordinate = 0;
   wheelPanUsableLength = 1;
   viewportInitialized = false;
+  private zoomedOutSinceCommit = false;
   reducedMotionQuery: MediaQueryList | null =
     typeof globalThis.matchMedia === "function"
       ? globalThis.matchMedia("(prefers-reduced-motion: reduce)")
@@ -929,6 +930,7 @@ export class TimelineViewController {
           const factor = wheelZoomFactor(input.deltaPixels);
           const currentSpan = this.viewport.end - this.viewport.start;
           const span = Math.max(MIN_SPAN_MS, currentSpan * factor);
+          this.zoomedOutSinceCommit ||= span > currentSpan;
           const anchor = this.viewport.start + currentSpan * ratio;
           this.viewport = {
             start: anchor - span * ratio,
@@ -1309,6 +1311,7 @@ export class TimelineViewController {
           void motion.pulseHaptic("tick");
         }
         const start = this.pinch.anchorTime - nextSpan * geometry.ratio;
+        this.zoomedOutSinceCommit ||= nextSpan > this.viewport.end - this.viewport.start;
         this.viewport = { start, end: start + nextSpan };
         this.interactionVelocity = 0;
         this.markInputForNextRender();
@@ -1448,13 +1451,16 @@ export class TimelineViewController {
       if (event.key === "Home") {
         event.preventDefault();
         this.cancelInertia();
+        this.clearSelection({ transition: false });
         event.shiftKey ? this.fitAll() : this.fitVisible();
+        this.emitOverview();
         return;
       }
       const applyKeyboardZoom = (zoomIn: boolean): void => {
         const factor = zoomIn ? KEYBOARD_ZOOM_IN_FACTOR : KEYBOARD_ZOOM_OUT_FACTOR;
         const center = (this.viewport.start + this.viewport.end) / 2;
         const span = Math.max(MIN_SPAN_MS, (this.viewport.end - this.viewport.start) * factor);
+        this.zoomedOutSinceCommit = !zoomIn;
         this.viewport = { start: center - span / 2, end: center + span / 2 };
         this.commitInteraction();
       };
@@ -2011,10 +2017,16 @@ export class TimelineViewController {
       this.zoomSlider.title = label;
     }
     if (commit) {
+      if (normalized === 0) this.clearSelection({ transition: false });
       this.commitInteraction();
+      if (normalized === 0) this.emitOverview();
     } else {
       this.scheduleInteractionRender();
     }
+  }
+
+  emitOverview(): void {
+    this.root.dispatchEvent(new CustomEvent("timelineoverview", { bubbles: true }));
   }
 
   semanticZoomValueForSpan(
@@ -2831,6 +2843,12 @@ export class TimelineViewController {
   }
 
   commitInteraction(): void {
+    const overview =
+      this.zoomedOutSinceCommit &&
+      (this.focusedId !== null || this.pickedIds.size > 0) &&
+      this.allCoordinates.length > 0 &&
+      this.allCoordinates.every((time) => time >= this.viewport.start && time <= this.viewport.end);
+    this.zoomedOutSinceCommit = false;
     this.playbackPreview = false;
     this.cancelWheelGesture();
     const hadRetainedScene = this.retention.active;
@@ -2855,6 +2873,10 @@ export class TimelineViewController {
     this.geometryReflowPending = false;
     this.renderWindow = createRenderWindow(this.viewport, { overscanRatio: OVERSCAN_RATIO });
     this.retention = commitRetention(this.renderWindow);
+    if (overview) {
+      this.setPicked(new Set());
+      this.clearFocusedItem();
+    }
     this.root.dataset.sceneState = this.focusedId
       ? "focused"
       : this.items.length
@@ -2871,6 +2893,7 @@ export class TimelineViewController {
       this.render();
     }
     this.emitViewport(true);
+    if (overview) this.emitOverview();
   }
 
   scheduleInteractionRender(): void {
@@ -4877,6 +4900,7 @@ export class TimelineViewController {
    * not run while the reader steps between events.
    */
   runStructuralTransaction(update: () => void, options: { viewTransition?: boolean } = {}): void {
+    this.zoomedOutSinceCommit = false;
     this.cancelWheelGesture();
     this.cancelInertia();
     this.beginInteraction();
@@ -5582,42 +5606,44 @@ export class TimelineViewController {
   }
 
   /** Back to the overview: nothing open, nothing picked. */
-  clearSelection(): void {
+  clearSelection(options: { transition?: boolean } = {}): void {
     this.setPicked(new Set());
-    this.closeFocus();
+    this.closeFocus(options);
   }
 
-  closeFocus(): void {
+  closeFocus(options: { transition?: boolean } = {}): void {
     if (!this.focusedId) return;
+    this.runStructuralTransaction(() => this.clearFocusedItem(), { viewTransition: options.transition });
+  }
+
+  private clearFocusedItem(): void {
     const previous = this.focusedId;
-    const update = () => {
-      const record = this.scene.get(occurrenceSceneKey(previous));
-      record?.node.setExpanded(false);
-      this.focusedId = null;
-      this.focusedMomentId = null;
-      this.explicitDetailOpen = false;
-      this.interactionSession = createOccurrenceInteractionSession();
-      this.lastFocusPresentation = "resting";
-      this.syncSemanticChronologySelection();
-      this.root.classList.remove("is-event-card-focused");
-      this.root.dataset.sceneState = this.items.length ? "populated" : "empty";
-      delete this.root.dataset.focusPresentation;
-      this.hideLegacyFocusView(true);
-      this.focusView.style.removeProperty("--event-color");
-      this.focusView.removeAttribute("aria-labelledby");
-      delete this.focusView.dataset.layout;
-      delete this.focusView.dataset.activeTab;
-      this.focusTab = "overview";
-      this.focusMediaIndex = 0;
-      this.render();
-      this.root.dispatchEvent(
-        new CustomEvent("timelinefocuschange", {
-          bubbles: true,
-          detail: { focused: false, id: previous, presentationSurface: "card" },
-        }),
-      );
-    };
-    this.runStructuralTransaction(update);
+    if (!previous) return;
+    const record = this.scene.get(occurrenceSceneKey(previous));
+    record?.node.setExpanded(false);
+    this.focusedId = null;
+    this.focusedMomentId = null;
+    this.explicitDetailOpen = false;
+    this.interactionSession = createOccurrenceInteractionSession();
+    this.lastFocusPresentation = "resting";
+    this.syncSemanticChronologySelection();
+    this.root.classList.remove("is-event-card-focused");
+    this.root.dataset.sceneState = this.items.length ? "populated" : "empty";
+    delete this.root.dataset.focusPresentation;
+    this.hideLegacyFocusView(true);
+    this.focusView.style.removeProperty("--event-color");
+    this.focusView.removeAttribute("aria-labelledby");
+    delete this.focusView.dataset.layout;
+    delete this.focusView.dataset.activeTab;
+    this.focusTab = "overview";
+    this.focusMediaIndex = 0;
+    this.render();
+    this.root.dispatchEvent(
+      new CustomEvent("timelinefocuschange", {
+        bubbles: true,
+        detail: { focused: false, id: previous, presentationSurface: "card" },
+      }),
+    );
   }
 
   unfocus(): void {

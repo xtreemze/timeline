@@ -497,6 +497,33 @@ test("authoring audit checks guide leads and chart members against actual refere
   assert.ok(!f.some((x) => x.kind === "story-graph-isolate" && x.related.includes("a")));
 });
 
+test("the project fact audit requires the radial center to belong to the structure", () => {
+  const project = {
+    entities: [{ id: "a" }, { id: "b" }],
+    relationships: [{ id: "edge", subjectId: "a", objectId: "b", predicate: "records" }],
+    stories: [
+      {
+        id: "radial",
+        attributes: {
+          graph: {
+            layout: "radial",
+            entityIds: ["a", "b"],
+            centerId: "missing",
+            descent: ["records"],
+          },
+        },
+      },
+    ],
+  };
+  assert.ok(
+    auditProjectFacts(project).some(
+      (finding) => finding.kind === "invalid-story" && finding.related.includes("missing"),
+    ),
+  );
+  project.stories[0].attributes.graph.centerId = "a";
+  assert.ok(!auditProjectFacts(project).some((finding) => finding.kind === "invalid-story"));
+});
+
 test("duplicate action facts are reported without treating different dates as duplicates", () => {
   const edge = (id, time, sourceIds) => ({
     id,
