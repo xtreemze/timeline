@@ -55,6 +55,7 @@ import {
   normalizeSemanticIconName,
   semanticIconLabel,
 } from "../src/presentation/semantic-icons.ts";
+import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import { guideRailContext, relationshipRailMark } from "../src/layout/temporal-relationship-rail.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
@@ -7042,7 +7043,7 @@ surfaceHistory = createSurfaceHistory({
 window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+  if (event.key !== "Escape" || event.isComposing) return;
   if (!els.occurrenceReader.hidden) {
     event.preventDefault();
     closeOccurrenceReader();
@@ -7379,16 +7380,18 @@ if (els.presentationFullscreenToggle) {
 document.addEventListener("fullscreenchange", syncPresentationFullscreenState);
 
 document.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey ||
+    surfaceKeyboardTargetIsEditable(event)
+  ) {
+    return;
+  }
   if (event.key.toLowerCase() !== "f") return;
   const active = document.activeElement;
-  if (
-    active instanceof HTMLInputElement ||
-    active instanceof HTMLTextAreaElement ||
-    active instanceof HTMLSelectElement ||
-    (active instanceof HTMLElement && active.isContentEditable)
-  )
-    return;
   const stageHasFocus = Boolean(
     presentationIsFullscreen() ||
       (active instanceof Element && els.presentationStage?.contains(active)),
@@ -8342,8 +8345,7 @@ window.addEventListener(
     if (els.occurrenceReader.hidden) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    const target = event.target as HTMLElement | null;
-    if (target?.closest?.("input, textarea, select, [contenteditable='true']")) return;
+    if (event.defaultPrevented || event.isComposing || surfaceKeyboardTargetIsEditable(event)) return;
     event.preventDefault();
     event.stopPropagation();
     stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
