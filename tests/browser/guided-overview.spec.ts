@@ -639,6 +639,25 @@ test("a hub-focused guide step uses structure, permits map override, and restore
   const chart = page.locator("#story-chart");
   const toggle = page.locator("#context-projection-toggle");
   await expect(chart).toBeVisible();
+  await expect(chart.locator("#story-chart-hub")).toHaveText("Surveyors");
+  if ((page.viewportSize()?.width ?? 1000) < 900) {
+    await expect(chart.locator("#story-chart-hub")).toBeVisible();
+  }
+  const headingBox = await page.locator(".timeline-project-heading").boundingBox();
+  expect(headingBox).not.toBeNull();
+  if (headingBox) {
+    const center = {
+      x: headingBox.x + headingBox.width / 2,
+      y: headingBox.y + headingBox.height / 2,
+    };
+    expect(
+      await page.evaluate(
+        (p) => Boolean(document.elementFromPoint(p.x, p.y)?.closest(".timeline-project-heading")),
+        center,
+      ),
+    ).toBe(true);
+  }
+
   await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
     "data-world-renderer",
     "webgl",

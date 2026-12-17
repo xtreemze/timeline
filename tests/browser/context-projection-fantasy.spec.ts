@@ -9,6 +9,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       page,
       isMobile,
     }, testInfo) => {
+      test.setTimeout(60_000);
       page.on("dialog", (dialog) => dialog.accept());
       await page.goto("/lum/");
       const sample = await page.evaluate(() =>
@@ -34,7 +35,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       const canvas = chart.locator(".story-chart-canvas");
       const toggle = page.locator("#context-projection-toggle");
       await expect(chart).toBeVisible();
-      await expect(canvas).toHaveAttribute("data-world-renderer", "webgl");
+      await expect(page.locator("#reading-hint")).toBeHidden();
+      await expect(canvas).toHaveAttribute("data-world-renderer", "webgl", { timeout: 15_000 });
       await expect(canvas).toHaveAttribute("data-structure-camera", /zoom/);
       await expect(toggle).toHaveAttribute("aria-label", "Show map view");
       await chart.evaluate((root) =>

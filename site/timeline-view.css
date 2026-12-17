@@ -6463,24 +6463,32 @@ luum-occurrence-deck {
   }
 }
 
-.story-chart-hub {
+/* The reading onboarding remains available in the map view, but must not
+   float over the focused relation chart and intercept its nodes. */
+.app-shell:has(.story-chart[data-contextual]:not([hidden])) .reading-hint {
   display: none;
 }
-@media (max-width: 899px) {
+.story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.125rem;
+}
+.story-chart-hub:not([hidden]) {
+  display: block;
+  margin: 0;
+  text-align: center;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 650;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (min-width: 900px) {
   .story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 0.125rem;
+    display: block;
   }
   .story-chart-hub:not([hidden]) {
-    display: block;
-    margin: 0;
-    text-align: center;
-    color: var(--ink);
-    font-size: 0.75rem;
-    font-weight: 650;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    display: none;
   }
 }
