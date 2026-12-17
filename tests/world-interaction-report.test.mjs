@@ -82,3 +82,12 @@ test("a valid complementary skip cannot hide a failed test on any profile", () =
     /unexpected failed.*Mobile Chrome/,
   );
 });
+
+test("a report-level error cannot be hidden by passing test entries", () => {
+  const current = report();
+  current.errors = [{ message: "Browser process exited after tests" }];
+  assert.match(
+    verifyWorldInteractionReport(current).join("\n"),
+    /Browser process exited after tests/,
+  );
+});
