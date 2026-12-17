@@ -311,6 +311,7 @@ test.describe("Narrow mobile screen contracts", () => {
     const axisRatio = (axisY - surfaceBox.y) / surfaceBox.height;
     expect(axisRatio).toBeGreaterThan(0.56);
     expect(axisRatio).toBeLessThan(0.6);
+    expect(surfaceBox.height).toBeLessThanOrEqual(NARROW_PORTRAIT.height * 0.31);
     expect(Math.abs(worldBox.y + worldBox.height - surfaceBox.y)).toBeLessThanOrEqual(3);
 
     const terminals = page.locator(
