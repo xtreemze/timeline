@@ -42,5 +42,7 @@ test("mobile keyboard occlusion moves only the focused composer footer", async (
   assert.match(composer, /revealMobileInputLane\(\): void/);
   assert.match(composer, /footer\.scrollTo\(\{[\s\S]*left:/);
   assert.doesNotMatch(composer, /\.input-shell"\)\?\.scrollIntoView/);
-  assert.match(styles, /:root\s*\{[\s\S]*background:\s*var\(--paper-2,\s*#f4f1eb\)/);
+  assert.match(styles, /:root\s*\{[^}]*background:\s*var\(--paper-2\)/);
+  const tokens = await readFile(new URL("../site/design/tokens.css", import.meta.url), "utf8");
+  assert.match(tokens, /--paper-2:\s*[^;]+;/);
 });

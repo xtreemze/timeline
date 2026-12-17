@@ -181,7 +181,7 @@ test("graph exploration never opens editors while graph authoring stays inside e
   assert.match(source, /graphNodeList\.addEventListener\("click"[\s\S]*beginGraphNodeEdit/);
   assert.match(source, /graphEdgeList\.addEventListener\("click"[\s\S]*beginGraphEdgeEdit/);
   assert.doesNotMatch(source, /timelinefocusedit/);
-  assert.match(source, /editorToggle\.addEventListener\("click"/);
+  assert.match(source, /editorToggle\??\.addEventListener\("click"/);
   assert.match(source, /resetGraphEdgeForm[\s\S]*graphEdgeTimeKind\.value = "event"/);
 });
 
@@ -201,6 +201,6 @@ test("graph editor uses the shared semantic icon vocabulary for nodes and places
   ]);
   assert.match(html, /id="graph-node-icon"[\s\S]*list="semantic-icon-suggestions"/);
   assert.match(html, /id="graph-place-icon"[\s\S]*list="semantic-icon-suggestions"/);
-  assert.match(app, /presentation\.ICON_NAMES/);
+  assert.match(app, /presentation\.AUTHORING_ICON_NAMES\.map/);
   assert.match(app, /attributes\.style/);
 });

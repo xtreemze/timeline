@@ -3,7 +3,7 @@ import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   WORLD_CAMERA_MAX_ZOOM,
 } from "../../src/layout/world-spatial-mode.ts";
-import { doubleTap, pinch, swipe, touchscreen } from "../support/touch-gestures.ts";
+import { pinch, swipe, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
 
 /**
  * Issue #445 Priority 8: real-browser Playwright interaction coverage for
@@ -25,8 +25,8 @@ import { doubleTap, pinch, swipe, touchscreen } from "../support/touch-gestures.
  * zoom. Both must move deck.gl's real controller-backed camera.
  */
 
-async function placeTouchTarget(page: import("@playwright/test").Page) {
-  return page.evaluate(async () => {
+async function placeTouchTarget(page: import("@playwright/test").Page, zoom = 6) {
+  return page.evaluate(async (zoom) => {
     const helpersModulePath = "/world-test-helpers.mjs";
     const { createWorldProjection, createProjectedWorldInstance } = await import(helpersModulePath);
     const harness = window.__worldPerfHarness;
@@ -41,13 +41,13 @@ async function placeTouchTarget(page: import("@playwright/test").Page) {
       visualWeight: 1,
       retained: true,
     });
-    harness.surface.setCamera({ longitude: 10, latitude: 10, zoom: 6, bearing: 0, pitch: 0 });
+    harness.surface.setCamera({ longitude: 10, latitude: 10, zoom, bearing: 0, pitch: 0 });
     harness.surface.setProjection(createWorldProjection({ instances: [instance], edges: [] }));
     await new Promise<void>((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
     );
     return harness.surface.project({ longitude: 10, latitude: 10, altitudeMeters: 0 });
-  });
+  }, zoom);
 }
 
 async function gotoHarness(page: import("@playwright/test").Page) {
@@ -61,6 +61,40 @@ async function gotoHarness(page: import("@playwright/test").Page) {
     }
   });
   return webgl2;
+}
+
+async function pickSpreadEntities(
+  page: import("@playwright/test").Page,
+  center: { x: number; y: number },
+  worldInstanceIds: string[],
+) {
+  return page.evaluate(
+    ({ center, worldInstanceIds }) => {
+      const { surface } = window.__worldPerfHarness;
+      const hits = new Map<string, { kind: string; entityId: string; worldInstanceId: string }>();
+      // Verify real GPU pick footprints rather than expecting the canonical
+      // unspread positions to remain the rendered positions.
+      for (let radius = 0; radius <= 72 && hits.size < worldInstanceIds.length; radius += 8) {
+        const steps = Math.max(1, Math.ceil((2 * Math.PI * radius) / 8));
+        for (let i = 0; i < steps; i++) {
+          const angle = (i * 2 * Math.PI) / steps;
+          const hit = surface.pick({
+            x: center.x + radius * Math.cos(angle),
+            y: center.y + radius * Math.sin(angle),
+          });
+          if (hit?.kind === "entity" && worldInstanceIds.includes(hit.worldInstanceId)) {
+            hits.set(hit.worldInstanceId, hit);
+            if (hits.size === worldInstanceIds.length) break;
+          }
+        }
+      }
+      return {
+        hits: [...hits.values()].sort((a, b) => a.worldInstanceId.localeCompare(b.worldInstanceId)),
+        displaced: surface.getPlacementDiagnostics().displaced,
+      };
+    },
+    { center, worldInstanceIds },
+  );
 }
 
 test.describe("world interaction coverage (issue #445 Priority 8)", () => {
@@ -128,6 +162,10 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       slowHeldDistance,
       "the same pointer distance over more elapsed time should approach the pointer farther",
     ).toBeGreaterThan(fastHeldDistance * 1.25);
+    if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      expect(cameraDistanceBetween(slow.held, slow.inertial)).toBeLessThan(0.002);
+      return;
+    }
     expect(
       cameraDistance(slow.inertial),
       "release inertia should continue the weighted globe path after pointer-up",
@@ -233,6 +271,10 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       Math.abs(to.longitude - from.longitude);
     const dragTravel = travel(camera, released);
     expect(dragTravel, "the local drag must move the camera").toBeGreaterThan(0);
+    if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      expect(travel(released, settled)).toBeLessThan(0.002);
+      return;
+    }
     expect(
       travel(released, settled),
       "local release momentum must keep travelling like the timeline and globe",
@@ -300,6 +342,10 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     const releaseVelocity = cameraDistance(held.camera, released.camera) / releaseElapsed;
 
     expect(directVelocity, "the held drag must have measurable camera velocity").toBeGreaterThan(0);
+    if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+      expect(releaseVelocity).toBeLessThan(directVelocity * 0.05 + 0.00001);
+      return;
+    }
     expect(
       releaseVelocity,
       "release inertia should continue rather than stall immediately",
@@ -528,15 +574,21 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
 
     await page.mouse.move(Math.round(viewport.width / 2), Math.round(viewport.height / 2));
 
-    // Rapid scroll down (zoom in)
+    const initialZoom = await page.evaluate(
+      () => window.__worldPerfHarness.surface.getCamera().zoom,
+    );
+    // Rapid scroll (zoom in)
     for (let i = 0; i < 5; i += 1) {
       await page.mouse.wheel(0, -100);
     }
 
+    await expect
+      .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+      .toBeGreaterThan(initialZoom);
     const afterZoomIn = await page.evaluate(
       () => window.__worldPerfHarness.surface.getCamera().zoom,
     );
-    expect(afterZoomIn, "rapid wheel zoom-in should increase zoom").toBeGreaterThan(5);
+    expect(afterZoomIn, "rapid wheel zoom-in should increase zoom").toBeGreaterThan(initialZoom);
 
     await page.waitForTimeout(100);
 
@@ -545,6 +597,9 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       await page.mouse.wheel(0, 100);
     }
 
+    await expect
+      .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+      .toBeLessThan(afterZoomIn);
     const afterZoomOut = await page.evaluate(
       () => window.__worldPerfHarness.surface.getCamera().zoom,
     );
@@ -846,7 +901,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     expect(snapshot.selection).toEqual({ kind: "entity", id: result.entityId });
   });
 
-  test("depth-aware picking acquires the nearest elevated instance on a shared screen ray", async ({
+  test("depth-aware picking distinguishes spread elevated and ground instances on a shared canonical ray", async ({
     page,
   }) => {
     test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
@@ -890,18 +945,18 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     // Top-down camera: both instances and the place marker share one ray.
     expect(Math.hypot(result.top.x - result.base.x, result.top.y - result.base.y)).toBeLessThan(3);
 
-    const hit = await page.evaluate(
-      (point) => window.__worldPerfHarness.surface.pick(point),
-      result.top,
-    );
-    expect(hit).toEqual({
-      kind: "entity",
-      entityId: "b-elevated",
-      worldInstanceId: "b-elevated::stack",
-    });
+    const resultHits = await pickSpreadEntities(page, result.top, [
+      "a-ground::stack",
+      "b-elevated::stack",
+    ]);
+    expect(resultHits.displaced).toBeGreaterThan(0);
+    expect(resultHits.hits).toEqual([
+      { kind: "entity", entityId: "a-ground", worldInstanceId: "a-ground::stack" },
+      { kind: "entity", entityId: "b-elevated", worldInstanceId: "b-elevated::stack" },
+    ]);
   });
 
-  test("under a pitched camera an elevated node occludes the ground node behind it for picking", async ({
+  test("under a pitched camera spread markers keep both nodes on a shared canonical ray pickable", async ({
     page,
   }) => {
     test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
@@ -951,17 +1006,54 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
         latitude: behind.latitude,
         altitudeMeters: 0,
       });
-      return { point, groundPoint, hit: harness.surface.pick(point) };
+      return { point, groundPoint };
     });
 
     if (!result?.groundPoint) throw new Error("Ray construction did not project.");
     expect(
       Math.hypot(result.point.x - result.groundPoint.x, result.point.y - result.groundPoint.y),
     ).toBeLessThan(3);
-    expect(result.hit).toEqual({
+    const resultHits = await pickSpreadEntities(page, result.point, [
+      "a-ground::ray",
+      "z-elevated::ray",
+    ]);
+    expect(resultHits.displaced).toBeGreaterThan(0);
+    expect(resultHits.hits).toEqual([
+      { kind: "entity", entityId: "a-ground", worldInstanceId: "a-ground::ray" },
+      { kind: "entity", entityId: "z-elevated", worldInstanceId: "z-elevated::ray" },
+    ]);
+  });
+
+  test("depth-aware picking acquires an elevated marker above its place anchor", async ({
+    page,
+  }) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const result = await page.evaluate(async () => {
+      const helpersPath = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection } = await import(helpersPath);
+      const { surface } = window.__worldPerfHarness;
+      const top = createProjectedWorldInstance({
+        id: "pinned::elevated",
+        canonicalId: "pinned",
+        occurrenceId: "elevated",
+        geographicAnchors: [{ placeId: "place-pinned", longitude: 12, latitude: 30, influence: 1 }],
+        temporalWeight: 1,
+        visualWeight: 1,
+        retained: false,
+        visualAltitude: 150_000,
+      });
+      surface.setCamera({ longitude: 12, latitude: 30, zoom: 5, bearing: 0, pitch: 0 });
+      surface.setProjection(createWorldProjection({ instances: [top], edges: [] }));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const point = surface.project({ longitude: 12, latitude: 30, altitudeMeters: 150_000 });
+      return point ? surface.pick(point) : null;
+    });
+    expect(result).toMatchObject({
       kind: "entity",
-      entityId: "z-elevated",
-      worldInstanceId: "z-elevated::ray",
+      entityId: "pinned",
+      worldInstanceId: "pinned::elevated",
     });
   });
 
@@ -1164,26 +1256,53 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     if (!point) throw new Error("Touch target did not project to a screen point.");
     const before = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
 
-    await swipe(page, point, { dx: 110, dy: 20 });
+    await waitForQuietMainThread(page);
+    await expect
+      .poll(() => page.evaluate((p) => window.__worldPerfHarness.surface.pick(p), point))
+      .toMatchObject({ kind: "entity", entityId: "entity-touch-target" });
+    const touch = await touchscreen(page);
+    await touch.move([point]);
+    for (let step = 1; step <= 8; step++) {
+      await touch.move([{ x: point.x + (110 * step) / 8, y: point.y + (20 * step) / 8 }]);
+      if (step < 8) await page.waitForTimeout(20);
+    }
+    await touch.end();
 
     await expect
       .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().longitude))
       .not.toBeCloseTo(before.longitude, 4);
     const afterRelease = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+    // GlobeController adjusts nominal zoom for latitude to preserve the
+    // globe's visual scale. Allow less than one viewport pixel of scale drift.
+    const globeScale = (camera: typeof before) =>
+      camera.zoom - Math.log2(Math.PI * Math.cos((camera.latitude * Math.PI) / 180));
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Touch pan requires a viewport.");
     expect(
-      afterRelease.zoom,
-      "one-finger globe navigation must not zoom when the touch is released",
-    ).toBeCloseTo(before.zoom, 6);
+      Math.abs(globeScale(afterRelease) - globeScale(before)),
+      "one-finger globe navigation must preserve the effective visual scale",
+    ).toBeLessThan(Math.log2(1 + 1 / Math.min(viewport.width, viewport.height)));
     const calls = await page.evaluate(() => window.__worldPerfHarness.dragSinkCalls);
     expect(calls.begin, "a quick touch drag must not claim the node").toBe(0);
 
     // Camera navigation must not poison the next deliberate double-tap.
-    const deliberatePoint = await placeTouchTarget(page);
+    await page.waitForTimeout(500);
+    // Focus guarantees a detail zoom floor; start below it, rather than
+    // requiring an arbitrary increase from an already detailed camera.
+    const deliberatePoint = await placeTouchTarget(page, 4);
     if (!deliberatePoint) throw new Error("Touch target did not reproject after globe navigation.");
     const beforeDoubleTap = await page.evaluate(() =>
       window.__worldPerfHarness.surface.getCamera(),
     );
-    await doubleTap(page, deliberatePoint);
+    await waitForQuietMainThread(page);
+    await expect
+      .poll(() => page.evaluate((p) => window.__worldPerfHarness.surface.pick(p), deliberatePoint))
+      .toMatchObject({ kind: "entity", entityId: "entity-touch-target" });
+    // The CDP synthesized double-tap in this Chromium version emits
+    // releases more than 320 ms apart. Send two genuine touchscreen taps
+    // in the recognizer's window without changing the product threshold.
+    await page.touchscreen.tap(deliberatePoint.x, deliberatePoint.y);
+    await page.touchscreen.tap(deliberatePoint.x, deliberatePoint.y);
     await expect
       .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom), {
         message: "a deliberate double-tap after camera navigation should still focus",
@@ -1321,16 +1440,30 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     await page.mouse.down();
     await page.waitForTimeout(600); // long-press dwell
     const camera = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
-    for (const [dx, dy] of [[36, 20], [80, 40], [-42, 30], [65, -20]] as const) {
+    for (const [dx, dy] of [
+      [36, 20],
+      [80, 40],
+      [-42, 30],
+      [65, -20],
+    ] as const) {
       const target = { x: x + dx, y: y + dy };
       await page.mouse.move(target.x, target.y, { steps: 3 });
-      await expect.poll(async () => page.evaluate(({ id, target }) => {
-        const surface = window.__worldPerfHarness.surface;
-        const position = surface.getRenderedInstancePositions().get(id);
-        const point = position && surface.project(position);
-        return point ? Math.hypot(point.x - target.x, point.y - target.y) : Infinity;
-      }, { id: setup.worldInstanceId, target })).toBeLessThan(3);
-      expect(await page.evaluate(() => window.__worldPerfHarness.surface.getCamera())).toEqual(camera);
+      await expect
+        .poll(async () =>
+          page.evaluate(
+            ({ id, target }) => {
+              const surface = window.__worldPerfHarness.surface;
+              const position = surface.getRenderedInstancePositions().get(id);
+              const point = position && surface.project(position);
+              return point ? Math.hypot(point.x - target.x, point.y - target.y) : Infinity;
+            },
+            { id: setup.worldInstanceId, target },
+          ),
+        )
+        .toBeLessThan(3);
+      expect(await page.evaluate(() => window.__worldPerfHarness.surface.getCamera())).toEqual(
+        camera,
+      );
     }
     await page.mouse.up();
 
@@ -1617,12 +1750,20 @@ test.describe("mobile viewport containment (issue #445 Priority 8, item 7)", () 
         // than a fallback — production-path Orb-vs-deck.gl selection is
         // separately covered by tests/browser/world-view-startup.spec.ts,
         // which asserts against `window.TimelineWorldView`.
-        svgCount: document.querySelectorAll("#world-container svg").length,
+        renderer: document
+          .querySelector(
+            "#world-container [data-world-renderer], #world-container[data-world-renderer]",
+          )
+          ?.getAttribute("data-world-renderer"),
+        svgCount: [...document.querySelectorAll("#world-container svg")].filter(
+          (svg) => !svg.closest("button, [aria-hidden=true]"),
+        ).length,
       }));
 
       expect(measurements.canvasCount, "deck.gl should render at least one canvas").toBeGreaterThan(
         0,
       );
+      expect(measurements.renderer).toBe("webgl");
       expect(measurements.svgCount, "no legacy Orb SVG surface should be present").toBe(0);
       expect(
         measurements.scrollHeight - measurements.innerHeight,
@@ -1637,7 +1778,7 @@ test.describe("mobile viewport containment (issue #445 Priority 8, item 7)", () 
 // in `site/world-perf-harness.ts`.
 import type {} from "../../site/world-perf-harness.ts";
 
-test("globe touch drag rotate applies smooth inertial easing on release", async ({
+test("trusted one-finger globe pan retains bearing and settles after release", async ({
   page,
   browserName,
   isMobile,
@@ -1645,52 +1786,33 @@ test("globe touch drag rotate applies smooth inertial easing on release", async 
   test.skip(!isMobile, "Mobile touch gesture test.");
   test.skip(browserName !== "chromium", "Chromium multi-touch requires CDP.");
   test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
-
   const viewport = page.viewportSize();
-  if (!viewport) {
-    throw new Error("WorldSurface touch rotate momentum test requires a viewport.");
-  }
-
-  // Record initial bearing
-  const initialBearing = await page.evaluate(
-    () => window.__worldPerfHarness.surface.getCamera().bearing,
-  );
-
-  // Perform a swift drag gesture on the globe to rotate
-  const startX = Math.round(viewport.width * 0.4);
-  const endX = Math.round(viewport.width * 0.6);
+  if (!viewport) throw new Error("WorldSurface touch momentum test requires a viewport.");
+  const camera = { longitude: 0, latitude: 20, zoom: 5, bearing: 0, pitch: 0 };
+  await page.evaluate(async (nextCamera) => {
+    window.__worldPerfHarness.surface.setCamera(nextCamera);
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  }, camera);
+  const readCamera = () => page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+  const touch = await touchscreen(page);
+  const x = Math.round(viewport.width * 0.4);
   const y = Math.round(viewport.height * 0.5);
-
-  // Quick drag to build up momentum
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  for (let i = 0; i < 5; i += 1) {
-    const x = startX + ((endX - startX) * (i + 1)) / 5;
-    await page.mouse.move(x, y);
-    await page.waitForTimeout(8); // ~40ms total drag
+  await touch.move([{ x, y }]);
+  for (let i = 1; i <= 8; i++) {
+    await touch.move([{ x: x + (viewport.width * 0.2 * i) / 8, y }]);
+    if (i < 8) await page.waitForTimeout(20);
   }
-  await page.mouse.up();
-
-  // After release, bearing should continue changing due to momentum
-  await page.waitForTimeout(100);
-  const afterRelease = await page.evaluate(
-    () => window.__worldPerfHarness.surface.getCamera().bearing,
-  );
-
-  expect(
-    Math.abs(afterRelease - initialBearing),
-    "bearing should change from initial after momentum drag release",
-  ).toBeGreaterThan(2);
-
-  // Wait more for momentum to decay (~420ms)
-  await page.waitForTimeout(350);
-  const afterDecay = await page.evaluate(
-    () => window.__worldPerfHarness.surface.getCamera().bearing,
-  );
-
-  // Bearing should have stabilized (stopped changing), not jump abruptly
-  expect(
-    Math.abs(afterDecay - afterRelease),
-    "bearing momentum should decay smoothly over ~420ms",
-  ).toBeLessThan(1);
+  const held = await readCamera();
+  await touch.end();
+  await page.waitForTimeout(500);
+  const settled = await readCamera();
+  await page.waitForTimeout(120);
+  const idle = await readCamera();
+  expect(Math.abs(held.longitude - camera.longitude)).toBeGreaterThan(0.01);
+  expect(Math.abs(settled.longitude - held.longitude)).toBeGreaterThan(0.001);
+  expect(settled.bearing).toBeCloseTo(camera.bearing, 5);
+  expect(idle.longitude).toBeCloseTo(settled.longitude, 4);
+  expect(idle.bearing).toBeCloseTo(settled.bearing, 5);
 });

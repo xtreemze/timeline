@@ -178,6 +178,10 @@ interface TemporalAdapter {
   extentBounds?(value: unknown): TemporalBounds | null | undefined;
 }
 
+function defaultTemporalAdapter(): TemporalAdapter | undefined {
+  return globalThis.TimelineTemporal;
+}
+
 interface NeighborhoodOptions {
   depth?: number;
   limit?: number;
@@ -612,7 +616,9 @@ function withinOneEdit(left: string, right: string): boolean {
 /** Same words except one word spelled one letter differently; short labels such as "A" and "B" are distinct. */
 function similarSpelling(x: string[], y: string[]): boolean {
   if (x.length !== y.length) return false;
-  const differing = x.map((token, index) => [token, y[index] as string]).filter(([a, b]) => a !== b);
+  const differing = x
+    .map((token, index) => [token, y[index] as string])
+    .filter(([a, b]) => a !== b);
   if (differing.length !== 1) return false;
   const [a = "", b = ""] = differing[0] ?? [];
   if (/^\d+$/.test(a) || /^\d+$/.test(b)) return false;
@@ -703,8 +709,9 @@ function findNearDuplicateEntities(entities: any[]): NearDuplicateEntityGroup[] 
     {
       const a = Math.floor(pair / total);
       const b = pair % total;
-      const left = nodes[a]!;
-      const right = nodes[b]!;
+      const left = nodes[a];
+      const right = nodes[b];
+      if (!left || !right) continue;
       if (left.type !== right.type) continue;
       if (left.distinct.has(right.id) || right.distinct.has(left.id)) continue;
       let reason: NearDuplicateEntityGroup["reason"] | null = null;
@@ -1100,7 +1107,7 @@ function normalizeRelationChanges(value: unknown): RelationChangeRecord[] {
 
 function relationChangeIndex(
   input: any,
-  temporal: any = globalThis.TimelineTemporal,
+  temporal: any = defaultTemporalAdapter(),
 ): Map<string, any[]> {
   const index = new Map();
   for (const item of Array.isArray(input?.items) ? input.items : []) {
@@ -1127,7 +1134,7 @@ function relationChangeIndex(
 function relationChangesFor(
   input: any,
   relationshipId: string,
-  temporal: any = globalThis.TimelineTemporal,
+  temporal: any = defaultTemporalAdapter(),
 ): any[] {
   return relationChangeIndex(input, temporal).get(String(relationshipId)) || [];
 }
@@ -1136,7 +1143,7 @@ export function relationshipStateAt(
   input: any,
   relationship: Relationship,
   viewport: any,
-  temporal: any = globalThis.TimelineTemporal,
+  temporal: any = defaultTemporalAdapter(),
   indexedChanges: any[] | null = null,
 ): RelationshipState {
   const changes = indexedChanges || relationChangesFor(input, relationship.id, temporal);
@@ -1185,7 +1192,7 @@ export function relationshipStateAt(
 
 export function normalizeGraphData(
   input: any,
-  temporal: any = globalThis.TimelineTemporal,
+  temporal: any = defaultTemporalAdapter(),
   spatial: any = globalThis.TimelineSpatial,
 ): { entities: EntityNode[]; places: any[]; relationships: Relationship[] } {
   const entities = (Array.isArray(input?.entities) ? input.entities : [])
@@ -1349,8 +1356,7 @@ export function relationshipWindowState(
 ): "timeless" | "unknown" | "active" | "inactive" {
   if (!relationship) return "inactive";
   if (!relationship.time) return "timeless";
-  const temporalAdapter =
-    temporal ?? (Reflect.get(globalThis, "TimelineTemporal") as TemporalAdapter | undefined);
+  const temporalAdapter = temporal ?? defaultTemporalAdapter();
   if (!temporalAdapter) return "unknown";
 
   const bounds = temporalAdapter.extentBounds?.(relationship.time);
@@ -1363,15 +1369,15 @@ export function relationshipWindowState(
 }
 
 export function graphForWindow(
-  input: any,
-  viewport: any,
-  temporal: any = globalThis.TimelineTemporal,
+  input: unknown,
+  viewport: TemporalViewport | null | undefined,
+  temporal: TemporalAdapter | undefined = defaultTemporalAdapter(),
 ): TemporalGraphData {
   const shared = windowGraph(input, viewport, temporal);
   return { ...shared, edges: shared.edges.map(detachEdgeProperties) };
 }
 
-function detachEdgeProperties<T extends { properties?: any }>(edge: T): T {
+function detachEdgeProperties(edge: TemporalGraphEdge): TemporalGraphEdge {
   const properties = edge.properties;
   if (!properties) return edge;
   return {
@@ -1387,14 +1393,15 @@ function detachEdgeProperties<T extends { properties?: any }>(edge: T): T {
 
 /** Window graph whose edge attribute/change objects still alias the model; callers must detach before returning them. */
 function windowGraph(
-  input: any,
-  viewport: any,
-  temporal: any = globalThis.TimelineTemporal,
+  input: unknown,
+  viewport: TemporalViewport | null | undefined,
+  temporal: TemporalAdapter | undefined = defaultTemporalAdapter(),
   cache?: Map<string, unknown>,
 ): TemporalGraphData {
-  const entities: EntityNode[] = Array.isArray(input?.entities) ? input.entities : [];
-  const relationships: Relationship[] = Array.isArray(input?.relationships)
-    ? input.relationships
+  const inputRecord = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
+  const entities: EntityNode[] = Array.isArray(inputRecord.entities) ? inputRecord.entities : [];
+  const relationships: Relationship[] = Array.isArray(inputRecord.relationships)
+    ? inputRecord.relationships
     : [];
   let graphData = cache?.get("temporal-graph") as TemporalGraphData | undefined;
   if (!graphData) {
@@ -1428,11 +1435,7 @@ function windowGraph(
       if (!relationship || !state) return { ...edge, temporalState: "inactive" };
 
       const structurallyTimeless = !relationship.time && state.changes.length === 0 && state.active;
-      const explicitWindowState = relationshipWindowState(
-        relationship,
-        viewport,
-        temporal as TemporalAdapter,
-      );
+      const explicitWindowState = relationshipWindowState(relationship, viewport, temporal);
       const temporalState = state.changedInWindow
         ? "changed"
         : structurallyTimeless

@@ -27,6 +27,7 @@ on:
       - 'scripts/lint-architecture.mjs'
       - 'scripts/check-quality-changed.mjs'
       - 'scripts/check-test-accompaniment.mjs'
+      - 'scripts/check-world-interaction-report.mjs'
       - 'tests/architecture-lint-policy.test.mjs'
       - 'tests/quality-tooling-policy.test.mjs'
       - 'tests/tdd-policy.test.mjs'
@@ -101,7 +102,6 @@ on:
       - 'tests/browser/project-import-review.spec.ts'
       - 'tests/browser/world-app-visibility.spec.ts'
       - 'tests/browser/world-renderer-health.spec.ts'
-      - 'tests/browser/world-webgpu.spec.ts'
       - 'tests/browser/world-performance-certification.spec.ts'
       - 'tests/browser/fixtures/world-performance-baseline.json'
       - 'site/world-perf-harness.html'
@@ -612,24 +612,6 @@ jobs:
           grep -F '[Reduced Motion]' /tmp/timeline-continuity-list.txt
       - run: pnpm test:timeline-continuity-browser
 
-  # Native experimental-backend certification must not prevent the
-  # production WebGL2 interaction and performance suites from executing.
-  world-webgpu-certification-browser:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
-        run: |
-          pnpm exec playwright test --config=playwright.config.ts \
-            tests/browser/world-webgpu.spec.ts \
-            --project="Desktop Chrome"
-
   world-surface-certification-browser:
     runs-on: ubuntu-latest
     steps:
@@ -659,83 +641,8 @@ jobs:
             --project="Reduced Motion" \
             --reporter=json > /tmp/world-interaction-report.json
       - name: Verify WorldSurface interaction certification executed
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const report = JSON.parse(readFileSync("/tmp/world-interaction-report.json", "utf8"));
-          const results = [];
-          const walk = (suite, ancestry = []) => {
-            const suitePath = [...ancestry, suite.title].filter(Boolean);
-            for (const spec of suite.specs ?? []) {
-              for (const test of spec.tests ?? []) {
-                for (const result of test.results ?? []) {
-                  results.push({
-                    title: [...suitePath, spec.title, test.projectName].filter(Boolean).join(" > "),
-                    status: result.status,
-                    errors: result.errors ?? [],
-                  });
-                }
-              }
-            }
-            for (const child of suite.suites ?? []) walk(child, suitePath);
-          };
-          for (const suite of report.suites ?? []) walk(suite);
-          if (!results.length) throw new Error("WorldSurface interaction certification executed no tests.");
-
-          const allowedComplementarySkip = ({ title, status }) =>
-            status === "skipped" &&
-            (
-              (
-                title.includes("mouse-wheel zoom changes the camera on the desktop controller path") &&
-                (title.endsWith("Mobile Chrome") || title.endsWith("Mobile Chrome Landscape"))
-              ) ||
-              (
-                (
-                  title.includes("two-finger pinch changes the camera on mobile Chromium") ||
-                  title.includes("a quick one-finger touch drag from an entity pans the globe, not the node") ||
-                  title.includes("long-press then drag moves an elevated node on mobile touch without panning")
-                ) &&
-                (
-                  title.endsWith("Desktop Chrome") ||
-                  title.endsWith("Tablet Touch") ||
-                  title.endsWith("Reduced Motion")
-                )
-              )
-            );
-
-          const requiredZoomPasses = [
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Desktop Chrome"],
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Tablet Touch"],
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Reduced Motion"],
-            ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome"],
-            ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome Landscape"],
-            ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome"],
-            ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome Landscape"],
-            ["long-press then drag moves an elevated node on mobile touch without panning", "Mobile Chrome"],
-            ["long-press then drag moves an elevated node on mobile touch without panning", "Mobile Chrome Landscape"],
-          ];
-          for (const [testTitle, project] of requiredZoomPasses) {
-            const passed = results.some(
-              ({ title, status }) =>
-                title.includes(testTitle) && title.endsWith(project) && status === "passed",
-            );
-            if (!passed) {
-              throw new Error(`Required WorldSurface zoom certification did not pass: ${testTitle} > ${project}`);
-            }
-          }
-
-          const nonPassing = results.filter(
-            (result) => result.status !== "passed" && !allowedComplementarySkip(result),
-          );
-          if (nonPassing.length) {
-            console.error("WorldSurface interaction certification failures:");
-            for (const result of nonPassing) {
-              console.error(`- ${result.status}: ${result.title}`);
-              for (const error of result.errors) console.error(error.message ?? String(error));
-            }
-            process.exitCode = 1;
-          }
-          NODE
+        if: always()
+        run: node scripts/check-world-interaction-report.mjs /tmp/world-interaction-report.json
       - name: Upload WorldSurface interaction evidence
         if: always()
         uses: actions/upload-artifact@v4

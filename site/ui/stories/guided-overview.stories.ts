@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 
-import { planGuidedOverview } from "../../src/application/guided-overview.ts";
-import { GuidedOverviewElement } from "../components/reusable/guided-overview.ts";
+import { planGuidedOverview } from "../../../src/application/guided-overview.ts";
+import { GuidedOverviewElement } from "../../components/reusable/guided-overview.ts";
 
 if (!customElements.get("story-guided-overview")) {
   customElements.define("story-guided-overview", class extends GuidedOverviewElement {});

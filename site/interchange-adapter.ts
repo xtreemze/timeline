@@ -1073,7 +1073,7 @@ export function lumInterchangeToTimeline(input: unknown): LumProjectOpenResult {
     );
   }
   const snapshot = validation.snapshot;
-  const project = snapshot.project as unknown as Record<string, unknown>;
+  const project = record(snapshot.project);
   const warnings: string[] = [];
   const entities = (project.entities as Record<string, unknown>[] | undefined) ?? [];
   const relationships = (project.relationships as Record<string, unknown>[] | undefined) ?? [];

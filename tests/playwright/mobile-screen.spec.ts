@@ -213,6 +213,8 @@ test.describe("Narrow mobile screen contracts", () => {
         Math.max(112, visualViewportHeight * 0.42) + 2,
       );
 
+      const contextScroll = composer.locator(".completion-context-scroll");
+      await expect(contextScroll).toHaveCSS("overflow-y", "auto");
       await expect(actions).toBeVisible();
       await expect(viewControls).toBeVisible();
       await expect(timelineToggle).toBeEnabled();
@@ -309,6 +311,7 @@ test.describe("Narrow mobile screen contracts", () => {
     const axisRatio = (axisY - surfaceBox.y) / surfaceBox.height;
     expect(axisRatio).toBeGreaterThan(0.56);
     expect(axisRatio).toBeLessThan(0.6);
+    expect(surfaceBox.height).toBeLessThanOrEqual(NARROW_PORTRAIT.height * 0.31);
     expect(Math.abs(worldBox.y + worldBox.height - surfaceBox.y)).toBeLessThanOrEqual(3);
 
     const terminals = page.locator(
@@ -373,7 +376,21 @@ test.describe("Narrow mobile screen contracts", () => {
     const beforeChildren = await dock.evaluate((element) =>
       [...element.children].map((child) => child.id || child.className),
     );
-    const beforeWidth = await dock.evaluate((element) => element.scrollWidth);
+    const dockMetrics = () =>
+      dock.evaluate((element) => {
+        const composer = element.querySelector("#occurrence-composer");
+        if (!composer) throw new Error("Missing occurrence composer in mobile dock.");
+        return {
+          scrollWidth: element.scrollWidth,
+          height: element.getBoundingClientRect().height,
+          composerWidth: composer.getBoundingClientRect().width,
+          controls: [...element.querySelectorAll(".app-footer-zone")].map((zone) => ({
+            width: zone.getBoundingClientRect().width,
+            height: zone.getBoundingClientRect().height,
+          })),
+        };
+      });
+    const before = await dockMetrics();
 
     const terminal = page
       .locator(
@@ -394,9 +411,22 @@ test.describe("Narrow mobile screen contracts", () => {
     const afterChildren = await dock.evaluate((element) =>
       [...element.children].map((child) => child.id || child.className),
     );
-    const afterWidth = await dock.evaluate((element) => element.scrollWidth);
+    const after = await dockMetrics();
     expect(afterChildren).toEqual(beforeChildren);
-    expect(Math.abs(afterWidth - beforeWidth)).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
+    expect(after.controls).toEqual(before.controls);
+    // The active input owns a viewport-wide lane. Only that lane may add
+    // horizontal overflow; the action and view controls remain unchanged.
+    expect(
+      Math.abs(
+        after.scrollWidth - before.scrollWidth - (after.composerWidth - before.composerWidth),
+      ),
+    ).toBeLessThanOrEqual(2);
+    expect(Math.abs(after.composerWidth - viewport.width)).toBeLessThanOrEqual(2);
+    await expect(composer.locator("input")).toBeInViewport();
+    await composer.locator("input").press("Escape");
+    await expect(composer).not.toHaveAttribute("active", "");
+    expect((await dockMetrics()).scrollWidth).toBe(before.scrollWidth);
 
     await expectNoPageScroll(page, viewport);
   });

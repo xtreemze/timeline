@@ -1,4 +1,4 @@
-export type OccurrenceDeckMediaKind = "image" | "video" | "audio";
+export type OccurrenceDeckMediaKind = "image" | "video" | "audio" | "pdf";
 
 export interface OccurrenceDeckMediaFrame {
   readonly kind: OccurrenceDeckMediaKind;

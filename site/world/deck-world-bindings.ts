@@ -9,10 +9,10 @@
  */
 import {
   Deck,
-  type LayersList,
   FlyToInterpolator,
   _GlobeController as GlobeController,
   _GlobeView as GlobeView,
+  type LayersList,
   MapController,
   MapView,
   OrthographicView,
@@ -129,16 +129,23 @@ function createManagedDeck(
     },
     pickObject(options) {
       if (recovering || !deck) return null;
-      return (deck.pickObject(options as Parameters<typeof deck.pickObject>[0]) ?? null) as DeckRuntimePickingInfo | null;
+      return (deck.pickObject(options as Parameters<typeof deck.pickObject>[0]) ??
+        null) as DeckRuntimePickingInfo | null;
     },
     async pickObjectAsync(options) {
       if (recovering || !deck) return null;
       const epoch = generation;
-      const picked = await deck.pickObjectAsync(options as Parameters<typeof deck.pickObjectAsync>[0]);
-      return disposed || epoch !== generation ? null : (picked ?? null) as DeckRuntimePickingInfo | null;
+      const picked = await deck.pickObjectAsync(
+        options as Parameters<typeof deck.pickObjectAsync>[0],
+      );
+      return disposed || epoch !== generation
+        ? null
+        : ((picked ?? null) as DeckRuntimePickingInfo | null);
     },
     getViewports(rect) {
-      return !recovering && deck?.isInitialized ? deck.getViewports(rect as Parameters<typeof deck.getViewports>[0]) : [];
+      return !recovering && deck?.isInitialized
+        ? deck.getViewports(rect as Parameters<typeof deck.getViewports>[0])
+        : [];
     },
     redraw(force) {
       if (!recovering) deck?.redraw(force);
@@ -182,6 +189,7 @@ interface TouchBearingConstraintState {
   singleTouchPan: boolean;
   awaitingTransitionEnd: boolean;
   inTransition: boolean;
+  directPanRelease: boolean;
 }
 
 function pointerTypeForGlobeEvent(event: GlobeControllerEvent): string | undefined {
@@ -213,6 +221,7 @@ class TimelineWeightedGlobeController extends GlobeController {
       singleTouchPan: false,
       awaitingTransitionEnd: false,
       inTransition: false,
+      directPanRelease: false,
     };
     const clearTouchBearing = () => {
       touchBearing.bearing = null;
@@ -225,11 +234,20 @@ class TimelineWeightedGlobeController extends GlobeController {
         const shouldLockBearing =
           touchBearing.bearing !== null &&
           (touchBearing.singleTouchPan || touchBearing.awaitingTransitionEnd);
+        const releaseMomentum =
+          touchBearing.directPanRelease && Number(parameters.viewState.transitionDuration) > 0;
         options.onViewStateChange({
           ...parameters,
-          viewState: shouldLockBearing
-            ? { ...parameters.viewState, bearing: touchBearing.bearing }
-            : parameters.viewState,
+          viewState:
+            shouldLockBearing || releaseMomentum
+              ? {
+                  ...parameters.viewState,
+                  ...(shouldLockBearing ? { bearing: touchBearing.bearing } : {}),
+                  ...(releaseMomentum
+                    ? { transitionEasing: TimelineMotion.releaseMomentumEasing }
+                    : {}),
+                }
+              : parameters.viewState,
         });
       },
       onStateChange: (interactionState) => {
@@ -317,7 +335,27 @@ class TimelineWeightedGlobeController extends GlobeController {
       this.#clearWeightedPan();
     }
 
-    const handled = super.handleEvent(event);
+    // deck's native pan history has no expiry on pointer-up, and its
+    // exponential easing initially exceeds the velocity used to compute
+    // native release distance. Keep native geometry and history, but apply
+    // the same expiry and velocity-continuous easing as the timeline.
+    const directPanRelease = event.type === "panend" && this.#weightedPanCenter !== null;
+    const nativeInertia = this.inertia;
+    this.#touchBearing.directPanRelease = directPanRelease;
+    if (
+      directPanRelease &&
+      globeEventTimestamp(event) - this.#weightedPanLastTime >
+        TimelineMotion.RELEASE_SAMPLE_WINDOW_MS
+    ) {
+      this.inertia = 0;
+    }
+    let handled: boolean;
+    try {
+      handled = super.handleEvent(event);
+    } finally {
+      this.inertia = nativeInertia;
+      this.#touchBearing.directPanRelease = false;
+    }
 
     if (event.type === "panend") this.#clearWeightedPan();
 
@@ -354,8 +392,8 @@ export function worldDeviceProps(webgpuAdapter?: WebGpuAdapter) {
 function createRealDeckWorldBindings(webgpuAdapter?: WebGpuAdapter): DeckWorldBindings {
   return Object.freeze({
     deck(props) {
-      const { onRendererStateChange, onBrowseWorldObjects, ...deckProps } = props as
-        ConstructorParameters<typeof Deck>[0] & {
+      const { onRendererStateChange, onBrowseWorldObjects, ...deckProps } =
+        props as ConstructorParameters<typeof Deck>[0] & {
           onRendererStateChange?: (state: WorldRendererState) => void;
           onBrowseWorldObjects?: () => void;
         };

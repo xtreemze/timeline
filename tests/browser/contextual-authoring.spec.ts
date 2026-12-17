@@ -258,7 +258,46 @@ async function selectEntityWithTimelineContext(page: Page): Promise<string> {
   throw new Error("No accessible World entity projected to selected chronology context.");
 }
 
+test("reading mode does not silently activate or consume World authoring requests", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  test.skip(!(await certifyWebGlWorld(page)), "WebGL2 unavailable; WorldSurface is not active.");
+  await expect(page.locator("#app-shell")).toHaveAttribute("data-reading", "true");
+  const composer = page.locator("#occurrence-composer");
+  const world = page.locator(".temporal-graph-canvas");
+  await installContextRecorder(page);
+
+  await world.focus();
+  await page.keyboard.press("Shift+F10");
+  expect((await contextRequests(page)).at(-1)?.source).toBe("keyboard");
+  await expect(composer).not.toHaveAttribute("active", "");
+  await expect(composer).toBeHidden();
+
+  const accepted = await world.evaluate((element) =>
+    element.dispatchEvent(
+      new CustomEvent("worldcontextrequest", {
+        bubbles: true,
+        cancelable: true,
+        detail: { position: { longitude: 12, latitude: 40 } },
+      }),
+    ),
+  );
+  expect(accepted, "reading mode leaves the context request unconsumed").toBe(true);
+  await expect(composer).not.toHaveAttribute("active", "");
+
+  await page.locator("#project-menu-toggle").click();
+  await page.locator("#editing-mode-toggle").click();
+  await expect(page.locator("#app-shell")).toHaveAttribute("data-reading", "false");
+  await world.focus();
+  await page.keyboard.press("Shift+F10");
+  await assertComposerInsideFooter(page);
+});
+
 test.describe("contextual world authoring certification", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("lum:editing", "on"));
+  });
   test("real empty-world context menu opens the footer composer at a world coordinate", async ({
     page,
   }) => {
@@ -346,16 +385,26 @@ test.describe("contextual world authoring certification", () => {
     const guidance = composer.locator(".stage");
     const subjectId = requireFixture(entityIds[0], "World exposes no entity to compose with.");
 
-    await input.fill(`@${subjectId} rece`);
+    await input.press("ControlOrMeta+a");
+    await input.pressSequentially(`@${subjectId} rece`);
     await expect(guidance).toHaveText("↑↓ choose · Enter accept");
     const keyboardAction = composer.getByRole("option", { name: /^receives\b/ }).first();
     await expect(keyboardAction).toBeVisible();
+    // Model a fast user replacing the accepted action before the deferred
+    // caret reinforcement has run. The user's selection owns the next frame.
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
     await input.press("Enter");
 
     await expect(input).toHaveValue(`@${subjectId} receives `);
     await expect(composer.getByRole("option").first()).toBeVisible();
 
-    await input.fill(`@${subjectId} rece`);
+    await input.press("ControlOrMeta+a");
+    await page.clock.runFor(64);
+    await expect(input).toHaveJSProperty("selectionStart", 0);
+    await expect(input).toHaveJSProperty("selectionEnd", `@${subjectId} receives `.length);
+    await page.clock.resume();
+    await input.pressSequentially(`@${subjectId} rece`);
     const pointerAction = composer.getByRole("option", { name: /^receives\b/ }).first();
     await expect(pointerAction).toBeVisible();
     if (testInfo.project.use.hasTouch) {

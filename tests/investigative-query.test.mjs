@@ -255,8 +255,15 @@ test("question and identity-hypothesis builders produce existing case-reasoning 
 
   assert.equal(model.questions[0].status, "open");
   assert.deepEqual(
-    model.hypotheses.map((hypothesis) => hypothesis.candidateScope || hypothesis.candidateEntityId),
-    ["alice", "bob", "none-known"],
+    model.hypotheses.map((hypothesis) => [
+      hypothesis.candidateScope,
+      hypothesis.candidateEntityId || null,
+    ]),
+    [
+      ["entity", "alice"],
+      ["entity", "bob"],
+      ["none-known", null],
+    ],
   );
   assert.equal(
     validateReasoning(model, {

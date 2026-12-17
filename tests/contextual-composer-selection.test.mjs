@@ -141,9 +141,12 @@ test("investigation owns Home/End candidate navigation without stealing native s
     /if \(investigation\.qualifiers\.length\)[\s\S]*\(event\.key === "Home" \|\| event\.key === "End"\) && candidates\.length[\s\S]*selectCandidate\(event\.key === "Home" \? 0 : candidates\.length - 1, candidates, false\)/,
   );
   const suggestionNavigation =
-    composer.match(
-      /const suggestions = this\.suggestions\(\)\.slice\(0, 7\);[\s\S]*?if \(event\.key !== "Enter"\) return;/,
-    )?.[0] ?? "";
+    composer
+      .match(/private onKeyDown\(event: KeyboardEvent\): void \{[\s\S]*?\n {2}\}/)?.[0]
+      ?.match(
+        /const suggestions = this\.suggestions\(\)\.slice\(0, 7\);[\s\S]*?if \(event\.key !== "Enter"\) return;/,
+      )?.[0] ?? "";
+  assert.ok(suggestionNavigation);
   assert.doesNotMatch(suggestionNavigation, /event\.key === "Home"|event\.key === "End"/);
 });
 
@@ -209,7 +212,7 @@ test("focused occurrence opens the composer directly and suppresses legacy detai
   );
   assert.match(
     css,
-    /#app-shell:has\(#occurrence-composer\[active\]\) #timeline-focus-view,[\s\S]*\.timeline-event-detail[\s\S]*display:\s*none\s*!important/,
+    /#app-shell:has\(#occurrence-composer\[active\]\) #timeline-focus-view,\s*#app-shell:has\(#occurrence-composer\[active\]\) \.timeline-event-detail\s*\{\s*display:\s*none;\s*\}/,
   );
   assert.match(
     app,
