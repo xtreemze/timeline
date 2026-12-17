@@ -1051,6 +1051,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     @media (max-width: 699px), (max-width: 1024px) and (max-height: 500px) and (pointer: coarse) {
+      .completion-panel {
+        max-block-size: min(
+          var(--composer-completion-max-height, 65dvh),
+          max(112px, calc(var(--composer-visual-viewport-height, 100dvh) * 0.42))
+        );
+      }
+
       .listbox {
         --composer-suggestions-max-height: 132px;
       }

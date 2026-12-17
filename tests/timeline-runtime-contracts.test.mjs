@@ -110,7 +110,10 @@ test("retained event cards use Lit for semantic content but not interaction geom
   );
   const positionStart = view.search(/\n  positionRecord\(\s*record: SceneRecord/);
   const positionEnd = view.indexOf("\n  animateEntry(", positionStart);
-  assert.ok(positionStart >= 0 && positionEnd > positionStart, "positionRecord method must be found");
+  assert.ok(
+    positionStart >= 0 && positionEnd > positionStart,
+    "positionRecord method must be found",
+  );
   const positionBody = view.slice(positionStart, positionEnd);
   assert.match(positionBody, /node\.style\.transform/);
   assert.doesNotMatch(positionBody, /requestUpdate|setSemanticItem/);
