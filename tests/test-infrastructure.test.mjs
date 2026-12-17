@@ -54,7 +54,11 @@ function assertFatalGate(workflow, lane, commands) {
 }
 
 function assertAuthoritativeGates(workflow) {
-  assert.match(workflow, /\n  pull_request:\s*\n  push:/, "required PR checks must not be skipped by path filters");
+  assert.match(
+    workflow,
+    /\n  pull_request:\s*\n  push:/,
+    "required PR checks must not be skipped by path filters",
+  );
   for (const [lane, commands] of Object.entries({
     syntax: ["pnpm check:quality"],
     "test-accompaniment": ["pnpm check:tdd"],
@@ -69,8 +73,12 @@ function assertAuthoritativeGates(workflow) {
     "world-dag-performance": ["pnpm benchmark:world-dag -- --check"],
     "dense-world-force-performance": ["pnpm benchmark:world-force:dense"],
     "production-d3-performance": ["pnpm benchmark:world-force:d3 -- --check"],
-    "world-surface-certification-browser": ["world-app-visibility.spec.ts", "world-renderer-health.spec.ts", "world-interaction-coverage.spec.ts", "world-performance-certification.spec.ts"],
-    "world-webgpu-certification-browser": ["world-webgpu.spec.ts"],
+    "world-surface-certification-browser": [
+      "world-app-visibility.spec.ts",
+      "world-renderer-health.spec.ts",
+      "world-interaction-coverage.spec.ts",
+      "world-performance-certification.spec.ts",
+    ],
     "pages-runtime-browser": ["playwright.pages.config.ts"],
     "contextual-authoring-browser": ["pnpm test:contextual-authoring-browser"],
     "project-import-review-browser": ["pnpm test:project-import-review-browser"],
@@ -91,5 +99,30 @@ test("authoritative CI lanes run independently and fail on errors", async () => 
   const workflow = await readFile(path.join(root, ".github/workflows/timeline-view.yml"), "utf8");
   assertAuthoritativeGates(workflow);
   const productionWorld = assertFatalGate(workflow, "world-surface-certification-browser", []);
-  assert.doesNotMatch(productionWorld, /world-webgpu\.spec\.ts/, "experimental WebGPU must not block production world interaction certification");
+  assert.doesNotMatch(
+    productionWorld,
+    /world-webgpu\.spec\.ts/,
+    "experimental WebGPU must not block production world interaction certification",
+  );
+  assert.doesNotMatch(
+    workflow,
+    /\n  world-webgpu-certification-browser:/,
+    "experimental certification must be outside mandatory PR CI",
+  );
+});
+
+test("experimental WebGPU remains a separately runnable, fatal certification", async () => {
+  const experimental = await readFile(
+    path.join(root, ".github/workflows/experimental-webgpu.yml"),
+    "utf8",
+  );
+  assert.match(experimental, /\n  workflow_dispatch:/);
+  assert.match(experimental, /\n  schedule:/);
+  assert.doesNotMatch(experimental, /\n  pull_request:/);
+  const nativeWorld = assertFatalGate(experimental, "world-webgpu-certification-browser", [
+    "world-webgpu.spec.ts",
+    "world-webgpu-certification-evidence",
+    "if: always()",
+  ]);
+  assert.doesNotMatch(nativeWorld, /--grep-invert|--pass-with-no-tests/);
 });

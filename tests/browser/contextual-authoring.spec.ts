@@ -390,12 +390,20 @@ test.describe("contextual world authoring certification", () => {
     await expect(guidance).toHaveText("↑↓ choose · Enter accept");
     const keyboardAction = composer.getByRole("option", { name: /^receives\b/ }).first();
     await expect(keyboardAction).toBeVisible();
+    // Model a fast user replacing the accepted action before the deferred
+    // caret reinforcement has run. The user's selection owns the next frame.
+    await page.clock.install();
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
     await input.press("Enter");
 
     await expect(input).toHaveValue(`@${subjectId} receives `);
     await expect(composer.getByRole("option").first()).toBeVisible();
 
     await input.press("ControlOrMeta+a");
+    await page.clock.runFor(64);
+    await expect(input).toHaveJSProperty("selectionStart", 0);
+    await expect(input).toHaveJSProperty("selectionEnd", `@${subjectId} receives `.length);
+    await page.clock.resume();
     await input.pressSequentially(`@${subjectId} rece`);
     const pointerAction = composer.getByRole("option", { name: /^receives\b/ }).first();
     await expect(pointerAction).toBeVisible();

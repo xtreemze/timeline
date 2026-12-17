@@ -1212,6 +1212,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private choiceWheelLastStepAt = 0;
   private composing = false;
   private programmaticSelection = false;
+  private selectionEpoch = 0;
   private cursorOffset = 0;
   private externalError = "";
   private explicitPlaceContext: ComposerWorldContext | null = null;
@@ -1453,8 +1454,15 @@ export class LuumOccurrenceComposerElement extends LitElement {
     this.focusInputRange(start, end);
   }
 
+  private cancelProgrammaticSelection(): void {
+    this.selectionEpoch += 1;
+    this.programmaticSelection = false;
+  }
+
   private focusInputRange(start: number, end = start): void {
+    const epoch = ++this.selectionEpoch;
     void this.updateComplete.then(() => {
+      if (epoch !== this.selectionEpoch) return;
       const input = this.renderRoot.querySelector<HTMLInputElement>("input");
       if (!input) return;
       this.programmaticSelection = true;
@@ -1464,6 +1472,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       let remainingFrames = 3;
       const reinforceSelection = () => {
         requestAnimationFrame(() => {
+          if (epoch !== this.selectionEpoch) return;
           const liveInput = this.renderRoot.querySelector<HTMLInputElement>("input");
           if (liveInput) {
             liveInput.setSelectionRange(start, end);
@@ -1933,6 +1942,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onInput(event: Event): void {
+    this.cancelProgrammaticSelection();
     const target = event.currentTarget;
     if (!(target instanceof HTMLInputElement)) return;
     if (this.composing) {
@@ -1947,6 +1957,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onCompositionStart(): void {
+    this.cancelProgrammaticSelection();
     this.composing = true;
   }
 
@@ -2204,6 +2215,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onKeyDown(event: KeyboardEvent): void {
+    // A real key stroke owns the caret immediately, even when frames are pending.
+    this.cancelProgrammaticSelection();
     if (event.isComposing || this.composing) return;
     const target = event.currentTarget;
     if (target instanceof HTMLInputElement) {
@@ -2616,6 +2629,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
               @compositionstart=${() => this.onCompositionStart()}
               @compositionend=${(event: CompositionEvent) => this.onCompositionEnd(event)}
               @beforeinput=${(event: InputEvent) => this.onBeforeInput(event)}
+              @pointerdown=${() => this.cancelProgrammaticSelection()}
               @input=${(event: Event) => this.onInput(event)}
               @focus=${(event: Event) => this.onCaretMove(event)}
               @click=${(event: Event) => this.onCaretMove(event)}
