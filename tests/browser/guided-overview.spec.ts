@@ -16,7 +16,11 @@ const project = {
     { id: "s1", title: "Decline", itemIds: ["a", "b"], extensions: { guide: { order: 1 } } },
     { id: "s2", title: "Restoration", itemIds: ["c"], extensions: { guide: { order: 2 } } },
   ],
-  entities: [{ id: "surveyors", type: "organization", name: "Surveyors" }, { id: "lens", type: "object", name: "Lens" }],
+  entities: [
+    { id: "surveyors", type: "organization", name: "Surveyors" },
+    { id: "lens", type: "object", name: "Lens" },
+    { id: "archive", type: "organization", name: "Archive" },
+  ],
   places: [
     { id: "stockholm", name: "Stockholm", geometry: { type: "Point", coordinates: [18.0686, 59.3293] }, crs: "OGC:CRS84" },
     { id: "oslo", name: "Oslo", geometry: { type: "Point", coordinates: [10.7522, 59.9139] }, crs: "OGC:CRS84" },
@@ -24,7 +28,7 @@ const project = {
   relationships: [
     { id: "r1", subjectId: "surveyors", predicate: "surveys", objectId: "lens", placeId: "stockholm", itemIds: ["a"] },
     { id: "r2", subjectId: "surveyors", predicate: "funds", objectId: "lens", placeId: "oslo", itemIds: ["b"] },
-    { id: "r3", subjectId: "surveyors", predicate: "restores", objectId: "lens", placeId: "stockholm", itemIds: ["c"] },
+    { id: "r3", subjectId: "surveyors", predicate: "restores", objectId: "archive", placeId: "stockholm", itemIds: ["c"] },
   ],
 };
 
@@ -110,11 +114,13 @@ for (const colorScheme of ["light", "dark"] as const) {
         const adjacentExtent = await page.evaluate(() => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
             ensureTimelineController: () => {
+              focusItem: (id: string, options: { transition: boolean }) => boolean;
               focusAdjacent: (direction: number) => boolean;
               getViewport: () => { start: number; end: number };
             };
           };
           const controller = root.ensureTimelineController();
+          controller.focusItem("c", { transition: false });
           controller.focusAdjacent(-1);
           return controller.getViewport();
         });
@@ -234,4 +240,120 @@ test("guide ticks preview the matching event and activate another waypoint", asy
   else await fundingTick.click();
   await expect(fundingTick).toHaveAttribute("aria-current", "step");
   await expect(guide.getByText("Funding vote")).toBeVisible();
+});
+
+test.describe("returning to the project overview", () => {
+  test.beforeEach(async ({ page }) => {
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.goto("/lum/");
+    await page.waitForFunction(() => document.querySelector(".world-accessible-outline"));
+    await page.locator("#import-json").setInputFiles({
+      name: "guide.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(project)),
+    });
+    await expect(page.locator("#guide-panel")).toBeVisible();
+  });
+
+  test("closing a guide from inside a chapter restores the full timeline and World", async ({ page }) => {
+    const guide = page.locator("#guide-panel");
+    await guide.getByRole("button", { name: /Decline/ }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+    const world = page.locator(".world-accessible-outline");
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(0);
+
+    await guide.getByRole("button", { name: "Close guide" }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "populated");
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Guide", exact: true }).click();
+    await expect(guide.getByRole("button", { name: /Decline/ })).toBeVisible();
+  });
+
+  test("an event with a recorded place keeps the pin when its participants have no edges", async ({ page }) => {
+    const placeOnly = {
+      ...project,
+      items: project.items.map((item) => item.id === "b" ? {
+        ...item,
+        extensions: { lumProject: { placeId: "oslo", participantEntityIds: ["archive"] } },
+      } : item),
+      relationships: project.relationships.filter((relationship) => relationship.id !== "r2"),
+    };
+    await page.locator("#import-json").setInputFiles({
+      name: "place-only.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(placeOnly)),
+    });
+    const guide = page.locator("#guide-panel");
+    await guide.getByRole("button", { name: /Decline/ }).click();
+    await guide.getByRole("button", { name: "Next step" }).click();
+    await expect(guide.getByText("Funding vote")).toBeVisible();
+
+    const world = page.locator(".world-accessible-outline");
+    await expect(world.getByRole("button", { name: "Oslo", exact: true })).toHaveCount(1);
+    await expect(world.getByRole("heading", { name: "Entities (0)", exact: true })).toHaveCount(1);
+    await expect(world.getByRole("heading", { name: "Relationships (0)", exact: true })).toHaveCount(1);
+  });
+
+  test("exiting a story clears its focused event and restores other World relationships", async ({ page }) => {
+    await page.locator("#guide-panel").getByRole("button", { name: "Close guide" }).click();
+    await page.getByRole("group", { name: "Stories", exact: true }).getByRole("button", { name: "Decline" }).click();
+    await page.locator("#story-next").click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+    const world = page.locator(".world-accessible-outline");
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Exit story", exact: true }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "populated");
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+  });
+
+  test("zooming to whole context returns the World to viewport activation", async ({ page }) => {
+    const guide = page.locator("#guide-panel");
+    await guide.getByRole("button", { name: "Close guide" }).click();
+    await page.locator("#timeline-view").evaluate((root) => {
+      const timeline = root as HTMLElement & {
+        ensureTimelineController(): { focusItem(id: string, options: { transition: boolean }): void };
+      };
+      timeline.ensureTimelineController().focusItem("a", { transition: false });
+    });
+    const world = page.locator(".world-accessible-outline");
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(0);
+    await page.getByRole("slider", { name: "Timeline zoom level" }).press("Home");
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(1);
+    await expect(world.getByRole("button", { name: /^Lens(?: ·|$)/ })).toHaveCount(1);
+  });
+  test("manual zoom out releases event focus when the full chronology fits", async ({ page }) => {
+    await page.locator("#guide-panel").getByRole("button", { name: "Close guide" }).click();
+    await page.locator("#timeline-view").evaluate((root) => {
+      const timeline = root as HTMLElement & {
+        ensureTimelineController(): {
+          focusItem(id: string, options: { transition: boolean; extent: { start: number; end: number } }): void;
+        };
+      };
+      const first = Date.UTC(1998, 3, 2);
+      const last = Date.UTC(2004, 10, 3);
+      const padding = (last - first) * 0.145;
+      timeline.ensureTimelineController().focusItem("a", {
+        transition: false,
+        extent: { start: first + padding, end: last - padding },
+      });
+    });
+    const world = page.locator(".world-accessible-outline");
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(0);
+
+    const surface = page.locator("#timeline-surface");
+    await surface.press("-");
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+    await surface.press("-");
+
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "populated");
+    await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(1);
+  });
+
 });

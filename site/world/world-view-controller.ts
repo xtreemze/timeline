@@ -410,6 +410,11 @@ export class WorldViewRuntimeController {
     this.#surface.setContextRelationships?.(ids);
   }
 
+  clearFocus(): void {
+    this.#assertAlive();
+    this.#surface.clearFocus?.();
+  }
+
   focusEntity(...args: Parameters<WorldSurface["focusEntity"]>): void {
     this.#assertAlive();
     this.#surface.focusEntity(...args);
@@ -642,12 +647,12 @@ export class WorldViewRuntimeController {
     // High-frequency rendering consumes sparse deltas and never pays this O(N)
     // copy during ordinary drag/settle frames.
     this.#renderProjection = Object.freeze({
+      ...this.#sourceProjection,
       instances: Object.freeze(
         this.#sourceProjection.instances.map(
           (instance) => this.#renderOverrides.get(instance.id) ?? instance,
         ),
       ),
-      edges: this.#sourceProjection.edges,
     });
     this.#renderProjectionDirty = false;
     return this.#renderProjection;
@@ -676,7 +681,7 @@ export class WorldViewRuntimeController {
 }
 
 function anchoredPlaceIds(projection: WorldProjection): Set<string> {
-  const ids = new Set<string>();
+  const ids = new Set<string>(projection.placeAnchors?.map((anchor) => anchor.placeId));
   for (const instance of projection.instances) {
     for (const anchor of instance.geographicAnchors) ids.add(String(anchor.placeId));
   }

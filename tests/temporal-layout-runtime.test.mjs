@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
 
 import {
-  chooseStableLane,
   clusterMembershipWithHysteresis,
   geometryMeasurementKey,
   planAggregateLanes,
@@ -28,12 +27,6 @@ test("rapid reversal inside hysteresis band cannot flap cluster membership", () 
   }
 });
 
-test("stable lane is retained while legal", () => {
-  assert.equal(chooseStableLane(2, [0, 1, 2, 3]), 2);
-  assert.equal(chooseStableLane(2, [0, 1, 3]), 0);
-  assert.equal(chooseStableLane(null, [3, 1, 2]), 1);
-});
-
 test("cross-axis lane offsets use measured extents and preserve nearest-first packing", () => {
   const offsets = planLaneCrossOffsets(
     [
@@ -47,11 +40,17 @@ test("cross-axis lane offsets use measured extents and preserve nearest-first pa
 
   assert.deepEqual(offsets, {
     0: 44,
-    1: 364,
-    2: 684,
+    1: 344,
+    2: 594,
   });
   assert.ok(offsets[0] < offsets[1]);
   assert.ok(offsets[1] < offsets[2]);
+
+  const portrait = planLaneCrossOffsets(
+    [{ lane: 0, blockSize: 110 }, { lane: 1, blockSize: 210 }],
+    { axisOffsetPx: 34, laneGapPx: 8, crossAlignment: "end" },
+  );
+  assert.deepEqual(portrait, { 0: 34, 1: 152 });
 
   const sparse = planLaneCrossOffsets([{ lane: 2, blockSize: 300 }], {
     axisOffsetPx: 44,
@@ -59,6 +58,17 @@ test("cross-axis lane offsets use measured extents and preserve nearest-first pa
     routingSlackPx: 44,
   });
   assert.deepEqual(sparse, { 2: 44 });
+});
+
+test("portrait lane spacing clears an outer card's orthogonal connector offset", () => {
+  const offsets = planLaneCrossOffsets(
+    [
+      { lane: 0, blockSize: 110 },
+      { lane: 1, blockSize: 210, routingOffsetPx: 22 },
+    ],
+    { axisOffsetPx: 34, laneGapPx: 8, crossAlignment: "end" },
+  );
+  assert.equal(offsets[1] - offsets[0], 140);
 });
 
 test("cluster aggregates reclaim the nearest legal lane instead of inheriting member distance", () => {
@@ -283,6 +293,69 @@ test("exact-date events reclaim lane zero from a previously centered range when 
 
   assert.equal(plan.lanes.instant, 0);
   assert.equal(plan.anchorRatios.instant, 0.5);
+});
+
+test("a range chooses a near-rail anchor using the horizontal card edges", () => {
+  const plan = planCommittedTemporalLayout({
+    viewport: { start: 0, end: 1000 },
+    pixelLength: 1000,
+    cardAnchorInsetPx: 24,
+    occurrences: [
+      { id: "point", start: 230 },
+      { id: "range", start: 330, end: 570 },
+    ],
+    measurements: {
+      point: { inlineSize: 160, blockSize: 44 },
+      range: { inlineSize: 160, blockSize: 44 },
+    },
+  });
+  assert.equal(plan.anchorRatios.range, 0.5);
+  assert.equal(plan.lanes.range, 0);
+});
+
+test("cards slide along their own marker to use a free space on the nearest lane in either orientation", () => {
+  for (const cardAnchorInsetPx of [undefined, 24]) {
+    const plan = planCommittedTemporalLayout({
+      viewport: { start: 0, end: 300 },
+      pixelLength: 300,
+      laneGapPx: 8,
+      cardAnchorInsetPx,
+      allowPrimaryShift: true,
+      occurrences: [
+        { id: "early", start: 46 },
+        { id: "probe", start: 151 },
+        { id: "late", start: 295 },
+      ],
+      measurements: {
+        early: { inlineSize: 61, blockSize: 44 },
+        probe: { inlineSize: 158, blockSize: 44 },
+        late: { inlineSize: 59, blockSize: 44 },
+      },
+    });
+    const [early, probe, late] = plan.placements;
+    assert.equal(probe.lane, 0);
+    assert.equal(probe.position, 151);
+    const start = ({ position, primaryOffset }) => position + primaryOffset;
+    assert.ok(start(early) + early.inlineSize + 8 <= start(probe));
+    assert.ok(start(probe) + probe.inlineSize + 8 <= start(late));
+    assert.ok(start(probe) < probe.position && probe.position < start(probe) + probe.inlineSize);
+  }
+});
+
+test("cards reclaim the nearest free lane after a blocker moves away", () => {
+  for (const cardAnchorInsetPx of [undefined, 32]) {
+    const plan = planCommittedTemporalLayout({
+      viewport: { start: 0, end: 100 },
+      pixelLength: 1000,
+      occurrences: [
+        { id: "point", start: 30 },
+        { id: "range", start: 70, end: 72 },
+      ],
+      cardAnchorInsetPx,
+      previous: { lanes: { point: 0, range: 2 } },
+    });
+    assert.equal(plan.lanes.range, 0);
+  }
 });
 
 test("three nearby occurrences use lanes before a fourth forces clustering", () => {
@@ -534,7 +607,6 @@ test("timeline event cards pack inward on measured one-sided lanes", async () =>
   const laneEnd = source.indexOf("  installGeometryObserver(", laneStart);
   const laneBody = source.slice(laneStart, laneEnd);
   assert.match(laneBody, /return -\(this\.laneIndexFor\(item\) \+ 1\)/);
-  assert.match(laneBody, /committedLaneCrossOffsets/);
   assert.match(laneBody, /TIMELINE_CARD_DEFAULT_HORIZONTAL_CROSS_SIZE_PX/);
   assert.match(laneBody, /TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX/);
   assert.match(laneBody, /connectorRouting === "orthogonal"/);
@@ -548,10 +620,12 @@ test("timeline event cards pack inward on measured one-sided lanes", async () =>
   assert.match(reconcileBody, /record\.lane = -\(lane \+ 1\)/);
   assert.match(
     reconcileBody,
-    /planLaneCrossOffsets\([\s\S]*visiblePlacements[\s\S]*clusterCrossAxisPlacements/,
+    /planCardCrossOffsets\([\s\S]*visiblePlacements[\s\S]*clusterCrossAxisPlacements/,
   );
-  assert.match(reconcileBody, /item\.connectorRouting === "orthogonal"/);
-  assert.match(reconcileBody, /routingSlackPx: 0/);
+  assert.match(
+    reconcileBody,
+    /routingOffsetPx: item\.connectorRouting === "orthogonal" \? CONNECTOR_ROUTE_OFFSET_PX : 0/,
+  );
 
   const clusterUpdateStart = source.indexOf("  updateClusterRecord(");
   const clusterUpdateEnd = source.indexOf("  positionCommittedClusters(", clusterUpdateStart);
@@ -561,6 +635,7 @@ test("timeline event cards pack inward on measured one-sided lanes", async () =>
   const positionStart = source.indexOf("  positionRecord(");
   const positionEnd = source.indexOf("  animateEntry(", positionStart);
   const positionBody = source.slice(positionStart, positionEnd);
+  assert.match(positionBody, /this\.committedCardCrossOffsets\[item\.id\]/);
   assert.match(positionBody, /const terminalCross = axisCross - laneDistance/);
   assert.match(
     positionBody,
@@ -624,7 +699,7 @@ test("timeline interaction uses one padded coordinate system and direct pointer 
   // but must stay off the active gesture path.
   assert.match(
     positionBody,
-    /const sideCorrectionStart =\s*!this\.retention\.active &&\s*this\.orientation === "horizontal" &&\s*previousLabelBefore !== null &&\s*previousLabelBefore !== labelBefore\s*\? terminal\.getBoundingClientRect\(\)\s*: null/,
+    /const sideCorrectionStart =\s*!this\.retention\.active &&\s*previousLabelBefore !== null &&\s*\(offsetChanged \|\| \(this\.orientation === "horizontal" && previousLabelBefore !== labelBefore\)\)\s*\? terminal\.getBoundingClientRect\(\)\s*: null/,
   );
   assert.match(
     positionBody,
