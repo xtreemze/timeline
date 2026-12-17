@@ -131,7 +131,7 @@ test("the member list groups events that relate to the lead before the rest", as
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(envelope)),
   });
-  await expect.poll(() => page.evaluate(() => (globalThis as unknown as { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title)).toBe("Affinity fixture");
+  await expect.poll(() => page.evaluate(() => (globalThis as typeof globalThis & { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title)).toBe("Affinity fixture");
   await page.evaluate(([start, end]) => {
     const root = document.querySelector("#timeline-view") as HTMLElement & {
       ensureTimelineController(): { viewport: unknown; render(): void; commitInteraction(): void };

@@ -59,7 +59,7 @@ for (const colorScheme of ["light", "dark"] as const) {
     });
     await expect
       .poll(() =>
-        page.evaluate(() => (globalThis as unknown as { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title),
+        page.evaluate(() => (globalThis as typeof globalThis & { TimelineAgentAPI: { getProject(): { title: string } } }).TimelineAgentAPI.getProject().title),
       )
       .toBe("Authored fixture");
     await page.evaluate(([start, end]) => {

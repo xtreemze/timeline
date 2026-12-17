@@ -264,6 +264,7 @@ interface SceneRecord {
   connectorGeometryDirty: boolean;
   labelBefore: boolean | null;
   crossPosition: number | null;
+  visibilityAnimations?: Animation[];
 }
 
 interface ClusterSceneRecord {
@@ -2577,20 +2578,22 @@ export class TimelineViewController {
     const keep = new Set<string>();
 
     for (const relationship of retained) {
-      const overflow = relationship.memberIds !== null;
+      const memberIds = relationship.memberIds;
+      const overflow = memberIds !== null;
       const key = overflow
         ? `relationship-overflow:${relationship.id}`
         : relationshipBandSceneKey(relationship.id);
       keep.add(key);
       let segment = this.relationshipBandScene.get(key);
       if (!segment) {
-        segment = document.createElement("button");
+        const button = document.createElement("button");
+        segment = button;
         segment.type = "button";
         segment.className = "timeline-relation-segment";
         if (overflow) {
           segment.dataset.relationshipOverflow = relationship.id;
           segment.addEventListener("click", () =>
-            this.openRelationshipOverflow(relationship.id, segment!),
+            this.openRelationshipOverflow(relationship.id, button),
           );
         } else {
           segment.dataset.relationshipId = relationship.id;
@@ -2604,10 +2607,10 @@ export class TimelineViewController {
       }
 
       const selected = overflow
-        ? relationship.memberIds!.includes(this.selectedRelationshipId ?? "")
+        ? memberIds.includes(this.selectedRelationshipId ?? "")
         : relationship.id === this.selectedRelationshipId;
       const emphasized = overflow
-        ? relationship.memberIds!.includes(this.emphasizedRelationshipId ?? "")
+        ? memberIds.includes(this.emphasizedRelationshipId ?? "")
         : relationship.id === this.emphasizedRelationshipId;
       segment.classList.toggle("is-selected", selected);
       segment.classList.toggle("is-emphasized", emphasized);
@@ -2615,7 +2618,7 @@ export class TimelineViewController {
 
       const presentation = this.relationshipBandPresentation.get(relationship.id);
       const title = overflow
-        ? `${relationship.memberIds!.length} grouped relationships – open list`
+        ? `${memberIds.length} grouped relationships – open list`
         : presentation?.title || "Temporal relationship";
       segment.setAttribute("aria-label", title);
       if (overflow || presentation?.kind === "point") segment.title = title;
@@ -2632,7 +2635,7 @@ export class TimelineViewController {
       } else {
         segment.removeAttribute("aria-description");
       }
-      segment.textContent = overflow ? `+${relationship.memberIds!.length}` : "";
+      segment.textContent = overflow ? `+${memberIds.length}` : "";
       segment.style.setProperty("--relation-lane-offset", `${relationship.lane * 6}px`);
       const color = !overflow ? presentation?.color : null;
       if (color) segment.style.setProperty("--relation-event-color", color);
@@ -3336,7 +3339,7 @@ export class TimelineViewController {
         // Visual lanes are one-based and inward/negative; aggregate lane
         // planning is zero-based.
         record.lane = -(lane + 1);
-        record.node.style.zIndex = String(laneStackOrder(lane));
+        record.node.style.setProperty("--lane-stack-order", String(laneStackOrder(lane)));
         record.connectorGeometryDirty = true;
       }
       return {
@@ -4441,7 +4444,7 @@ export class TimelineViewController {
       Math.abs(previousCrossPosition - shiftedCross) > LAYOUT_CORRECTION_EPSILON_PX;
     record.labelBefore = labelBefore;
     record.crossPosition = shiftedCross;
-    node.style.zIndex = String(laneStackOrder(laneIndex));
+    node.style.setProperty("--lane-stack-order", String(laneStackOrder(laneIndex)));
     if (previousLabelBefore !== labelBefore) {
       node.dataset.side = labelBefore ? "before" : "after";
       node.classList.toggle("label-before", labelBefore);
@@ -4453,7 +4456,19 @@ export class TimelineViewController {
         this.clearEmphasisWithin(node);
         if (range) this.clearEmphasisWithin(range);
       }
+      for (const animation of record.visibilityAnimations ?? []) animation.cancel();
+      record.visibilityAnimations = [];
       node.classList.toggle("is-buffered", buffered);
+      if (!buffered && !this.reducedMotionQuery?.matches) {
+        for (const part of [terminal, connector, connectorTurn]) {
+          if (part && typeof part.animate === "function") {
+            record.visibilityAnimations.push(part.animate([{ opacity: 0 }, { opacity: 1 }], {
+              duration: 140,
+              easing: "ease-out",
+            }));
+          }
+        }
+      }
     }
 
     if (this.orientation === "horizontal") {
@@ -4759,13 +4774,15 @@ export class TimelineViewController {
 
   animateEntry(record: SceneRecord): void {
     if (this.reducedMotionQuery?.matches || typeof record.terminal.animate !== "function") return;
-    record.terminal.animate(
+    if (!itemOverlapsWindow(record.item, this.viewport)) return;
+    const entry = record.terminal.animate(
       [
         { opacity: 0, scale: "0.97" },
         { opacity: 1, scale: "1" },
       ],
       { duration: 150, easing: "cubic-bezier(.2,.8,.2,1)" },
     );
+    record.visibilityAnimations = [entry];
     record.range?.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: 150,
       easing: "ease-out",

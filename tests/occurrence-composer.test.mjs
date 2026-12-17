@@ -893,7 +893,12 @@ test("caret over the time section suggests the live timeline center with iconogr
 
   assert.equal(suggestions[0]?.kind, "time");
   assert.equal(suggestions[0]?.icon, "milestone");
-  assert.equal(suggestions[0]?.insertText, "2026-09-28T10:00:00Z");
+  assert.equal(suggestions[0]?.insertText, "on 2026-09-28T10:00:00Z");
+  const applied = acceptComposerSuggestion(sentence, suggestions[0], parseOccurrenceSentence(sentence).stage);
+  assert.deepEqual(parseOccurrenceSentence(applied.value).time, {
+    kind: "instant",
+    start: "2026-09-28T10:00:00Z",
+  });
 });
 
 test("composer exposes cursor-local entity properties before generic entity completion", () => {
@@ -1003,47 +1008,28 @@ test("ambiguous entity names complete by canonical ID", () => {
 });
 
 test("composer reuses existing tags and categories as contextual suggestions", () => {
-  const tagSuggestions = occurrenceComposerSuggestions("Alice meets Bob [tags: fri", {
-    entities: [],
-    places: [],
-    categories: [{ id: "observation", name: "Observation" }],
-    tags: ["friend", "family", "work"],
-    predicates: [],
-  });
-  assert.ok(
-    tagSuggestions.some(
-      (suggestion) => suggestion.kind === "tag" && suggestion.insertText === "tags: friend",
-    ),
-  );
-
-  const secondTagSuggestions = occurrenceComposerSuggestions("Alice meets Bob [tags: friend|wo", {
-    entities: [],
-    places: [],
-    categories: [],
-    tags: ["friend", "work"],
-    predicates: [],
-  });
-  assert.equal(
-    secondTagSuggestions.some((suggestion) => suggestion.insertText.includes("friend|friend")),
-    false,
-  );
-  assert.ok(
-    secondTagSuggestions.some((suggestion) => suggestion.insertText === "tags: friend|work"),
-  );
-
-  const categorySuggestions = occurrenceComposerSuggestions("Alice meets Bob [category: obs", {
-    entities: [],
-    places: [],
-    categories: [{ id: "observation", name: "Observation" }],
-    tags: [],
-    predicates: [],
-  });
-  assert.ok(
-    categorySuggestions.some(
-      (suggestion) =>
-        suggestion.kind === "category" && suggestion.insertText === "category: Observation",
-    ),
-  );
+  const cases = [
+    { input: "Alice meets Bob [tags: fri", kind: "tag", label: "friend", tags: ["friend"] },
+    { input: "Alice meets Bob [tags: friend|wo", kind: "tag", label: "work", tags: ["friend", "work"] },
+    { input: "Alice meets Bob [category: obs", kind: "category", label: "Observation", tags: [] },
+  ];
+  for (const { input, kind, label, tags } of cases) {
+    const suggestions = occurrenceComposerSuggestions(input, {
+      entities: [],
+      places: [],
+      categories: [{ id: "observation", name: "Observation" }],
+      tags: ["friend", "family", "work"],
+      predicates: [],
+    });
+    const suggestion = suggestions.find((candidate) => candidate.kind === kind && candidate.label === label);
+    assert.ok(suggestion?.multiSelect && suggestion.replaceRange, input);
+    assert.equal(suggestion.selected, false);
+    const accepted = acceptComposerSuggestion(input, suggestion, parseOccurrenceSentence(input).stage);
+    const parsed = parseOccurrenceSentence(accepted.value);
+    assert.equal(parsed.stage, "complete", accepted.value);
+    assert.deepEqual(parsed.options.tags, tags);
+    assert.deepEqual(parsed.options.categories, kind === "category" ? [label] : []);
+  }
 });
 
 test("composer exposes shell-style ghost completion text without mutating the draft", () => {
@@ -1366,7 +1352,7 @@ test("composer exposes stable editable spans for every semantic sentence section
       ["object", null, '"Big Bad Wolf"'],
       ["place", null, '"Deep Forest"'],
       ["time", null, "from 2026-09-28T08:00Z to 2026-09-28T09:00Z"],
-      ["category", null, '"Critical Event"'],
+      ["category", 0, '"Critical Event"'],
       ["tag", 0, "work"],
       ["tag", 1, "urgent"],
     ],

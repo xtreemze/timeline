@@ -62,7 +62,7 @@ for (const profile of profiles) {
 
       await page.evaluate(() => {
         const state = { transitions: 0, covered: 0, frames: 0, by: [] as string[] };
-        (window as unknown as { __flicker: typeof state }).__flicker = state;
+        (window as typeof window & { __flicker: typeof state }).__flicker = state;
         const original = document.startViewTransition?.bind(document);
         if (original) {
           document.startViewTransition = ((callback: never) => {
@@ -92,7 +92,7 @@ for (const profile of profiles) {
       }
 
       const state = await page.evaluate(
-        () => (window as unknown as { __flicker: { transitions: number; covered: number; frames: number; by: string[] } }).__flicker,
+        () => (window as typeof window & { __flicker: { transitions: number; covered: number; frames: number; by: string[] } }).__flicker,
       );
       expect(state.frames).toBeGreaterThan(20);
       expect(state.transitions, "switching events must not start a View Transition").toBe(0);

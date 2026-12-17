@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
 
-import "../embed-entry.ts";
+import "../../embed-entry.ts";
 
 const nodes = [
   { id: "a", label: "Company", position: { x: 50, y: 20 } },

@@ -75,7 +75,7 @@ function context() {
         predicate: "called",
         itemIds: [],
         sourceIds: [],
-        placeId: "",
+        placeId: "office",
         time: {
           type: "instant",
           start: {
@@ -294,6 +294,29 @@ test("inference reconciliation reuses canonical records and rejects unsafe graph
   assert.ok(proposal.unresolved.some((entry) => /generic association/i.test(entry.reason)));
   assert.ok(proposal.unresolved.some((entry) => /self-loop/i.test(entry.reason)));
   assert.ok(proposal.unresolved.some((entry) => /not an entity-node type/i.test(entry.reason)));
+});
+
+test("inference does not merge otherwise identical actions with distinct or unknown place context", () => {
+  const raw = {
+    entities: [
+      { key: "alice", name: "Alice", type: "person", confidence: 0.9, sourceRefs: ["event:title"] },
+      { key: "bob", name: "Bob", type: "person", confidence: 0.9, sourceRefs: ["event:title"] },
+    ],
+    places: [
+      { key: "office", name: "Office", geographicIdentifier: "Stockholm office", confidence: 0.9, sourceRefs: ["event:title"] },
+    ],
+    relationships: [
+      { key: "call", subjectKey: "alice", predicate: "called", objectKey: "bob", placeKey: "office", confidence: 0.9, sourceRefs: ["event:title"] },
+    ],
+    unresolved: [],
+  };
+  for (const placeId of ["", "other-place"]) {
+    const ctx = context();
+    ctx.existingRelationships[0].placeId = placeId;
+    const proposal = inference.reconcileProposal(raw, ctx, { graph, spatial, idFactory: idFactory() });
+    assert.equal(proposal.relationships[0].status, "new", placeId || "unlocated");
+    assert.equal(proposal.relationships[0].mergeIntoRelationshipId, "");
+  }
 });
 
 test("reconciled entity proposals carry advisory semantic icon provenance without persisting it", () => {

@@ -30,7 +30,7 @@ Components are Lit custom elements with properties, events, slots, CSS custom pr
 
 ## Storybook
 
-`pnpm storybook` serves the catalogue on port 6006; `pnpm build:storybook` writes `dist-storybook/`. Stories live in `site/stories/*.stories.ts`, use only neutral sample data (this repo is public, so never case or family data), and include a toolbar light/dark switch and phone and tablet viewports. The a11y addon runs axe on each story. `tests/storybook-policy.test.mjs` fails when a reusable component has no story.
+`pnpm storybook` serves the catalogue on port 6006; `pnpm build:storybook` writes `dist-storybook/`. Stories live in `site/ui/stories/*.stories.ts`, use only neutral sample data (this repo is public, so never case or family data), and include a toolbar light/dark switch and phone and tablet viewports. The a11y addon runs axe on each story. `tests/storybook-policy.test.mjs` fails when a reusable component has no story.
 
 ## Quality gates
 

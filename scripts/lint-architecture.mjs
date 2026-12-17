@@ -376,6 +376,84 @@ function lintTypeScript(file, source) {
   }
 }
 
+// Inspect identifier references, not incidental words in comments, time-kind
+// strings, document payload keys, or lexically scoped interval parameters.
+const browserName = /^(?:document|window|HTMLElement|HTML[A-Za-z]+Element|Element|CSS|requestAnimationFrame|localStorage|sessionStorage|navigator)$/;
+
+function referencesBrowserGlobal(file, source) {
+  const { program } = parseSync(file, source);
+  const scopes = new WeakMap();
+  const parents = new WeakMap();
+  const nodes = [];
+  const isFunction = (node) => /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type);
+  const lexicalScope = (node) => isFunction(node) ||
+    /^(?:Program|BlockStatement|CatchClause|ForStatement|ForInStatement|ForOfStatement|SwitchStatement)$/.test(node.type);
+  function bind(pattern, scope) {
+    if (!pattern) return;
+    if (pattern.type === "Identifier") scope.names.add(pattern.name);
+    else if (pattern.type === "AssignmentPattern") bind(pattern.left, scope);
+    else if (pattern.type === "RestElement") bind(pattern.argument, scope);
+    else if (pattern.type === "ObjectPattern") {
+      for (const property of pattern.properties) {
+        bind(property.type === "RestElement" ? property.argument : property.value, scope);
+      }
+    } else if (pattern.type === "ArrayPattern") {
+      for (const element of pattern.elements) bind(element, scope);
+    } else if (pattern.type === "TSParameterProperty") bind(pattern.parameter, scope);
+  }
+  function visit(node, inherited, parent, key) {
+    const scope = lexicalScope(node) ? { parent: inherited, names: new Set(), function: isFunction(node) || node.type === "Program" } : inherited;
+    scopes.set(node, scope);
+    parents.set(node, { parent, key });
+    nodes.push(node);
+    if (node.type === "FunctionDeclaration" && node.id) bind(node.id, inherited ?? scope);
+    if (isFunction(node)) {
+      if (node.type === "FunctionExpression") bind(node.id, scope);
+      for (const param of node.params) bind(param, scope);
+    }
+    if (node.type === "CatchClause") bind(node.param, scope);
+    if (node.type === "VariableDeclaration") {
+      let owner = scope;
+      if (node.kind === "var") while (!owner.function && owner.parent) owner = owner.parent;
+      for (const declaration of node.declarations) bind(declaration.id, owner);
+    }
+    if (node.type === "ImportDeclaration") {
+      for (const specifier of node.specifiers) bind(specifier.local, scope);
+    }
+    if (/^(?:ClassDeclaration|TSInterfaceDeclaration|TSTypeAliasDeclaration|TSEnumDeclaration)$/.test(node.type)) bind(node.id, scope);
+    for (const [field, value] of Object.entries(node)) {
+      if (Array.isArray(value)) {
+        for (const child of value) if (typeof child?.type === "string") visit(child, scope, node, field);
+      } else if (typeof value?.type === "string") visit(value, scope, node, field);
+    }
+  }
+  visit(program, null, null, "");
+  function bound(node) {
+    for (let scope = scopes.get(node); scope; scope = scope.parent) {
+      if (scope.names.has(node.name)) return true;
+    }
+    return false;
+  }
+  for (const node of nodes) {
+    if (node.type !== "Identifier") continue;
+    const { parent, key } = parents.get(node);
+    if (!parent || bound(node)) continue;
+    if (node.name === "globalThis") {
+      // Unscoped aliasing/destructuring the global object defeats isolation.
+      // Permit explicit renderer-neutral members (e.g. crypto), not the DOM.
+      if (parent.type !== "MemberExpression" || key !== "object") return true;
+      const member = parent.computed ? parent.property.value : parent.property.name;
+      if (typeof member !== "string" || browserName.test(member)) return true;
+    }
+    if (!browserName.test(node.name)) continue;
+    if (parent.type === "MemberExpression" && key === "property" && !parent.computed) continue;
+    if (key === "key" && !parent.computed) continue;
+    if (parent.type === "ImportSpecifier" && key === "imported") continue;
+    return true;
+  }
+  return false;
+}
+
 function lintArchitectureBoundaries(file, source) {
   const isDomain = file.startsWith("src/domain/");
   const isApplication = file.startsWith("src/application/");
@@ -433,9 +511,7 @@ function lintArchitectureBoundaries(file, source) {
 
   if (
     !isRendererAdapter &&
-    /\b(?:document|window|HTMLElement|HTML[A-Za-z]+Element|Element|CSS|requestAnimationFrame|localStorage|sessionStorage|navigator)\b/.test(
-      source,
-    )
+    referencesBrowserGlobal(file, source)
   ) {
     report(
       file,
