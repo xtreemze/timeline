@@ -79,6 +79,8 @@ Rules:
 9. Graph cycles are allowed. A path such as `A --attacks--> B --evades--> A` is valid because the edges describe distinct facts. “Circular reference” is a problem only when it is a self-loop, mirrored duplicate, fabricated relation, or redundant fact.
 10. A unary occurrence does not justify a self-loop or dummy target. If no meaningful second durable entity exists, preserve it as an explicit occurrence record rather than fabricating graph topology.
 
+World and structure charts can display an optional `attributes.label` when a verb needs a short qualifier to convey the specific act. Author `attributes.inverseLabel` for a structure chart that draws the arrow in the opposite direction. Keep the canonical verb in `predicate` for identity, queries and structure layout. Use `attributes.description` for longer context.
+
 ## Identity and deduplication
 
 Lūm treats the semantic identity of an action edge as:

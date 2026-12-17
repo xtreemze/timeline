@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, vi } from "vite-plus/test";
 import { DeckStructureSurface, fitStructureCamera } from "../site/world/deck-structure-surface.ts";
+import { DECK_WORLD_LAYER_IDS } from "../site/world/deck-world-surface.ts";
 import {
   planarEdgeArrowhead,
   WORLD_EDGE_ARROW_LENGTH_PX,
@@ -34,6 +35,49 @@ test("Cartesian hierarchy directions use the same fixed pixel head size across z
   }
   assert.equal(planarEdgeArrowhead([0, 0, 0], [0, 0, 0], 0, 20), null);
 });
+
+test("long authored edge labels wrap and selection prioritizes their collision without hiding entity identities", () => {
+  const container = Object.assign(new EventTarget(), { dataset: {}, clientWidth: 450, clientHeight: 300 });
+  let layers = [];
+  const runtime = {
+    createDeck: () => ({ setProps(props) { if (props.layers) layers = props.layers; }, finalize() {} }),
+    createOrthographicView: (props) => props,
+    createPathLayer: (props) => props,
+    createIconLayer: (props) => props,
+    createTextLayer: (props) => props,
+  };
+  const surface = new DeckStructureSurface(container, runtime, () => {});
+  const labelsOfKind = (labelKind) => layers.find(({ id }) => id === DECK_WORLD_LAYER_IDS.labels).data
+    .filter(({ kind }) => kind === labelKind);
+  const labels = () => labelsOfKind("relationship-label");
+  try {
+    surface.setProjection({
+      nodes: [
+        { id: "source", label: "Review board" },
+        { id: "first", label: "First applicant" },
+        { id: "second", label: "Second graduate applicant" },
+      ],
+      positions: new Map([["source", { x: 0, y: 0 }], ["first", { x: -25, y: 165 }], ["second", { x: 25, y: 165 }]]),
+      edges: [
+        { id: "one", sourceId: "source", targetId: "first", predicate: "reviews", label: "reviews the application for departmental funding" },
+        { id: "two", sourceId: "source", targetId: "second", predicate: "reviews", label: "reviews the application for graduate admission" },
+      ],
+    });
+    assert.equal(labels().length, 1);
+    assert.match(labels()[0].text, /\n/);
+    assert.equal(labels()[0].position[1], 165);
+    const expectedEntities = ["Review board", "First applicant", "Second graduate\napplicant"];
+    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), expectedEntities);
+    surface.setSelection({ kind: "relationship", id: "two" });
+    assert.equal(labels().length, 1);
+    assert.match(labels()[0].text, /graduate admission/);
+    assert.ok(labels()[0].position[0] > 0);
+    assert.deepEqual(labelsOfKind("entity-label").map(({ text }) => text), expectedEntities);
+  } finally {
+    surface.destroy();
+  }
+});
+
 
 test("a stationary hold can claim a node after its selected marker becomes pickable", () => {
   vi.useFakeTimers();
@@ -285,6 +329,29 @@ test("ring captions leave room for the label of a shared member between the two 
           second.right <= first.left,
       );
     }
+  } finally {
+    surface.destroy();
+  }
+});
+
+test("qualified parallel relationships retain distinct lane geometry and wrap at their bends", () => {
+  const { surface, layer } = structureHarness();
+  try {
+    surface.setProjection({
+      nodes: [{ id: "board", label: "Board" }, { id: "person", label: "Applicant" }],
+      positions: new Map([["board", { x: 0, y: 0 }], ["person", { x: 0, y: 160 }]]),
+      edges: [
+        { id: "r1", sourceId: "board", targetId: "person", predicate: "reviews", label: "reviews the initial funding application" },
+        { id: "r2", sourceId: "board", targetId: "person", predicate: "reviews", label: "reviews the revised grant application" },
+      ],
+    });
+    const paths = layer(DECK_WORLD_LAYER_IDS.relationships).data;
+    assert.equal(paths.length, 2);
+    assert.ok(paths.every(({ path }) => path.length === 3));
+    const labels = layer(DECK_WORLD_LAYER_IDS.labels).data.filter(({ kind }) => kind === "relationship-label");
+    assert.equal(labels.length, 2);
+    assert.ok(labels.every(({ text }) => text.includes("\n")), "qualified labels wrap rather than cover the chart");
+    assert.deepEqual(labels.map(({ position }) => position), paths.map(({ path }) => path[1]));
   } finally {
     surface.destroy();
   }

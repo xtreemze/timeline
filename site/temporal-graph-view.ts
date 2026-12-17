@@ -5,6 +5,7 @@
 
 import type { ApplicationSelection } from "../src/application/selection.ts";
 import { type EntityId, entityId, relationshipId } from "../src/domain/ids.ts";
+import { relationshipDisplayLabel } from "../src/presentation/relationship-label.ts";
 import type {
   CanonicalSelection,
   GraphEdgeProjection,
@@ -133,14 +134,24 @@ function graphProjection(data: GraphData, structureModel?: Model): GraphProjecti
         styles.get(entityId(String(node.id))),
       ),
     })),
-    edges: data.edges.map((edge) => ({
-      id: relationshipId(String(edge.id)),
-      sourceId: entityId(String(edge.start)),
-      targetId: entityId(String(edge.end)),
-      label: edge.label || String(edge.id),
-      temporalState: edge.temporalState,
-      attributes: edge.properties?.attributes,
-    })),
+    edges: data.edges.map((edge) => {
+      const predicate = edge.label || String(edge.id);
+      const attributes = edge.properties?.attributes;
+      const label = relationshipDisplayLabel(
+        attributes,
+        predicate,
+        edge.oriented ? "inverseLabel" : "label",
+      );
+      return {
+        id: relationshipId(String(edge.id)),
+        sourceId: entityId(String(edge.start)),
+        targetId: entityId(String(edge.end)),
+        label,
+        ...(label !== predicate ? { predicate } : {}),
+        temporalState: edge.temporalState,
+        attributes,
+      };
+    }),
   };
 }
 
@@ -150,11 +161,12 @@ function topologySignature(data: GraphProjection): string {
       .map((node) => [String(node.id), node.label, node.kind, node.attributes])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     edges: data.edges
-      .map((edge): [string, string, string, string | undefined, unknown] => [
+      .map((edge): [string, string, string, string, string | undefined, unknown] => [
         String(edge.id),
         String(edge.sourceId),
         String(edge.targetId),
         edge.label,
+        edge.predicate,
         edge.attributes,
       ])
       .sort((a, b) => a[0].localeCompare(b[0])),

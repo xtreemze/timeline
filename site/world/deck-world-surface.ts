@@ -308,6 +308,7 @@ interface DeckWorldRelationshipDatum {
   readonly kind: "relationship";
   readonly relationshipId: RelationshipId;
   readonly label?: string;
+  readonly predicate?: string;
   readonly sourceInstanceId: WorldInstanceId;
   readonly targetInstanceId: WorldInstanceId;
   readonly sourceEntityId: EntityId;
@@ -1854,6 +1855,7 @@ function relationshipDatumUnchanged(
     previous.emphasized === emphasized &&
     previous.temporalWeight === edge.temporalWeight &&
     previous.label === edge.label &&
+    previous.predicate === edge.predicate &&
     previous.sourceInstanceId === edge.sourceInstanceId &&
     previous.targetInstanceId === edge.targetInstanceId &&
     worldPathEquals(previous.path, path)
@@ -2001,6 +2003,7 @@ function relationshipDatums(
             kind: "relationship" as const,
             relationshipId: edge.id,
             ...(edge.label === undefined ? {} : { label: edge.label }),
+            ...(edge.predicate === undefined ? {} : { predicate: edge.predicate }),
             sourceInstanceId: edge.sourceInstanceId,
             targetInstanceId: edge.targetInstanceId,
             sourceEntityId,
@@ -4184,6 +4187,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   #edgeStyle(datum: {
     readonly label?: string;
+    readonly predicate?: string;
     readonly relationshipId: RelationshipId;
     readonly selected: boolean;
     readonly emphasized?: boolean;
@@ -4193,12 +4197,13 @@ export class DeckWorldSurface implements WorldSurface {
       datum.selected ||
       (datum.emphasized === true && this.#contextRelationshipIds.has(datum.relationshipId));
     const subdued = !active && datum.emphasized !== true;
-    const key = `${datum.label ?? ""}|${active}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
+    const predicate = datum.predicate ?? datum.label;
+    const key = `${predicate ?? ""}|${active}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
     let style = this.#edgeStyles.get(key);
     if (!style) {
       style = worldEdgeStyle(
         {
-          ...(datum.label === undefined ? {} : { predicate: datum.label }),
+          ...(predicate === undefined ? {} : { predicate }),
           attributes: datum.style ? { style: datum.style } : undefined,
           selected: active,
           emphasized: datum.emphasized,
@@ -6294,6 +6299,7 @@ export class DeckWorldSurface implements WorldSurface {
       if (
         !previous ||
         previous.edge.label !== relationship.label ||
+        previous.edge.predicate !== relationship.predicate ||
         previous.edge.selected !== relationship.selected ||
         previous.edge.emphasized !== relationship.emphasized ||
         !styleEqual(previous.edge.style, relationship.style)
@@ -6367,6 +6373,7 @@ export class DeckWorldSurface implements WorldSurface {
     return this.#edgeStyle({
       relationshipId: datum.relationshipId,
       ...(state.edge.label === undefined ? {} : { label: state.edge.label }),
+      ...(state.edge.predicate === undefined ? {} : { predicate: state.edge.predicate }),
       ...(state.edge.style === undefined ? {} : { style: state.edge.style }),
       selected: state.temporalActive && state.edge.selected,
       emphasized: state.temporalActive && state.edge.emphasized,
