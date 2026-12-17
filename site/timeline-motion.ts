@@ -5,6 +5,7 @@
 
 const INERTIA_TAU_MS = 420;
 const PAN_RESPONSE_MS = 78;
+const RELEASE_SAMPLE_WINDOW_MS = 90;
 const STOP_VELOCITY_PX_PER_MS = 0.012;
 const MAX_RELEASE_VELOCITY_PX_PER_MS = 3.2;
 const MAX_RELEASE_SPEED_PX_PER_S = MAX_RELEASE_VELOCITY_PX_PER_MS * 1000;
@@ -76,7 +77,10 @@ function isPointerSample(value: unknown): value is PointerSample {
   return Number.isFinite(record.coordinate) && Number.isFinite(record.time);
 }
 
-export function estimatePointerVelocity(samples: unknown, windowMs: number = 90): number {
+export function estimatePointerVelocity(
+  samples: unknown,
+  windowMs: number = RELEASE_SAMPLE_WINDOW_MS,
+): number {
   const source = Array.isArray(samples) ? samples.filter(isPointerSample) : [];
   if (source.length < 2) return 0;
 
@@ -85,7 +89,7 @@ export function estimatePointerVelocity(samples: unknown, windowMs: number = 90)
   // Only movement inside the window counts: a finger that rested before
   // lifting releases with no fling, however far it travelled earlier.
   let first = last;
-  const minimumTime = last.time - Math.max(16, Number(windowMs) || 90);
+  const minimumTime = last.time - Math.max(16, Number(windowMs) || RELEASE_SAMPLE_WINDOW_MS);
   for (let index = source.length - 2; index >= 0; index -= 1) {
     const candidate = source[index];
     if (!candidate) continue;
@@ -156,14 +160,17 @@ interface Velocity {
   magnitude: number;
 }
 
-export function estimatePointerVectorVelocity(samples: unknown, windowMs: number = 90): Velocity {
+export function estimatePointerVectorVelocity(
+  samples: unknown,
+  windowMs: number = RELEASE_SAMPLE_WINDOW_MS,
+): Velocity {
   const source = Array.isArray(samples) ? samples.filter(isVectorSample) : [];
   if (source.length < 2) return { x: 0, y: 0, magnitude: 0 };
 
   const last = source.at(-1);
   let first = source[0];
   if (!last || !first) return { x: 0, y: 0, magnitude: 0 };
-  const minimumTime = last.time - Math.max(16, Number(windowMs) || 90);
+  const minimumTime = last.time - Math.max(16, Number(windowMs) || RELEASE_SAMPLE_WINDOW_MS);
   for (let index = source.length - 2; index >= 0; index -= 1) {
     const candidate = source[index];
     if (!candidate) continue;
@@ -264,6 +271,7 @@ export async function pulseHaptic(kind: string = "tick"): Promise<boolean> {
 const TimelineMotionObj = {
   INERTIA_TAU_MS,
   PAN_RESPONSE_MS,
+  RELEASE_SAMPLE_WINDOW_MS,
   STOP_VELOCITY_PX_PER_MS,
   MAX_RELEASE_VELOCITY_PX_PER_MS,
   MAX_RELEASE_SPEED_PX_PER_S,
