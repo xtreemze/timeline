@@ -165,6 +165,7 @@ import {
   type StructureGraphConfig,
   storyGraphConfig,
 } from "../src/layout/story-graph-layout.ts";
+import { openMediaExplorer } from "./components/media-explorer.ts";
 import {
   GuidedOverviewElement,
   type GuideFocusDetail,
@@ -885,6 +886,7 @@ const ui = {
   mode: "view",
   editorOpen: false,
   browserOpen: false,
+  resumeComposerAfterBrowse: false,
   investigationOpen: false,
   importReviewOpen: false,
   collapsedCategoryIds: new Set(state.categories.map((category) => category.id)),
@@ -2344,7 +2346,10 @@ function syncApplicationSurfaces() {
 
 function closeLargeUtilitySurfaces(except = "") {
   if (except !== "editor") ui.editorOpen = false;
-  if (except !== "browser") ui.browserOpen = false;
+  if (except !== "browser") {
+    ui.browserOpen = false;
+    ui.resumeComposerAfterBrowse = false;
+  }
   if (except !== "investigation") {
     ui.investigationOpen = false;
     investigationWorkspace?.setOpen(false);
@@ -2425,11 +2430,15 @@ function occurrenceCompositionForRelationship(
 
 let occurrenceComposerMediaHydrationVersion = 0;
 
-function evidenceRecordMediaKind(record: EvidenceRecord): "image" | "audio" | "video" | null {
+function evidenceRecordMediaKind(
+  record: EvidenceRecord,
+): "image" | "audio" | "video" | "pdf" | null {
   const file = record.file;
-  if (!file) return null;
-  const mime = String(file.mimeType || "").toLowerCase();
-  const name = String(file.name || "").toLowerCase();
+  const mime = String(file?.mimeType || "").toLowerCase();
+  const name = String(file?.name || (record.url ? new URL(record.url).pathname : "")).toLowerCase();
+  if (record.type === "pdf" || mime === "application/pdf" || /\.pdf$/.test(name)) {
+    return "pdf";
+  }
   if (
     record.type === "video" ||
     mime.startsWith("video/") ||
@@ -2467,7 +2476,12 @@ async function hydrateOccurrenceComposerEvidenceMedia(
     await Promise.all(
       records.map(async (record) => {
         const kind = evidenceRecordMediaKind(record);
-        if (!kind || !record.file?.blobKey) return null;
+        if (!kind) return null;
+        if (!record.file?.blobKey) {
+          return record.url && (kind === "pdf" || kind === "image")
+            ? { kind, src: record.url, alt: record.title, caption: record.title }
+            : null;
+        }
         try {
           const blob = await evidenceStore.getBlob(record.file.blobKey);
           if (!blob) return null;
@@ -2780,7 +2794,7 @@ function syncOccurrenceComposerData(): void {
 }
 
 function setOccurrenceComposerOpen(open: boolean): void {
-  if (ui.importReviewOpen) return;
+  if (ui.importReviewOpen || (open && readingMode)) return;
   let focusToRestore: HTMLElement | null = null;
   if (open) {
     if (!els.occurrenceComposer.active) {
@@ -3042,13 +3056,20 @@ function setEditorSurfaceOpen(open) {
   syncApplicationSurfaces();
 }
 
-function setBrowserSurfaceOpen(open) {
+function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   if (ui.mode === "edit" || ui.importReviewOpen) return;
-  ui.browserOpen = Boolean(open);
+  const resumeComposer = !open && ui.browserOpen && restoreContext && ui.resumeComposerAfterBrowse;
+  if (open && !ui.browserOpen) ui.resumeComposerAfterBrowse = els.occurrenceComposer.active;
+  ui.browserOpen = open;
   if (ui.browserOpen) {
     els.occurrenceComposer.hide();
     closeLargeUtilitySurfaces("browser");
     closeProjectMenu();
+  } else {
+    ui.resumeComposerAfterBrowse = false;
+    // Dismissal returns to the suspended composer, with its draft intact.
+    // Choosing another browser record closes without restoring the old context.
+    if (resumeComposer && !readingMode) els.occurrenceComposer.show();
   }
   syncApplicationSurfaces();
   if (ui.browserOpen) {
@@ -7268,10 +7289,10 @@ els.panelOpeners.forEach((button) => {
   button.addEventListener("click", () => setActivePanel(button.dataset.openPanel));
 });
 els.controlPanelClose?.addEventListener("click", () => setEditorSurfaceOpen(false));
-els.browserToggle?.addEventListener("click", () => setBrowserSurfaceOpen(!ui.browserOpen));
-els.browserClose?.addEventListener("click", () => setBrowserSurfaceOpen(false));
+els.browserToggle?.addEventListener("click", () => setBrowserSurfaceOpen(!ui.browserOpen, true));
+els.browserClose?.addEventListener("click", () => setBrowserSurfaceOpen(false, true));
 els.browserSheet.addEventListener("click", (event) => {
-  if (event.target === els.browserSheet) setBrowserSurfaceOpen(false);
+  if (event.target === els.browserSheet) setBrowserSurfaceOpen(false, true);
 });
 els.projectImportReviewApprove.addEventListener("click", () => {
   const review = pendingProjectImportReview;
@@ -7331,7 +7352,7 @@ surfaceHistory = createSurfaceHistory({
     ),
   closeTopSurface: () => {
     if (!els.occurrenceReader.hidden) closeOccurrenceReader();
-    else if (ui.browserOpen) setBrowserSurfaceOpen(false);
+    else if (ui.browserOpen) setBrowserSurfaceOpen(false, true);
     else if (ui.editorOpen) setEditorSurfaceOpen(false);
     else if (ui.investigationOpen) setInvestigationSurfaceOpen(false);
     else if (els.occurrenceComposer.active) setOccurrenceComposerOpen(false);
@@ -7341,7 +7362,12 @@ surfaceHistory = createSurfaceHistory({
 window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
 
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || event.isComposing) return;
+  if (
+    event.key !== "Escape" ||
+    event.isComposing ||
+    document.querySelector(".media-explorer[open]")
+  )
+    return;
   if (!els.occurrenceReader.hidden) {
     event.preventDefault();
     closeOccurrenceReader();
@@ -7361,7 +7387,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (ui.browserOpen) {
     event.preventDefault();
-    setBrowserSurfaceOpen(false);
+    setBrowserSurfaceOpen(false, true);
     return;
   }
 });
@@ -8363,7 +8389,12 @@ function openOccurrenceReader(id: string): void {
     state,
   );
   els.occurrenceReaderTitle.textContent = model.title;
-  renderOccurrenceReader(els.occurrenceReaderBody, model);
+  renderOccurrenceReader(els.occurrenceReaderBody, model, {
+    sourceTitle: (sourceId) => state.evidence.find((record) => record.id === sourceId)?.title,
+    openSource: (sourceId) => {
+      void openEvidenceRecord(sourceId);
+    },
+  });
   els.occurrenceReaderBody.scrollTop = 0;
   const sequence = readerSequence();
   const index = sequence.findIndex((candidate) => candidate.id === id);
@@ -8410,9 +8441,9 @@ els.occurrenceReaderNext.addEventListener("click", () => stepOccurrenceReader(1)
 els.occurrenceReaderBody.addEventListener("click", (event) => {
   const toggle = (event.target as Element | null)?.closest?.(".occurrence-reader-media-toggle");
   if (!toggle) return;
-  const figure = toggle.closest("figure");
-  const expanded = figure?.classList.toggle("is-expanded") ?? false;
-  toggle.setAttribute("aria-pressed", String(expanded));
+  const image = toggle.querySelector("img");
+  if (!(image instanceof HTMLImageElement)) return;
+  openMediaExplorer({ kind: "image", src: image.src, title: image.alt || "Image" });
 });
 // Resource links (docs/RESOURCE-LINKS.md): copy a stable link, and open one from the address bar.
 function resourceProjectKey(): string | null {
@@ -8662,10 +8693,11 @@ els.editingModeToggle.addEventListener("click", () => setReadingMode(!readingMod
 window.addEventListener(
   "keydown",
   (event) => {
-    if (els.occurrenceReader.hidden) return;
+    if (els.occurrenceReader.hidden || document.querySelector(".media-explorer[open]")) return;
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.defaultPrevented || event.isComposing || surfaceKeyboardTargetIsEditable(event)) return;
+    if (event.defaultPrevented || event.isComposing || surfaceKeyboardTargetIsEditable(event))
+      return;
     event.preventDefault();
     event.stopPropagation();
     stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
@@ -8841,6 +8873,8 @@ els.graphViewRoot.addEventListener("worldviewportchange", (event) => {
 });
 
 els.graphViewRoot.addEventListener("worldcontextrequest", (event) => {
+  // Reading mode has no authoring surface: leave the request unconsumed.
+  if (readingMode || ui.importReviewOpen) return;
   const request = event as CustomEvent<{
     position?: { longitude?: unknown; latitude?: unknown } | null;
   }>;
@@ -9047,6 +9081,14 @@ async function openEvidenceRecord(id: string) {
         showStatus("The local evidence file is not available in this browser.");
         return;
       }
+      const kind = evidenceFileKind({
+        type: record.file.mimeType || blob.type,
+        name: record.file.name,
+      });
+      if (kind === "pdf" || kind === "image") {
+        openMediaExplorer({ kind, blob, title: record.title, fileName: record.file.name });
+        return;
+      }
       const url = URL.createObjectURL(blob);
       window.open(url, "_blank", "noopener,noreferrer");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -9058,6 +9100,14 @@ async function openEvidenceRecord(id: string) {
     }
   }
   if (record.url) {
+    const kind =
+      record.type === "pdf" || record.type === "image"
+        ? record.type
+        : evidenceFileKind({ name: new URL(record.url).pathname });
+    if (kind === "pdf" || kind === "image") {
+      openMediaExplorer({ kind, src: record.url, title: record.title });
+      return;
+    }
     window.open(record.url, "_blank", "noopener,noreferrer");
     return;
   }

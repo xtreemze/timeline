@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -16,9 +16,9 @@ const CATALOGUED = {
 };
 
 test("every catalogued reusable component has a story", async () => {
-  const stories = await readdir(new URL("../site/stories/", import.meta.url));
+  const stories = await readdir(new URL("../site/ui/stories/", import.meta.url));
   for (const name of Object.values(CATALOGUED)) {
-    assert.ok(stories.includes(`${name}.stories.ts`), `missing site/stories/${name}.stories.ts`);
+    assert.ok(stories.includes(`${name}.stories.ts`), `missing site/ui/stories/${name}.stories.ts`);
   }
   assert.ok(stories.includes("foundations.stories.ts"), "missing foundations story for tokens");
 });

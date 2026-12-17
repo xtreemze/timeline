@@ -156,13 +156,17 @@ test("wide portrait and landscape rails share one physical edge gutter", async (
     const rail = css.split(selector).filter((part) => /^\s*> \.timeline-surface\s*\{/.test(part));
     assert.ok(
       rail.some((part) =>
-        /--timeline-axis-cross:\s*calc\(\s*100%\s*-\s*max\(var\(--timeline-edge-gutter\),\s*var\(--timeline-calendar-gutter\)\)\s*\)/.test(part.split("}")[0]),
+        /--timeline-axis-cross:\s*calc\(\s*100%\s*-\s*max\(var\(--timeline-edge-gutter\),\s*var\(--timeline-calendar-gutter\)\)\s*\)/.test(
+          part.split("}")[0],
+        ),
       ),
       `Missing ${orientation} edge-gutter formula`,
     );
     assert.ok(
       rail.some((part) =>
-        /--timeline-axis-cross:\s*min\(58%,\s*calc\(100% - var\(--timeline-calendar-gutter\)\)\)/.test(part.split("}")[0]),
+        /--timeline-axis-cross:\s*min\(58%,\s*calc\(100% - var\(--timeline-calendar-gutter\)\)\)/.test(
+          part.split("}")[0],
+        ),
       ),
       `Missing ${orientation} mobile calendar clearance`,
     );
@@ -311,7 +315,7 @@ test("timeline rails reserve one occurrence-card lane while later lanes may over
   );
   assert.match(
     css,
-    /@media \(max-width: 699px\)[\s\S]*--mobile-relations-inline-rail:\s*clamp\(132px,\s*36dvw,\s*164px\)[\s\S]*--mobile-relations-block-rail:\s*clamp\(132px,\s*18dvh,\s*160px\)/,
+    /@media \(max-width: 699px\)[\s\S]*--mobile-relations-inline-rail:\s*clamp\(132px,\s*36dvw,\s*164px\)[\s\S]*--mobile-relations-block-rail:\s*clamp\(132px,\s*30dvh,\s*248px\)/,
   );
   assert.match(
     css,
@@ -395,7 +399,9 @@ test("ranges stay light while the timeline rail itself is the stronger shape", a
   assert.ok(rangeHeight <= 6, `range bar is ${rangeHeight}px; ranges must not dominate the rail`);
   assert.ok(railHeight >= 2, `rail is ${railHeight}px; the rail must be visibly prominent`);
   const fill = Number(
-    css.match(/\.timeline-range-segment \{[^}]*background: color-mix\(in srgb, var\(--event-color\) (\d+)%/)?.[1],
+    css.match(
+      /\.timeline-range-segment \{[^}]*background: color-mix\(in srgb, var\(--event-color\) (\d+)%/,
+    )?.[1],
   );
   assert.ok(fill <= 30, `range fill is ${fill}%; it should be a quiet tint`);
 });

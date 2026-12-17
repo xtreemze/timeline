@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lum:editing", "on"));
   await page.goto("/lum/");
   await expect(page.locator("#occurrence-composer .compact")).toBeVisible();
 });
@@ -338,6 +339,17 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
       };
     });
 
+  // Opening the composer schedules lane recentring on the next animation frame.
+  // Wait for that real geometry rather than reading the pre-transition frame.
+  await expect
+    .poll(async () => {
+      const current = await geometry();
+      return Math.max(
+        Math.abs(current.laneCenter - current.viewportCenter),
+        Math.abs(current.panelCenter - current.viewportCenter),
+      );
+    })
+    .toBeLessThanOrEqual(2);
   const initial = await geometry();
   expect(initial.footerOverflowX).toMatch(/auto|scroll/);
   expect(initial.footerSnapType).toMatch(/^x(?: proximity)?$/);
@@ -1087,6 +1099,22 @@ test("same-occurrence media and context refresh preserve a dirty investigative d
   const composer = page.locator("#occurrence-composer");
   await composer.locator(".compact").click();
   const input = composer.locator('input[role="combobox"]');
+  const expectCenteredLane = async () => {
+    await expect
+      .poll(() =>
+        composer.evaluate((host) => {
+          const lane = host.shadowRoot?.querySelector(".input-row")?.getBoundingClientRect();
+          const viewport = window.visualViewport;
+          const width = viewport?.width ?? window.innerWidth;
+          const center = (viewport?.offsetLeft ?? 0) + width / 2;
+          if (!lane) return Infinity;
+          return lane.width < width - 2 ? 0 : Math.abs(lane.left + lane.width / 2 - center);
+        }),
+      )
+      // The mobile dock has a 0.18rem scroll padding (~3 CSS px).
+      .toBeLessThanOrEqual(4);
+  };
+  await expectCenteredLane();
 
   await composer.evaluate((element) => {
     const api = element as HTMLElement & {
@@ -1107,7 +1135,10 @@ test("same-occurrence media and context refresh preserve a dirty investigative d
       relationship: { subjectId: "alice", objectId: "bob" },
     });
   });
-  await input.fill("man? calls @alice");
+  // The input is already focused; type as a user would instead of making
+  // Playwright scroll the narrow footer to the center of the input element.
+  await input.press("ControlOrMeta+a");
+  await page.keyboard.type("man? calls @alice");
   await expect(composer.locator("#occurrence-investigation-panel")).toBeVisible();
 
   await composer.evaluate((element) => {
@@ -1150,6 +1181,7 @@ test("same-occurrence media and context refresh preserve a dirty investigative d
   await expect(zoomIn).toBeVisible();
   await expect(zoomOut).toBeEnabled();
   await expect(deck.locator(".timeline-occurrence-deck-zoom-level")).toHaveText("100%");
+  await expectCenteredLane();
   await zoomOut.click();
   await expect(deck.locator(".timeline-occurrence-deck-zoom-level")).toHaveText("75%");
   await zoomOut.click();
@@ -1223,6 +1255,8 @@ test("same-occurrence media and context refresh preserve a dirty investigative d
     .toBeGreaterThan(1.25);
 
   await imageViewport.focus();
+  // Focus the media without moving the whole composer offscreen.
+  await expectCenteredLane();
   await imageViewport.press("0");
   await expect(mediaImage).toHaveAttribute("style", /--occurrence-image-zoom:\s*1(?:;|$)/);
   await imageViewport.press("-");
@@ -1275,6 +1309,17 @@ test("same-occurrence media and context refresh preserve a dirty investigative d
     "alt",
     "Updated evidence A",
   );
+
+  await deck.getByRole("button", { name: "Explore image" }).click();
+  const explorer = page.getByRole("dialog", { name: "Updated evidence A" });
+  await expect(explorer).toBeVisible();
+  await expect(explorer.locator("luum-evidence-viewer img")).toHaveAttribute(
+    "alt",
+    "Updated evidence A",
+  );
+  await explorer.getByRole("button", { name: "Close viewer" }).click();
+  await expect(explorer).toBeHidden();
+  await expect(input).toHaveValue("man? calls @alice");
 
   const context = composer.locator(".composer-card-context");
   await expect(context).toContainText("Updated description");

@@ -78,7 +78,7 @@ test("entity kinds map to the app's semantic icon vocabulary; unknown kinds get 
   assert.equal(worldEntityIconName("Person"), "person");
   assert.equal(worldEntityIconName("object"), "object");
   assert.equal(worldEntityIconName("group"), "group");
-  assert.equal(worldEntityIconName("organization"), "group");
+  assert.equal(worldEntityIconName("organization"), "organization");
   assert.equal(worldEntityIconName("document"), "evidence");
   assert.equal(worldEntityIconName("pdf"), "evidence");
   assert.equal(worldEntityIconName("spaceship"), null);

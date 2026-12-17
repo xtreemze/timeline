@@ -10,13 +10,13 @@ interface ReaderTimePoint {
   readonly precision?: string | null;
 }
 
-import { createIcon } from "./event-presentation.ts";
 import {
   assessmentSections,
   assessmentsOf,
   type EventAssessment,
 } from "../src/application/event-assessments.ts";
 import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
+import { createIcon } from "./event-presentation.ts";
 
 interface ReaderMoment {
   readonly id?: string;
@@ -268,7 +268,11 @@ function element<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** Renders the model into the reader body. Text only: no HTML from data. */
-export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReaderModel): void {
+export function renderOccurrenceReader(
+  body: HTMLElement,
+  model: OccurrenceReaderModel,
+  actions?: { sourceTitle(id: string): string | undefined; openSource(id: string): void },
+): void {
   const doc = body.ownerDocument;
   body.replaceChildren();
   const meta = element(doc, "p", "occurrence-reader-meta");
@@ -341,7 +345,7 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
       const enlarge = element(doc, "button", "occurrence-reader-media-toggle");
       enlarge.type = "button";
       enlarge.setAttribute("aria-label", entry.alt ? `Enlarge: ${entry.alt}` : "Enlarge image");
-      enlarge.setAttribute("aria-pressed", "false");
+      enlarge.setAttribute("aria-haspopup", "dialog");
       const image = element(doc, "img");
       image.src = entry.src;
       image.alt = entry.alt;
@@ -402,8 +406,23 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     body.append(block);
   }
   if (model.sources.length) {
-    body.append(
-      element(doc, "p", "occurrence-reader-sources", `Event sources: ${model.sources.join(", ")}`),
-    );
+    const sources = element(doc, "p", "occurrence-reader-sources", "Event sources: ");
+    if (actions && model.sources.some((id) => actions.sourceTitle(id))) {
+      for (const id of model.sources) {
+        const name = actions.sourceTitle(id);
+        if (!name) {
+          sources.append(element(doc, "span", undefined, id));
+          continue;
+        }
+        const button = element(doc, "button", "occurrence-reader-source", name);
+        button.type = "button";
+        button.title = id;
+        button.addEventListener("click", () => actions.openSource(id));
+        sources.append(button);
+      }
+    } else {
+      sources.textContent = `Event sources: ${model.sources.join(", ")}`;
+    }
+    body.append(sources);
   }
 }

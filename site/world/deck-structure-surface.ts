@@ -213,11 +213,14 @@ export class DeckStructureSurface implements GraphSurface {
         const source = event?.srcEvent;
         if (source?.pointerType === "touch" && source.timeStamp <= this.#lastHandledTouchUp) return;
         const hit = selectionFor(info);
+        // A newly uploaded marker texture can temporarily expose an edge
+        // beneath the visible node. Prefer the actual marker footprint; keep
+        // the wider picking halo only when the GPU returned no object.
         const id =
-          !hit && typeof info.x === "number" && typeof info.y === "number"
-            ? this.#markerAt({ x: info.x, y: info.y })
+          hit?.kind !== "entity" && typeof info.x === "number" && typeof info.y === "number"
+            ? this.#markerAt({ x: info.x, y: info.y }, hit ? 0 : WORLD_PICKING_RADIUS_PX)
             : null;
-        this.#userSelection(hit ?? (id ? { kind: "entity", id } : null));
+        this.#userSelection(id ? { kind: "entity", id } : hit);
       },
       onViewStateChange: ({ viewState }: { viewState: Camera & { zoomX?: number } }) => {
         if (this.#destroyed || this.#cameraSuspended) return;
@@ -740,7 +743,7 @@ export class DeckStructureSurface implements GraphSurface {
     event.preventDefault();
     event.stopImmediatePropagation();
   }
-  #markerAt(point: Point): EntityId | null {
+  #markerAt(point: Point, padding = WORLD_PICKING_RADIUS_PX): EntityId | null {
     const scale = 2 ** this.#camera.zoom;
     const x = (point.x - this.#container.clientWidth / 2) / scale + this.#camera.target[0];
     const y = (point.y - this.#container.clientHeight / 2) / scale + this.#camera.target[1];
@@ -750,7 +753,7 @@ export class DeckStructureSurface implements GraphSurface {
       const position = this.#position(id);
       if (!position) continue;
       const distance = Math.hypot(position.x - x, position.y - y) * scale;
-      if (distance <= radius + WORLD_PICKING_RADIUS_PX && distance < closest) {
+      if (distance <= radius + padding && distance < closest) {
         nearest = id;
         closest = distance;
       }
@@ -785,9 +788,15 @@ export class DeckStructureSurface implements GraphSurface {
       }
     };
     const initialId = pickNode();
-    this.#holdTimer = setTimeout(() => {
+    const commitHold = () => {
       this.#holdTimer = null;
-      if (this.#destroyed || !this.#arbiter.threshold(input.pointerId, Date.now())) return;
+      if (this.#destroyed || !this.#arbiter.isPending(input.pointerId)) return;
+      const now = Date.now();
+      if (!this.#arbiter.threshold(input.pointerId, now)) {
+        const remaining = input.wallTime + WORLD_TOUCH_HOLD_MS - now;
+        if (remaining > 0) this.#holdTimer = setTimeout(commitHold, remaining);
+        return;
+      }
       this.#commitTimer = setTimeout(() => {
         this.#commitTimer = null;
         if (this.#destroyed) return;
@@ -823,7 +832,8 @@ export class DeckStructureSurface implements GraphSurface {
           interaction: "long-press-drag",
         });
       }, 1);
-    }, WORLD_TOUCH_HOLD_MS);
+    };
+    this.#holdTimer = setTimeout(commitHold, WORLD_TOUCH_HOLD_MS);
   };
   #move = (event: PointerEvent) => {
     if (this.#destroyed) return;

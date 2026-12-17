@@ -3851,9 +3851,10 @@ luum-occurrence-deck {
 @media (max-width: 699px) {
   #app-shell[data-graph-open="true"] #presentation-stage {
     --mobile-relations-inline-rail: clamp(132px, 36dvw, 164px);
-    /* Mobile also reserves one chronology lane. Later lanes overflow inward as
-       interactive callouts instead of consuming another third of the viewport. */
-    --mobile-relations-block-rail: clamp(132px, 18dvh, 160px);
+    /* Reserve the calendar and four relationship lanes plus one chronology
+       lane. On tall portrait phones the axis can reach its 58% target; short
+       screens keep the bounded rail and let later cards project inward. */
+    --mobile-relations-block-rail: clamp(132px, 30dvh, 248px);
     --mobile-bottom-chrome: max(3.95rem, calc(env(safe-area-inset-bottom) + 3.65rem));
   }
 
@@ -4853,36 +4854,28 @@ luum-occurrence-deck {
 
 /* Cards for events outside the visible window are kept for smooth panning but
    not shown: they hang into view from beyond the edge and are not packed with
-   the visible cards, so they would cover them. They fade in as they enter. */
-.timeline-retained-scene .timeline-event .timeline-event-terminal {
-  transition: opacity 140ms ease-out;
-}
+   the visible cards, so they would cover them. Visibility is immediate on exit;
+   the retained-scene owner animates entry. */
 
 .timeline-retained-scene .timeline-event.is-buffered .timeline-event-terminal {
   opacity: 0;
 }
 
-/* A stem with no card is a bare bar: hide the stem with its card, and fade both in together. */
-.timeline-retained-scene .timeline-event .timeline-event-connector,
-.timeline-retained-scene .timeline-event .timeline-event-connector-turn {
-  transition: opacity 140ms ease-out;
-}
+/* A stem with no card is a bare bar: hide the stem with its card. */
 .timeline-retained-scene .timeline-event.is-buffered .timeline-event-connector,
 .timeline-retained-scene .timeline-event.is-buffered .timeline-event-connector-turn {
   opacity: 0;
 }
 
+.timeline-retained-scene .timeline-event,
+.timeline-retained-scene .timeline-cluster {
+  z-index: var(--lane-stack-order, 2);
+}
+
 /* The card being read stays above every other card and stem. */
 .timeline-retained-scene .timeline-event:is(.is-focused, .is-selected),
 .timeline-retained-scene .timeline-cluster.is-selected {
-  /* biome-ignore lint/complexity/noImportantStyles: must beat the inline stacking order set per card */
-  z-index: 300 !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .timeline-retained-scene .timeline-event .timeline-event-terminal {
-    transition: none;
-  }
+  z-index: 300;
 }
 
 #app-shell .timeline-event-terminal,
@@ -5864,16 +5857,44 @@ luum-occurrence-deck {
 }
 
 /* Keep the editable project title reachable above the story at narrow widths. */
-@media (max-width: 600px) {
+:root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
+  --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
+}
+
+#app-shell[data-reading="false"]
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  flex-wrap: wrap;
+}
+
+#app-shell[data-reading="false"]
+  #presentation-stage
+  > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+  .story-focus-header:not([hidden], [data-structure]),
+#app-shell[data-reading="false"]
+  #presentation-stage
+  > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  > .timeline-project-title {
+  flex: 1 0 100%;
+}
+
+#app-shell[data-reading="false"]
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-title
+  input {
+  min-block-size: var(--size-control);
+  min-height: var(--size-control);
+}
+
+@media (width > 600px) {
   :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
-    --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
+    --workspace-title-block-size: calc(var(--size-control) + 2px);
   }
 
   #app-shell[data-reading="false"]
     .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
     flex-wrap: wrap;
   }
-
   #app-shell[data-reading="false"]
     #presentation-stage
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
@@ -6228,7 +6249,7 @@ luum-occurrence-deck {
   min-height: 44px;
   padding: 6px 10px;
   border: 0;
-  border-left: 4px solid var(--member-color, var(--accent));
+  border-inline-start: 4px solid var(--member-color, var(--accent));
   border-radius: 8px;
   background: transparent;
   color: var(--ink);

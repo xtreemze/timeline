@@ -365,7 +365,9 @@ test("crowded span labels truncate and reveal their names as the timeline zooms 
   await expect(range).toHaveAccessibleName(new RegExp(title));
   await expect(range).not.toHaveAttribute("title");
 
-  await setViewport(page, "2026-03-02T09:00:00Z", "2026-03-02T14:00:00Z");
+  // Zoom until the interval between starts has enough space even on the
+  // narrow portrait device rotated to the horizontal timeline.
+  await setViewport(page, "2026-03-02T09:55:00Z", "2026-03-02T14:00:00Z");
   await expect
     .poll(() => label.evaluate((element) => element.scrollWidth <= element.clientWidth))
     .toBe(true);
@@ -620,7 +622,11 @@ test("imported event galleries retain every safe frame and its exact moment", as
   await expect(linked.getByRole("img")).toHaveAttribute("alt", "Archive photo 6");
   const enlarge = linked.getByRole("button", { name: "Enlarge: Archive photo 6" });
   await enlarge.click();
-  await expect(enlarge).toHaveAttribute("aria-pressed", "true");
-  await enlarge.click();
-  await expect(enlarge).toHaveAttribute("aria-pressed", "false");
+  const explorer = page.getByRole("dialog", { name: "Archive photo 6" });
+  await expect(explorer).toBeVisible();
+  await expect(explorer.locator("img")).toHaveAttribute("src", src);
+  await explorer.getByRole("button", { name: "Close viewer" }).click();
+  await expect(explorer).toBeHidden();
+  await expect(gallery.locator("img")).toHaveCount(6);
+  await expect(linked).toContainText("Moment: Second moment");
 });

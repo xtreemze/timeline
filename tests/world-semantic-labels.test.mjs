@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { onTestFinished, test, vi } from "vite-plus/test";
-
 import { createDeckWorldRuntime } from "../site/world/deck-world-runtime.ts";
 import {
   DECK_WORLD_LAYER_IDS,
@@ -17,6 +16,7 @@ import {
   worldArrowStrokeWidthPx,
   worldPixelsToDegrees,
 } from "../src/layout/world-semantic-presentation.ts";
+import { semanticColorHex, semanticHue } from "../src/presentation/semantic-color.ts";
 import {
   createProjectedWorldEdge,
   createProjectedWorldInstance,
@@ -182,13 +182,13 @@ function crossingRelationshipProjection() {
   const northwest = make(100, "crossing-northwest", 11, 42);
   const southeast = make(101, "crossing-southeast", 13, 40);
   const southwest = make(102, "crossing-southwest", 11, 40);
-  const northeast = make(103, "crossing-northeast", 13, 42);
+  const northeast = make(103, "crossing-northeast", 13.5, 42.8);
   return createWorldProjection({
     instances: [northwest, southeast, southwest, northeast],
     edges: [
       createProjectedWorldEdge({
         id: "diagonal-a",
-        label: "crosses southeast",
+        label: "crosses",
         sourceInstanceId: northwest.id,
         targetInstanceId: southeast.id,
         temporalWeight: 1,
@@ -197,7 +197,7 @@ function crossingRelationshipProjection() {
       }),
       createProjectedWorldEdge({
         id: "diagonal-b",
-        label: "crosses northeast",
+        label: "crosses",
         sourceInstanceId: southwest.id,
         targetInstanceId: northeast.id,
         temporalWeight: 1,
@@ -337,8 +337,10 @@ test("place marker rendering uses the authored icon, fill, border, width, and sh
   assert.ok(datum);
   const marker = placeIcons.props.getIcon(datum);
   assert.ok(
-    marker.id.startsWith("lum-node:square|#123456|#abcdef|4|16|crown|"),
-    `authored marker visual tuple must remain authoritative: ${marker.id}`,
+    marker.id.startsWith(
+      `lum-node:square|${semanticColorHex("#123456", "light", "ambient")}|${semanticColorHex("#abcdef", "light", "subdued")}|4|#d9d2c7|16|crown|`,
+    ),
+    `authored shape, semantic hue, border width, and icon must survive theme-aware marker presentation: ${marker.id}`,
   );
 });
 
@@ -370,10 +372,13 @@ test("selected place labels preserve the authored semantic marker color", () => 
     (candidate) => candidate.kind === "place-label" && candidate.placeId === "semantic-place",
   );
   assert.ok(datum, "selected place label must remain visible");
-  assert.deepEqual(
-    labels.props.getColor(datum).slice(0, 3),
-    [0x12, 0x34, 0x56],
-    "selection must use the place's authored semantic color rather than focus blue",
+  const expected = semanticColorHex("#123456", "light", "active");
+  const [r, g, b] = labels.props.getColor(datum);
+  const rendered = `#${[r, g, b].map((component) => component.toString(16).padStart(2, "0")).join("")}`;
+  assert.equal(rendered, expected, "selected label uses the theme-adjusted authored marker color");
+  assert.ok(
+    Math.abs(semanticHue(rendered) - semanticHue("#123456")) < 1.5,
+    "semantic hue remains authored",
   );
 });
 
@@ -658,8 +663,19 @@ test("entity and place labels come from renderer-neutral WorldProjection metadat
   const h = harness();
   // Close zoom: these fixtures sit 0.5 degrees apart, which screen-space
   // declutter would (correctly) merge at regional zooms.
-  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 9 });
-  surface.setProjection(directedProjection());
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 12 });
+  const input = directedProjection();
+  surface.setProjection(
+    createWorldProjection({
+      instances: input.instances.map((item) =>
+        createProjectedWorldInstance({
+          ...item,
+          localOffset: { eastMeters: 3000, northMeters: 3000 },
+        }),
+      ),
+      edges: input.edges,
+    }),
+  );
 
   const labels = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels);
   assert.ok(labels, "a semantic label layer is rendered");
@@ -702,6 +718,7 @@ test("overview hides ordinary place labels until detail zoom while direct select
   const h = harness();
   const make = (index, placeId, label, longitude) =>
     instance(index, {
+      label: undefined,
       geographicAnchors: [
         {
           placeId,
@@ -727,7 +744,7 @@ test("overview hides ordinary place labels until detail zoom while direct select
 
   let labels = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels);
   assert.equal(
-    labels.props.data.filter((datum) => datum.kind === "place-label").length,
+    (labels?.props.data ?? []).filter((datum) => datum.kind === "place-label").length,
     0,
     "overview/regional zoom keeps ordinary place labels off the map",
   );
@@ -809,26 +826,38 @@ test("detail zoom repositions co-located semantic labels before hiding them", ()
 
   const labels = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels);
   const data = labels.props.data;
-  assert.equal(data.filter((datum) => datum.kind === "entity-label").length, 0);
-  assert.equal(data.filter((datum) => datum.kind === "place-label").length, 1);
-  assert.equal(data.filter((datum) => datum.kind === "relationship-label").length, 1);
+  assert.equal(
+    data.filter((datum) => datum.kind === "entity-label").length,
+    2,
+    "members are readable with distinct label placements",
+  );
 
   const offsets = data.map((datum) => labels.props.getPixelOffset(datum).join(":"));
   assert.ok(new Set(offsets).size >= 2, "colliding semantic labels use alternate placements");
   assert.equal(labels.props.getTextAnchor, "middle");
+  surface.setSelection({ kind: "place", id: "shared" });
+  const selected = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data;
+  assert.ok(
+    selected.some((datum) => datum.kind === "place-label" && datum.text === "Shared place"),
+  );
+  assert.ok(
+    selected.some(
+      (datum) => datum.kind === "relationship-label" && datum.relationshipId === "shared-edge",
+    ),
+  );
 });
 
 test("relationship hover reveals only endpoint node labels and does not resurrect place labels", () => {
   const h = harness();
   const instances = Array.from({ length: 60 }, (_, index) =>
     instance(index, {
-      visualWeight: 0.1,
+      visualWeight: index >= 58 ? 0.0001 : 0.1,
       geographicAnchors: [
         {
           placeId: `hover-place-${String(index).padStart(3, "0")}`,
           label: `Hover place ${index}`,
-          longitude: -165 + (index % 12) * 30,
-          latitude: -50 + Math.floor(index / 12) * 25,
+          longitude: index >= 58 ? (index - 58) * 7 : -65 + (index % 12) * 10,
+          latitude: index >= 58 ? 10 : -40 + Math.floor(index / 12) * 20,
           influence: 1,
         },
       ],
@@ -1107,92 +1136,49 @@ test("clustered overview labels the hidden members while leaving representative 
   surface.destroy();
 });
 
-test("same-place overview retains members at the cluster origin while hiding member topology", () => {
+test("same-place overview preserves hidden topology in the canonical snapshot and keeps its representatives visible", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const h = harness();
-  const source = instance(0, {
-    geographicAnchors: [
-      {
-        placeId: "shared-place",
-        label: "Shared place",
-        longitude: 10,
-        latitude: 50,
-        influence: 1,
-      },
-    ],
-    localOffset: { eastMeters: -500, northMeters: 0 },
-  });
-  const target = instance(1, {
-    geographicAnchors: [
-      {
-        placeId: "shared-place",
-        label: "Shared place",
-        longitude: 10,
-        latitude: 50,
-        influence: 1,
-      },
-    ],
-    localOffset: { eastMeters: 500, northMeters: 0 },
-  });
-  const surface = new DeckWorldSurface({}, h.runtime, {
-    ...WORKING_CAMERA,
-    longitude: 10,
-    latitude: 50,
-    zoom: 0.2,
-  });
-  surface.setProjection(
-    createWorldProjection({
-      instances: [source, target],
-      edges: [
-        createProjectedWorldEdge({
-          id: "shared-edge",
-          label: "met",
-          sourceInstanceId: source.id,
-          targetInstanceId: target.id,
-          temporalWeight: 1,
-          visible: true,
-          retained: false,
-        }),
-      ],
-    }),
-  );
-
+  const input = clusteredRelationshipProjection();
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.6 });
+  surface.setProjection(input);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
   const layers = h.lastLayers();
   const entities = layer(layers, DECK_WORLD_LAYER_IDS.entities);
   const clusters = entities.props.data.filter((datum) => datum.kind === "cluster");
-  const retainedMembers = entities.props.data.filter((datum) => datum.kind === "entity");
+  const members = entities.props.data.filter(
+    (datum) => datum.kind === "entity" && entities.props.getRadius(datum) > 0,
+  );
   assert.equal(clusters.length, 1);
-  assert.equal(retainedMembers.length, 2);
+  assert.equal(members.length, 5);
+  assert.equal(clusters[0].clusterMembers.length, 7);
   assert.ok(entities.props.getRadius(clusters[0]) > 0);
-  assert.deepEqual(
-    retainedMembers.map((datum) => entities.props.getRadius(datum)),
-    [0, 0],
-    "member hit bodies are retained but not exposed while collapsed",
+  const hidden = new Set(clusters[0].clusterMembers.map((datum) => datum.entityId));
+  assert.ok(members.every((datum) => !hidden.has(datum.entityId)));
+  assert.equal(
+    new Set([...hidden, ...members.map((datum) => datum.entityId)]).size,
+    input.instances.length,
   );
-
   const relationships = layer(layers, DECK_WORLD_LAYER_IDS.relationships);
-  assert.equal(relationships.props.data.length, 1);
-  assert.equal(relationships.props.getWidth(relationships.props.data[0]), 0);
-  const path = relationships.props.getPath(relationships.props.data[0]);
-  assert.deepEqual(path[0], path.at(-1), "edge endpoints collapse to the shared place origin");
-
+  assert.equal(
+    relationships.props.data.filter((datum) => relationships.props.getWidth(datum) > 0).length,
+    4,
+    "only the representative reading path remains drawn",
+  );
+  const snapshot = surface.getAccessibleSnapshot();
+  assert.equal(snapshot.entities.length, 12);
+  assert.equal(snapshot.relationships.length, 11);
   const labels = layer(layers, DECK_WORLD_LAYER_IDS.labels).props.data;
-  assert.equal(
-    labels.some((datum) => datum.kind === "entity-label"),
-    false,
-  );
-  assert.equal(
-    labels.some((datum) => datum.kind === "relationship-label"),
-    false,
-  );
   assert.equal(
     labels.some((datum) => datum.kind === "place-label"),
     false,
-    "collapsed place members use one aggregate label instead of duplicating the place name",
   );
   assert.ok(
-    labels.some((datum) => datum.kind === "cluster-label" && datum.text.includes("2 nodes")),
-    "collapsed topology exposes aggregate cluster context",
+    labels.some((datum) => datum.kind === "cluster-label" && datum.text.includes("7 nodes")),
   );
+  surface.destroy();
 });
 
 test("a lone relationship remains visually straight on fixed sampled path topology", () => {
@@ -1336,9 +1322,10 @@ test("relationship labels avoid every rendered edge and remain fixed across sele
   for (const datum of relationshipLabels) {
     const anchor = point(labelLayer.props.getPosition(datum));
     const [offsetX, offsetY] = labelLayer.props.getPixelOffset(datum);
-    const size = 12;
-    const width = datum.text.length * size * 0.6 + 6;
-    const height = size * 0.9 + 6;
+    const size = labelLayer.props.getSize(datum);
+    const halo = labelLayer.props.outlineWidth;
+    const width = datum.text.length * size * 0.6 + 2 * halo;
+    const height = size * 0.9 + 2 * halo;
     const clearance = 7;
     const box = {
       left: anchor[0] + offsetX - width / 2 - clearance,
@@ -1583,7 +1570,7 @@ test("repeated zoom cycles restore direction geometry without cumulative scaling
   );
 });
 
-test("direction marker length and stroke follow the target marker scale", () => {
+test("direction marker length and stroke remain screen-fixed while target clearance follows the marker", () => {
   const metricsFor = (sourceStyle, targetStyle, edgeStyle) => {
     const h = harness();
     const source = instance(0, { style: sourceStyle, visualWeight: 1 });
@@ -1620,6 +1607,7 @@ test("direction marker length and stroke follow the target marker scale", () => 
     return {
       width: directions.props.getWidth(marker),
       length: marker.arrowLengthDegrees,
+      clearance: marker.targetClearanceDegrees,
       targetRadius: icons.props.getSize(targetIcon) / 2,
       collisionRadius: entities.props.getRadius(targetEntity),
     };
@@ -1634,8 +1622,16 @@ test("direction marker length and stroke follow the target marker scale", () => 
     Math.abs(largeSource.length - ordinary.length) < 1e-12,
     "source-node size does not distort a marker terminating at the target",
   );
-  assert.ok(largeTarget.length > ordinary.length, "target-node size controls chevron length");
-  assert.ok(largeTarget.width > ordinary.width, "target-node size controls chevron stroke");
+  assert.ok(
+    Math.abs(largeTarget.length - ordinary.length) < 1e-12,
+    "chevron length is screen-fixed",
+  );
+  assert.equal(
+    largeTarget.width,
+    WORLD_EDGE_ARROW_STROKE_WIDTH_PX,
+    "chevron stroke is screen-fixed",
+  );
+  assert.ok(largeTarget.clearance > ordinary.clearance, "larger targets receive greater clearance");
   assert.equal(
     ordinary.collisionRadius,
     ordinary.targetRadius,
@@ -1647,21 +1643,13 @@ test("direction marker length and stroke follow the target marker scale", () => 
     "authored node collision/picking radius equals the rendered marker radius",
   );
   assert.ok(
-    Math.abs(
-      largeTarget.length / ordinary.length - largeTarget.targetRadius / ordinary.targetRadius,
-    ) < 1e-12,
-    "chevron length scales by the exact rendered target-marker radius",
-  );
-  assert.ok(
-    Math.abs(
-      largeTarget.width / ordinary.width - largeTarget.targetRadius / ordinary.targetRadius,
-    ) < 1e-12,
-    "chevron stroke scales by the exact rendered target-marker radius",
+    largeTarget.targetRadius > ordinary.targetRadius,
+    "fixture actually increases target size",
   );
   assert.equal(
     thinEdgeLargeTarget.width,
-    1,
-    "a large target cannot make its direction chevron wider than twice a thin authored edge",
+    WORLD_EDGE_ARROW_STROKE_WIDTH_PX,
+    "chevron stroke remains visible even on a thin authored edge",
   );
 });
 
@@ -1782,102 +1770,72 @@ test("focused entity labels remain pinned after returning to dense overview", ()
 });
 
 test("clustered overview keeps directly interacted node labels visible", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   const h = harness();
-  const projection = denseProjection(200);
-  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.2 });
+  const projection = clusteredRelationshipProjection();
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 0.6 });
   surface.setProjection(projection);
-
-  let labels = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data;
-  assert.equal(
-    labels.some((datum) => datum.kind === "entity-label"),
-    false,
-  );
-  assert.equal(
-    labels.some((datum) => datum.kind === "relationship-label"),
-    false,
-  );
-  assert.ok(
-    labels.some((datum) => datum.kind === "cluster-label"),
-    "collapsed overview presents cluster summaries",
-  );
-
-  surface.setSelection({ kind: "entity", id: "entity-150" });
-  const interactionLayers = h.lastLayers();
-  const selectedLabelLayer = layer(interactionLayers, DECK_WORLD_LAYER_IDS.labels);
-  labels = selectedLabelLayer.props.data;
-  const selectedNodeLabel = labels.find(
-    (datum) => datum.kind === "entity-label" && datum.entityId === "entity-150",
-  );
-  assert.ok(
-    selectedNodeLabel,
-    "selected clustered node keeps its label visible even while its marker remains aggregated",
-  );
-  assert.ok(
-    selectedLabelLayer.props.getColor(selectedNodeLabel)[3] > 0,
-    "selected clustered node label must remain visibly opaque instead of inheriting collapsed member alpha",
-  );
-  assert.equal(
-    layer(interactionLayers, DECK_WORLD_LAYER_IDS.entities).props.data.some(
-      (datum) => datum.kind === "entity" && datum.entityId === "entity-150",
-    ),
-    false,
-    "showing the selected label does not expand clustered member geometry",
-  );
-  assert.ok(
-    labels.some((datum) => datum.kind === "place-label" && datum.text === "Place 0"),
-    "selected clustered nodes reveal their canonical location",
-  );
-  assert.ok(
-    labels.some((datum) => datum.kind === "cluster-label" && datum.emphasized),
-    "the selected node's aggregate context is emphasized",
-  );
-  assert.ok(
-    layer(interactionLayers, DECK_WORLD_LAYER_IDS.placeIcons).props.data.some(
-      (datum) => datum.label === "Place 0",
-    ),
-    "interaction restores the exact canonical place pin without expanding the surrounding cluster",
-  );
-
-  surface.setSelection(null);
-  const hoveredMember = projection.instances.find(
-    (candidate) => candidate.canonicalId === "entity-150",
-  );
-  assert.ok(hoveredMember);
-  h.getDeckProps().onHover({
-    object: {
-      kind: "entity",
-      entityId: hoveredMember.canonicalId,
-      worldInstanceId: hoveredMember.id,
-    },
-  });
-  const hoveredLabelLayer = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels);
-  const hoveredNodeLabel = hoveredLabelLayer.props.data.find(
-    (datum) => datum.kind === "entity-label" && datum.entityId === hoveredMember.canonicalId,
-  );
-  assert.ok(
-    hoveredNodeLabel,
-    "hovered clustered node keeps its label visible even when overview LOD suppresses member markers",
-  );
-  assert.ok(
-    hoveredLabelLayer.props.getColor(hoveredNodeLabel)[3] > 0,
-    "hovered clustered node label must remain visibly opaque instead of inheriting collapsed member alpha",
-  );
-
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
   const cluster = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.entities).props.data.find(
     (datum) => datum.kind === "cluster",
   );
   assert.ok(cluster);
-  h.getDeckProps().onHover({ object: cluster });
-  const hovered = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data.find(
-    (datum) => datum.kind === "cluster-label" && datum.clusterId === cluster.clusterId,
+  const member = cluster.clusterMembers.at(-1);
+  assert.ok(member);
+  const before = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data;
+  assert.ok(before.some((datum) => datum.kind === "cluster-label"));
+  assert.equal(
+    before.some((datum) => datum.kind === "entity-label" && datum.entityId === member.entityId),
+    false,
+  );
+  surface.setSelection({ kind: "entity", id: member.entityId });
+  const selectedLayers = h.lastLayers();
+  const selectedLabelLayer = layer(selectedLayers, DECK_WORLD_LAYER_IDS.labels);
+  const selected = selectedLabelLayer.props.data.find(
+    (datum) => datum.kind === "entity-label" && datum.entityId === member.entityId,
+  );
+  assert.ok(selected);
+  assert.ok(
+    selectedLabelLayer.props.getColor(selected)[3] > 0,
+    "directly selected hidden member keeps a readable label",
+  );
+  const rendered = layer(selectedLayers, DECK_WORLD_LAYER_IDS.entities).props;
+  assert.ok(
+    rendered.data.some(
+      (datum) =>
+        datum.kind === "entity" &&
+        datum.entityId === member.entityId &&
+        rendered.getRadius(datum) > 0,
+    ),
+    "selected member is also visually reachable",
+  );
+  assert.ok(
+    rendered.data.some((datum) => datum.kind === "cluster"),
+    "other hidden members stay grouped",
+  );
+  surface.setSelection(null);
+  h.getDeckProps().onHover({
+    object: { kind: "entity", entityId: member.entityId, worldInstanceId: member.worldInstanceId },
+  });
+  const hoveredLayer = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels);
+  const hovered = hoveredLayer.props.data.find(
+    (datum) => datum.kind === "entity-label" && datum.entityId === member.entityId,
   );
   assert.ok(hovered);
-  assert.equal(hovered.emphasized, true, "hover reveals the cluster summary");
+  assert.ok(hoveredLayer.props.getColor(hovered)[3] > 0);
+  h.getDeckProps().onHover({ object: cluster });
+  const summary = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels).props.data.find(
+    (datum) => datum.kind === "cluster-label" && datum.clusterId === cluster.clusterId,
+  );
+  assert.ok(summary?.emphasized, "hovering the cluster identifies its semantic summary");
+  surface.destroy();
 });
 
 test("relationship labels use the exact rendered edge RGB in every interaction state", () => {
   const h = harness();
-  const surface = new DeckWorldSurface({}, h.runtime, WORKING_CAMERA);
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 12 });
   surface.setProjection(directedProjection());
 
   const assertLabelMatchesEdge = () => {
@@ -1917,6 +1875,7 @@ test("inactive relationships mute until their connected neighborhood is emphasiz
       edges: [
         createProjectedWorldEdge({
           id: "hierarchy",
+          style: { color: "#123456" },
           label: "met",
           sourceInstanceId: source.id,
           targetInstanceId: target.id,
@@ -1944,7 +1903,14 @@ test("inactive relationships mute until their connected neighborhood is emphasiz
   relationships = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationships);
   edge = relationships.props.data[0];
   const emphasized = relationships.props.getColor(edge);
-  assert.deepEqual(emphasized.slice(0, 3), [18, 52, 86]);
+  const rgb = emphasized
+    .slice(0, 3)
+    .map((component) => component.toString(16).padStart(2, "0"))
+    .join("");
+  assert.ok(
+    Math.abs(semanticHue(`#${rgb}`) - semanticHue("#123456")) < 1.5,
+    "emphasis preserves authored edge hue",
+  );
   assert.ok(emphasized[3] > inactive[3], "hover restores the semantic edge emphasis");
 });
 
@@ -2010,7 +1976,7 @@ test("label and marker datums keep object identity across unrelated re-renders",
   surface.setProjection(directedProjection());
   const before = h.lastLayers();
 
-  surface.setSelection({ kind: "place", id: "place-0" });
+  surface.setSelection({ kind: "place", id: "place-2" });
   const after = h.lastLayers();
 
   const labelsBefore = layer(before, DECK_WORLD_LAYER_IDS.labels).props.data;
@@ -2113,28 +2079,6 @@ test("the live region announces the selected object's projection label", () => {
 
   assert.match(region.textContent, /Selected relationship meeting \(met\)\./);
 });
-
-function chainProjection(count) {
-  const instances = [];
-  const edges = [];
-  for (let index = 0; index < count; index += 1) {
-    instances.push(instance(index));
-    if (index > 0) {
-      edges.push(
-        createProjectedWorldEdge({
-          id: `edge-${index}`,
-          label: "next",
-          sourceInstanceId: instances[index - 1].id,
-          targetInstanceId: instances[index].id,
-          temporalWeight: index === 1 ? 1 : 0.2,
-          visible: true,
-          retained: false,
-        }),
-      );
-    }
-  }
-  return createWorldProjection({ instances, edges });
-}
 
 function crowdedIncidentProjection(count = 20) {
   const source = instance(0, { visualWeight: 1 });
@@ -2471,8 +2415,8 @@ test("selecting a node makes every incident edge predicate visibly labeled", () 
 
 test("selection reveals semantic label color without changing membership or placement", () => {
   const h = harness();
-  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 1 });
-  const baseProjection = chainProjection(2_000);
+  const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 12 });
+  const baseProjection = directedProjection();
   const projection = createWorldProjection({
     instances: baseProjection.instances.map((datum, index) =>
       index === 0
@@ -2497,7 +2441,7 @@ test("selection reveals semantic label color without changing membership or plac
     (datum) => datum.kind === "entity-label" && datum.entityId === "entity-0",
   );
   const incidentBefore = before.find(
-    (datum) => datum.kind === "relationship-label" && datum.relationshipId === "edge-1",
+    (datum) => datum.kind === "relationship-label" && datum.relationshipId === "meeting",
   );
   assert.ok(selectedBefore);
   assert.ok(incidentBefore);
@@ -2522,7 +2466,7 @@ test("selection reveals semantic label color without changing membership or plac
     (datum) => datum.kind === "entity-label" && datum.entityId === "entity-0",
   );
   const incidentAfter = after.find(
-    (datum) => datum.kind === "relationship-label" && datum.relationshipId === "edge-1",
+    (datum) => datum.kind === "relationship-label" && datum.relationshipId === "meeting",
   );
   assert.equal(selectedAfter, selectedBefore, "selection reuses the same selected label datum");
   assert.equal(incidentAfter, incidentBefore, "selection reuses the same incident label datum");
@@ -2530,13 +2474,16 @@ test("selection reveals semantic label color without changing membership or plac
   assert.notDeepEqual(afterLayer.props.getColor(incidentAfter), incidentColorBefore);
   assert.deepEqual(
     afterLayer.props.getColor(selectedAfter).slice(0, 3),
-    [0x7a, 0x34, 0x56],
+    semanticColorHex("#7a3456", "light", "active")
+      .slice(1)
+      .match(/../g)
+      .map((part) => Number.parseInt(part, 16)),
     "selected entity label keeps the entity's authored semantic color",
   );
 
   const relationshipLayer = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationships);
   const incidentEdge = relationshipLayer.props.data.find(
-    (datum) => datum.relationshipId === "edge-1",
+    (datum) => datum.relationshipId === "meeting",
   );
   assert.ok(incidentEdge);
   assert.deepEqual(
@@ -2546,17 +2493,44 @@ test("selection reveals semantic label color without changing membership or plac
   );
 });
 
+function directionBudgetProjection(pairCount = 200) {
+  const instances = Array.from({ length: pairCount * 2 }, (_, index) =>
+    instance(index, {
+      geographicAnchors: [
+        {
+          placeId: `budget-place-${index}`,
+          longitude: index % 2 ? 30 : -10,
+          latitude: 30 + (Math.floor(index / 2) % 40) * 0.5,
+          influence: 1,
+        },
+      ],
+    }),
+  );
+  const edges = Array.from({ length: pairCount }, (_, index) =>
+    createProjectedWorldEdge({
+      id: `budget-edge-${index}`,
+      label: "connects",
+      sourceInstanceId: instances[2 * index].id,
+      targetInstanceId: instances[2 * index + 1].id,
+      temporalWeight: index === 0 ? 1 : 0.2,
+      visible: true,
+      retained: false,
+    }),
+  );
+  return createWorldProjection({ instances, edges });
+}
+
 test("dense direction-marker LOD is selection-stable while explicit focus may pin an edge", () => {
   const h = harness();
   const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 1 });
-  surface.setProjection(chainProjection(2_000));
+  surface.setProjection(directionBudgetProjection());
 
   const before = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationshipDirections).props.data;
   const beforeIds = before.map((marker) => marker.relationshipId);
-  assert.ok(beforeIds.length < 1_999, "dense marker load is reduced at overview");
-  assert.ok(beforeIds.includes("edge-1"), "high-importance edge keeps its marker");
+  assert.ok(beforeIds.length < 200, "dense marker load is reduced at overview");
+  assert.ok(beforeIds.includes("budget-edge-0"), "high-importance edge keeps its marker");
 
-  surface.setSelection({ kind: "relationship", id: "edge-1500" });
+  surface.setSelection({ kind: "relationship", id: "budget-edge-150" });
   let markers = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationshipDirections).props.data;
   assert.deepEqual(
     markers.map((marker) => marker.relationshipId),
@@ -2564,22 +2538,22 @@ test("dense direction-marker LOD is selection-stable while explicit focus may pi
     "selection must not add, remove, or reorder direction markers",
   );
 
-  surface.focusOccurrence("edge-900");
+  surface.focusOccurrence("budget-edge-199");
   markers = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationshipDirections).props.data;
-  assert.ok(markers.some((marker) => marker.relationshipId === "edge-900"));
+  assert.ok(markers.some((marker) => marker.relationshipId === "budget-edge-199"));
 
-  assert.equal(surface.getAccessibleSnapshot().relationships.length, 1_999);
+  assert.equal(surface.getAccessibleSnapshot().relationships.length, 200);
 });
 
-test("zooming across a LOD tier re-renders labels and markers, zooming within one does not", () => {
+test("zooming within a fine geometry step avoids renders; crossing a LOD tier expands the marker budget", () => {
   const h = harness();
   const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 1 });
-  surface.setProjection(chainProjection(2_000));
+  surface.setProjection(directionBudgetProjection());
   const overviewMarkers = layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.relationshipDirections).props
     .data.length;
   const renders = h.setProps.filter((props) => props.layers).length;
 
-  surface.setCamera({ ...WORKING_CAMERA, zoom: 1.3 });
+  surface.setCamera({ ...WORKING_CAMERA, zoom: 1.01 });
   assert.equal(h.setProps.filter((props) => props.layers).length, renders);
 
   surface.setCamera({ ...WORKING_CAMERA, zoom: 6.5 });

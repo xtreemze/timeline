@@ -110,7 +110,10 @@ test("retained event cards use Lit for semantic content but not interaction geom
   );
   const positionStart = view.search(/\n  positionRecord\(\s*record: SceneRecord/);
   const positionEnd = view.indexOf("\n  animateEntry(", positionStart);
-  assert.ok(positionStart >= 0 && positionEnd > positionStart, "positionRecord method must be found");
+  assert.ok(
+    positionStart >= 0 && positionEnd > positionStart,
+    "positionRecord method must be found",
+  );
   const positionBody = view.slice(positionStart, positionEnd);
   assert.match(positionBody, /node\.style\.transform/);
   assert.doesNotMatch(positionBody, /requestUpdate|setSemanticItem/);
@@ -142,10 +145,7 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(view, /interactive:\s*Boolean\(timelineInteractionTarget\)/);
-  assert.match(
-    view,
-    /zoomable:\s*!timelineInteractionTarget \|\| Boolean\(timelineOccurrenceTarget\)/,
-  );
+  assert.match(view, /zoomable:\s*!interactiveTarget \|\| Boolean\(timelineOccurrenceTarget\)/);
   assert.match(view, /tap\.cancelled \|\| !tap\.zoomable/);
   assert.match(
     view,
@@ -157,11 +157,11 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   );
   assert.match(
     view,
-    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY\)/,
+    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY, occurrenceTarget\?\.dataset\.id\)/,
   );
   assert.match(
     view,
-    /const selectOccurrence[\s\S]*focusItem\(record\.item\.id, \{ moveViewport: false \}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
+    /activateOccurrence\(id: string, \{ openReader = true \} = \{\}\): boolean[\s\S]*focusItem\(id, \{ moveViewport: false, transition: false \}\)[\s\S]*const selectOccurrence[\s\S]*this\.activateOccurrence\(record\.item\.id\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
 });

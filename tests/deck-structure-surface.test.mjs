@@ -342,3 +342,81 @@ test("dense radial captions share screen space without overlapping the hub or ea
     surface.destroy();
   }
 });
+
+test("visible structure marker wins over an underlying GPU edge during marker upload", () => {
+  const { surface, props, events, camera, layer } = structureHarness();
+  try {
+    surface.setProjection({
+      nodes: [
+        { id: "hub", label: "Hub", kind: "organization" },
+        { id: "member", label: "Member", kind: "organization" },
+      ],
+      edges: [
+        { id: "edge", sourceId: "hub", targetId: "member", label: "owns", temporalState: "active" },
+      ],
+      positions: new Map([
+        ["hub", { x: 0, y: 0 }],
+        ["member", { x: 0, y: 160 }],
+      ]),
+    });
+    const { target, zoom } = camera();
+    const [hub, member] = layer("lum-world-entity-icons").data;
+    const screen = (position) => ({
+      x: 250 + (position[0] - target[0]) * 2 ** zoom,
+      y: 200 + (position[1] - target[1]) * 2 ** zoom,
+    });
+    const edge = { kind: "relationship", id: "edge" };
+    props().onClick({ ...screen(hub.position), object: edge });
+    assert.deepEqual(events.at(-1), {
+      kind: "selection-changed",
+      selection: { kind: "entity", id: "hub" },
+    });
+    props().onClick({
+      ...screen([
+        (hub.position[0] + member.position[0]) / 2,
+        (hub.position[1] + member.position[1]) / 2,
+      ]),
+      object: edge,
+    });
+    assert.deepEqual(events.at(-1), {
+      kind: "selection-changed",
+      selection: { kind: "relationship", id: "edge" },
+    });
+  } finally {
+    surface.destroy();
+  }
+});
+
+test("a structure hold reschedules if the timer fires before the wall-clock threshold", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Element", class {});
+  const { surface, container } = structureHarness();
+  const clock = Date.now.bind(Date);
+  const spy = vi.spyOn(Date, "now");
+  try {
+    surface.setProjection({
+      nodes: [{ id: "hub", label: "Hub", kind: "organization" }],
+      edges: [],
+      positions: new Map([["hub", { x: 0, y: 0 }]]),
+    });
+    container.dispatchEvent(
+      Object.assign(new Event("pointerdown"), {
+        button: 0,
+        pointerId: 1,
+        clientX: 250,
+        clientY: 200,
+      }),
+    );
+    // Native timers and the reported wall clock may differ at a millisecond boundary.
+    spy.mockImplementation(() => clock() - 1);
+    vi.advanceTimersByTime(420);
+    assert.equal(container.dataset.worldTouchDrag, undefined);
+    vi.advanceTimersByTime(3);
+    assert.equal(container.dataset.worldTouchDrag, "active");
+  } finally {
+    spy.mockRestore();
+    surface.destroy();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
