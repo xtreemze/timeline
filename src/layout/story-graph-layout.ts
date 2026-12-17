@@ -26,6 +26,13 @@ interface StoryGraphScope {
 export type StoryGraphConfig = StoryGraphScope &
   ({ readonly layout: "generations" } | { readonly layout: "radial"; readonly centerId: string });
 
+export type StructureGraphConfig =
+  | StoryGraphConfig
+  | {
+      readonly layout: "comparison";
+      readonly graphs: readonly StoryGraphConfig[];
+    };
+
 export interface StoryGraphNode {
   readonly id: string | number;
 }
@@ -77,8 +84,27 @@ export function storyGraphConfig(story: unknown): StoryGraphConfig | null {
 }
 
 export function scopeToStoryGraph<N extends StoryGraphNode, E extends StoryGraphEdge>(
+  config: StructureGraphConfig,
+  data: { nodes: N[]; edges: E[] },
+): { nodes: N[]; edges: E[] } {
+  if (config.layout !== "comparison") return scopeStructure(config, data);
+  const ids = new Set<string>();
+  const edgeIds = new Set<string | number>();
+  for (const graph of config.graphs) {
+    const scoped = scopeStructure(graph, data, true);
+    for (const node of scoped.nodes) ids.add(String(node.id));
+    for (const edge of scoped.edges) edgeIds.add(edge.id);
+  }
+  return {
+    nodes: data.nodes.filter((node) => ids.has(String(node.id))),
+    edges: data.edges.filter((edge) => edgeIds.has(edge.id)),
+  };
+}
+
+function scopeStructure<N extends StoryGraphNode, E extends StoryGraphEdge>(
   config: StoryGraphConfig,
   data: { nodes: N[]; edges: E[] },
+  compare = false,
 ): { nodes: N[]; edges: E[] } {
   const members = new Set(config.entityIds);
   const inScope = new Set(
@@ -94,9 +120,9 @@ export function scopeToStoryGraph<N extends StoryGraphNode, E extends StoryGraph
       drawn.has(String(edge.label ?? "")) &&
       edge.temporalState !== "inactive",
   );
-  if (config.layout === "radial") {
+  if (config.layout === "radial" || compare) {
     const connected = new Set(edges.flatMap((edge) => [String(edge.start), String(edge.end)]));
-    connected.add(config.centerId);
+    if (config.layout === "radial") connected.add(config.centerId);
     return { nodes: data.nodes.filter((node) => connected.has(String(node.id))), edges };
   }
   // One line per pair of nodes: the first declared relation (descent before inverse descent
@@ -121,23 +147,103 @@ export function scopeToStoryGraph<N extends StoryGraphNode, E extends StoryGraph
   return { nodes, edges: unique };
 }
 
+type StructureData = { nodes: readonly StoryGraphNode[]; edges: readonly StoryGraphEdge[] };
+
+function radialPositions(ids: readonly string[], centerId: string) {
+  const positions = new Map<string, GenerationPosition>();
+  if (ids.includes(centerId)) positions.set(centerId, { x: 0, y: 0, rank: 0 });
+  const members = ids.filter((id) => id !== centerId);
+  const radius = Math.max(220, (members.length * 195) / (2 * Math.PI));
+  members.forEach((id, index) => {
+    const angle = (2 * Math.PI * index) / members.length - Math.PI / 2;
+    positions.set(id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle), rank: 1 });
+  });
+  return positions;
+}
+
 export function storyGraphPositions(
-  config: StoryGraphConfig,
-  data: { nodes: readonly StoryGraphNode[]; edges: readonly StoryGraphEdge[] },
+  config: StructureGraphConfig,
+  data: StructureData,
 ): ReadonlyMap<string, GenerationPosition> {
-  if (config.layout === "radial") {
-    const visible = new Set(data.nodes.map((node) => String(node.id)));
-    const members = config.entityIds.filter((id) => id !== config.centerId);
-    const positions = new Map<string, GenerationPosition>();
-    if (visible.has(config.centerId)) positions.set(config.centerId, { x: 0, y: 0, rank: 0 });
-    const radius = Math.max(220, (members.length * 195) / (2 * Math.PI));
-    members.forEach((id, index) => {
-      if (!visible.has(id)) return;
-      const angle = (2 * Math.PI * index) / members.length - Math.PI / 2;
-      positions.set(id, { x: radius * Math.cos(angle), y: radius * Math.sin(angle), rank: 1 });
-    });
-    return positions;
+  return storyGraphPlacement(config, data).positions;
+}
+
+export function storyGraphPlacement(config: StructureGraphConfig, data: StructureData) {
+  const radialOrigins = new Map<string, { x: number; y: number }>();
+  const visible = new Set(data.nodes.map((node) => String(node.id)));
+  if (config.layout === "generations") {
+    return { positions: generationPositions(config, data), radialOrigins, sharedIds: undefined };
   }
+  if (config.layout === "radial") {
+    const positions = radialPositions(config.entityIds, config.centerId);
+    for (const id of positions.keys()) {
+      if (visible.has(id)) radialOrigins.set(id, { x: 0, y: 0 });
+      else positions.delete(id);
+    }
+    return { positions, radialOrigins, sharedIds: undefined };
+  }
+
+  // Authored membership reserves slots even while a member is out of the viewport.
+  const counts = new Map<string, number>();
+  for (const graph of config.graphs) {
+    for (const id of graph.entityIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const shared = [...counts].flatMap(([id, count]) => (count > 1 ? [id] : []));
+  const sharedColumns = Math.max(1, Math.ceil(shared.length / 8));
+  const groups = config.graphs.map((graph) => {
+    const ids = graph.entityIds.filter((id) => counts.get(id) === 1);
+    if (graph.layout === "radial") {
+      return { graph, positions: radialPositions(ids, graph.centerId), midY: 0 };
+    }
+    const scoped = scopeStructure(graph, { nodes: [...data.nodes], edges: [...data.edges] }, true);
+    const all = generationPositions(graph, {
+      nodes: graph.entityIds.map((id) => ({ id })),
+      edges: scoped.edges,
+    });
+    const positions = new Map([...all].filter(([id]) => counts.get(id) === 1));
+    const ys = [...positions.values()].map(({ y }) => y);
+    return { graph, positions, midY: (Math.min(0, ...ys) + Math.max(0, ...ys)) / 2 };
+  });
+  const extent = Math.max(
+    220,
+    ...groups.flatMap(({ positions, midY }) =>
+      [...positions.values()].map(({ x, y }) => Math.hypot(x, y - midY)),
+    ),
+  );
+  const separation = extent + 125 + sharedColumns * 155;
+  const positions = new Map<string, GenerationPosition>();
+  groups.forEach(({ graph, positions: local, midY }, index) => {
+    const angle = Math.PI + (2 * Math.PI * index) / groups.length;
+    const radius =
+      groups.length <= 2
+        ? separation
+        : Math.max(separation, extent / Math.sin(Math.PI / groups.length) + 155);
+    const origin = {
+      x: radius * Math.cos(angle),
+      y: groups.length === 2 ? 0 : radius * Math.sin(angle),
+    };
+    for (const [id, point] of local) {
+      if (!visible.has(id)) continue;
+      positions.set(id, { ...point, x: point.x + origin.x, y: point.y + origin.y - midY });
+      if (graph.layout === "radial") radialOrigins.set(id, origin);
+    }
+  });
+  shared.forEach((id, index) => {
+    if (!visible.has(id)) return;
+    const row = Math.floor(index / sharedColumns);
+    positions.set(id, {
+      x: ((index % sharedColumns) - (sharedColumns - 1) / 2) * 195,
+      y: (row - (Math.ceil(shared.length / sharedColumns) - 1) / 2) * 220,
+      rank: 0,
+    });
+  });
+  return { positions, radialOrigins, sharedIds: shared };
+}
+
+function generationPositions(
+  config: StoryGraphConfig,
+  data: StructureData,
+): ReadonlyMap<string, GenerationPosition> {
   const descent = new Set(config.descent);
   const inverse = new Set(config.descentInverse);
   const peer = new Set(config.peer);
