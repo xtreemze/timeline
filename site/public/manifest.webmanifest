@@ -52,6 +52,7 @@
     {
       "action": "./lum/",
       "accept": {
+        "application/vnd.lum.project": [".lum"],
         "application/vnd.lum.project+json": [
           ".lum.json",
           ".lum",

@@ -1,4 +1,5 @@
 import { parse } from "./temporal-standards.ts";
+import { safeUrl } from "./evidence-store.ts";
 
 /**
  * Read-only presentation of one occurrence: what a reader needs to understand
@@ -39,11 +40,13 @@ export interface ReaderItem {
   readonly placeId?: string | null;
   readonly tags?: readonly ({ readonly label?: string } | string)[];
   readonly evidenceIds?: readonly string[];
+  readonly extensions?: { readonly lumProject?: { readonly reviewedEvidence?: readonly unknown[] } };
   readonly media?: readonly { readonly src: string; readonly alt?: string; readonly caption?: string }[];
   readonly assessments?: readonly unknown[];
 }
 
 export interface ReaderState {
+  readonly evidence?: readonly { readonly id: string; readonly title: string; readonly url?: string; readonly file?: { readonly blobKey: string } | null }[];
   readonly categories?: readonly { readonly id: string; readonly name?: string; readonly color?: string }[];
   readonly places?: readonly { readonly id: string; readonly name?: string }[];
   readonly entities?: readonly { readonly id: string; readonly name?: string }[];
@@ -95,6 +98,9 @@ export interface OccurrenceReaderModel {
   readonly moments: readonly ReaderMoment[];
   readonly facts: readonly ReaderRelationshipFact[];
   readonly sources: readonly string[];
+  readonly sourceLinks: ReadonlyMap<string, { readonly title: string; readonly url: string }>;
+  readonly localSources: ReadonlyMap<string, string>;
+  readonly sourcePages: ReadonlyMap<string, number>;
   /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
   readonly precisionNote: string;
   readonly media: readonly { readonly src: string; readonly alt: string; readonly caption: string }[];
@@ -161,6 +167,25 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
   const placeId = linked.find((relationship) => relationship.placeId)?.placeId ?? item.placeId ?? null;
   const place = placeId ? state.places?.find((candidate) => candidate.id === placeId) : undefined;
   const category = state.categories?.find((candidate) => candidate.id === item.categoryId);
+  const sources = [...new Set(item.evidenceIds)];
+  const evidenceById = new Map(state.evidence?.map((evidence) => [evidence.id, evidence]));
+  const sourceLinks = new Map<string, { title: string; url: string }>();
+  const localSources = new Map<string, string>();
+  const sourcePages = new Map<string, number>();
+  for (const citation of item.extensions?.lumProject?.reviewedEvidence ?? []) {
+    if (!citation || typeof citation !== "object") continue;
+    const { sourceId, pages } = citation as { sourceId?: unknown; pages?: unknown };
+    if (typeof sourceId === "string" && Array.isArray(pages) && Number.isSafeInteger(pages[0]) && pages[0] > 0) {
+      sourcePages.set(sourceId, pages[0]);
+    }
+  }
+  for (const sourceId of sources) {
+    const record = evidenceById.get(sourceId);
+    if (!record) continue;
+    if (record.file?.blobKey) localSources.set(sourceId, record.title);
+    const url = safeUrl(record.url);
+    if (url) sourceLinks.set(sourceId, { title: record.title, url });
+  }
   return {
     id,
     title: item.title?.trim() || "Untitled event",
@@ -180,7 +205,10 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
       text: `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
       sourceIds: [...new Set(relationship.sourceIds ?? [])],
     })),
-    sources: [...(item.evidenceIds ?? [])],
+    sources,
+    sourceLinks,
+    localSources,
+    sourcePages,
     precisionNote: (auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])
       .map((reason) => reason === "unsourced" ? "No event source attached" : describePrecisionReasons([reason]))
       .join("; "),
@@ -221,7 +249,11 @@ function element<K extends keyof HTMLElementTagNameMap>(
 }
 
 /** Renders the model into the reader body. Text only: no HTML from data. */
-export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReaderModel): void {
+export function renderOccurrenceReader(
+  body: HTMLElement,
+  model: OccurrenceReaderModel,
+  openSource?: (id: string, page?: number) => void,
+): void {
   const doc = body.ownerDocument;
   body.replaceChildren();
   const meta = element(doc, "p", "occurrence-reader-meta");
@@ -328,6 +360,33 @@ export function renderOccurrenceReader(body: HTMLElement, model: OccurrenceReade
     body.append(block);
   }
   if (model.sources.length) {
-    body.append(element(doc, "p", "occurrence-reader-sources", `Event sources: ${model.sources.join(", ")}`));
+    const citations = element(doc, "p", "occurrence-reader-sources");
+    if (!model.sourceLinks.size && !(openSource && model.localSources.size)) {
+      citations.textContent = `Event sources: ${model.sources.join(", ")}`;
+    } else {
+      citations.append("Event sources: ");
+      for (const [index, sourceId] of model.sources.entries()) {
+        if (index) citations.append(", ");
+        const localTitle = model.localSources.get(sourceId);
+        if (localTitle && openSource) {
+          const button = element(doc, "button", "occurrence-reader-source-file", `${sourceId} · ${localTitle}`);
+          button.type = "button";
+          button.addEventListener("click", () => openSource(sourceId, model.sourcePages.get(sourceId)));
+          citations.append(button);
+          continue;
+        }
+        const source = model.sourceLinks.get(sourceId);
+        if (!source) {
+          citations.append(sourceId);
+          continue;
+        }
+        const link = element(doc, "a", undefined, `${sourceId} · ${source.title}`);
+        link.href = source.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        citations.append(link);
+      }
+    }
+    body.append(citations);
   }
 }

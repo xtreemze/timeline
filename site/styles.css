@@ -4408,6 +4408,22 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   color: var(--muted);
 }
 
+.occurrence-reader-sources a,
+.occurrence-reader-source-file {
+  color: var(--ink);
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.occurrence-reader-source-file {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 .occurrence-reader-footer {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) repeat(4, auto);
