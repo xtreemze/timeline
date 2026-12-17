@@ -10,7 +10,6 @@ import {
 } from "../../src/layout/world-graph-style.ts";
 import { semanticColorCss } from "../../src/presentation/semantic-color.ts";
 import { iconPathData } from "../event-presentation.ts";
-import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import {
   type ComposerTimelineContext,
   type ComposerWorldContext,
@@ -40,6 +39,7 @@ import {
   projectComposerPreview,
   projectInvestigativeQualifiers,
 } from "../occurrence-composer-preview.ts";
+import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
 
@@ -71,7 +71,7 @@ export interface OccurrenceComposerSelectionContext {
   readonly description?: string | null;
   readonly media?:
     | readonly {
-        readonly kind?: "image" | "video" | "audio";
+        readonly kind?: "image" | "video" | "audio" | "pdf";
         readonly src?: string;
         readonly blob?: Blob;
         readonly mimeType?: string;
@@ -2085,7 +2085,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       null;
     const unknownEntityId = (() => {
       if (!(activeQualifier && ["subject", "object"].includes(activeQualifier.kind))) return null;
-      const clueId = activeQualifier.text.replace(/\?$/, "").replace(/^@/, "").trim();
+      const clueId = activeQualifier.text.replace(/\?$/u, "").replace(/^@/u, "").trim();
       if (clueId && this.data.entities.some((entity) => entity.id === clueId)) return clueId;
       const contextualId =
         activeQualifier.kind === "subject"
@@ -2286,7 +2286,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     const computed = getComputedStyle(this);
     const token = (name: string, value: string) => {
       const raw = computed.getPropertyValue(`--${name}`).trim();
-      return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) ? raw : value;
+      return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iu.test(raw) ? raw : value;
     };
     return {
       ink: token("ink", fallback.ink),
