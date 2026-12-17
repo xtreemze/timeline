@@ -46,6 +46,10 @@ export interface GraphProjection {
    * marker collisions and applies manual offsets without changing these presentation slots.
    */
   readonly positions?: ReadonlyMap<EntityId, { readonly x: number; readonly y: number }>;
+  /** Origins of the rings that supply radial marker sizing and label direction. */
+  readonly radialOrigins?: GraphProjection["positions"];
+  /** Shared canonical members when comparing structures, including an empty comparison. */
+  readonly comparisonSharedIds?: ReadonlySet<EntityId>;
 }
 
 export interface GraphSimulationState {
