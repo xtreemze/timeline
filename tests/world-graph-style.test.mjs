@@ -405,9 +405,23 @@ test("preview lifts subdued edge colour while selection uses the full semantic c
 });
 
 test("visible relationship strokes keep a full CSS-pixel floor", () => {
-  const hairline = worldEdgeStyle({ attributes: { style: { width: 0.5 } } }, WORLD_LIGHT_PALETTE);
   assert.equal(WORLD_MIN_VISIBLE_STROKE_PX, 1);
-  assert.equal(hairline.width, WORLD_MIN_VISIBLE_STROKE_PX);
+  for (const palette of [WORLD_LIGHT_PALETTE, WORLD_DARK_PALETTE]) {
+    for (const widthKey of ["width", "strokeWidth", "lineWidth"]) {
+      for (const selected of [false, true]) {
+        const hairline = worldEdgeStyle(
+          { selected, attributes: { style: { [widthKey]: 0.5 } } },
+          palette,
+        );
+        assert.equal(hairline.width, WORLD_MIN_VISIBLE_STROKE_PX, widthKey);
+        const authored = worldEdgeStyle(
+          { selected, attributes: { style: { [widthKey]: 2.5 } } },
+          palette,
+        );
+        assert.equal(authored.width, 2.5, widthKey);
+      }
+    }
+  }
 });
 
 test("colour bytes parse short, long and alpha hex", () => {

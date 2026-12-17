@@ -441,10 +441,10 @@ export function worldEdgeStyle(
     color(own["lineColor"]) ??
     semanticEdgeColor(input.predicate ?? "", palette);
   const authoredWidth =
-    number(own["width"], 0.5, 10) ??
-    number(own["strokeWidth"], 0.5, 10) ??
-    number(own["lineWidth"], 0.5, 10) ??
-    1;
+    number(own["width"], WORLD_MIN_VISIBLE_STROKE_PX, 10) ??
+    number(own["strokeWidth"], WORLD_MIN_VISIBLE_STROKE_PX, 10) ??
+    number(own["lineWidth"], WORLD_MIN_VISIBLE_STROKE_PX, 10) ??
+    WORLD_MIN_VISIBLE_STROKE_PX;
   const state = semanticState(
     input.selected,
     input.emphasized,
