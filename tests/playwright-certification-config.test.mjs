@@ -167,6 +167,25 @@ test("graph touch certification covers portrait and landscape phone projects", (
   }
 });
 
+test("World spacing certification declares complementary wheel and pinch checks", () => {
+  const wheel = "wheel zoom keeps map-anchored graph spacing bounded with live picking";
+  const pinch = "held touch pinch keeps graph spacing and picks aligned with the geographic anchor";
+  const skipRules =
+    workflow.match(/const allowedComplementarySkip =[\s\S]*?(?=const requiredZoomPasses)/)?.[0] ??
+    "";
+  const required = workflow.match(/const requiredZoomPasses = \[[\s\S]*?\];/)?.[0] ?? "";
+
+  for (const project of ["Desktop Chrome", "Tablet Touch", "Reduced Motion"]) {
+    assert.ok(required.includes(`["${wheel}", "${project}"]`));
+  }
+  for (const project of ["Mobile Chrome", "Mobile Chrome Landscape"]) {
+    assert.ok(required.includes(`["${pinch}", "${project}"]`));
+  }
+  assert.match(skipRules, /status === "skipped"/);
+  assert.ok(skipRules.includes(`title.includes("${wheel}")`));
+  assert.ok(skipRules.includes(`title.includes("${pinch}")`));
+});
+
 test("CI produces separate desktop and mobile visual showcase evidence", () => {
   assert.match(
     packageJson.scripts?.["test:e2e:showcase"] || "",

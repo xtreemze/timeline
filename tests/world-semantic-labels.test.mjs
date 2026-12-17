@@ -229,7 +229,12 @@ test("interacted label lookup does not feed every hidden member through ordinary
     new URL("../site/world/deck-world-surface.ts", import.meta.url),
     "utf8",
   );
-  assert.match(source, /const labelEntities = iconSource;/);
+  assert.match(source, /const nodeMarkerDatums = selectPrioritizedLabels\(iconSource,/);
+  assert.match(
+    source,
+    /const visibleNodeMarkerDatums = this\.#cameraFacingEntities\(nodeMarkerDatums\);/,
+  );
+  assert.match(source, /const labelEntities = visibleNodeMarkerDatums;/);
   assert.match(source, /entitiesByEntityId: entityResult\.byEntityId/);
   assert.doesNotMatch(source, /const labelEntities = entityResult\.datums;/);
 });
