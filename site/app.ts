@@ -140,7 +140,7 @@ import {
   type GuidedOverview,
 } from "../src/application/guided-overview.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
-import { storyGraphConfig } from "../src/layout/story-graph-layout.ts";
+import { storyGraphConfig, type StructureGraphConfig } from "../src/layout/story-graph-layout.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import {
   formatResourceLink,
@@ -858,7 +858,8 @@ const ui = {
   categoryFilter: "all",
   tagFilter: "all",
   showPeriods: false,
-  activeStoryId: null,
+  activeStoryId: null as string | null,
+  structureIds: new Set<string>(),
   storyCursor: 0,
   mode: "view",
   editorOpen: false,
@@ -902,7 +903,7 @@ try {
 }
 // Structure chart: a deck.gl Cartesian surface shares the world graph presentation.
 type StoryChartView = {
-  setStoryGraph(config: ReturnType<typeof storyGraphConfig>): void;
+  setStoryGraph(config: StructureGraphConfig): void;
   setModel(model: unknown): void;
   setWindow(viewport: unknown): void;
   refreshLayout(): void;
@@ -920,12 +921,14 @@ let storyChartModel: unknown = null;
 let storyChartViewport: unknown = null;
 
 function syncStoryChart(): void {
-  const story = getStory(ui.activeStoryId);
-  const config = storyGraphConfig(story);
-  const chartId = config && story ? String(story.id) : null;
-  // Closing or switching charts ends the old interaction session. Never send a
-  // free-graph projection into a hidden chart renderer with a zero-size canvas.
-  if (storyChartView && storyChartId !== chartId) {
+  const structures = selectedStructures();
+  const config: StructureGraphConfig | undefined =
+    structures.length > 1
+      ? { layout: "comparison", graphs: structures.map(({ graph }) => graph) }
+      : structures[0]?.graph;
+  const chartId = config ? JSON.stringify(structures.map(({ story }) => story.id)) : null;
+  // Keep the live surface and manual offsets while changing the comparison.
+  if (storyChartView && !config) {
     applicationEmphasis.reset();
     storyChartView.destroy();
     storyChartView = null;
@@ -947,10 +950,8 @@ function syncStoryChart(): void {
     ])
       .then(([{ TemporalGraphView }, { createDeckStructureSurfaceFactory }, { createDeckWorldRuntime }, { realDeckWorldBindings }]) => {
         // The user may have closed or switched the chart while the chunk loaded.
-        const currentStory = getStory(ui.activeStoryId);
-        if (!storyGraphConfig(currentStory) || !currentStory) return;
+        if (!selectedStructures().length) return;
         storyChartView = TemporalGraphView.create(els.storyChart, createDeckStructureSurfaceFactory(createDeckWorldRuntime(realDeckWorldBindings))) as StoryChartView | null;
-        storyChartId = String(currentStory.id);
         syncStoryChart();
       })
       .catch((error) => console.error("Failed to initialize the story chart:", error))
@@ -965,6 +966,10 @@ function syncStoryChart(): void {
   storyChartView.setSelection(applicationSelection.current);
   storyChartView.setEmphasis(applicationEmphasis.current?.selection ?? null);
   storyChartView.refreshLayout();
+  if (storyChartId !== chartId) {
+    storyChartId = chartId;
+    storyChartView.resetView();
+  }
 }
 
 let surfaceHistory: SurfaceHistoryController | null = null;
@@ -2005,6 +2010,16 @@ function getStory(id: string | null): StoryRecord | null {
   return state.stories.find((story) => story.id === id) || null;
 }
 
+function selectedStructures() {
+  if (!ui.activeStoryId || !ui.structureIds.has(ui.activeStoryId)) return [];
+  // Keep left-to-right order stable regardless of the order the chips were selected.
+  return state.stories.flatMap((story) => {
+    if (!ui.structureIds.has(story.id)) return [];
+    const graph = storyGraphConfig(story);
+    return graph ? [{ story, graph }] : [];
+  });
+}
+
 function getItem(id: string): TimelineItemRecord | null {
   return state.items.find((item) => item.id === id) || null;
 }
@@ -2064,7 +2079,15 @@ function storyMembershipCount(itemId: string): number {
 
 function getVisibleItems() {
   const activeStory = getStory(ui.activeStoryId);
+  const structures = selectedStructures();
   let items = activeStory ? storyTimelineItems(activeStory) : sortItems();
+  if (structures.length > 1) {
+    const byId = new Map<string, TimelineItemRecord>();
+    for (const { story } of structures) {
+      for (const item of storyTimelineItems(story)) byId.set(item.id, item);
+    }
+    items = sortItems([...byId.values()]);
+  }
 
   if (ui.categoryFilter !== "all") {
     items = items.filter((item) => item.categoryId === ui.categoryFilter);
@@ -3106,31 +3129,48 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 
 function renderStoryStrip(): void {
   const stories = state.stories.filter((story) => story.itemIds.length > 0 || storyGraphConfig(story));
-  els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId);
+  const selectedIds = new Set(selectedStructures().map(({ story }) => story.id));
+  els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId && !selectedIds.size);
   const groups = [
     { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
     { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
   ];
   const guide = guideChip();
-  els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...groups.filter((group) => group.stories.length).map((group) => {
-    const row = document.createElement("div");
-    row.className = "story-strip-group";
-    row.setAttribute("role", "group");
-    row.setAttribute("aria-label", group.label);
-    const label = document.createElement("span");
-    label.className = "story-strip-label";
-    label.textContent = group.label;
-    row.append(label, ...group.stories.map((story) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "story-strip-chip";
-      button.textContent = story.title;
-      button.title = story.description || story.title;
-      button.addEventListener("click", () => focusStory(story.id));
-      return button;
-    }));
-    return row;
-  }));
+  const signature = JSON.stringify([
+    Boolean(guide),
+    groups.map(({ stories }) => stories.map(({ id, title, description }) => [id, title, description])),
+  ]);
+  if (els.storyStrip.dataset.content !== signature) {
+    els.storyStrip.dataset.content = signature;
+    const rows = groups.filter((group) => group.stories.length).map((group) => {
+      const row = document.createElement("div");
+      row.className = "story-strip-group";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", group.label);
+      const label = document.createElement("span");
+      label.className = "story-strip-label";
+      label.textContent = group.label;
+      row.append(label);
+      for (const story of group.stories) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "story-strip-chip";
+        button.textContent = story.title;
+        button.title = story.description || story.title;
+        if (group.label === "Structures") {
+          button.dataset.structureId = story.id;
+          button.addEventListener("click", () => toggleStructure(story.id));
+        } else button.addEventListener("click", () => focusStory(story.id));
+        row.append(button);
+      }
+      return row;
+    });
+    els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...rows);
+  }
+  els.storyStrip.querySelector("#guide-toggle")?.setAttribute("aria-expanded", String(guideUi.open));
+  for (const button of els.storyStrip.querySelectorAll<HTMLButtonElement>("[data-structure-id]")) {
+    button.setAttribute("aria-pressed", String(selectedIds.has(button.dataset.structureId ?? "")));
+  }
 }
 
 // Guided overview: a project-level tour. It reads stories as chapters (see
@@ -3295,7 +3335,8 @@ function renderTimeline() {
   renderStoryStrip();
   if (!els.readingHint.hidden && state.items.length === 0) els.readingHint.hidden = true;
   const activeStory = getStory(ui.activeStoryId);
-  const structure = storyGraphConfig(activeStory);
+  const structures = selectedStructures();
+  const structure = structures.length > 0;
   if (els.presentationStage) els.presentationStage.dataset.displayMode = structure ? "structures" : activeStory ? "stories" : "explore";
   syncStoryChart();
   const visible = getVisibleItems();
@@ -3315,12 +3356,13 @@ function renderTimeline() {
       Math.min(ui.storyCursor, Math.max(activeStory.itemIds.length - 1, 0)),
     );
     els.storyFocus.hidden = false;
+    els.storyFocus.toggleAttribute("data-structure", structure);
     els.storyFocusTitle.textContent = activeStory.title;
     els.storyFocusTitle.title = activeStory.title;
     els.storyFocusPosition.hidden = Boolean(structure);
     els.storyPrev.hidden = Boolean(structure);
     els.storyNext.hidden = Boolean(structure);
-    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structure" : "Exit story");
+    setSemanticControlIcon(els.storyExit, "close", structure ? "Exit structures" : "Exit story");
     els.storyFocusDescription.textContent =
       activeStory.description ||
       (structure ? "Navigate the timeline to explore how these relationships change." : "Only the items selected for this story are shown, in narrative order.");
@@ -3363,7 +3405,9 @@ function renderTimeline() {
     relationships: state.relationships,
   });
   const searchNeedle = ui.search.trim().toLocaleLowerCase();
-  const structureRelationshipIds = structure ? new Set(structureRelationships(structure).map((relationship) => relationship.id)) : undefined;
+  const structureRelationshipIds = structure
+    ? new Set(structures.flatMap(({ graph }) => structureRelationships(graph).map(({ id }) => id)))
+    : undefined;
   const chartRelationshipIds = new Set(state.stories.flatMap((story) => {
     const config = storyGraphConfig(story);
     return config ? structureRelationships(config).map((relationship) => relationship.id) : [];
@@ -5071,7 +5115,12 @@ function removeStory(id) {
   );
   pruneRelationChanges(removedRelationshipIds);
   if (els.storyId.value === id) resetStoryForm();
-  if (ui.activeStoryId === id) exitStoryFocus(false);
+  const removedStructure = ui.structureIds.delete(id);
+  if (ui.activeStoryId === id) {
+    const remaining = removedStructure ? ui.structureIds.values().next().value : undefined;
+    if (remaining) ui.activeStoryId = remaining;
+    else exitStoryFocus(false);
+  }
   persist();
   renderAll();
   showStatus("Story deleted. Timeline items were preserved.");
@@ -5182,6 +5231,7 @@ function focusStory(id) {
     return;
   }
   ui.activeStoryId = id;
+  ui.structureIds = new Set(structure ? [story.id] : []);
   ui.storyCursor = 0;
   ui.search = "";
   ui.categoryFilter = "all";
@@ -5198,6 +5248,21 @@ function focusStory(id) {
   renderTimeline();
   if (structure) timelineView?.fitVisible();
   else focusCurrentStoryItem();
+}
+
+function toggleStructure(id: string): void {
+  if (!selectedStructures().length) {
+    focusStory(id);
+    return;
+  }
+  if (!ui.structureIds.delete(id)) ui.structureIds.add(id);
+  if (!ui.structureIds.size) {
+    exitStoryFocus();
+    return;
+  }
+  ui.activeStoryId = ui.structureIds.values().next().value ?? null;
+  renderTimeline();
+  timelineView?.fitVisible();
 }
 
 function focusCurrentStoryItem(openFocus = false, options: { direction?: number } = {}): void {
@@ -5232,6 +5297,7 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
 
 function exitStoryFocus(render = true) {
   ui.activeStoryId = null;
+  ui.structureIds.clear();
   ui.storyCursor = 0;
   clearNavigationFocus();
   if (render) {
@@ -6193,7 +6259,9 @@ function syncJourneyRoutes(story: StoryRecord | null): void {
 }
 
 function playbackScope(): string {
-  return JSON.stringify([ui.activeStoryId, guideUi.open, ui.search, ui.categoryFilter, ui.tagFilter, ui.showPeriods]);
+  return JSON.stringify([
+    ui.activeStoryId, [...ui.structureIds], guideUi.open, ui.search, ui.categoryFilter, ui.tagFilter, ui.showPeriods,
+  ]);
 }
 
 function playbackPoint(value: unknown): PlaybackPoint | null {
