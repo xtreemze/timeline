@@ -1,22 +1,25 @@
+/// <reference types="@webgpu/types" />
 import { expect, test } from "@playwright/test";
 import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
 
 /**
  * The WorldSurface keeps WebGL2 as the production default while WebGPU remains
  * an explicitly opted-in certification backend via `?renderer=webgpu`.
- * Chromium's software Vulkan (SwiftShader) gives CI a real WebGPU adapter.
+ * CI uses Mesa's software Vulkan implementation for native WebGPU rendering.
  */
 test.use({
-  // A software WebGPU adapter can create buffers even when its canvas
-  // presentation path is unusable. CI runs the full browser on a virtual
-  // display rather than the failing headless presentation path.
+  // SwiftShader independently failed WebGPU canvas presentation on this
+  // runner (even with Xvfb). Use the alternative Mesa Vulkan backend and
+  // require a genuine canvas draw, not merely successful device creation.
   channel: "chromium",
   launchOptions: {
     args: [
       "--enable-unsafe-webgpu",
       "--enable-unsafe-swiftshader",
-      "--use-webgpu-adapter=swiftshader",
-      "--use-angle=swiftshader",
+      "--enable-gpu",
+      "--use-angle=vulkan",
+      "--enable-features=Vulkan",
+      "--disable-vulkan-surface",
       "--ignore-gpu-blocklist",
     ],
   },
@@ -37,12 +40,17 @@ test("the browser can render and read back an independent WebGPU canvas", async 
     }),
   );
   await page.goto(url);
+  page.on("console", (message) => console.log(`Independent WebGPU: ${message.text()}`));
   const pixel = await page.evaluate(async () => {
     const adapter = await navigator.gpu?.requestAdapter();
     if (!adapter) throw new Error("No WebGPU adapter");
+    console.info(
+      `Adapter: ${adapter.info.vendor} ${adapter.info.architecture} ${adapter.info.device}`,
+    );
     const device = await adapter.requestDevice();
+    device.addEventListener("uncapturederror", (event) => console.error(event.error.message));
     const canvas = document.querySelector("canvas");
-    const context = canvas?.getContext("webgpu");
+    const context = canvas?.getContext("webgpu") as GPUCanvasContext | null | undefined;
     if (!context) throw new Error("No WebGPU canvas context");
     try {
       return await Promise.race([
@@ -101,7 +109,9 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") console.error(`WebGPU browser console: ${message.text()}`);
+    if (message.type() === "error" || message.type() === "warning") {
+      console.error(`WebGPU browser console: ${message.text()}`);
+    }
   });
 
   // Default production baseline remains WebGL2 while WebGPU parity is certified.

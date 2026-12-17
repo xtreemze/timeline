@@ -770,12 +770,7 @@ test.describe("Persistent footer and focus geometry", () => {
       }
       // Scrolling the dock to its ends must still expose the persistent
       // controls after the input lane recenters.
-      for (const control of [
-        persistentControls[0],
-        persistentControls[1],
-        persistentControls[2],
-        persistentControls[4],
-      ]) {
+      for (const control of persistentControls.filter((_, index) => index !== 3)) {
         await control.scrollIntoViewIfNeeded();
         await expect(control).toBeInViewport({ ratio: 0.9 });
       }
