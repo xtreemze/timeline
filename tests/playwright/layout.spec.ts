@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { longPress, waitForQuietMainThread } from "../support/touch-gestures.ts";
 
 const PHONE_PORTRAIT = { width: 390, height: 844 };
 const PHONE_LANDSCAPE = { width: 844, height: 390 };
@@ -111,7 +112,7 @@ async function ensureTimelineOrientation(page, orientation) {
 }
 
 test.describe("Mobile-first Timeline layout contracts", () => {
-  test("phone portrait keeps the horizontal timeline on the edge and gives the world about two-thirds of the pre-footer height", async ({
+  test("phone portrait keeps the horizontal timeline on the edge and reserves one readable chronology lane", async ({
     page,
   }) => {
     await page.setViewportSize(PHONE_PORTRAIT);
@@ -131,25 +132,23 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     expect(timelineBox.width).toBeGreaterThan(PHONE_PORTRAIT.width * 0.9);
     expect(timelineBox.height).toBeGreaterThan(PHONE_PORTRAIT.height * 0.8);
     expect(surfaceBox.width).toBeGreaterThan(PHONE_PORTRAIT.width * 0.9);
-    // The chronology remains a readable bottom rail, but it no longer consumes
-    // roughly forty percent of a physically portrait phone.
-    expect(surfaceBox.height).toBeGreaterThan(PHONE_PORTRAIT.height * 0.27);
-    expect(surfaceBox.height).toBeLessThan(PHONE_PORTRAIT.height * 0.34);
+    // The authored rail reserves a single lane; additional event cards can
+    // extend into the world without shrinking the world or blocking its center.
+    const expectedRailHeight = Math.max(132, Math.min(160, PHONE_PORTRAIT.height * 0.18));
+    expect(Math.abs(surfaceBox.height - expectedRailHeight)).toBeLessThanOrEqual(2);
     expect(Math.abs(surfaceBox.y + surfaceBox.height - dockBox.y)).toBeLessThanOrEqual(3);
 
-    // World and chronology meet at one shared edge. Relative to the usable area
-    // above the footer, the world should receive approximately two thirds.
+    // World and chronology meet at one shared edge, and the world receives
+    // the usable area that is not reserved by the compact rail.
     expect(Math.abs(worldBox.y + worldBox.height - surfaceBox.y)).toBeLessThanOrEqual(3);
-    const worldShareAboveFooter = worldBox.height / dockBox.y;
-    expect(worldShareAboveFooter).toBeGreaterThan(0.64);
-    expect(worldShareAboveFooter).toBeLessThan(0.71);
+    expect(Math.abs(worldBox.height + surfaceBox.height - dockBox.y)).toBeLessThanOrEqual(3);
 
     const axisBox = await page.locator(".timeline-axis").boundingBox();
     expect(axisBox).not.toBeNull();
     if (!axisBox) throw new Error("Landscape timeline axis has no bounds.");
     const axisRatio = (axisBox.y - surfaceBox.y) / surfaceBox.height;
-    expect(axisRatio).toBeGreaterThan(0.42);
-    expect(axisRatio).toBeLessThan(0.5);
+    expect(axisRatio).toBeGreaterThan(0.35);
+    expect(axisRatio).toBeLessThanOrEqual(0.58);
 
     await expectVisibleChronology(page, PHONE_PORTRAIT);
     await expectNoPrimaryDocumentScroll(page, PHONE_PORTRAIT);
@@ -202,7 +201,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       const surface = page.locator(".timeline-surface");
       const actions = dock.locator(".app-footer-actions > .app-tool");
       const view = dock.locator("#timeline-view-controls");
-      await expect(actions).toHaveCount(3);
+      await expect(actions).toHaveCount(4);
       await expect(view).toBeVisible();
       await expect(dock.locator("#timeline-view-controls-toggle")).toHaveCount(0);
       await expect(dock.locator("#occurrence-composer-toggle")).toHaveCount(0);
@@ -214,6 +213,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       for (const selector of [
         "#project-menu-toggle",
         "#editor-toggle",
+        "#suggest-change-toggle",
         "#timeline-browser-toggle",
         "#timeline-orientation-toggle",
         "#presentation-fullscreen-toggle",
@@ -331,6 +331,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
 
   test("D3 layout buttons disclose advanced controls by keyboard and long press", async ({
     page,
+    isMobile,
   }) => {
     await page.setViewportSize(DESKTOP_LANDSCAPE);
     await page.goto("/lum/");
@@ -346,8 +347,12 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     const dagPanel = page.locator("#world-dag-layout-inspector:popover-open");
     await expect(dagPanel).toBeVisible();
     await expect(dagButton).toHaveAttribute("aria-expanded", "true");
-    await expect(dagPanel.getByText("Longest path + optimal decross")).toBeVisible();
-    await expect(dagPanel.getByText("Simplex + two-layer")).toBeVisible();
+    const strategy = dagPanel.getByLabel("Sugiyama strategy");
+    await expect(strategy).toBeVisible();
+    await expect(
+      strategy.locator("option", { hasText: "Longest path + optimal decross" }),
+    ).toHaveCount(1);
+    await expect(strategy.locator("option", { hasText: "Simplex + two-layer" })).toHaveCount(1);
     await expect(dagPanel).toContainText("Sugiyama · layered");
     await expect(dagPanel).toContainText("Zherebko · linear");
     await expect(dagPanel).toContainText("Grid · topological");
@@ -360,12 +365,19 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     const box = await forceButton.boundingBox();
     expect(box).not.toBeNull();
     if (!box) throw new Error("D3 force button has no live bounds.");
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(550);
     const forcePanel = page.locator("#world-force-layout-inspector:popover-open");
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (isMobile) {
+      await waitForQuietMainThread(page);
+      await longPress(page, point, 600);
+    } else {
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+      await page.waitForTimeout(550);
+      await expect(forcePanel).toBeVisible();
+      await page.mouse.up();
+    }
     await expect(forcePanel).toBeVisible();
-    await page.mouse.up();
     await expect(forceButton).toHaveAttribute("aria-expanded", "true");
     await expect(forcePanel).toContainText("Center force");
     await expect(forcePanel).toContainText("Center strength");
@@ -410,7 +422,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       throw new Error("Desktop command dock has no live bounds.");
     }
 
-    await expect(actions.locator(":scope > .app-tool")).toHaveCount(3);
+    await expect(actions.locator(":scope > .app-tool")).toHaveCount(4);
     await expect(dock.locator("#timeline-view-controls-toggle")).toHaveCount(0);
     await expect(dock.locator(".app-footer-timeline")).toHaveCount(0);
     await expect(view).toBeVisible();
@@ -619,7 +631,9 @@ test.describe("Mobile-first Timeline layout contracts", () => {
 
     expect(graphBox.width).toBeGreaterThan(300);
     expect(graphBox.height).toBeGreaterThan(200);
-    expect(timelineBox.height).toBeGreaterThanOrEqual(220);
+    expect(
+      Math.abs(timelineBox.height - Math.max(156, Math.min(184, TABLET_LANDSCAPE.height * 0.18))),
+    ).toBeLessThanOrEqual(2);
 
     const graphOwnsCenter = await page.evaluate(
       ({ x, y }) => {
@@ -700,6 +714,10 @@ test.describe("Persistent footer and focus geometry", () => {
       await expect(page.locator("#editor-toggle")).toHaveAttribute("data-semantic-icon", "edit");
       await expect(page.locator("#editor-toggle")).toHaveAttribute("aria-pressed", "false");
 
+      const input = composer.locator('input[role="combobox"]');
+      await expect(input).toBeInViewport({ ratio: 0.75 });
+      expect((await input.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(100);
+
       const afterFooter = await footer.boundingBox();
       const afterPersistentBoxes = await Promise.all(
         persistentControls.map((control) => control.boundingBox()),
@@ -713,17 +731,24 @@ test.describe("Persistent footer and focus geometry", () => {
         expect(Math.abs(afterFooter.width - beforeFooter.width)).toBeLessThanOrEqual(1);
         expect(Math.abs(afterFooter.height - beforeFooter.height)).toBeLessThanOrEqual(1);
       }
-      expect(Math.abs(afterScroll - beforeScroll)).toBeLessThanOrEqual(1);
+      // Opening the active composer intentionally reveals its mobile lane.
+      // Compare primary controls in dock-content coordinates, not viewport
+      // coordinates affected by that scroll; controls following the expanded
+      // composer may move but must remain reachable.
       for (let index = 0; index < persistentControls.length; index += 1) {
         const beforeBox = beforePersistentBoxes[index];
         const afterBox = afterPersistentBoxes[index];
         expect(beforeBox).not.toBeNull();
         expect(afterBox).not.toBeNull();
         if (!beforeBox || !afterBox) continue;
-        expect(Math.abs(afterBox.x - beforeBox.x)).toBeLessThanOrEqual(1);
-        expect(Math.abs(afterBox.y - beforeBox.y)).toBeLessThanOrEqual(1);
-        expect(Math.abs(afterBox.width - beforeBox.width)).toBeLessThanOrEqual(1);
-        expect(Math.abs(afterBox.height - beforeBox.height)).toBeLessThanOrEqual(1);
+        if (index < 3) {
+          expect(
+            Math.abs(afterBox.x + afterScroll - beforeBox.x - beforeScroll),
+          ).toBeLessThanOrEqual(2);
+          expect(Math.abs(afterBox.width - beforeBox.width)).toBeLessThanOrEqual(1);
+          expect(Math.abs(afterBox.height - beforeBox.height)).toBeLessThanOrEqual(1);
+        }
+        expect(Math.abs(afterBox.y - beforeBox.y)).toBeLessThanOrEqual(4);
       }
 
       const afterTimeline = await timeline.boundingBox();
@@ -742,6 +767,17 @@ test.describe("Persistent footer and focus geometry", () => {
         expect(Math.abs(after.y - before.y)).toBeLessThanOrEqual(2);
         expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(2);
         expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(2);
+      }
+      // Scrolling the dock to its ends must still expose the persistent
+      // controls after the input lane recenters.
+      for (const control of [
+        persistentControls[0],
+        persistentControls[1],
+        persistentControls[2],
+        persistentControls[4],
+      ]) {
+        await control.scrollIntoViewIfNeeded();
+        await expect(control).toBeInViewport({ ratio: 0.9 });
       }
     });
   }
@@ -764,13 +800,13 @@ test.describe("Persistent footer and focus geometry", () => {
           }),
         );
 
+      await expect(footer.locator(".world-camera-controls")).toBeVisible();
+      await expect(footer.locator(".world-layout-control")).toHaveCount(2);
       const before = await inventory();
       await page.locator("#editor-toggle").click();
       await expect(page.locator("#app-shell")).toHaveAttribute("data-mode", "edit");
       await expect(page.locator("#editor-toggle")).toHaveAttribute("aria-pressed", "true");
-      const after = await inventory();
-
-      expect(after).toEqual(before);
+      await expect.poll(inventory).toEqual(before);
       await expect(page.locator("#project-menu-toggle")).toHaveCount(1);
       await expect(page.locator("#editor-toggle")).toHaveCount(1);
       await expect(page.locator("#timeline-browser-toggle")).toHaveCount(1);

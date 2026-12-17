@@ -7,21 +7,91 @@ import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
  * Chromium's software Vulkan (SwiftShader) gives CI a real WebGPU adapter.
  */
 test.use({
-  // The stripped-down Chromium headless shell can lose its Dawn instance as
-  // soon as an otherwise valid SwiftShader device is attached to a canvas.
-  // Use Chromium's full-browser headless mode for native canvas certification.
+  // A software WebGPU adapter can create buffers even when its canvas
+  // presentation path is unusable. CI runs the full browser on a virtual
+  // display rather than the failing headless presentation path.
   channel: "chromium",
   launchOptions: {
     args: [
       "--enable-unsafe-webgpu",
       "--enable-unsafe-swiftshader",
       "--use-webgpu-adapter=swiftshader",
-      "--enable-features=Vulkan",
-      "--use-vulkan=swiftshader",
-      "--disable-vulkan-surface",
+      "--use-angle=swiftshader",
       "--ignore-gpu-blocklist",
     ],
   },
+});
+
+test("the browser can render and read back an independent WebGPU canvas", async ({
+  page,
+}, testInfo) => {
+  test.skip(testInfo.project.name !== "Desktop Chrome", "one engine run is enough");
+  // An application-free secure-origin page distinguishes browser/driver loss
+  // from Lūm's renderer. This remains a mandatory certification, not a skip
+  // or permission to accept WebGL when native rendering is requested.
+  const url = "/__webgpu-canvas-probe";
+  await page.route(`**${url}`, (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><canvas width="1" height="1"></canvas>',
+    }),
+  );
+  await page.goto(url);
+  const pixel = await page.evaluate(async () => {
+    const adapter = await navigator.gpu?.requestAdapter();
+    if (!adapter) throw new Error("No WebGPU adapter");
+    const device = await adapter.requestDevice();
+    const canvas = document.querySelector("canvas");
+    const context = canvas?.getContext("webgpu");
+    if (!context) throw new Error("No WebGPU canvas context");
+    try {
+      return await Promise.race([
+        (async () => {
+          device.pushErrorScope("validation");
+          context.configure({
+            device,
+            format: navigator.gpu.getPreferredCanvasFormat(),
+            usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+          });
+          const texture = context.getCurrentTexture();
+          const buffer = device.createBuffer({
+            size: 256,
+            usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+          });
+          const encoder = device.createCommandEncoder();
+          const pass = encoder.beginRenderPass({
+            colorAttachments: [
+              {
+                view: texture.createView(),
+                clearValue: { r: 0, g: 1, b: 0, a: 1 },
+                loadOp: "clear",
+                storeOp: "store",
+              },
+            ],
+          });
+          pass.end();
+          encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: 256 }, [1, 1, 1]);
+          device.queue.submit([encoder.finish()]);
+          const validation = await device.popErrorScope();
+          if (validation) throw new Error(validation.message);
+          await buffer.mapAsync(GPUMapMode.READ);
+          const result = Array.from(new Uint8Array(buffer.getMappedRange()).slice(0, 4));
+          buffer.unmap();
+          buffer.destroy();
+          return result;
+        })(),
+        device.lost.then(({ reason, message }) => {
+          throw new Error(`Independent WebGPU canvas device lost (${reason}): ${message}`);
+        }),
+      ]);
+    } finally {
+      context.unconfigure();
+      device.destroy();
+    }
+  });
+  expect(pixel, "a genuine canvas draw must produce the expected green pixel").toEqual([
+    0, 255, 0, 255,
+  ]);
 });
 
 test("the production world defaults to WebGL2 and renders on WebGPU when opted in", async ({
@@ -30,6 +100,9 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
   test.skip(testInfo.project.name !== "Desktop Chrome", "one engine run is enough");
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") console.error(`WebGPU browser console: ${message.text()}`);
+  });
 
   // Default production baseline remains WebGL2 while WebGPU parity is certified.
   await page.goto("/lum/");
