@@ -142,10 +142,7 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(view, /interactive:\s*Boolean\(timelineInteractionTarget\)/);
-  assert.match(
-    view,
-    /zoomable:\s*!timelineInteractionTarget \|\| Boolean\(timelineOccurrenceTarget\)/,
-  );
+  assert.match(view, /zoomable:\s*!interactiveTarget \|\| Boolean\(timelineOccurrenceTarget\)/);
   assert.match(view, /tap\.cancelled \|\| !tap\.zoomable/);
   assert.match(
     view,
@@ -157,7 +154,7 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   );
   assert.match(
     view,
-    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY\)/,
+    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY, occurrenceTarget\?\.dataset\.id\)/,
   );
   assert.match(
     view,
