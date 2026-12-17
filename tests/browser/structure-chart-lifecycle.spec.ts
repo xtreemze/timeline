@@ -702,3 +702,64 @@ test("a failed structure surface is disposed and the next structure can recover"
   await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
   await expect(page.locator("#timeline-surface")).toBeVisible();
 });
+
+test("radial structure imports and selects its center", async ({ page, isMobile }, testInfo) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", dialog => dialog.accept());
+  const radial = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "shared-role", subjectId: "a", predicate: "manages", objectId: "b", itemIds: ["ea"] },
+      { id: "second-spoke", subjectId: "a", predicate: "owns", objectId: "c", itemIds: ["ea"] },
+      { id: "third-spoke", subjectId: "a", predicate: "owns", objectId: "d", itemIds: ["ea"] },
+    ],
+    stories: [
+      ...project.stories,
+      {
+        id: "radial",
+        title: "Office structure",
+        itemIds: ["ea"],
+        extensions: { graph: {
+          layout: "radial",
+          centerId: "a",
+          entityIds: ["a", "b", "c", "d"],
+          descent: ["owns", "manages"],
+        } },
+      },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "radial.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(radial)),
+  });
+  await page.getByRole("group", { name: "Structures", exact: true })
+    .getByRole("button", { name: "Office structure", exact: true }).click();
+  const chart = page.locator("#story-chart");
+  const surface = chart.locator(".story-chart-canvas");
+  await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await chart.evaluate(root => root.addEventListener("worldselectionchange", event => {
+    root.setAttribute("data-test-selection", JSON.stringify((event as CustomEvent).detail.selection));
+  }));
+  const bounds = await surface.boundingBox();
+  const cameraData = await surface.getAttribute("data-structure-camera");
+  if (!bounds || !cameraData) throw new Error("Missing radial chart surface");
+  const camera = JSON.parse(cameraData);
+  const x = bounds.x + bounds.width / 2 - camera.target[0] * 2 ** camera.zoom;
+  const y = bounds.y + bounds.height / 2 - camera.target[1] * 2 ** camera.zoom;
+  await expect(async () => {
+    if (isMobile) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(chart).toHaveAttribute(
+      "data-test-selection", JSON.stringify({ kind: "entity", id: "a" }), { timeout: 500 },
+    );
+  }).toPass();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("radial-structure-dark.png") });
+});

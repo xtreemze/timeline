@@ -14,6 +14,7 @@ import type {
   GraphSurfaceEventListener,
   GraphSurfaceFactory,
 } from "../../src/layout/graph-surface.ts";
+import { parallelStructureEdgeLanes } from "../../src/layout/story-graph-layout.ts";
 import { separateStructureNodes } from "../../src/layout/structure-collision-layout.ts";
 import type { WorldRenderPosition } from "../../src/layout/world-geographic-position.ts";
 import {
@@ -65,7 +66,7 @@ type EdgeDatum = {
   kind: "relationship";
   id: RelationshipId;
   label: string;
-  path: readonly [WorldRenderPosition, WorldRenderPosition];
+  path: readonly [WorldRenderPosition, WorldRenderPosition] | readonly [WorldRenderPosition, WorldRenderPosition, WorldRenderPosition];
   style: WorldEdgeStyle;
   selected: boolean;
   emphasized: boolean;
@@ -76,6 +77,7 @@ type LabelDatum = {
   text: string;
   position: WorldRenderPosition;
   offset: readonly [number, number];
+  anchor?: "start" | "middle" | "end";
   emphasized: boolean;
   color: string;
 };
@@ -422,25 +424,56 @@ export class DeckStructureSurface implements GraphSurface {
         },
       ];
     });
-    this.#resolvedPositions = separateStructureNodes(
-      nodes.map((node) => ({
-        id: node.id,
-        x: node.position[0],
-        y: node.position[1],
-        radiusPx: worldNodeStyleFootprintRadiusPx(node.style),
-      })),
-      this.#camera.zoom,
-      this.#drag?.entityId ?? this.#lastDropped,
-    );
-    for (const node of nodes) {
-      const p = this.#resolvedPositions.get(node.id);
-      if (p) node.position = [p.x, p.y, 0];
+    const radialCenter = this.#projection.radialCenterId;
+    if (radialCenter) {
+      // Horizontal packing is specific to rows. A radial overview instead reduces
+      // visible markers at dense zoom levels while keeping the circle intact.
+      this.#resolvedPositions = new Map();
+      const scale = 2 ** this.#camera.zoom;
+      for (const node of nodes) {
+        if (node.id === radialCenter) continue;
+        let spacing = Infinity;
+        for (const other of nodes) {
+          if (other.id === node.id) continue;
+          spacing = Math.min(spacing, Math.hypot(
+            node.position[0] - other.position[0], node.position[1] - other.position[1],
+          ) * scale);
+        }
+        const radius = worldNodeStyleFootprintRadiusPx(node.style);
+        const ratio = Math.min(1, Math.max(0.35, (spacing - 4) / (radius * 2)));
+        if (ratio < 1) node.style = {
+          ...node.style,
+          radius: node.style.radius * ratio,
+          borderWidth: node.style.borderWidth * ratio,
+        };
+      }
+    } else {
+      this.#resolvedPositions = separateStructureNodes(
+        nodes.map((node) => ({
+          id: node.id,
+          x: node.position[0],
+          y: node.position[1],
+          radiusPx: worldNodeStyleFootprintRadiusPx(node.style),
+        })),
+        this.#camera.zoom,
+        this.#drag?.entityId ?? this.#lastDropped,
+      );
+      for (const node of nodes) {
+        const p = this.#resolvedPositions.get(node.id);
+        if (p) node.position = [p.x, p.y, 0];
+      }
     }
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
-    const edges: EdgeDatum[] = this.#projection.edges.flatMap((edge) => {
+    const activeEdges = this.#projection.edges.filter((edge) => edge.temporalState !== "inactive");
+    const lanes = parallelStructureEdgeLanes(activeEdges.map((edge) => ({
+      id: edge.id,
+      start: edge.sourceId,
+      end: edge.targetId,
+    })));
+    const edges: EdgeDatum[] = activeEdges.flatMap((edge) => {
       const source = nodeById.get(edge.sourceId),
         target = nodeById.get(edge.targetId);
-      if (!source || !target || edge.temporalState === "inactive") return [];
+      if (!source || !target) return [];
       const selected = this.#selection?.kind === "relationship" && this.#selection.id === edge.id;
       const emphasized =
         interacted?.kind === "relationship"
@@ -457,12 +490,23 @@ export class DeckStructureSurface implements GraphSurface {
         },
         palette,
       );
+      const start = source.position;
+      const end = target.position;
+      const dx = end[0] - start[0];
+      const dy = end[1] - start[1];
+      const length = Math.hypot(dx, dy);
+      const shift = (lanes.get(edge.id) ?? 0) * 32 / 2 ** this.#camera.zoom;
+      const bend: WorldRenderPosition = [
+        (start[0] + end[0]) / 2 - (length > 0 ? dy / length * shift : 0),
+        (start[1] + end[1]) / 2 + (length > 0 ? dx / length * shift : 0),
+        0,
+      ];
       return [
         {
           kind: "relationship",
           id: edge.id,
           label: edge.label,
-          path: [source.position, target.position],
+          path: shift ? [start, bend, end] : [start, end],
           style,
           selected,
           emphasized: Boolean(emphasized),
@@ -473,25 +517,40 @@ export class DeckStructureSurface implements GraphSurface {
     const directions = edges.flatMap((edge) => {
       const path =
         edge.style.arrow &&
-        planarEdgeArrowhead(edge.path[0], edge.path[1], this.#camera.zoom, edge.targetRadius);
+        planarEdgeArrowhead(
+          edge.path.length === 3 ? edge.path[1] : edge.path[0],
+          edge.path[2] ?? edge.path[1],
+          this.#camera.zoom,
+          edge.targetRadius,
+        );
       return path ? [{ ...edge, path }] : [];
     });
     const labels: LabelDatum[] = [
-      ...nodes.map(
-        (node): LabelDatum => ({
+      ...nodes.filter(node =>
+        !radialCenter || this.#container.clientWidth >= 560 || nodes.length <= 18 ||
+        node.id === radialCenter || node.selected ||
+        (interacted?.kind === "entity" && interacted.id === node.id),
+      ).map((node): LabelDatum => {
+        const [x, y] = node.position;
+        const length = Math.hypot(x, y);
+        const labelDistance = worldNodeStyleFootprintRadiusPx(node.style) + 10;
+        const radialLabel = radialCenter && node.id !== radialCenter && length > 0;
+        const horizontal = radialLabel ? x / length : 0;
+        return {
           kind: "entity-label",
           text: node.label,
           position: node.position,
-          offset: [0, worldNodeStyleFootprintRadiusPx(node.style) + 10],
+          offset: radialLabel ? [horizontal * labelDistance, y / length * labelDistance] : [0, labelDistance],
+          anchor: horizontal > 0.3 ? "start" : horizontal < -0.3 ? "end" : "middle",
           emphasized: node.emphasized,
           color: node.selected || node.emphasized ? node.style.fill : palette.ink,
-        }),
-      ),
-      ...edges.map(
+        };
+      }),
+      ...edges.filter(edge => !radialCenter || edges.length <= 18 || edge.emphasized || edge.selected).map(
         (edge): LabelDatum => ({
           kind: "relationship-label",
           text: edge.label,
-          position: [
+          position: edge.path.length === 3 ? edge.path[1] : [
             (edge.path[0][0] + edge.path[1][0]) / 2,
             (edge.path[0][1] + edge.path[1][1]) / 2,
             0,
@@ -540,7 +599,7 @@ export class DeckStructureSurface implements GraphSurface {
         getSize: worldGraphLabelSize,
         getColor: (label: LabelDatum) => worldColorBytes(label.color),
         getPixelOffset: (label: LabelDatum) => label.offset,
-        getTextAnchor: "middle",
+        getTextAnchor: (label: LabelDatum) => label.anchor ?? "middle",
         getAlignmentBaseline: "center",
         outlineColor: worldColorBytes(palette.paper, 160),
         fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace',

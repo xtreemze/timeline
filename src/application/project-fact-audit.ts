@@ -311,13 +311,16 @@ function auditStoryStructure(
     const invalidPlaces = strings(story["placeIds"]).filter((place) => !placeIds.has(place));
     if (invalidMembers.length || invalidPlaces.length) report("invalid-story", "Story references unknown occurrences or places.", [...invalidMembers, ...invalidPlaces], "error");
     if (new Set(members).size !== members.length) report("invalid-story", "Story repeats occurrence references.", members);
-    if (graph && graph["layout"] === "generations") {
+    if (graph && (graph["layout"] === "generations" || graph["layout"] === "radial")) {
       const scope = strings(graph["entityIds"]);
       const scoped = new Set(scope);
       const invalid = scope.filter((entity) => !entityIds.has(entity));
       const predicates = new Set([...strings(graph["descent"]), ...strings(graph["descentInverse"]), ...strings(graph["peer"])]);
       if (invalid.length || !scope.length || scoped.size !== scope.length || !predicates.size) {
-        report("invalid-story", "Generation chart needs distinct existing entities and declared layout predicates.", invalid, "error");
+        report("invalid-story", "Structure chart needs distinct existing entities and declared layout predicates.", invalid, "error");
+      }
+      if (graph["layout"] === "radial" && !scoped.has(str(graph["centerId"]))) {
+        report("invalid-story", "Radial chart needs a center among its members.", [str(graph["centerId"])], "error");
       }
       const linked = new Set<string>();
       for (const edge of edges) {

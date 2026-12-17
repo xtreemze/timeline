@@ -149,3 +149,54 @@ test("positions from scoped data keep the higher level on the upper row", () => 
   assert.ok(positions.get("owner").y < positions.get("firm").y);
   assert.ok(positions.get("firm").y < positions.get("manager").y);
 });
+
+test("radial structures keep the hub at the origin and hold authored slots across time scopes", () => {
+  const graph = {
+    ...config,
+    layout: "radial",
+    centerId: "mum",
+    descent: ["charges", "investigates"],
+  };
+  assert.deepEqual(storyGraphConfig({ extensions: { graph } }), graph);
+  assert.equal(storyGraphConfig({ extensions: { graph: { ...graph, centerId: "stranger" } } }), null);
+
+  const full = storyGraphPositions(graph, {
+    nodes: [{ id: "partner" }, { id: "kid" }, { id: "gran" }, { id: "mum" }],
+    edges: [],
+  });
+  assert.deepEqual(full.get("mum"), { x: 0, y: 0, rank: 0 });
+  const radius = Math.hypot(full.get("gran").x, full.get("gran").y);
+  assert.ok(radius > 0);
+  assert.ok(Math.abs(Math.hypot(full.get("kid").x, full.get("kid").y) - radius) < 1e-8);
+  assert.ok(Math.abs(Math.hypot(full.get("partner").x, full.get("partner").y) - radius) < 1e-8);
+  const filtered = storyGraphPositions(graph, { nodes: [{ id: "kid" }, { id: "mum" }], edges: [] });
+  assert.deepEqual(filtered.get("kid"), full.get("kid"));
+  assert.equal(filtered.has("partner"), false);
+});
+
+test("radial structures preserve distinct relationships between the same two entities", () => {
+  const graph = { ...config, layout: "radial", centerId: "mum", descent: ["charges", "investigates"] };
+  const scoped = scopeToStoryGraph(graph, {
+    nodes: [{ id: "mum" }, { id: "kid" }, { id: "partner" }, { id: "stranger" }],
+    edges: [
+      { id: "charge", start: "mum", end: "kid", label: "charges" },
+      { id: "inquiry", start: "mum", end: "kid", label: "investigates" },
+      { id: "older", start: "mum", end: "partner", label: "charges", temporalState: "inactive" },
+      { id: "outside", start: "mum", end: "stranger", label: "charges" },
+    ],
+  });
+  assert.deepEqual(scoped.edges.map(({ id }) => id), ["charge", "inquiry"]);
+  assert.deepEqual(scoped.nodes.map(({ id }) => id), ["mum", "kid"]);
+});
+
+test("parallel structure edges take separate lanes regardless of direction", async () => {
+  const { parallelStructureEdgeLanes } = await import("../src/layout/story-graph-layout.ts");
+  const lanes = parallelStructureEdgeLanes([
+    { id: "p", start: "a", end: "b" },
+    { id: "q", start: "b", end: "a" },
+    { id: "r", start: "a", end: "c" },
+  ]);
+  assert.equal(lanes.get("p"), -0.5);
+  assert.equal(lanes.get("q"), -0.5);
+  assert.equal(lanes.get("r"), 0);
+});
