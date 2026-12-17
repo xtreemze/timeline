@@ -10,7 +10,8 @@ import {
   SEMANTIC_ICON_NAMES,
 } from "../src/presentation/semantic-icons.ts";
 
-const MAX_MEDIA = 3;
+// The import byte budget, not an arbitrary frame count, bounds event media.
+const MAX_MEDIA = Number.POSITIVE_INFINITY;
 const MAX_TAGS = 6;
 
 const ICON_NAMES = SEMANTIC_ICON_NAMES;
@@ -342,12 +343,13 @@ interface Media {
   src: string;
   alt: string;
   caption: string;
+  momentId?: string;
 }
 
 export function normalizeMedia(value: unknown): Media[] {
   const source = Array.isArray(value) ? value : [];
   const media: Media[] = [];
-  for (const raw of source.slice(0, MAX_MEDIA)) {
+  for (const raw of source) {
     if (!raw || typeof raw !== "object") continue;
     const src = sanitizeMediaSource((raw as any).src || (raw as any).url);
     if (!src) continue;
@@ -356,6 +358,9 @@ export function normalizeMedia(value: unknown): Media[] {
       alt: typeof (raw as any).alt === "string" ? (raw as any).alt.trim().slice(0, 240) : "",
       caption:
         typeof (raw as any).caption === "string" ? (raw as any).caption.trim().slice(0, 320) : "",
+      ...(typeof (raw as any).momentId === "string" && (raw as any).momentId
+        ? { momentId: (raw as any).momentId }
+        : {}),
     });
   }
   return media;
