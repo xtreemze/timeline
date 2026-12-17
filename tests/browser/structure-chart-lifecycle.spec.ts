@@ -30,6 +30,108 @@ const project = {
   ],
 };
 
+test("the Structures strip compares two selectable charts and supports holding and dragging their shared node", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  const left = { layout: "radial", centerId: "a", entityIds: ["a", "b"], descent: ["owns"] };
+  const right = { layout: "radial", centerId: "c", entityIds: ["c", "b", "d"], descent: ["owns"] };
+  const comparison = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "shared", subjectId: "c", predicate: "owns", objectId: "b", itemIds: ["eb"] },
+    ],
+    stories: [
+      { ...project.stories[0], extensions: { graph: left } },
+      { ...project.stories[1], extensions: { graph: right } },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "compare.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(comparison)),
+  });
+  const structures = page
+    .locator("#story-strip")
+    .getByRole("group", { name: "Structures", exact: true });
+  const first = structures.getByRole("button", { name: "Structure A", exact: true });
+  const second = structures.getByRole("button", { name: "Structure B", exact: true });
+  const heading = page.locator(".timeline-project-heading");
+  const initialHeading = await heading.boundingBox();
+  if (!initialHeading) throw new Error("Missing Structures navigation");
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toBeVisible();
+  await expect(page.locator("#visible-count")).toHaveText("1 shown");
+  await second.click();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  const comparisonHeading = await heading.boundingBox();
+  if (!comparisonHeading) throw new Error("Missing comparison navigation");
+  expect(comparisonHeading.height).toBeLessThanOrEqual(initialHeading.height + 2);
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const chart = page.locator("#story-chart");
+  const surface = chart.locator(".story-chart-canvas");
+  await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(surface).toHaveAttribute("data-structure-camera", /zoom/);
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) => {
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      );
+    }),
+  );
+  const bounds = await surface.boundingBox();
+  const camera = JSON.parse((await surface.getAttribute("data-structure-camera")) ?? "null");
+  if (!bounds || !camera) throw new Error("Missing comparison camera");
+  const point = {
+    x: bounds.x + bounds.width / 2 - camera.target[0] * 2 ** camera.zoom,
+    y: bounds.y + bounds.height / 2 - camera.target[1] * 2 ** camera.zoom,
+  };
+  const pick = async ({ x, y }: typeof point) => {
+    if (isMobile) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(chart).toHaveAttribute("data-test-selection", '{"kind":"entity","id":"b"}', {
+      timeout: 500,
+    });
+  };
+  await expect(() => pick(point)).toPass();
+  const cdp = isMobile ? await page.context().newCDPSession(page) : null;
+  if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+  else await page.mouse.down();
+  await expect(surface).toHaveAttribute("data-world-touch-drag", "active");
+  const drop = { x: point.x + 42, y: point.y - 20 };
+  expect(
+    await surface.evaluate(
+      (element, p) => element.contains(document.elementFromPoint(p.x, p.y)),
+      drop,
+    ),
+  ).toBe(true);
+  if (cdp) {
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [drop] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else {
+    await page.mouse.move(drop.x, drop.y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await expect(surface).not.toHaveAttribute("data-world-touch-drag", "active");
+  await chart.evaluate((root) => root.removeAttribute("data-test-selection"));
+  await pick(drop);
+  await first.click();
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#visible-count")).toHaveText("1 shown");
+  await second.click();
+  await expect(chart).toBeHidden();
+});
+
 test("closing and switching structural charts releases the old interactive canvas", async ({
   page,
 }) => {
@@ -221,8 +323,7 @@ test("deck structure picks and drags nodes after switching, then returns camera 
     JSON.stringify({ kind: "relationship", id: "rb" }),
   );
   // A fresh empty-space gesture must restore the native orthographic controller.
-  const center = await point(0, 80);
-  const background = { x: center.x + 95, y: center.y };
+  const background = { x: root.x + 95, y: root.y };
   const panEnd = { x: background.x + 50, y: background.y };
   // Selecting a relationship opens the occurrence composer. Use unobscured
   // canvas space, and verify that the gesture actually targets the graph.
@@ -666,7 +767,9 @@ test("dense structure rail exposes overflow members without adding hidden period
   await expect(tray).toHaveCount(0);
 });
 
-test("a failed structure surface is disposed and the next structure can recover", async ({ page }) => {
+test("a failed structure surface is disposed and the next structure can recover", async ({
+  page,
+}) => {
   await page.goto("/lum/");
   await page.waitForFunction(
     () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
@@ -684,21 +787,103 @@ test("a failed structure surface is disposed and the next structure can recover"
     Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
       configurable: true,
       value(this: HTMLCanvasElement, type: string, ...args: unknown[]) {
-        if (document.documentElement.dataset.testBlockGraphics && /^(?:experimental-)?webgl2?$/.test(type)) return null;
+        if (
+          document.documentElement.dataset.testBlockGraphics &&
+          /^(?:experimental-)?webgl2?$/.test(type)
+        )
+          return null;
         return Reflect.apply(original, this, [type, ...args]);
       },
     });
   });
   const chart = page.locator("#story-chart");
   await page.getByRole("button", { name: "Structure A", exact: true }).click();
-  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "failed");
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer-state",
+    "failed",
+  );
   await expect(chart.getByRole("alert")).toContainText("Graphics unavailable");
   await expect(page.locator("#timeline-surface")).toBeVisible();
   await page.locator("#story-exit").click();
   await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
   await page.evaluate(() => delete document.documentElement.dataset.testBlockGraphics);
   await page.getByRole("button", { name: "Structure B", exact: true }).click();
-  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute("data-world-renderer-state", "ready");
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer-state",
+    "ready",
+  );
   await expect(chart.locator(".world-renderer-notice")).toHaveCount(0);
   await expect(page.locator("#timeline-surface")).toBeVisible();
+});
+
+test("radial structure imports and selects its center", async ({ page, isMobile }, testInfo) => {
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  const radial = {
+    ...project,
+    relationships: [
+      ...project.relationships,
+      { id: "shared-role", subjectId: "a", predicate: "manages", objectId: "b", itemIds: ["ea"] },
+      { id: "second-spoke", subjectId: "a", predicate: "owns", objectId: "c", itemIds: ["ea"] },
+      { id: "third-spoke", subjectId: "a", predicate: "owns", objectId: "d", itemIds: ["ea"] },
+    ],
+    stories: [
+      ...project.stories,
+      {
+        id: "radial",
+        title: "Office structure",
+        itemIds: ["ea"],
+        extensions: {
+          graph: {
+            layout: "radial",
+            centerId: "a",
+            entityIds: ["a", "b", "c", "d"],
+            descent: ["owns", "manages"],
+          },
+        },
+      },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "radial.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(radial)),
+  });
+  await page
+    .getByRole("group", { name: "Structures", exact: true })
+    .getByRole("button", { name: "Office structure", exact: true })
+    .click();
+  const chart = page.locator("#story-chart");
+  const surface = chart.locator(".story-chart-canvas");
+  await expect(surface).toHaveAttribute("data-world-renderer", "webgl");
+  await expect(page.locator("#timeline-surface")).toBeVisible();
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) => {
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      );
+    }),
+  );
+  const bounds = await surface.boundingBox();
+  const cameraData = await surface.getAttribute("data-structure-camera");
+  if (!bounds || !cameraData) throw new Error("Missing radial chart surface");
+  const camera = JSON.parse(cameraData);
+  const x = bounds.x + bounds.width / 2 - camera.target[0] * 2 ** camera.zoom;
+  const y = bounds.y + bounds.height / 2 - camera.target[1] * 2 ** camera.zoom;
+  await expect(async () => {
+    if (isMobile) await page.touchscreen.tap(x, y);
+    else await page.mouse.click(x, y);
+    await expect(chart).toHaveAttribute(
+      "data-test-selection",
+      JSON.stringify({ kind: "entity", id: "a" }),
+      { timeout: 500 },
+    );
+  }).toPass();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("radial-structure-dark.png") });
 });
