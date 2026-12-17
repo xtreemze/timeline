@@ -311,9 +311,11 @@ interface TouchTapState {
   cancelled: boolean;
   interactive: boolean;
   zoomable: boolean;
+  occurrenceId?: string;
 }
 
 interface LastTouchTap {
+  occurrenceId?: string;
   time: number;
   x: number;
   y: number;
@@ -773,6 +775,7 @@ export class TimelineViewController {
   /** log2 of the pinch zoom factor at the last haptic detent. */
   pinchDetent = 0;
   lastTouchTap: LastTouchTap | null = null;
+  lastActivatedOccurrenceId: string | null = null;
   suppressClickUntil = 0;
   interactionVelocity = 0;
   inertiaAnimationFrame = 0;
@@ -1064,7 +1067,11 @@ export class TimelineViewController {
       return true;
     };
 
-    const zoomTimelineAtClientPoint = (clientX: number, clientY: number): void => {
+    const zoomTimelineAtClientPoint = (
+      clientX: number,
+      clientY: number,
+      occurrenceId?: string,
+    ): void => {
       const rect = this.surface.getBoundingClientRect();
       const length = Math.max(1, this.orientation === "horizontal" ? rect.width : rect.height);
       const primary = this.orientation === "horizontal" ? clientX - rect.left : clientY - rect.top;
@@ -1073,12 +1080,21 @@ export class TimelineViewController {
       const ratio = clamp((primary - padding) / usable, 0, 1);
       const span = Math.max(MIN_SPAN_MS, this.viewport.end - this.viewport.start);
       const nextSpan = Math.max(MIN_SPAN_MS, span * DOUBLE_TAP_ZOOM_FACTOR);
-      const anchor = this.viewport.start + span * ratio;
+      const item = occurrenceId
+        ? this.items.find((candidate) => candidate.id === occurrenceId)
+        : undefined;
+      if (occurrenceId && !item) return;
+      // A card can be offset from its time anchor for collision avoidance. Use
+      // its actual date/range midpoint, not the position of its visual label.
+      const anchor = item
+        ? item.start + (Number.isFinite(item.end) ? (Number(item.end) - item.start) / 2 : 0)
+        : this.viewport.start + span * ratio;
+      const anchorRatio = item ? 0.5 : ratio;
       this.cancelWheelGesture();
       this.cancelInertia();
       this.viewport = {
-        start: anchor - nextSpan * ratio,
-        end: anchor + nextSpan * (1 - ratio),
+        start: anchor - nextSpan * anchorRatio,
+        end: anchor + nextSpan * (1 - anchorRatio),
       };
       this.interactionVelocity = 0;
       this.commitInteraction();
@@ -1087,9 +1103,9 @@ export class TimelineViewController {
     const registerTouchTap = (event: PointerEvent, tap: TouchTapState | null): boolean => {
       if (!tap) return false;
       this.touchTap = null;
-      // Point/range occurrence targets use the same gesture grammar as empty
-      // timeline space: one tap selects the occurrence; a second tap zooms.
-      // Aggregate clusters and unrelated controls keep their own activation.
+      // A first tap activates normally; only a second tap on the same
+      // occurrence adds centered zoom. Empty time keeps pointer-anchored zoom.
+      // Clusters and unrelated controls keep their own activation.
       if (tap.cancelled || !tap.zoomable) {
         this.lastTouchTap = null;
         if (tap.cancelled && tap.interactive) {
@@ -1105,16 +1121,17 @@ export class TimelineViewController {
 
       if (
         previous &&
+        previous.occurrenceId === tap.occurrenceId &&
         now - previous.time <= TOUCH_DOUBLE_TAP_MS &&
         Math.hypot(point.x - previous.x, point.y - previous.y) <= TOUCH_DOUBLE_TAP_DISTANCE_PX
       ) {
         this.lastTouchTap = null;
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
-        zoomTimelineAtClientPoint(point.x, point.y);
+        zoomTimelineAtClientPoint(point.x, point.y, tap.occurrenceId);
         return true;
       }
 
-      this.lastTouchTap = { time: now, x: point.x, y: point.y };
+      this.lastTouchTap = { time: now, x: point.x, y: point.y, occurrenceId: tap.occurrenceId };
       return false;
     };
 
@@ -1161,14 +1178,22 @@ export class TimelineViewController {
       const occurrenceTarget =
         interactiveTarget instanceof HTMLElement &&
         !interactiveTarget.classList.contains("timeline-cluster-terminal") &&
-        interactiveTarget.matches(".timeline-event-terminal, .timeline-range-segment");
+        interactiveTarget.matches(".timeline-event-terminal, .timeline-range-segment")
+          ? interactiveTarget
+          : null;
       if (interactiveTarget && !occurrenceTarget) return;
       event.preventDefault();
-      zoomTimelineAtClientPoint(event.clientX, event.clientY);
+      zoomTimelineAtClientPoint(event.clientX, event.clientY, occurrenceTarget?.dataset.id);
     });
 
     this.surface.addEventListener("pointerdown", (event) => {
       if (!this.items.length || !surfacePointerMayStartDirectManipulation(event)) return;
+      // Suppression belongs to the completed gesture's compatibility click,
+      // not to a subsequent deliberate press (even within the timeout).
+      if (!this.touchPointers.size && !this.pointerDrag && !this.pinch) {
+        this.suppressClickUntil = 0;
+      }
+      if (event.pointerType !== "touch") this.lastTouchTap = null;
       const interactiveTarget =
         event.target instanceof Element
           ? event.target.closest("button, a, input, select, textarea")
@@ -1182,7 +1207,9 @@ export class TimelineViewController {
       const timelineInteractionTarget =
         timelineOccurrenceTarget ||
         (interactiveTarget instanceof HTMLElement &&
-        interactiveTarget.matches(".timeline-cluster-terminal, .timeline-detail-tick, .timeline-moment-tick")
+        interactiveTarget.matches(
+          ".timeline-cluster-terminal, .timeline-detail-tick, .timeline-moment-tick",
+        )
           ? interactiveTarget
           : null);
 
@@ -1204,7 +1231,8 @@ export class TimelineViewController {
           startY: event.clientY,
           cancelled: false,
           interactive: Boolean(timelineInteractionTarget),
-          zoomable: !timelineInteractionTarget || Boolean(timelineOccurrenceTarget),
+          zoomable: !interactiveTarget || Boolean(timelineOccurrenceTarget),
+          occurrenceId: timelineOccurrenceTarget?.dataset.id,
         };
         if (this.touchPointers.size >= 2) {
           beginPinch();
@@ -4040,7 +4068,12 @@ export class TimelineViewController {
         }),
       );
     };
-    const selectOccurrence = (): void => {
+    const selectOccurrence = (event: MouseEvent): void => {
+      // A mouse double-click emits two click events before dblclick. The
+      // second must not reopen the reader/composer or reset its interaction.
+      // Keyboard activation (detail = 0) and a different card stay independent.
+      if (event.detail > 1 && this.lastActivatedOccurrenceId === record.item.id) return;
+      this.lastActivatedOccurrenceId = record.item.id;
       if (this.focusedId !== record.item.id) {
         this.focusItem(record.item.id, { moveViewport: false });
         void motion.pulseHaptic("selection");

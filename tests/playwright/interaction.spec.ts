@@ -35,6 +35,17 @@ function span(event) {
   return event.viewport.end - event.viewport.start;
 }
 
+async function occurrenceCenter(page, id: string): Promise<number> {
+  return page.evaluate((occurrenceId) => {
+    const root = document.querySelector("#timeline-view") as (HTMLElement & {
+      ensureTimelineController(): { items: { id: string; start: number; end?: number | null }[] };
+    }) | null;
+    const item = root?.ensureTimelineController().items.find((candidate) => candidate.id === occurrenceId);
+    if (!item) throw new Error(`Missing occurrence ${occurrenceId}`);
+    return item.start + (typeof item.end === "number" && Number.isFinite(item.end) ? (item.end - item.start) / 2 : 0);
+  }, id);
+}
+
 async function settleTimeline(page) {
   await expect
     .poll(() => page.locator("#timeline-view").getAttribute("data-scene-state"))
@@ -420,6 +431,14 @@ test.describe("Timeline interaction contracts", () => {
       page.locator(".timeline-range-segment:not(.is-buffered):visible").first(),
     ];
 
+    await page.evaluate(() => {
+      const root = document.querySelector("#timeline-view");
+      if (!root) throw new Error("Missing timeline root.");
+      root.addEventListener("timelineoccurrenceeditrequest", (event) => {
+        globalThis.__occurrenceActivations?.push((event as CustomEvent).detail.id);
+      });
+    });
+
     for (const target of targets) {
       await surface.focus();
       await page.keyboard.press("Home");
@@ -450,9 +469,13 @@ test.describe("Timeline interaction contracts", () => {
 
       const selectedViewport = (await viewportEvents(page)).at(-1);
       if (!selectedViewport) throw new Error("Occurrence selection emitted no viewport event.");
-      expect(span(selectedViewport)).toBe(span(baseline));
+      expect(selectedViewport.viewport).toEqual(baseline.viewport);
       await clearViewportEvents(page);
 
+      const centerTime = await occurrenceCenter(page, id);
+      await page.evaluate(() => {
+        globalThis.__occurrenceActivations = [];
+      });
       await target.dblclick();
 
       await expect
@@ -461,6 +484,9 @@ test.describe("Timeline interaction contracts", () => {
           return latest ? span(latest) : Number.POSITIVE_INFINITY;
         })
         .toBeLessThan(span(selectedViewport));
+      const centered = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+      expect(centered.viewport.start + span(centered) / 2).toBeCloseTo(centerTime, 0);
+      expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([id]);
       await expect
         .poll(() =>
           page
@@ -497,6 +523,13 @@ test.describe("Timeline interaction contracts", () => {
       page.locator(".timeline-range-segment:not(.is-buffered):visible").first(),
     ];
 
+    await page.evaluate(() => {
+      const root = document.querySelector("#timeline-view");
+      if (!root) throw new Error("Missing timeline root.");
+      root.addEventListener("timelineoccurrenceeditrequest", (event) => {
+        globalThis.__occurrenceActivations?.push((event as CustomEvent).detail.id);
+      });
+    });
     for (const target of targets) {
       await surface.focus();
       await page.keyboard.press("Home");
@@ -509,6 +542,10 @@ test.describe("Timeline interaction contracts", () => {
       const [id, box] = await Promise.all([target.getAttribute("data-id"), target.boundingBox()]);
       if (!id || !box) throw new Error("Occurrence target is missing identity or geometry.");
 
+      const centerTime = await occurrenceCenter(page, id);
+      await page.evaluate(() => {
+        globalThis.__occurrenceActivations = [];
+      });
       await waitForQuietMainThread(page);
       await doubleTap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
 
@@ -531,6 +568,9 @@ test.describe("Timeline interaction contracts", () => {
           return latest ? span(latest) : Number.POSITIVE_INFINITY;
         })
         .toBeLessThan(span(baseline));
+      const centered = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+      expect(centered.viewport.start + span(centered) / 2).toBeCloseTo(centerTime, 0);
+      expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([id]);
     }
   });
 
