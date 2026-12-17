@@ -132,9 +132,11 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     expect(timelineBox.width).toBeGreaterThan(PHONE_PORTRAIT.width * 0.9);
     expect(timelineBox.height).toBeGreaterThan(PHONE_PORTRAIT.height * 0.8);
     expect(surfaceBox.width).toBeGreaterThan(PHONE_PORTRAIT.width * 0.9);
-    // The authored rail reserves a single lane; additional event cards can
-    // extend into the world without shrinking the world or blocking its center.
-    const expectedRailHeight = Math.max(132, Math.min(160, PHONE_PORTRAIT.height * 0.18));
+    // The compact rail reserves one card lane plus the calendar/relationship
+    // clearance. It is still bounded to 30% of the tall portrait viewport.
+    const expectedRailHeight = Math.max(132, Math.min(248, PHONE_PORTRAIT.height * 0.3));
+    expect(surfaceBox.height).toBeLessThanOrEqual(PHONE_PORTRAIT.height * 0.31);
+    expect(worldBox.height).toBeGreaterThan(PHONE_PORTRAIT.height * 0.6);
     expect(Math.abs(surfaceBox.height - expectedRailHeight)).toBeLessThanOrEqual(2);
     expect(Math.abs(surfaceBox.y + surfaceBox.height - dockBox.y)).toBeLessThanOrEqual(3);
 

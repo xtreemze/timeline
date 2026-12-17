@@ -1,0 +1,48 @@
+name: Experimental WebGPU certification
+
+# Native WebGPU remains opt-in. The production Timeline view workflow retains
+# all mandatory WebGL2 and application checks. Run this independent lane on
+# demand for renderer changes and periodically to preserve the failure signal.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4 * * 1'
+
+concurrency:
+  group: experimental-webgpu-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  world-webgpu-certification-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Install the Mesa Vulkan software driver
+        run: sudo apt-get install -y mesa-vulkan-drivers
+      - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
+        run: |
+          # Make Mesa lavapipe available to the Vulkan compositor. Chromium
+          # may still choose SwiftShader for WebGPU; the probe reports which.
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          xvfb-run -a pnpm exec playwright test --config=playwright.config.ts \
+            tests/browser/world-webgpu.spec.ts \
+            --project="Desktop Chrome" --headed
+      - name: Preserve native and fallback renderer evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: world-webgpu-certification-evidence
+          path: test-results/browser-world-webgpu-*/
+          if-no-files-found: error
+          retention-days: 14
