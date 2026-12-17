@@ -107,7 +107,13 @@ test("the Structures strip compares two selectable charts and supports holding a
   if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
   else await page.mouse.down();
   await expect(surface).toHaveAttribute("data-world-touch-drag", "active");
-  const drop = { x: point.x + 42, y: point.y + 24 };
+  const drop = { x: point.x + 42, y: point.y - 20 };
+  expect(
+    await surface.evaluate(
+      (element, p) => element.contains(document.elementFromPoint(p.x, p.y)),
+      drop,
+    ),
+  ).toBe(true);
   if (cdp) {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [drop] });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
