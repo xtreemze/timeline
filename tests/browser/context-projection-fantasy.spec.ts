@@ -39,6 +39,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(canvas).toHaveAttribute("data-world-renderer", "webgl", { timeout: 15_000 });
       await expect(canvas).toHaveAttribute("data-structure-camera", /zoom/);
       await expect(toggle).toHaveAttribute("aria-label", "Show map view");
+      const projectionStack = () =>
+        page.evaluate(() => {
+          const lens = document.querySelector("#presentation-stage > .graph-lens");
+          const timeline = document.querySelector("#timeline-view");
+          if (!lens || !timeline) throw new Error("Presentation layers unavailable");
+          return {
+            graph: Number(getComputedStyle(lens).zIndex),
+            timeline: Number(getComputedStyle(timeline).zIndex),
+          };
+        });
+      const structureStack = await projectionStack();
       await chart.evaluate((root) =>
         root.addEventListener("worldselectionchange", (event) =>
           root.setAttribute(
@@ -68,9 +79,43 @@ for (const colorScheme of ["light", "dark"] as const) {
         "webgl",
       );
       await expect(toggle).toHaveAttribute("aria-label", "Show structure view");
+      const mapStack = await projectionStack();
+      // A replacement renderer must never change which sibling stacking context
+      // owns the world; the timeline remains the foreground in either mode.
+      expect(structureStack).toEqual(mapStack);
+      expect(structureStack.timeline).toBeGreaterThan(structureStack.graph);
       await page.screenshot({ path: testInfo.outputPath("fantasy-map.png") });
       await toggle.click();
       await expect(canvas).toHaveAttribute("data-world-renderer", "webgl");
+      const overflow = await page.evaluate(() => {
+        const graph = document.querySelector("#story-chart .story-chart-canvas");
+        if (!graph) throw new Error("Structure canvas unavailable");
+        const bounds = graph.getBoundingClientRect();
+        let overlapping = 0;
+        let foreground = 0;
+        for (const card of document.querySelectorAll<HTMLElement>(
+          ".timeline-event:not(.is-buffered) .timeline-event-terminal",
+        )) {
+          if (card.offsetParent === null) continue;
+          const rect = card.getBoundingClientRect();
+          const left = Math.max(bounds.left, rect.left, 0);
+          const right = Math.min(bounds.right, rect.right, innerWidth);
+          const top = Math.max(bounds.top, rect.top, 0);
+          const bottom = Math.min(bounds.bottom, rect.bottom, innerHeight);
+          if (right - left < 6 || bottom - top < 6) continue;
+          const x = (left + right) / 2;
+          const y = (top + bottom) / 2;
+          if (!document.elementsFromPoint(x, y).includes(card)) continue;
+          overlapping++;
+          if (document.elementFromPoint(x, y)?.closest(".timeline-event-terminal")) foreground++;
+        }
+        return { overlapping, foreground };
+      });
+      // The focused fantasy event has overflowed chronology cards in portrait.
+      if (isMobile && (page.viewportSize()?.width ?? 1000) < 500) {
+        expect(overflow.overlapping).toBeGreaterThan(0);
+      }
+      expect(overflow.foreground).toBe(overflow.overlapping);
       await focus("cinderella-first-return");
       await expect(chart).toBeHidden();
       await expect(toggle).toBeHidden();
