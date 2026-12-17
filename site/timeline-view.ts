@@ -1103,7 +1103,7 @@ export class TimelineViewController {
     const registerTouchTap = (event: PointerEvent, tap: TouchTapState | null): boolean => {
       if (!tap) return false;
       this.touchTap = null;
-      // A first tap activates normally; only a second tap on the same
+      // A first tap selects immediately; only a second tap on the same
       // occurrence adds centered zoom. Empty time keeps pointer-anchored zoom.
       // Clusters and unrelated controls keep their own activation.
       if (tap.cancelled || !tap.zoomable) {
@@ -1128,10 +1128,28 @@ export class TimelineViewController {
         this.lastTouchTap = null;
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
         zoomTimelineAtClientPoint(point.x, point.y, tap.occurrenceId);
+        if (tap.occurrenceId) this.activateOccurrence(tap.occurrenceId);
         return true;
       }
 
-      this.lastTouchTap = { time: now, x: point.x, y: point.y, occurrenceId: tap.occurrenceId };
+      const currentTap = { time: now, x: point.x, y: point.y, occurrenceId: tap.occurrenceId };
+      this.lastTouchTap = currentTap;
+      if (tap.occurrenceId) {
+        // Pointer release is authoritative: compatibility clicks can be omitted.
+        // Select now, but postpone the reader, which can cover the tapped card
+        // on mobile. A second tap can then zoom before opening it exactly once.
+        this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+        const id = tap.occurrenceId;
+        if (!this.activateOccurrence(id, { openReader: false })) return false;
+        window.setTimeout(() => {
+          // A new tap, drag, pinch, cancellation or external selection supersedes
+          // this pending reader. Never open a stale occurrence asynchronously.
+          if (this.lastTouchTap !== currentTap) return;
+          this.lastTouchTap = null;
+          if (this.focusedId === id) this.requestOccurrenceReader(id);
+        }, TOUCH_DOUBLE_TAP_MS);
+        return true;
+      }
       return false;
     };
 
@@ -1162,7 +1180,7 @@ export class TimelineViewController {
     this.surface.addEventListener(
       "click",
       (event) => {
-        if (performance.now() >= this.suppressClickUntil) return;
+        if (event.detail === 0 || performance.now() >= this.suppressClickUntil) return;
         event.preventDefault();
         event.stopPropagation();
       },
@@ -1436,13 +1454,13 @@ export class TimelineViewController {
         Math.hypot(event.clientX - empty.x, event.clientY - empty.y) <= TOUCH_TAP_MOVE_TOLERANCE_PX
       ) {
         // A tap on empty time leaves the selection and returns to the overview.
-        this.clearSelection();
+        this.clearSelection({ transition: false });
       }
 
-      const doubleTapped = tap ? registerTouchTap(event, tap) : false;
+      const tapHandled = tap ? registerTouchTap(event, tap) : false;
       if (event.pointerType === "touch" && !tap) this.touchTap = null;
       releasePointerCapture(event.pointerId);
-      if (!startedInertia && !doubleTapped) this.commitInteraction();
+      if (!startedInertia && !tapHandled) this.commitInteraction();
     };
 
     this.surface.addEventListener("pointerup", finishPointer);
@@ -4043,6 +4061,36 @@ export class TimelineViewController {
     this.updateReadout();
   }
 
+  /** A direct activation must keep the actual card hit-testable for a following tap. */
+  activateOccurrence(id: string, { openReader = true } = {}): boolean {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item) return false;
+    this.lastActivatedOccurrenceId = id;
+    if (this.focusedId !== id) {
+      // A full-document View Transition replaces the hit-test target with a
+      // snapshot. Keep the existing retained card and commit the selection now.
+      this.focusItem(id, { moveViewport: false, transition: false });
+      void motion.pulseHaptic("selection");
+    }
+    if (openReader) this.requestOccurrenceReader(id);
+    return true;
+  }
+
+  requestOccurrenceReader(id: string): void {
+    const item = this.items.find((candidate) => candidate.id === id);
+    if (!item) return;
+    this.root.dispatchEvent(
+      new CustomEvent("timelineoccurrenceeditrequest", {
+        bubbles: true,
+        detail: {
+          id,
+          relationshipId: item.relationshipId,
+          selection: this.relationshipForItem(item),
+        },
+      }),
+    );
+  }
+
   createRecord(item: TimelineItem): SceneRecord {
     const node = new LuumEventCardElement();
     node.className = "timeline-event";
@@ -4056,29 +4104,13 @@ export class TimelineViewController {
     const connectorTurn = node.querySelector<HTMLElement>(".timeline-event-connector-turn");
     terminal.dataset.timelineGeometryId = item.id;
     this.geometryObserver?.observe(terminal);
-    const requestComposer = (): void => {
-      this.root.dispatchEvent(
-        new CustomEvent("timelineoccurrenceeditrequest", {
-          bubbles: true,
-          detail: {
-            id: record.item.id,
-            relationshipId: record.item.relationshipId,
-            selection: this.relationshipForItem(record.item),
-          },
-        }),
-      );
-    };
     const selectOccurrence = (event: MouseEvent): void => {
       // A mouse double-click emits two click events before dblclick. The
       // second must not reopen the reader/composer or reset its interaction.
       // Keyboard activation (detail = 0) and a different card stay independent.
       if (event.detail > 1 && this.lastActivatedOccurrenceId === record.item.id) return;
-      this.lastActivatedOccurrenceId = record.item.id;
-      if (this.focusedId !== record.item.id) {
-        this.focusItem(record.item.id, { moveViewport: false });
-        void motion.pulseHaptic("selection");
-      }
-      requestComposer();
+      this.lastTouchTap = null;
+      this.activateOccurrence(record.item.id);
     };
     terminal.addEventListener("click", selectOccurrence);
 

@@ -16,11 +16,16 @@ function harness() {
       return selector.split(", ").includes(`.${this.className}`);
     }
   }
+  vi.useFakeTimers();
   vi.stubGlobal("Element", Target);
   vi.stubGlobal("HTMLElement", Target);
   vi.stubGlobal("window", { addEventListener() {}, setTimeout });
   vi.stubGlobal("document", { addEventListener() {} });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
   const listeners = new Map();
   const surface = {
     addEventListener(type, handler) {
@@ -33,8 +38,23 @@ function harness() {
       return false;
     },
   };
+  const activations = [];
+  const focusOptions = [];
   const controller = Object.assign(Object.create(TimelineViewController.prototype), {
     surface,
+    root: {
+      dispatchEvent(event) {
+        if (event.type === "timelineoccurrenceeditrequest") activations.push(event.detail.id);
+      },
+    },
+    relationshipForItem() {
+      return null;
+    },
+    focusItem(id, options) {
+      this.focusedId = id;
+      focusOptions.push(options);
+      return true;
+    },
     stage: { addEventListener() {} },
     items: [
       { id: "a", start: 200 },
@@ -71,7 +91,14 @@ function harness() {
   }
   return {
     controller,
+    activations,
+    focusOptions,
     tap,
+    cancelTap: (id, time) => {
+      const target = new Target(id);
+      emit("pointerdown", target, time);
+      emit("pointercancel", target, time + 10);
+    },
     doubleClick: (id, className) => emit("dblclick", new Target(id, className), 100),
   };
 }
@@ -104,7 +131,7 @@ test("the compatibility click suppression for a double-tap never consumes a new 
   tap("a", 200);
   assert.ok(controller.suppressClickUntil > performance.now());
   tap("b", 300);
-  assert.equal(controller.suppressClickUntil, 0);
+  assert.equal(controller.focusedId, "b");
 });
 
 test("tapping an unrelated interactive target never starts a timeline zoom sequence", () => {
@@ -112,4 +139,60 @@ test("tapping an unrelated interactive target never starts a timeline zoom seque
   tap("a", 100, "some-unrelated-button");
   tap("a", 200, "some-unrelated-button");
   assert.deepEqual(controller.viewport, { start: 0, end: 1000 });
+});
+
+test("a clean first touch release activates once without relying on a browser click", () => {
+  const { controller, activations, focusOptions, tap } = harness();
+  controller.focusedId = null;
+  tap("a", 100);
+  assert.deepEqual(activations, [], "the reader must not obstruct the second tap");
+  assert.deepEqual(focusOptions, [{ moveViewport: false, transition: false }]);
+  assert.equal(controller.focusedId, "a");
+  tap("a", 200);
+  assert.deepEqual(activations, ["a"], "second tap opens details once after zoom");
+  vi.advanceTimersByTime(320);
+  assert.deepEqual(activations, ["a"], "the first tap timer must not reopen the reader");
+  assert.deepEqual(controller.viewport, { start: -50, end: 450 });
+});
+
+test("a single touch opens the reader only after the double-tap window closes", () => {
+  const { controller, activations, tap } = harness();
+  controller.focusedId = null;
+  tap("b", 100);
+  assert.equal(controller.focusedId, "b");
+  assert.deepEqual(activations, []);
+  vi.advanceTimersByTime(319);
+  assert.deepEqual(activations, []);
+  vi.advanceTimersByTime(1);
+  assert.deepEqual(activations, ["b"]);
+  assert.deepEqual(controller.viewport, { start: 0, end: 1000 });
+});
+
+test("separate taps select separate occurrences; only the latest pending reader opens", () => {
+  const { controller, activations, tap } = harness();
+  controller.focusedId = null;
+  tap("a", 100);
+  assert.equal(controller.focusedId, "a");
+  tap("b", 200);
+  assert.equal(controller.focusedId, "b");
+  vi.advanceTimersByTime(320);
+  assert.deepEqual(activations, ["b"]);
+  assert.deepEqual(controller.viewport, { start: 0, end: 1000 });
+});
+
+test("cancelling the next pointer gesture cannot open a stale reader", () => {
+  const { controller, activations, tap, cancelTap } = harness();
+  tap("a", 100);
+  cancelTap("a", 200);
+  vi.advanceTimersByTime(320);
+  assert.deepEqual(activations, []);
+  assert.deepEqual(controller.viewport, { start: 0, end: 1000 });
+});
+
+test("a pending reader cannot replace selection made by another interaction", () => {
+  const { controller, activations, tap } = harness();
+  tap("a", 100);
+  controller.focusedId = "b";
+  vi.advanceTimersByTime(320);
+  assert.deepEqual(activations, []);
 });
