@@ -215,6 +215,31 @@ test("a ring drag clears collisions and returns camera ownership after release",
   }
 });
 
+test("a short touch selects a structure marker on release without waiting for a renderer click", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Element", class {});
+  const { surface, container, events } = structureHarness();
+  try {
+    surface.setProjection({
+      nodes: [{ id: "parent", label: "Parent", kind: "organization" }],
+      positions: new Map([["parent", { x: 0, y: 0 }]]),
+      edges: [],
+    });
+    const pointer = { button: 0, pointerId: 1, pointerType: "touch", clientX: 250, clientY: 200 };
+    container.dispatchEvent(Object.assign(new Event("pointerdown"), pointer));
+    container.dispatchEvent(Object.assign(new Event("pointerup"), pointer));
+    assert.deepEqual(events.at(-1), {
+      kind: "selection-changed",
+      selection: { kind: "entity", id: "parent" },
+    });
+    assert.equal(container.dataset.worldTouchDrag, undefined);
+  } finally {
+    surface.destroy();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
 test("ring captions leave room for the label of a shared member between the two circles", () => {
   const { surface, layer, camera } = structureHarness();
   try {

@@ -150,6 +150,7 @@ export class DeckStructureSurface implements GraphSurface {
   readonly #arbiter = createWorldTouchDragArbiter();
   readonly #offsets = new Map<EntityId, Point>();
   #resolvedPositions: ReadonlyMap<string, Point> = new Map();
+  #lastHandledTouchUp = -Infinity;
   #markerRadii = new Map<EntityId, number>();
   #lastDropped: EntityId | undefined;
   #projection = EMPTY;
@@ -207,8 +208,10 @@ export class DeckStructureSurface implements GraphSurface {
           this.#publishHover(next);
         }
       },
-      onClick: (info: DeckRuntimePickingInfo) => {
+      onClick: (info: DeckRuntimePickingInfo, event?: { srcEvent?: PointerEvent }) => {
         if (this.#destroyed || this.#suppressClick) return;
+        const source = event?.srcEvent;
+        if (source?.pointerType === "touch" && source.timeStamp <= this.#lastHandledTouchUp) return;
         const hit = selectionFor(info);
         const id =
           !hit && typeof info.x === "number" && typeof info.y === "number"
@@ -849,6 +852,10 @@ export class DeckStructureSurface implements GraphSurface {
   }
   #up = (event: PointerEvent) => {
     const owned = this.#drag !== null;
+    const tapped =
+      !owned && event.pointerType === "touch" && this.#arbiter.isPending(event.pointerId)
+        ? this.#markerAt(this.#point(event))
+        : null;
     this.#arbiter.release(event.pointerId);
     this.#clearTimers();
     if (owned) {
@@ -858,6 +865,12 @@ export class DeckStructureSurface implements GraphSurface {
         event.preventDefault();
         this.#finishDrag(event.pointerId);
       } else this.#block(event);
+    } else if (tapped) {
+      // Select a visible node at the end of a stationary touch. The deck tap
+      // recognizer may deliver its click later while waiting for a second tap.
+      this.#lastHandledTouchUp = event.timeStamp;
+      this.#suppressClick = true;
+      this.#userSelection({ kind: "entity", id: tapped });
     }
   };
   #cancel = (event: PointerEvent) => {
