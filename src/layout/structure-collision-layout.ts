@@ -14,6 +14,95 @@ export interface StructureCollisionPosition {
   readonly y: number;
 }
 
+type TextAnchor = "start" | "middle" | "end";
+
+interface LabelPlacement {
+  readonly offset: readonly [number, number];
+  readonly anchor: TextAnchor;
+}
+
+interface StructureLabel extends StructureCollisionNode, LabelPlacement {
+  readonly width: number;
+  readonly height: number;
+  readonly priority: number;
+}
+
+interface LabelBounds {
+  readonly left: number;
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+}
+
+/** Use nearby free space for captions, reserving room for hubs and shared nodes first. */
+export function placeStructureLabels(
+  labels: readonly StructureLabel[],
+  markers: readonly StructureCollisionNode[],
+  viewport: LabelBounds,
+): ReadonlyMap<string, LabelPlacement> {
+  const occupied: LabelBounds[] = markers.map(({ x, y, radiusPx }) => ({
+    left: x - radiusPx,
+    top: y - radiusPx,
+    right: x + radiusPx,
+    bottom: y + radiusPx,
+  }));
+  const placed = new Map<string, LabelPlacement>();
+  for (const label of [...labels].sort((a, b) => b.priority - a.priority)) {
+    const gap = label.radiusPx + 10;
+    const options: LabelPlacement[] = [
+      label,
+      { offset: [0, -gap], anchor: "middle" },
+      { offset: [0, gap], anchor: "middle" },
+      { offset: [-gap, 0], anchor: "end" },
+      { offset: [gap, 0], anchor: "start" },
+      { offset: [-gap, -gap], anchor: "end" },
+      { offset: [gap, -gap], anchor: "start" },
+      { offset: [-gap, gap], anchor: "end" },
+      { offset: [gap, gap], anchor: "start" },
+    ];
+    if (label.priority >= 3) {
+      for (const distance of [gap + 26, gap + 52, gap + 78]) {
+        options.push(
+          { offset: [0, distance], anchor: "middle" },
+          { offset: [0, -distance], anchor: "middle" },
+        );
+      }
+    }
+    for (const { offset, anchor } of options) {
+      const x = label.x + offset[0];
+      const y = label.y + offset[1];
+      const left = x - (anchor === "middle" ? label.width / 2 : anchor === "end" ? label.width : 0);
+      const box = {
+        left,
+        right: left + label.width,
+        top: y - label.height / 2,
+        bottom: y + label.height / 2,
+      };
+      if (
+        box.left < viewport.left ||
+        box.right > viewport.right ||
+        box.top < viewport.top ||
+        box.bottom > viewport.bottom
+      )
+        continue;
+      if (
+        occupied.some(
+          (other) =>
+            box.left < other.right &&
+            box.right > other.left &&
+            box.top < other.bottom &&
+            box.bottom > other.top,
+        )
+      )
+        continue;
+      occupied.push(box);
+      placed.set(label.id, { offset, anchor });
+      break;
+    }
+  }
+  return placed;
+}
+
 const GAP_PX = 6;
 
 /** Two disks on fixed rows only need the horizontal component of their clearance. */
@@ -35,9 +124,7 @@ export function separateStructureNodes(
   pinnedId?: string,
 ): ReadonlyMap<string, StructureCollisionPosition> {
   const scale = 2 ** zoom;
-  const sorted = [...nodes].sort(
-    (a, b) => a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
-  );
+  const sorted = [...nodes].sort((a, b) => a.x - b.x || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const pin = sorted.findIndex((node) => node.id === pinnedId);
   const x = sorted.map((node) => node.x);
 
