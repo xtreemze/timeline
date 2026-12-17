@@ -706,6 +706,7 @@
   #app-shell .app-tool-dock.app-footer-bar {
     scroll-padding-inline: max(0.18rem, env(safe-area-inset-left))
       max(0.18rem, env(safe-area-inset-right));
+    overflow-anchor: none;
   }
 
   /* The dock itself is the scroller here, so it owns the edge fade. The active composer lane

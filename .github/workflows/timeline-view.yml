@@ -626,9 +626,9 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
         run: |
-          pnpm exec playwright test --config=playwright.config.ts \
+          xvfb-run -a pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-webgpu.spec.ts \
-            --project="Desktop Chrome"
+            --project="Desktop Chrome" --headed
 
   world-surface-certification-browser:
     runs-on: ubuntu-latest

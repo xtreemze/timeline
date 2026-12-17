@@ -961,6 +961,32 @@ export class LuumOccurrenceComposerElement extends LitElement {
       }
     }
 
+    /* The desktop dock also gets narrow on landscape phones and tablets.
+       Respond to the actual composer allocation, not device width. Keep
+       guidance announced while reserving meaningful space for text entry. */
+    @media (min-width: 700px) {
+      .composer {
+        container-type: inline-size;
+      }
+
+      @container (max-width: 25rem) {
+        .input-row {
+          grid-template-columns: minmax(0, 1fr) 44px 44px;
+        }
+
+        .stage {
+          position: absolute;
+          inline-size: 1px;
+          block-size: 1px;
+          min-block-size: 0;
+          padding: 0;
+          border: 0;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+      }
+    }
+
     @media (max-width: 699px) {
       .composer {
         inline-size: 100dvi;
@@ -1543,7 +1569,15 @@ export class LuumOccurrenceComposerElement extends LitElement {
     // Revealing the input lane pans the narrow dock; closing the lane must pan it back so the
     // primary actions are not left scrolled out of view.
     void this.updateComplete.then(() => {
-      this.closest<HTMLElement>(".app-footer-bar")?.scrollTo({ left: 0, behavior: "auto" });
+      const resetDock = () => {
+        if (!this.active) {
+          this.closest<HTMLElement>(".app-footer-bar")?.scrollTo({ left: 0, behavior: "auto" });
+        }
+      };
+      resetDock();
+      // The active lane's removal changes the dock's scroll-snap layout.
+      // Clear any native re-snap after that layout has been committed.
+      requestAnimationFrame(resetDock);
     });
   }
 
