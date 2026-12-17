@@ -50,6 +50,87 @@ test("markers that already have room are not moved", () => {
   assert.equal(spreadWorldPixels(nodes, { gapPx: gap, maxDisplacementPx: 100 }).size, 0);
 });
 
+test("colliding markers already inside the viewport are pushed inward at each edge", () => {
+  const viewport = { width: 390, height: 390 };
+  const atEdge = [
+    [
+      [23, 195],
+      [25, 195],
+    ],
+    [
+      [367, 195],
+      [365, 195],
+    ],
+    [
+      [195, 23],
+      [195, 25],
+    ],
+    [
+      [195, 367],
+      [195, 365],
+    ],
+  ];
+  for (const pair of atEdge) {
+    const nodes = pair.map(([x, y], i) => ({ id: String(i), x, y, radius: 22.5 }));
+    const result = solve(nodes, { gapPx: 6, maxDisplacementPx: 80, viewport });
+    const out = placed(nodes, result.offsets);
+    for (const { x, y, radius } of out) {
+      assert.ok(x >= radius && x <= viewport.width - radius, `x=${x} clips a marker`);
+      assert.ok(y >= radius && y <= viewport.height - radius, `y=${y} clips a marker`);
+    }
+    assert.ok(dist(...out) >= 50.75, "both visible markers still have a clear gap");
+    assert.equal(result.truncated, false);
+  }
+});
+
+test("a marker backed against a viewport edge can slide around a pinned neighbor", () => {
+  const nodes = [
+    { id: "moving", x: 23, y: 120, radius: 22.5 },
+    { id: "pinned", x: 25, y: 120, radius: 22.5 },
+  ];
+  const result = solve(nodes, {
+    gapPx: 6,
+    maxDisplacementPx: 80,
+    viewport: { width: 390, height: 240 },
+    pinned: new Set(["pinned"]),
+  });
+  const [moving, pinned] = placed(nodes, result.offsets);
+  assert.deepEqual(pinned, nodes[1]);
+  assert.ok(moving.x >= 22.5);
+  assert.ok(dist(moving, pinned) >= 50.75, "the free marker can separate along the edge");
+});
+
+test("the viewport does not pull already off-screen markers back into view", () => {
+  const nodes = [
+    { id: "outside", x: -40, y: 120, radius: 22.5 },
+    { id: "inside", x: 100, y: 120, radius: 22.5 },
+  ];
+  assert.equal(
+    solve(nodes, {
+      gapPx: 6,
+      maxDisplacementPx: 80,
+      viewport: { width: 390, height: 240 },
+    }).offsets.size,
+    0,
+  );
+});
+
+test("linked markers leave room for their arrow without spreading unrelated markers", () => {
+  const nodes = [
+    { id: "a", x: 100, y: 120, radius: 22.5 },
+    { id: "b", x: 155, y: 120, radius: 22.5 },
+    { id: "c", x: 215, y: 120, radius: 22.5 },
+  ];
+  const result = solve(nodes, {
+    gapPx: 6,
+    maxDisplacementPx: 80,
+    links: { gapPx: 14, has: (a, b) => a === "a" && b === "b" },
+  });
+  const [a, b, c] = placed(nodes, result.offsets);
+  assert.ok(dist(a, b) >= 58.75);
+  assert.deepEqual(c, nodes[2]);
+});
+
 test("displacement stays within the leader-line budget", () => {
   const nodes = pile(40);
   const spread = spreadWorldPixels(nodes, { gapPx: gap, maxDisplacementPx: 90 });

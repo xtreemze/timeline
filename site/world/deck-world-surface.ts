@@ -75,6 +75,8 @@ import {
   selectPrioritizedLabels,
   typicalLocalOffsetMeters,
   WORLD_CLUSTER_MERGE_PX,
+  WORLD_EDGE_ARROW_LENGTH_PX,
+  WORLD_EDGE_ARROW_STROKE_WIDTH_PX,
   WORLD_LOCAL_GRAPH_MAX_PLACE_SHARE,
   WORLD_LOCAL_GRAPH_RADIUS_PX,
   worldArrowLengthDegrees,
@@ -91,6 +93,7 @@ import {
   worldShowsOrdinaryPlaceLabels,
 } from "../../src/layout/world-semantic-presentation.ts";
 import { spreadWorldPixels } from "../../src/layout/world-screen-spread.ts";
+import { WorldTemporalVisibility } from "../../src/layout/world-temporal-visibility.ts";
 import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   selectWorldSpatialMode,
@@ -146,6 +149,8 @@ interface StoryRoutePath {
 }
 
 const WORLD_NODE_SCREEN_GAP_PX = 6;
+const WORLD_RELATIONSHIP_SCREEN_GAP_PX =
+  WORLD_EDGE_ARROW_LENGTH_PX + WORLD_EDGE_ARROW_STROKE_WIDTH_PX + 4;
 
 export const DECK_WORLD_LAYER_IDS = Object.freeze({
   places: "lum-world-places",
@@ -255,6 +260,9 @@ export interface DeckWorldNodeDragSink {
 }
 
 export interface DeckRuntimeViewport {
+  readonly width?: number;
+  readonly height?: number;
+  readonly zoom?: number;
   project(coordinates: readonly number[]): readonly number[];
   unproject(
     pixels: readonly number[],
@@ -828,6 +836,7 @@ const WORLD_PLACE_ICON_LIFT_PX = 2;
 const WORLD_DRAG_PICKUP_FLASH_MS = 160;
 /** Duration of the presentation-zoom ease that follows a camera gesture. */
 const WORLD_PRESENTATION_EASE_MS = 260;
+const WORLD_TEMPORAL_TRANSITION_LIMIT = 512;
 /** Window in which the post-release compatibility mousedown is swallowed. */
 const WORLD_AUTHORING_FOCUS_GUARD_MS = 700;
 /** Longest wait for a handed-off camera transition to report that it started. */
@@ -2167,6 +2176,20 @@ const LABEL_PLACEMENT_CELL_PX = 128;
 const LABEL_PLACEMENT_PADDING_PX = 4;
 const LABEL_EDGE_CLEARANCE_PX = 3;
 
+interface WorldLabelMarker {
+  readonly key: string;
+  readonly position: WorldRenderPosition;
+  readonly radius: number;
+}
+
+interface WorldLabelPlacementViewport {
+  readonly width: number;
+  readonly height: number;
+  readonly project: (position: WorldRenderPosition) => readonly number[];
+  readonly markers?: readonly WorldLabelMarker[];
+  readonly edgePaths?: readonly (readonly WorldRenderPosition[])[];
+}
+
 function labelFootprint(datum: DeckWorldLabelDatum): {
   readonly width: number;
   readonly height: number;
@@ -2279,6 +2302,11 @@ export function placeWorldLabelDatums(
   markerRadiusPx: (datum: DeckWorldLabelDatum) => number,
   relationships: readonly DeckWorldRelationshipDatum[] = Object.freeze([]),
   requiredLabelKeys: ReadonlySet<string> = new Set<string>(),
+  viewport?: WorldLabelPlacementViewport,
+  continuity?: {
+    readonly previous: ReadonlyMap<string, DeckWorldLabelDatum>;
+    readonly selected: string | undefined;
+  },
 ): readonly DeckWorldLabelDatum[] {
   if (datums.length === 0) return Object.freeze([]);
   const tierZoom = worldLabelTierFloor(zoom);
@@ -2303,14 +2331,21 @@ export function placeWorldLabelDatums(
   const edgeGrid = new Map<string, EdgeSegment[]>();
   const cells = (box: Box): readonly string[] => {
     const keys: string[] = [];
+    // Clip grid occupancy before inserting long projected paths, including
+    // those whose endpoints are many screen widths away at local zoom.
+    const left = viewport ? Math.max(box.left, 0) : box.left;
+    const right = viewport ? Math.min(box.right, viewport.width) : box.right;
+    const top = viewport ? Math.max(box.top, 0) : box.top;
+    const bottom = viewport ? Math.min(box.bottom, viewport.height) : box.bottom;
+    if (left > right || top > bottom) return keys;
     for (
-      let x = Math.floor(box.left / LABEL_PLACEMENT_CELL_PX);
-      x <= Math.floor(box.right / LABEL_PLACEMENT_CELL_PX);
+      let x = Math.floor(left / LABEL_PLACEMENT_CELL_PX);
+      x <= Math.floor(right / LABEL_PLACEMENT_CELL_PX);
       x += 1
     ) {
       for (
-        let y = Math.floor(box.top / LABEL_PLACEMENT_CELL_PX);
-        y <= Math.floor(box.bottom / LABEL_PLACEMENT_CELL_PX);
+        let y = Math.floor(top / LABEL_PLACEMENT_CELL_PX);
+        y <= Math.floor(bottom / LABEL_PLACEMENT_CELL_PX);
         y += 1
       ) {
         keys.push(`${x}:${y}`);
@@ -2323,7 +2358,16 @@ export function placeWorldLabelDatums(
     right.left < left.right &&
     left.top < right.bottom &&
     right.top < left.bottom;
-  const placementPoint = (position: WorldRenderPosition): readonly [number, number] => {
+  const placementPoint = (position: WorldRenderPosition): readonly [number, number] | null => {
+    if (viewport) {
+      const [x, y] = viewport.project(position);
+      return typeof x === "number" &&
+        typeof y === "number" &&
+        Number.isFinite(x) &&
+        Number.isFinite(y)
+        ? [x, y]
+        : null;
+    }
     const latitudeScale = Math.max(0.2, Math.cos((position[1] * Math.PI) / 180));
     return Object.freeze([position[0] * scale * latitudeScale, -position[1] * scale]);
   };
@@ -2409,13 +2453,16 @@ export function placeWorldLabelDatums(
     );
   };
 
-  for (const relationship of relationships) {
-    for (let index = 0; index < relationship.path.length - 1; index += 1) {
-      const start = relationship.path[index];
-      const end = relationship.path[index + 1];
+  const addEdgePath = (path: readonly WorldRenderPosition[]): void => {
+    for (let index = 0; index < path.length - 1; index += 1) {
+      const start = path[index];
+      const end = path[index + 1];
       if (!start || !end) continue;
-      const [ax, ay] = placementPoint(start);
-      const [bx, by] = placementPoint(end);
+      const from = placementPoint(start);
+      const to = placementPoint(end);
+      if (!from || !to) continue;
+      const [ax, ay] = from;
+      const [bx, by] = to;
       const segment: EdgeSegment = { ax, ay, bx, by };
       const bounds: Box = {
         left: Math.min(ax, bx) - LABEL_EDGE_CLEARANCE_PX,
@@ -2429,57 +2476,101 @@ export function placeWorldLabelDatums(
         else edgeGrid.set(key, [segment]);
       }
     }
-  }
+  };
+  for (const relationship of relationships) addEdgePath(relationship.path);
+  for (const path of viewport?.edgePaths ?? []) addEdgePath(path);
 
   const radiusByKey = new Map<string, number>();
-  for (const datum of datums) {
-    const radius = Math.max(0, markerRadiusPx(datum));
-    radiusByKey.set(datum.key, radius);
-    if (radius <= 0) continue;
-    const [mx, my] = placementPoint(datum.position);
+  const addMarker = ({ key, position, radius }: WorldLabelMarker): void => {
+    if (radius <= 0) return;
+    const point = placementPoint(position);
+    if (!point) return;
+    const [mx, my] = point;
     const markerBox: Box = {
       left: mx - radius,
       right: mx + radius,
       top: my - radius,
       bottom: my + radius,
-      markerOwner: datum.key,
+      markerOwner: key,
     };
-    for (const key of cells(markerBox)) {
-      const bucket = grid.get(key);
+    for (const cell of cells(markerBox)) {
+      const bucket = grid.get(cell);
       if (bucket) bucket.push(markerBox);
-      else grid.set(key, [markerBox]);
+      else grid.set(cell, [markerBox]);
     }
+  };
+  for (const datum of datums) {
+    const radius = Math.max(0, markerRadiusPx(datum));
+    radiusByKey.set(datum.key, radius);
+    addMarker({ key: datum.key, position: datum.position, radius });
+  }
+  for (const marker of viewport?.markers ?? []) {
+    if (!radiusByKey.has(marker.key)) addMarker(marker);
   }
 
   const placed: DeckWorldLabelDatum[] = [];
   for (const datum of datums) {
     const footprint = labelFootprint(datum);
-    const [anchorX, anchorY] = placementPoint(datum.position);
-    const baseCandidates = labelOffsetCandidates(
+    const halfWidth = footprint.width / 2 + LABEL_PLACEMENT_PADDING_PX;
+    const halfHeight = footprint.height / 2 + LABEL_PLACEMENT_PADDING_PX;
+    const anchor = placementPoint(datum.position);
+    if (!anchor) continue;
+    const [anchorX, anchorY] = anchor;
+    const compass = labelOffsetCandidates(
       datum,
       footprint.width,
       footprint.height,
       radiusByKey.get(datum.key) ?? 0,
     );
+    const prior = continuity?.previous.get(datum.key);
+    const priorOffset = prior?.text === datum.text ? prior.pixelOffset : undefined;
+    const candidates = priorOffset ? [priorOffset, ...compass] : compass;
     const required = requiredLabelKeys.has(datum.key);
-    const candidates = baseCandidates;
     let chosen: readonly [number, number] | null = null;
     let chosenBox: Box | null = null;
     let fallback: {
       readonly offset: readonly [number, number];
       readonly box: Box;
       readonly conflictScore: number;
+      readonly overflow: number;
     } | null = null;
 
-    for (const offset of candidates) {
-      const centerX = anchorX + offset[0];
-      const centerY = anchorY + offset[1];
+    for (const candidate of candidates) {
+      const [x, y] = candidate;
+      const retainsSelectedSlot = candidate === priorOffset && datum.key === continuity?.selected;
+      // Slide above/below slots sideways, and side slots vertically, with
+      // their clearance from the marker preserved on the other axis.
+      const clampedX =
+        viewport && (x === 0 || retainsSelectedSlot) && halfWidth * 2 <= viewport.width
+          ? Math.max(halfWidth - anchorX, Math.min(x, viewport.width - halfWidth - anchorX))
+          : x;
+      const clampedY =
+        viewport && (y === 0 || retainsSelectedSlot) && halfHeight * 2 <= viewport.height
+          ? Math.max(halfHeight - anchorY, Math.min(y, viewport.height - halfHeight - anchorY))
+          : y;
+      // Absorb a small amount of viewport clipping without flipping the label
+      // across its marker. A larger displacement still needs a new seat.
+      if (retainsSelectedSlot && Math.hypot(clampedX - x, clampedY - y) > LABEL_MARKER_GAP_PX) {
+        continue;
+      }
+      const offsetX = clampedX;
+      const offsetY = clampedY;
+      const offset = offsetX === x && offsetY === y ? candidate : ([offsetX, offsetY] as const);
+      const centerX = anchorX + offsetX;
+      const centerY = anchorY + offsetY;
       const box: Box = {
-        left: centerX - footprint.width / 2 - LABEL_PLACEMENT_PADDING_PX,
-        right: centerX + footprint.width / 2 + LABEL_PLACEMENT_PADDING_PX,
-        top: centerY - footprint.height / 2 - LABEL_PLACEMENT_PADDING_PX,
-        bottom: centerY + footprint.height / 2 + LABEL_PLACEMENT_PADDING_PX,
+        left: centerX - halfWidth,
+        right: centerX + halfWidth,
+        top: centerY - halfHeight,
+        bottom: centerY + halfHeight,
       };
+      const overflow = viewport
+        ? Math.max(0, -box.left) +
+          Math.max(0, box.right - viewport.width) +
+          Math.max(0, -box.top) +
+          Math.max(0, box.bottom - viewport.height)
+        : 0;
+      if (overflow > 0 && !required) continue;
       const keys = cells(box);
       const labelBlocked = keys.some((key) =>
         grid.get(key)?.some((other) => blocksLabel(box, other, datum.key)),
@@ -2487,7 +2578,9 @@ export function placeWorldLabelDatums(
       const edgeBlocked = keys.some((key) =>
         edgeGrid.get(key)?.some((segment) => edgeIntersectsBox(segment, box)),
       );
-      if (!labelBlocked && !edgeBlocked) {
+      // During motion, the selected label keeps its on-screen seat. The
+      // ordinary collision pass resumes as soon as the gesture settles.
+      if (overflow === 0 && (retainsSelectedSlot || (!labelBlocked && !edgeBlocked))) {
         chosen = offset;
         chosenBox = box;
         break;
@@ -2511,8 +2604,12 @@ export function placeWorldLabelDatums(
         // local graph. Prefer the least-conflicted deterministic nearby slot
         // rather than moving the label far enough to lose its semantic origin.
         const conflictScore = labelConflictCount * 100 + edgeConflictCount;
-        if (!fallback || conflictScore < fallback.conflictScore) {
-          fallback = { offset, box, conflictScore };
+        if (
+          !fallback ||
+          overflow < fallback.overflow ||
+          (overflow === fallback.overflow && conflictScore < fallback.conflictScore)
+        ) {
+          fallback = { offset, box, conflictScore, overflow };
         }
       }
     }
@@ -2543,6 +2640,7 @@ function labelDatums(input: {
   readonly entitiesByEntityId: ReadonlyMap<EntityId, readonly DeckWorldEntityDatum[]>;
   readonly clustered: boolean;
   readonly zoom: number;
+  readonly viewport: WorldLabelPlacementViewport | undefined;
   readonly focus: WorldLabelFocus | null;
   readonly selection: WorldSelection | null;
   readonly hoverSelection: WorldSelection | null;
@@ -2551,6 +2649,7 @@ function labelDatums(input: {
   readonly contextRelationshipIds: ReadonlySet<RelationshipId>;
   readonly activeRelationshipIds: ReadonlySet<RelationshipId>;
   readonly previous: ReadonlyMap<string, DeckWorldLabelDatum>;
+  readonly retainPlacement: boolean;
   readonly entityMarkerRadiusPx: (instanceId: WorldInstanceId) => number;
   readonly placeMarkerRadiusPx: (placeId: PlaceId) => number;
   readonly clusterMarkerRadiusPx: (cluster: DeckWorldClusterDatum) => number;
@@ -2773,11 +2872,30 @@ function labelDatums(input: {
     const b = priority.get(right) ?? [1, 3, 0];
     return a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
   });
+  const selectedLabel =
+    input.retainPlacement && input.selection?.kind === "entity"
+      ? ordered.find(
+          (datum) =>
+            datum.kind === "entity-label" &&
+            datum.entityId === input.selection?.id &&
+            input.previous.has(datum.key),
+        )?.key
+      : undefined;
+  if (selectedLabel)
+    ordered.sort(
+      (left, right) => Number(right.key === selectedLabel) - Number(left.key === selectedLabel),
+    );
+  const continuity = input.retainPlacement
+    ? { previous: input.previous, selected: selectedLabel }
+    : undefined;
   const placed = placeWorldLabelDatums(
     ordered,
     input.zoom,
     (datum) => markerRadiusByKey.get(datum.key) ?? 0,
     input.relationships,
+    undefined,
+    input.viewport,
+    continuity,
   );
   const placedByKey = new Map(placed.map((datum) => [datum.key, datum] as const));
 
@@ -2971,6 +3089,8 @@ function labelDatums(input: {
           (datum) => markerRadiusByKey.get(datum.key) ?? 0,
           input.relationships,
           requiredInteractionLabelKeys,
+          input.viewport,
+          continuity,
         );
   const finalByKey = new Map(datums.map((datum) => [datum.key, datum] as const));
   for (const key of [...byKey.keys()]) {
@@ -3145,6 +3265,32 @@ export class DeckWorldSurface implements WorldSurface {
     edges: Object.freeze([]),
   });
   #temporalPreviewActive = false;
+  #temporalNodes = new WorldTemporalVisibility<WorldInstanceId>(190, 0, 40);
+  #temporalEdges = new WorldTemporalVisibility<RelationshipId>(150, 45, 0);
+  #departingNodes = new Map<
+    WorldInstanceId,
+    {
+      datum: DeckWorldEntityDatum;
+      sample: WorldRenderContinuitySample;
+      label?: DeckWorldLabelDatum;
+      tether?: DeckWorldTether;
+    }
+  >();
+  #departingEdges = new Map<
+    RelationshipId,
+    {
+      datum: DeckWorldRelationshipDatum;
+      alpha: number;
+      arrow?: DeckWorldDirectionDatum;
+      label?: DeckWorldLabelDatum;
+    }
+  >();
+  #temporalVisibleEdges = new Set<RelationshipId>();
+  #temporalVisibleNodes = new Set<WorldInstanceId>();
+  #temporalBaseLayers: readonly unknown[] | null = null;
+  #temporalFrame: number | null = null;
+  #temporalVisualRevision = 0;
+  #pinTemporalSurvivors = false;
   readonly #topologyIndex = new WorldRenderTopologyIndex(this.#projection);
   #relationshipRouteHints: ReadonlyMap<RelationshipId, WorldRelationshipRouteHint> = new Map();
   #selection: WorldSelection | null = null;
@@ -3170,6 +3316,9 @@ export class DeckWorldSurface implements WorldSurface {
   #offsetScale = 1;
   #floatMeters = 0;
   #projectionHandoffPresentation = new Map<WorldInstanceId, WorldRenderContinuitySample>();
+  #projectionHandoffZoom = 0;
+  #temporalHandoffActive = false;
+  readonly #temporalReanchoredIds = new Set<WorldInstanceId>();
   #projectionHandoffFresh = false;
   #spatialMode: WorldSpatialMode = "globe";
   #cameraInteractionActive = false;
@@ -3689,14 +3838,7 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #selectionFromPickingInfo(info: DeckRuntimePickingInfo): WorldSelection | null {
-    const hit = worldHitFromPicking(info);
-    if (
-      hit?.kind === "relationship" &&
-      !this.#projection.edges.some((edge) => edge.id === hit.relationshipId)
-    ) {
-      return null;
-    }
-    return worldSelectionFromHit(hit);
+    return worldSelectionFromHit(this.#validatedPickedHit(info));
   }
 
   readonly #handleDeckHover = (info: DeckRuntimePickingInfo): void => {
@@ -3880,8 +4022,10 @@ export class DeckWorldSurface implements WorldSurface {
       },
       onBrowseWorldObjects: () => this.#accessibleMirror?.focusFirst(),
       onResize: () => {
-        if (!this.#autoFitted || this.#destroyed) return;
-        this.#reframe(this.#autoFitMode);
+        if (this.#destroyed) return;
+        this.#viewport = null;
+        if (this.#autoFitted) this.#reframe(this.#autoFitMode);
+        else if (this.#projection.instances.length > 0) this.#render();
       },
       onViewStateChange: ({
         viewState,
@@ -3945,7 +4089,7 @@ export class DeckWorldSurface implements WorldSurface {
             this.#startupFlightTarget = null;
           }
           this.#startupFlightPending = false;
-          this.#discardProjectionHandoffPresentation();
+          if (!this.#temporalHandoffActive) this.#discardProjectionHandoffPresentation();
           this.#cameraOwned = true;
           this.#autoFitted = false;
           this.#camera = next;
@@ -3968,14 +4112,19 @@ export class DeckWorldSurface implements WorldSurface {
             this.#deck.setProps({ viewState });
             return;
           }
-          if (interactionState?.inTransition === true) return;
+          const liveGraphZoom = this.#liveGraphZoomNeedsRender();
+          if (interactionState?.inTransition === true) {
+            if (liveGraphZoom) this.#render("transition");
+            return;
+          }
 
           // Outside transitions the camera is controlled (`viewState` prop):
-          // hand deck the new state or the globe snaps back and cannot be rotated
-          // or panned. Semantic-layer rebuilds remain deferred while direct camera
-          // interaction owns the pointer stream.
-          if (!cameraInteractionActive && this.#zoomNeedsRender()) this.#render(true);
-          else this.#deck.setProps({ viewState: deckViewState(this.#camera) });
+          // update the camera and its graph geometry in the same frame.
+          if (liveGraphZoom || (!cameraInteractionActive && this.#zoomNeedsRender())) {
+            this.#render("camera");
+          } else {
+            this.#deck.setProps({ viewState: deckViewState(this.#camera) });
+          }
         }
       },
       onInteractionStateChange: (interactionState: DeckRuntimeInteractionState) => {
@@ -4000,7 +4149,7 @@ export class DeckWorldSurface implements WorldSurface {
           // Flush any camera-facing presentation work deferred while the gesture
           // was active. If cluster synchronization already rendered, this is a
           // no-op because the render markers were refreshed there.
-          if (this.#zoomNeedsRender()) this.#render(true);
+          if (this.#zoomNeedsRender()) this.#render("camera");
         }
       },
     });
@@ -4256,13 +4405,18 @@ export class DeckWorldSurface implements WorldSurface {
         .map((instance) => instance.geographicAnchors[0]?.placeId)
         .filter(Boolean),
     );
-    if (anchoredPlaces.size > 1) return fitted;
+    if (
+      anchoredPlaces.size > 1 ||
+      this.#projection.instances.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS
+    )
+      return fitted;
     const typical = this.#typicalOffsetMeters();
     if (typical <= 0) return fitted;
     const readableAt = (zoom: number) =>
       worldLocalRadiusPx(typical * this.#nextOffsetScale(zoom), zoom, fitted.latitude) >=
       this.#clusterRadiusPx();
     if (readableAt(fitted.zoom)) return fitted;
+    if (!readableAt(WORLD_CAMERA_MAX_ZOOM)) return fitted;
     let zoom = fitted.zoom;
     while (zoom < WORLD_CAMERA_MAX_ZOOM && !readableAt(zoom)) {
       zoom = Math.min(WORLD_CAMERA_MAX_ZOOM, zoom + 0.25);
@@ -4374,10 +4528,8 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   /**
-   * Nodes stay geographically pinned (and so under the pointer) while a gesture
-   * owns the camera. When it settles, ease the frozen presentation zoom to the
-   * live zoom instead of snapping the whole local graph to its new size.
-   * Returns false when there is nothing to animate or no way to animate it.
+   * Reconcile the frozen semantic detail level after the gesture. Geographic
+   * geometry already uses the live zoom, so this affects only presentation LOD.
    */
   #beginPresentationEase(): boolean {
     const from = this.#cameraPresentationZoom;
@@ -4397,12 +4549,12 @@ export class DeckWorldSurface implements WorldSurface {
       const progress = Math.min(1, Math.max(0, (now - startedAt) / WORLD_PRESENTATION_EASE_MS));
       if (progress >= 1) {
         this.#cameraPresentationZoom = null;
-        this.#render(true);
+        if (this.#zoomNeedsRender()) this.#render("camera");
         return;
       }
       const eased = 1 - (1 - progress) ** 3;
       this.#cameraPresentationZoom = from + (this.#camera.zoom - from) * eased;
-      this.#render();
+      if (this.#zoomNeedsRender()) this.#render();
       this.#presentationEaseFrame = requestFrame(step);
     };
     this.#presentationEaseFrame = requestFrame(step);
@@ -4748,8 +4900,14 @@ export class DeckWorldSurface implements WorldSurface {
     return zoom;
   }
 
-  setProjection(projection: WorldProjection): void {
+  setProjection(projection: WorldProjection, temporal = this.#temporalPreviewActive): void {
     this.#assertAlive();
+    if (temporal) this.#retargetTemporalProjection(projection);
+    else {
+      this.#temporalHandoffActive = false;
+      this.#temporalReanchoredIds.clear();
+      this.#clearTemporalAnimation();
+    }
     this.#temporalPreviewActive = false;
     this.#projection = projection;
     this.#topologyIndex.replace(projection);
@@ -4757,11 +4915,14 @@ export class DeckWorldSurface implements WorldSurface {
     this.#autoFitCamera();
     this.#syncClusterLifecycle();
     this.#advanceProjectionHandoffPresentation();
+    this.#pinTemporalSurvivors = temporal;
     this.#render();
+    this.#pinTemporalSurvivors = false;
   }
 
   previewProjection(projection: WorldProjection): void {
     this.#assertAlive();
+    this.#retargetTemporalProjection(projection);
     this.#temporalPreviewActive = true;
     // Timeline travel owns only transient presentation here. Keep camera fit,
     // clustering/force coordination and projection-handoff convergence on the
@@ -4770,6 +4931,312 @@ export class DeckWorldSurface implements WorldSurface {
     this.#topologyIndex.replace(projection);
     this.#pruneRevealedClusterPlaces();
     this.#render();
+  }
+
+  #temporalNow(): number {
+    return (
+      this.#container.ownerDocument?.defaultView?.performance?.now() ?? globalThis.performance.now()
+    );
+  }
+
+  #retargetTemporalProjection(next: WorldProjection): void {
+    this.#temporalHandoffActive = this.#projectionHandoffPresentation.size > 0;
+    for (const id of this.#temporalReanchoredIds) {
+      if (!this.#projectionHandoffPresentation.has(id)) this.#temporalReanchoredIds.delete(id);
+    }
+    for (const instance of next.instances) {
+      if (!this.#projectionHandoffPresentation.has(instance.id)) continue;
+      const previous = this.#topologyIndex.instanceById.get(instance.id);
+      const before = previous && worldPrimarySpatialAnchor(previous);
+      const after = worldPrimarySpatialAnchor(instance);
+      if (
+        !before ||
+        before.longitude !== after?.longitude ||
+        before.latitude !== after.latitude ||
+        before.sourceAltitude !== after.sourceAltitude
+      ) {
+        this.#temporalReanchoredIds.add(instance.id);
+      }
+    }
+    const view = this.#container.ownerDocument?.defaultView;
+    if (
+      prefersReducedMotion() ||
+      !(view?.requestAnimationFrame ?? globalThis.requestAnimationFrame)
+    ) {
+      this.#clearTemporalAnimation();
+      return;
+    }
+
+    const now = this.#temporalNow();
+    const futureNodes = new Set(next.instances.map((node) => node.id));
+    const futureEdges = new Set(next.edges.filter((edge) => edge.visible).map((edge) => edge.id));
+    const previousEdges = new Set(
+      this.#projection.edges.filter((edge) => edge.visible).map((edge) => edge.id),
+    );
+    let changed = false;
+
+    for (const datum of this.#visibleEntityCache) {
+      const id = datum.worldInstanceId;
+      if (
+        futureNodes.has(id) ||
+        (!this.#temporalNodes.has(id) &&
+          this.#temporalNodes.size >= WORLD_TEMPORAL_TRANSITION_LIMIT)
+      )
+        continue;
+      const instance = this.#topologyIndex.instanceById.get(id);
+      if (!instance) continue;
+      const label = this.#labelDatumCache.get(`entity:${id}`);
+      const tether = this.#tetherCache.get(datum);
+      this.#departingNodes.set(id, {
+        datum,
+        sample: this.#continuitySample(instance, datum),
+        ...(label ? { label } : {}),
+        ...(tether ? { tether } : {}),
+      });
+      this.#temporalNodes.retarget(id, false, now);
+      changed = true;
+    }
+    for (const id of this.#temporalVisibleEdges) {
+      if (
+        !previousEdges.has(id) ||
+        futureEdges.has(id) ||
+        (!this.#temporalEdges.has(id) &&
+          this.#temporalEdges.size >= WORLD_TEMPORAL_TRANSITION_LIMIT)
+      )
+        continue;
+      const datum = this.#relationshipDatumCache.get(id);
+      if (!datum) continue;
+      const arrow = this.#directionDatumCache.get(id);
+      const label = this.#labelDatumCache.get(`relationship:${id}`);
+      this.#departingEdges.set(id, {
+        datum,
+        alpha: this.#edgePaintAlpha(datum),
+        ...(arrow ? { arrow } : {}),
+        ...(label ? { label } : {}),
+      });
+      this.#temporalEdges.retarget(id, false, now);
+      changed = true;
+    }
+    for (const id of futureNodes) {
+      if (this.#topologyIndex.instanceById.has(id)) continue;
+      if (
+        this.#departingNodes.delete(id) ||
+        this.#temporalNodes.size < WORLD_TEMPORAL_TRANSITION_LIMIT
+      ) {
+        this.#temporalNodes.retarget(id, true, now);
+        changed = true;
+      }
+    }
+    for (const id of futureEdges) {
+      if (previousEdges.has(id)) continue;
+      if (
+        this.#departingEdges.delete(id) ||
+        this.#temporalEdges.size < WORLD_TEMPORAL_TRANSITION_LIMIT
+      ) {
+        this.#temporalEdges.retarget(id, true, now);
+        changed = true;
+      }
+    }
+    if (changed) this.#temporalVisualRevision += 1;
+  }
+
+  #clearTemporalAnimation(): void {
+    if (this.#temporalNodes.size || this.#temporalEdges.size) this.#temporalVisualRevision += 1;
+    this.#temporalNodes.clear();
+    this.#temporalEdges.clear();
+    this.#departingNodes.clear();
+    this.#departingEdges.clear();
+    this.#temporalBaseLayers = null;
+    if (this.#temporalFrame === null) return;
+    const view = this.#container.ownerDocument?.defaultView;
+    const cancel =
+      view?.cancelAnimationFrame?.bind(view) ?? globalThis.cancelAnimationFrame?.bind(globalThis);
+    cancel?.(this.#temporalFrame);
+    this.#temporalFrame = null;
+  }
+
+  #temporalOverlay(now: number): readonly unknown[] {
+    const markers: { datum: DeckWorldEntityDatum; opacity: number }[] = [];
+    const paths: {
+      relationshipId?: RelationshipId;
+      path: readonly WorldRenderPosition[];
+      color: Rgba;
+      width: number;
+    }[] = [];
+    const labels: { datum: DeckWorldLabelDatum; color: Rgba }[] = [];
+    for (const id of this.#temporalNodes.keys()) {
+      const departing = this.#departingNodes.get(id);
+      const datum =
+        departing?.datum ??
+        (this.#temporalVisibleNodes.has(id) ? this.#entityDatumCache.get(id) : undefined);
+      if (!datum) continue;
+      const phase = this.#temporalNodes.opacity(id, now);
+      const opacity = phase * this.#cameraFacingOpacity(datum.position);
+      markers.push({ datum, opacity });
+      const tether = departing?.tether ?? this.#tetherCache.get(datum);
+      if (tether)
+        paths.push({
+          path: tether.path,
+          color: scaleAlpha(this.#theme.tether, opacity),
+          width: WORLD_TETHER_WIDTH_PX,
+        });
+      const label = departing?.label ?? this.#labelDatumCache.get(`entity:${id}`);
+      if (label) labels.push({ datum: label, color: scaleAlpha(this.#theme.labelPlace, opacity) });
+    }
+
+    for (const id of this.#temporalEdges.keys()) {
+      const departing = this.#departingEdges.get(id);
+      const datum =
+        departing?.datum ??
+        (this.#temporalVisibleEdges.has(id) ? this.#relationshipDatumCache.get(id) : undefined);
+      if (!datum) continue;
+      const source =
+        this.#entityDatumCache.get(datum.sourceInstanceId) ??
+        this.#departingNodes.get(datum.sourceInstanceId)?.datum;
+      const target =
+        this.#entityDatumCache.get(datum.targetInstanceId) ??
+        this.#departingNodes.get(datum.targetInstanceId)?.datum;
+      // Surviving endpoints can move under the solver while the edge fades.
+      // Share their current pose, and retain the path for the departed part.
+      const from = source?.position ?? datum.path[0];
+      const to = target?.position ?? datum.path.at(-1);
+      if (!from || !to) continue;
+      const phase = this.#temporalEdges.opacity(id, now);
+      const opacity =
+        phase * Math.min(this.#cameraFacingOpacity(from), this.#cameraFacingOpacity(to));
+      const style = this.#edgeStyle(datum);
+      const color = worldColorBytes(
+        style.color,
+        Math.round((departing?.alpha ?? this.#edgePaintAlpha(datum)) * opacity),
+      );
+      const path = departing ? [from, ...datum.path.slice(1, -1), to] : datum.path;
+      paths.push({ relationshipId: id, path, color, width: style.width });
+      const arrow = departing?.arrow ?? this.#directionDatumCache.get(id);
+      if (arrow && style.arrow) {
+        const arrowPath = departing
+          ? directedEdgePathArrowhead(path, arrow.arrowLengthDegrees, arrow.targetClearanceDegrees)
+          : arrow.path;
+        if (arrowPath) paths.push({ path: arrowPath, color, width: worldArrowStrokeWidthPx() });
+      }
+      const label = departing?.label ?? this.#labelDatumCache.get(`relationship:${id}`);
+      if (label)
+        labels.push({
+          datum: departing ? { ...label, position: edgePathMidpoint(path) } : label,
+          color: scaleAlpha(worldColorBytes(style.color), opacity),
+        });
+    }
+
+    const markerStyle = (row: (typeof markers)[number]) => this.#entityStyle(row.datum);
+    const markerSize = (row: (typeof markers)[number]) =>
+      worldNodeMarker(markerStyle(row)).size *
+      (0.9 + this.#temporalNodes.opacity(row.datum.worldInstanceId, now) * 0.1);
+    return [
+      ...(paths.length
+        ? [
+            deckGraphPath(this.#runtime, {
+              id: "lum-world-temporal-paths",
+              data: paths,
+              pickable: false,
+              getPath: (row: (typeof paths)[number]) => row.path,
+              getColor: (row: (typeof paths)[number]) => row.color,
+              getWidth: (row: (typeof paths)[number]) => row.width,
+            }),
+          ]
+        : []),
+      ...(markers.length
+        ? [
+            this.#runtime.createIconLayer
+              ? deckGraphMarker(this.#runtime, {
+                  id: "lum-world-temporal-markers",
+                  data: markers,
+                  pickable: false,
+                  getPosition: (row: (typeof markers)[number]) => row.datum.position,
+                  getIcon: (row: (typeof markers)[number]) => worldNodeMarker(markerStyle(row)),
+                  getSize: markerSize,
+                  getColor: (row: (typeof markers)[number]) => [
+                    255,
+                    255,
+                    255,
+                    Math.round(
+                      deckGraphMarkerAlpha(row.datum.selected, row.datum.emphasized) * row.opacity,
+                    ),
+                  ],
+                })
+              : this.#runtime.createScatterplotLayer({
+                  id: "lum-world-temporal-markers",
+                  data: markers,
+                  pickable: false,
+                  radiusUnits: "pixels",
+                  getPosition: (row: (typeof markers)[number]) => row.datum.position,
+                  getRadius: (row: (typeof markers)[number]) => markerSize(row) / 2,
+                  getFillColor: (row: (typeof markers)[number]) =>
+                    scaleAlpha(worldColorBytes(markerStyle(row).fill), row.opacity),
+                }),
+          ]
+        : []),
+      ...(labels.length && this.#runtime.createTextLayer
+        ? [
+            deckGraphLabel(this.#runtime, {
+              id: "lum-world-temporal-labels",
+              data: labels,
+              fontFamily: this.#labelFontFamily,
+              // deck's outline has a shared alpha, so it cannot fade per glyph row.
+              outlineWidth: 0,
+              getPosition: (row: (typeof labels)[number]) => row.datum.position,
+              getText: (row: (typeof labels)[number]) => row.datum.text,
+              getSize: (row: (typeof labels)[number]) => worldGraphLabelSize(row.datum),
+              getPixelOffset: (row: (typeof labels)[number]) => labelPixelOffset(row.datum),
+              getColor: (row: (typeof labels)[number]) => row.color,
+              getTextAnchor: "middle",
+              getAlignmentBaseline: "center",
+            }),
+          ]
+        : []),
+    ];
+  }
+
+  #edgePaintAlpha(edge: DeckWorldRelationshipDatum): number {
+    return !edge.selected &&
+      edge.emphasized &&
+      this.#contextRelationshipIds.has(edge.relationshipId)
+      ? 242
+      : deckGraphEdgeAlpha(edge.selected, edge.emphasized);
+  }
+
+  #scheduleTemporalFrame(): void {
+    if (this.#temporalFrame !== null || !this.#temporalBaseLayers) return;
+    const view = this.#container.ownerDocument?.defaultView;
+    const request =
+      view?.requestAnimationFrame?.bind(view) ?? globalThis.requestAnimationFrame?.bind(globalThis);
+    if (!request) return;
+    this.#temporalFrame = request((timestamp) => {
+      this.#temporalFrame = null;
+      if (this.#destroyed || !this.#temporalBaseLayers) return;
+      if (prefersReducedMotion()) {
+        this.#clearTemporalAnimation();
+        this.#render();
+        return;
+      }
+      const finishedNodes = this.#temporalNodes.finish(timestamp);
+      const finishedEdges = this.#temporalEdges.finish(timestamp);
+      for (const id of finishedNodes) this.#departingNodes.delete(id);
+      for (const id of finishedEdges) this.#departingEdges.delete(id);
+      if (
+        (this.#temporalNodes.size === 0 && this.#temporalEdges.size === 0) ||
+        finishedNodes.some((id) => this.#topologyIndex.instanceById.has(id)) ||
+        finishedEdges.some((id) => this.#temporalVisibleEdges.has(id))
+      ) {
+        this.#temporalVisualRevision += 1;
+        this.#render();
+        return;
+      }
+      // Only the changed rows are uploaded on an animation tick. The layer
+      // instances for surviving geometry, labels and the basemap are reused.
+      this.#deck.setProps({
+        layers: [...this.#temporalBaseLayers, ...this.#temporalOverlay(timestamp)],
+      });
+      this.#scheduleTemporalFrame();
+    });
   }
 
   applyProjectionDelta(delta: WorldProjectionDelta): void {
@@ -4878,20 +5345,32 @@ export class DeckWorldSurface implements WorldSurface {
     for (const [instanceId, datum] of this.#entityDatumCache) {
       const instance = byId.get(instanceId);
       if (!instance) continue;
-      samples.set(
-        instanceId,
-        Object.freeze({
-          position: Object.freeze({
-            longitude: datum.position[0],
-            latitude: datum.position[1],
-            altitudeMeters: datum.position[2],
-          }),
-          offsetScale: this.#offsetScaleForInstance(instance),
-          floatMeters: this.#floatMetersForInstance(instance),
-        }),
-      );
+      samples.set(instanceId, this.#continuitySample(instance, datum));
     }
     return samples;
+  }
+
+  getTemporalRenderContinuity(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample> {
+    const active = this.getRenderedInstanceContinuity();
+    if (this.#departingNodes.size === 0) return active;
+    const samples = new Map(active);
+    for (const [id, departing] of this.#departingNodes) samples.set(id, departing.sample);
+    return samples;
+  }
+
+  #continuitySample(
+    instance: ProjectedWorldInstance,
+    datum: DeckWorldEntityDatum,
+  ): WorldRenderContinuitySample {
+    return Object.freeze({
+      position: Object.freeze({
+        longitude: datum.position[0],
+        latitude: datum.position[1],
+        altitudeMeters: datum.position[2],
+      }),
+      offsetScale: this.#offsetScaleForInstance(instance),
+      floatMeters: this.#floatMetersForInstance(instance),
+    });
   }
 
   getRenderedInstancePositions(): ReadonlyMap<WorldInstanceId, WorldSpatialPosition> {
@@ -4916,6 +5395,7 @@ export class DeckWorldSurface implements WorldSurface {
       ),
     );
     this.#projectionHandoffFresh = this.#projectionHandoffPresentation.size > 0;
+    this.#projectionHandoffZoom = this.#camera.zoom;
   }
 
   clearProjectionHandoffPresentation(): void {
@@ -4959,7 +5439,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#unlockReleasedDragCamera();
     this.#startupFlightPending = false;
     this.#startupFlightTarget = null;
-    this.#discardProjectionHandoffPresentation();
+    if (!this.#temporalHandoffActive) this.#discardProjectionHandoffPresentation();
     this.#cameraOwned = true;
     this.#autoFitted = false;
     this.#camera = bounded;
@@ -4969,7 +5449,7 @@ export class DeckWorldSurface implements WorldSurface {
     // When the zoom changes LOD or the offset magnification, layers and
     // camera go to deck in one update so no frame pairs the new camera with
     // stale positions.
-    if (this.#zoomNeedsRender()) this.#render(true);
+    if (this.#zoomNeedsRender()) this.#render("camera");
     else this.#deck.setProps({ viewState: deckViewState(this.#camera) });
   }
 
@@ -5160,9 +5640,12 @@ export class DeckWorldSurface implements WorldSurface {
 
   #validatedPickedHit(picked: DeckRuntimePickingInfo | null): WorldHit | null {
     const hit = worldHitFromPicking(picked);
+    if (hit?.kind === "entity" && !this.#topologyIndex.instanceById.has(hit.worldInstanceId)) {
+      return null;
+    }
     if (
       hit?.kind === "relationship" &&
-      !this.#projection.edges.some((edge) => edge.id === hit.relationshipId)
+      !this.#projection.edges.some((edge) => edge.id === hit.relationshipId && edge.visible)
     ) {
       return null;
     }
@@ -5290,6 +5773,9 @@ export class DeckWorldSurface implements WorldSurface {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#clearTemporalAnimation();
+    this.#temporalVisibleEdges.clear();
+    this.#temporalVisibleNodes.clear();
     this.#viewportObserver?.disconnect();
     this.#viewportObserver = null;
     this.#controls?.remove();
@@ -5710,7 +6196,10 @@ export class DeckWorldSurface implements WorldSurface {
     this.#spatialModeFlushTimer = globalThis.setTimeout(() => {
       this.#spatialModeFlushTimer = null;
       if (this.#destroyed || this.#cameraInteractionActive || this.#transitionStartPending) return;
-      if (this.#pendingSpatialModeSync) this.#syncSpatialMode();
+      if (this.#pendingSpatialModeSync) {
+        this.#syncSpatialMode();
+        if (this.#projection.instances.length > 0) this.#render();
+      }
     }, WORLD_SPATIAL_MODE_QUIET_MS);
   }
 
@@ -5789,6 +6278,13 @@ export class DeckWorldSurface implements WorldSurface {
     if (this.#zoomNeedsRender()) this.#render();
   }
 
+  #liveGraphZoomNeedsRender(): boolean {
+    return (
+      screenScaleZoomStep(this.#camera.zoom) !== this.#screenScaleZoomLastRender &&
+      this.#typicalOffsetMeters() > 0
+    );
+  }
+
   #zoomNeedsRender(includeCameraFacing = true): boolean {
     const presentationZoom = this.#presentationZoom();
     const budget = worldLabelBudget(presentationZoom);
@@ -5796,7 +6292,7 @@ export class DeckWorldSurface implements WorldSurface {
       budget !== this.#labelBudgetLastRender &&
       Math.min(budget, this.#labelBudgetLastRender) < this.#lodCandidateCountLastRender;
     const screenScaleChanged =
-      screenScaleZoomStep(presentationZoom) !== this.#screenScaleZoomLastRender;
+      screenScaleZoomStep(this.#camera.zoom) !== this.#screenScaleZoomLastRender;
     const cameraFacingChanged =
       includeCameraFacing && cameraFacingStep(this.#camera) !== this.#cameraFacingStepLastRender;
     const placeLabelVisibilityChanged =
@@ -5807,8 +6303,8 @@ export class DeckWorldSurface implements WorldSurface {
       placeLabelVisibilityChanged ||
       screenScaleChanged ||
       cameraFacingChanged ||
-      this.#nextOffsetScale(presentationZoom) !== this.#offsetScale ||
-      this.#nextFloatMeters(presentationZoom) !== this.#floatMeters
+      this.#nextOffsetScale() !== this.#offsetScale ||
+      this.#nextFloatMeters() !== this.#floatMeters
     );
   }
 
@@ -5872,7 +6368,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   #availableLocalGraphRadiusPx(): number {
     return Math.min(
-      worldFloatingGraphRadiusPx(this.#camera.zoom),
+      worldFloatingGraphRadiusPx(this.#camera.zoom, this.#projection.instances.length),
       this.#viewportGraphRadiusLimitPx(),
     );
   }
@@ -5889,14 +6385,24 @@ export class DeckWorldSurface implements WorldSurface {
    * `worldPresentationOffsetScale`). Scenes without local offsets keep 1 so
    * zooming them never invalidates memoized datums.
    */
-  #nextOffsetScale(zoom = this.#camera.zoom, latitude = 0): number {
+  #nextOffsetScale(
+    zoom = this.#camera.zoom,
+    latitude = 0,
+    localEntityCount = this.#projection.instances.length,
+  ): number {
     const typical = this.#typicalOffsetMeters();
+    const { width, height } = this.#viewportSize();
+    const markerInset = this.#clusterEntityFootprintRadiusPx() + LABEL_PLACEMENT_PADDING_PX;
+    const viewportRadius = Math.max(
+      1,
+      Math.min(this.#viewportGraphRadiusLimitPx(), Math.min(width, height) / 2 - markerInset),
+    );
     const scale = worldPresentationOffsetScale(
       zoom,
-      this.#projection.instances.length,
+      localEntityCount,
       typical,
       latitude,
-      this.#viewportGraphRadiusLimitPx(),
+      viewportRadius,
     );
 
     // Keep presentation scale continuous while D3 gathers/scatters the actual
@@ -5923,44 +6429,68 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #baseOffsetScaleForInstance(instance: ProjectedWorldInstance, zoom = this.#camera.zoom): number {
-    return this.#nextOffsetScale(zoom, this.#instanceLatitude(instance));
+    const anchor = worldPrimarySpatialAnchor(instance);
+    return this.#nextOffsetScale(
+      zoom,
+      anchor?.latitude ?? 0,
+      anchor ? (this.#primaryPlaceMemberCounts().get(anchor.placeId) ?? 1) : 1,
+    );
   }
 
   #baseFloatMetersForInstance(instance: ProjectedWorldInstance, zoom = this.#camera.zoom): number {
     return this.#nextFloatMeters(zoom, this.#instanceLatitude(instance));
   }
 
-  #offsetScaleForInstance(
-    instance: ProjectedWorldInstance,
-    zoom = this.#presentationZoom(),
-  ): number {
+  #offsetScaleForInstance(instance: ProjectedWorldInstance, zoom = this.#camera.zoom): number {
     if (this.#dragPresentation?.instanceId === instance.id) {
       return this.#dragPresentation.offsetScale;
     }
     if (zoom === this.#camera.zoom) {
       const handoff = this.#projectionHandoffPresentation.get(instance.id);
-      if (handoff) return handoff.offsetScale;
+      if (handoff) {
+        return this.#cameraScalesTemporalHandoff(instance.id, zoom)
+          ? (handoff.offsetScale * this.#baseOffsetScaleForInstance(instance, zoom)) /
+              this.#baseOffsetScaleForInstance(instance, this.#projectionHandoffZoom)
+          : handoff.offsetScale;
+      }
     }
     return this.#baseOffsetScaleForInstance(instance, zoom);
   }
 
-  #floatMetersForInstance(
-    instance: ProjectedWorldInstance,
-    zoom = this.#presentationZoom(),
-  ): number {
+  #floatMetersForInstance(instance: ProjectedWorldInstance, zoom = this.#camera.zoom): number {
     if (this.#dragPresentation?.instanceId === instance.id) {
       return this.#dragPresentation.floatMeters;
     }
     if (zoom === this.#camera.zoom) {
       const handoff = this.#projectionHandoffPresentation.get(instance.id);
-      if (handoff) return handoff.floatMeters;
+      if (handoff) {
+        const reference = this.#cameraScalesTemporalHandoff(instance.id, zoom)
+          ? this.#baseFloatMetersForInstance(instance, this.#projectionHandoffZoom)
+          : 0;
+        return reference > 0
+          ? (handoff.floatMeters * this.#baseFloatMetersForInstance(instance, zoom)) / reference
+          : handoff.floatMeters;
+      }
     }
     return this.#baseFloatMetersForInstance(instance, zoom);
+  }
+
+  #cameraScalesTemporalHandoff(id: WorldInstanceId, zoom: number): boolean {
+    // Rebasing to a different place encodes a world-space translation in the
+    // local offset. Magnifying that translation would move the node off its
+    // old pose before the committed solver has a chance to move it smoothly.
+    return (
+      this.#temporalPreviewActive &&
+      zoom !== this.#projectionHandoffZoom &&
+      !this.#temporalReanchoredIds.has(id)
+    );
   }
 
   #discardProjectionHandoffPresentation(): void {
     this.#projectionHandoffPresentation.clear();
     this.#projectionHandoffFresh = false;
+    this.#temporalHandoffActive = false;
+    this.#temporalReanchoredIds.clear();
   }
 
   #advanceProjectionHandoffPresentation(): void {
@@ -6009,6 +6539,8 @@ export class DeckWorldSurface implements WorldSurface {
         }),
       );
     }
+    if (this.#projectionHandoffPresentation.size === 0)
+      this.#discardProjectionHandoffPresentation();
   }
 
   #spreadCache: {
@@ -6023,11 +6555,10 @@ export class DeckWorldSurface implements WorldSurface {
    * tether layer joins to them. Memoized per projection, zoom and pins so
    * panning and idle frames cost nothing.
    */
-  #spreadAdjuster(): (
-    instance: ProjectedWorldInstance,
-    position: WorldRenderPosition,
-  ) => WorldRenderPosition {
-    const offsets = this.#screenSpreadOffsets();
+  #spreadAdjuster(
+    viewport?: DeckRuntimeViewport,
+  ): (instance: ProjectedWorldInstance, position: WorldRenderPosition) => WorldRenderPosition {
+    const offsets = this.#screenSpreadOffsets(viewport);
     if (offsets.size === 0) return (_instance, position) => position;
     return (instance, position) => {
       const shifted = offsets.get(instance.id);
@@ -6058,28 +6589,22 @@ export class DeckWorldSurface implements WorldSurface {
    * where a marker belongs; this pass only adds a bounded, stable *screen*
    * adjustment measured with the deck viewport itself, so globe curvature,
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
-   * stored as geographic positions (not pixels), recomputed only when the zoom
+   * stored as geographic positions (not pixels), recomputed only when the live zoom
    * band, orientation band, selection, drag, projection or roughly half a
    * screen of panning changes, so ordinary pan/zoom frames cost nothing and
    * markers never swim during interaction.
    */
-  #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
+  #screenSpreadOffsets(
+    viewport?: DeckRuntimeViewport,
+  ): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
     if (projection.instances.length < 2) return new Map();
-    const viewport = this.#deck.getViewports()[0] as
-      | (DeckRuntimeViewport & {
-          readonly zoom?: number;
-          readonly bearing?: number;
-          readonly pitch?: number;
-          readonly width?: number;
-          readonly height?: number;
-        })
-      | undefined;
+    viewport ??= this.#deck.getViewports()[0];
     const none =
       this.#spreadCache?.projection === projection ? this.#spreadCache.offsets : new Map();
     if (!viewport) return none;
 
-    const zoom = this.#presentationZoom();
+    const zoom = this.#camera.zoom;
     if (
       typeof viewport.zoom === "number" &&
       Math.abs(viewport.zoom - zoom) > DeckWorldSurface.#SPREAD_MAX_VIEWPORT_LAG &&
@@ -6091,7 +6616,8 @@ export class DeckWorldSurface implements WorldSurface {
     const selectedId = this.#selection?.kind === "entity" ? this.#selection.id : "";
     const cell = Math.max(1e-6, worldPixelsToDegrees(Math.max(width, 1), zoom));
     const key = [
-      Math.round(zoom * 4),
+      this.#spatialMode,
+      screenScaleZoomStep(zoom),
       Math.round((this.#camera.bearing ?? 0) / 5),
       Math.round((this.#camera.pitch ?? 0) / 5),
       Math.floor(this.#camera.longitude / cell),
@@ -6101,6 +6627,7 @@ export class DeckWorldSurface implements WorldSurface {
       selectedId,
       this.#activeDragInstanceId ?? "",
       this.#projectionHandoffPresentation.size,
+      this.#temporalPreviewActive || this.#pinTemporalSurvivors,
     ].join("|");
     if (this.#spreadCache?.projection === projection && this.#spreadCache.key === key) {
       return this.#spreadCache.offsets;
@@ -6153,6 +6680,8 @@ export class DeckWorldSurface implements WorldSurface {
         }),
         pinned:
           instance.id === this.#activeDragInstanceId ||
+          ((this.#temporalPreviewActive || this.#pinTemporalSurvivors) &&
+            this.#projectionHandoffPresentation.has(instance.id)) ||
           (selectedId !== "" && instance.canonicalId === selectedId),
       });
     }
@@ -6179,7 +6708,16 @@ export class DeckWorldSurface implements WorldSurface {
       })),
       {
         gapPx: WORLD_NODE_SCREEN_GAP_PX,
+        ...(projection.edges.length > 0
+          ? {
+              links: {
+                gapPx: WORLD_RELATIONSHIP_SCREEN_GAP_PX,
+                has: (left, right) => this.#topologyIndex.hasVisibleEdgeBetween(left, right),
+              },
+            }
+          : {}),
         maxDisplacementPx: this.#viewportGraphRadiusLimitPx(),
+        viewport: { width, height },
         pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
       },
     );
@@ -6194,6 +6732,16 @@ export class DeckWorldSurface implements WorldSurface {
       const lat = ground[1];
       if (typeof lng !== "number" || typeof lat !== "number") continue;
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+      // On the globe an attempted correction may miss the altitude sphere
+      // near the horizon. Keep the original pose if it cannot round-trip.
+      const [x, y] = viewport.project([lng, lat, candidate.base[2]]);
+      if (
+        typeof x !== "number" ||
+        typeof y !== "number" ||
+        !(Math.hypot(x - candidate.x - moved.dx, y - candidate.y - moved.dy) <= 0.5)
+      ) {
+        continue;
+      }
       offsets.set(candidate.instance.id, [lng, lat]);
     }
     this.#placementDiagnostics = Object.freeze({
@@ -6210,6 +6758,25 @@ export class DeckWorldSurface implements WorldSurface {
 
   #nearestPlaceCache: { readonly projection: WorldProjection; readonly meters: number } | null =
     null;
+
+  #primaryPlaceMemberCountCache: {
+    readonly projection: WorldProjection;
+    readonly counts: ReadonlyMap<PlaceId, number>;
+  } | null = null;
+
+  #primaryPlaceMemberCounts(): ReadonlyMap<PlaceId, number> {
+    const projection = this.#projection;
+    if (this.#primaryPlaceMemberCountCache?.projection === projection) {
+      return this.#primaryPlaceMemberCountCache.counts;
+    }
+    const counts = new Map<PlaceId, number>();
+    for (const instance of projection.instances) {
+      const anchor = worldPrimarySpatialAnchor(instance);
+      if (anchor) counts.set(anchor.placeId, (counts.get(anchor.placeId) ?? 0) + 1);
+    }
+    this.#primaryPlaceMemberCountCache = { projection, counts };
+    return counts;
+  }
 
   #nearestPlaceMeters(): number {
     const projection = this.#projection;
@@ -6387,11 +6954,35 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
-  #render(withCamera = false): void {
+  #layerViewport(withCamera: boolean): DeckRuntimeViewport | undefined {
+    if (withCamera) {
+      // Geometry and viewState are submitted together. Measure against the
+      // incoming deck viewport before the currently displayed camera changes.
+      const view = (this.#spatialMode === "local" ? this.#localView : this.#globeView) as {
+        makeViewport?: (options: {
+          width: number;
+          height: number;
+          viewState: DeckRuntimeViewState;
+        }) => DeckRuntimeViewport | null;
+      } | null;
+      const viewport = view?.makeViewport?.({
+        ...this.#viewportSize(),
+        viewState: deckViewState(this.#camera),
+      });
+      if (viewport) return viewport;
+    }
+    return this.#deck.getViewports()[0];
+  }
+
+  #render(cameraUpdate: "none" | "camera" | "transition" = "none"): void {
     this.#cancelHoverRender();
     const presentationZoom = this.#presentationZoom();
-    this.#offsetScale = this.#nextOffsetScale(presentationZoom);
-    this.#floatMeters = this.#nextFloatMeters(presentationZoom);
+    const viewport =
+      this.#projection.instances.length > 0 || this.#projection.placeAnchors?.length
+        ? this.#layerViewport(cameraUpdate !== "none")
+        : undefined;
+    this.#offsetScale = this.#nextOffsetScale();
+    this.#floatMeters = this.#nextFloatMeters();
     const neighborhood = this.#topologyIndex.interactionNeighborhood([
       this.#selection,
       this.#hoverSelection,
@@ -6410,7 +7001,7 @@ export class DeckWorldSurface implements WorldSurface {
       (instance) => this.#offsetScaleForInstance(instance),
       (instance) => this.#floatMetersForInstance(instance),
       neighborhood.entityIds,
-      this.#spreadAdjuster(),
+      this.#spreadAdjuster(viewport),
     );
 
     const clusterPlaces = new Set(this.#clusterPlaceIds);
@@ -6575,6 +7166,7 @@ export class DeckWorldSurface implements WorldSurface {
     const visibleNodeInstanceIds = new Set(
       visibleNodeMarkerDatums.map((datum) => datum.worldInstanceId),
     );
+    this.#temporalVisibleNodes = visibleNodeInstanceIds;
     const edgeEndpointVisibility = (
       edge: Pick<DeckWorldRelationshipDatum, "sourceInstanceId" | "targetInstanceId">,
     ): number => {
@@ -6598,6 +7190,12 @@ export class DeckWorldSurface implements WorldSurface {
     const activeTemporalRelationships = clusterEligibleTemporalRelationships.filter((datum) =>
       edgeHasVisibleEndpoints(this.#temporalRelationshipStateFor(datum).edge),
     );
+    this.#temporalVisibleEdges.clear();
+    for (const datum of activeTemporalRelationships) {
+      if (this.#temporalRelationshipStateFor(datum).temporalActive) {
+        this.#temporalVisibleEdges.add(datum.relationshipId);
+      }
+    }
     const releasingRelationships = clusterReleasingRelationships.filter(edgeHasVisibleEndpoints);
     const releasingSegments = releasingRelationshipSegments(releasingRelationships);
 
@@ -6605,7 +7203,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#relationshipDatumCache = relationshipResult.byId;
     this.#entityDatumCache = entityResult.byId;
     this.#clusterPhaseLastRender = clusterPhase;
-    this.#screenScaleZoomLastRender = screenScaleZoomStep(presentationZoom);
+    this.#screenScaleZoomLastRender = screenScaleZoomStep(this.#camera.zoom);
     this.#cameraFacingStepLastRender = cameraFacingStep(this.#camera);
     this.#labelBudgetLastRender = worldLabelBudget(presentationZoom);
     this.#placeLabelsVisibleLastRender = worldShowsOrdinaryPlaceLabels(presentationZoom);
@@ -6626,10 +7224,6 @@ export class DeckWorldSurface implements WorldSurface {
     const renderedEntityRadiusPx = (instanceId: WorldInstanceId): number =>
       visibleEntityRadiusPx(instanceId) *
       (this.#dragFlashInstanceId === instanceId ? WORLD_DRAG_PICKUP_FLASH_SCALE : 1);
-    const edgeAlpha = (edge: DeckWorldRelationshipDatum): number =>
-      !edge.selected && edge.emphasized && this.#contextRelationshipIds.has(edge.relationshipId)
-        ? 242
-        : deckGraphEdgeAlpha(edge.selected, edge.emphasized);
     const visibleDirectionRelationships = relationships.filter(
       (relationship) =>
         edgeHasVisibleEndpoints(relationship) &&
@@ -6711,7 +7305,7 @@ export class DeckWorldSurface implements WorldSurface {
     // Ordinary labels follow the rendered/LOD entity set. Hidden clustered members
     // are resolved through entityResult.byEntityId only when interaction/focus needs
     // a specific canonical entity, avoiding an extra all-entity label pass on hover.
-    const labelEntities = iconSource;
+    const labelEntities = visibleNodeMarkerDatums;
     const labelClusters = entities.filter(
       (datum): datum is DeckWorldClusterDatum => datum.kind === "cluster",
     );
@@ -6736,6 +7330,20 @@ export class DeckWorldSurface implements WorldSurface {
           entitiesByEntityId: entityResult.byEntityId,
           clustered: clusterPhase === "collapsed",
           zoom: presentationZoom,
+          viewport:
+            viewport?.width && viewport.height
+              ? {
+                  width: viewport.width,
+                  height: viewport.height,
+                  project: (position) => viewport.project(position),
+                  edgePaths: directionResult.datums.map((datum) => datum.path),
+                  markers: visibleNodeMarkerDatums.map((datum) => ({
+                    key: `entity:${datum.worldInstanceId}`,
+                    position: datum.position,
+                    radius: visibleEntityRadiusPx(datum.worldInstanceId),
+                  })),
+                }
+              : undefined,
           focus: this.#focus,
           selection: this.#selection,
           hoverSelection: this.#hoverSelection,
@@ -6748,6 +7356,10 @@ export class DeckWorldSurface implements WorldSurface {
           contextRelationshipIds: placeReveal.relationshipIds,
           activeRelationshipIds: this.#contextRelationshipIds,
           previous: this.#labelDatumCache,
+          retainPlacement:
+            this.#temporalPreviewActive ||
+            this.#pinTemporalSurvivors ||
+            this.#cameraInteractionActive,
           entityMarkerRadiusPx: visibleEntityRadiusPx,
           placeMarkerRadiusPx: (placeId) => {
             const place = placeResult.byId.get(placeId);
@@ -6764,6 +7376,15 @@ export class DeckWorldSurface implements WorldSurface {
       : null;
     this.#labelDatumCache = labelResult?.byKey ?? new Map();
     const visibleLabels = labelResult ? this.#cameraFacingLabels(labelResult.datums) : [];
+    const baseLabels =
+      this.#temporalNodes.size || this.#temporalEdges.size
+        ? visibleLabels.filter(
+            (datum) =>
+              (datum.kind !== "entity-label" || !this.#temporalNodes.has(datum.worldInstanceId)) &&
+              (datum.kind !== "relationship-label" ||
+                !this.#temporalEdges.has(datum.relationshipId)),
+          )
+        : visibleLabels;
 
     // Tethers follow force-resolved member positions and are removed only at
     // final cluster cleanup; their geometry is never renderer-interpolated.
@@ -6937,8 +7558,8 @@ export class DeckWorldSurface implements WorldSurface {
           const state = this.#temporalRelationshipStateFor(datum);
           return worldColorBytes(
             this.#temporalEdgeStyle(datum).color,
-            state.temporalActive
-              ? Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge))
+            state.temporalActive && !this.#temporalEdges.has(datum.relationshipId)
+              ? Math.round(this.#edgePaintAlpha(state.edge) * edgeExpansion(state.edge))
               : 0,
           );
         },
@@ -6957,6 +7578,7 @@ export class DeckWorldSurface implements WorldSurface {
             this.#relationshipStyleRevision,
             this.#contextRelationshipIds,
             clusterPhase,
+            this.#temporalVisualRevision,
           ],
         },
         parameters: { cullMode: "none" },
@@ -7054,10 +7676,14 @@ export class DeckWorldSurface implements WorldSurface {
               widthUnits: "pixels",
               getPath: (tether: DeckWorldTether) => tether.path,
               getWidth: WORLD_TETHER_WIDTH_PX,
-              getColor: this.#theme.tether,
+              getColor: (tether: DeckWorldTether) =>
+                scaleAlpha(
+                  this.#theme.tether,
+                  this.#temporalNodes.has(tether.worldInstanceId) ? 0 : 1,
+                ),
               updateTriggers: {
                 getWidth: [clusterPhase],
-                getColor: [this.#palette, clusterPhase],
+                getColor: [this.#palette, clusterPhase, this.#temporalVisualRevision],
               },
               parameters: { cullMode: "none" },
             }),
@@ -7096,7 +7722,9 @@ export class DeckWorldSurface implements WorldSurface {
                   255,
                   255,
                   255,
-                  Math.round(emphasisAlpha * this.#cameraFacingOpacity(datum.position)),
+                  this.#temporalNodes.has(datum.worldInstanceId)
+                    ? 0
+                    : Math.round(emphasisAlpha * this.#cameraFacingOpacity(datum.position)),
                 ] as Rgba;
               },
               updateTriggers: {
@@ -7108,7 +7736,11 @@ export class DeckWorldSurface implements WorldSurface {
                   clusterPhase,
                   this.#dragPresentationRevision,
                 ],
-                getColor: [clusterPhase, cameraFacingStep(this.#camera)],
+                getColor: [
+                  clusterPhase,
+                  cameraFacingStep(this.#camera),
+                  this.#temporalVisualRevision,
+                ],
               },
               // GlobeView culls back faces; billboarded icon quads vanish
               // without this (same as the label TextLayer). Markers draw
@@ -7145,19 +7777,26 @@ export class DeckWorldSurface implements WorldSurface {
         getColor: (datum: DeckWorldDirectionDatum) =>
           worldColorBytes(
             this.#edgeStyle(datum.edge).color,
-            Math.round(edgeAlpha(datum.edge) * edgeExpansion(datum)),
+            this.#temporalEdges.has(datum.relationshipId)
+              ? 0
+              : Math.round(this.#edgePaintAlpha(datum.edge) * edgeExpansion(datum)),
           ),
         updateTriggers: {
           getWidth: [this.#palette, clusterPhase, this.#dragPresentationRevision],
-          getColor: [this.#palette, clusterPhase, this.#contextRelationshipIds],
+          getColor: [
+            this.#palette,
+            clusterPhase,
+            this.#contextRelationshipIds,
+            this.#temporalVisualRevision,
+          ],
         },
         parameters: { cullMode: "none" },
       }),
-      ...(visibleLabels.length > 0 && this.#runtime.createTextLayer
+      ...(baseLabels.length > 0 && this.#runtime.createTextLayer
         ? [
             deckGraphLabel(this.#runtime, {
               id: DECK_WORLD_LAYER_IDS.labels,
-              data: visibleLabels,
+              data: baseLabels,
               dataComparator: sameDatumSequence,
               pickable: false,
               billboard: true,
@@ -7249,9 +7888,16 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
     ];
 
+    this.#temporalBaseLayers = this.#temporalNodes.size || this.#temporalEdges.size ? layers : null;
+    const composedLayers = this.#temporalBaseLayers
+      ? [...layers, ...this.#temporalOverlay(this.#temporalNow())]
+      : layers;
     this.#deck.setProps(
-      withCamera ? { layers, viewState: deckViewState(this.#camera) } : { layers },
+      cameraUpdate === "camera"
+        ? { layers: composedLayers, viewState: deckViewState(this.#camera) }
+        : { layers: composedLayers },
     );
+    this.#scheduleTemporalFrame();
     this.#warmUpPicking();
     this.#updateLiveRegion();
   }

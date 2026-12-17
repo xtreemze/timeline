@@ -78,7 +78,7 @@ export interface WorldSurfaceCapabilities {
 }
 
 export interface WorldSurface {
-  setProjection(projection: WorldProjection): void;
+  setProjection(projection: WorldProjection, temporal?: boolean): void;
   /**
    * Presentation-only transient projection used while the timeline viewport is moving.
    * It must not become canonical/force ownership or trigger automatic reframing.
@@ -103,6 +103,8 @@ export interface WorldSurface {
    * presentation transform that produced it.
    */
   getRenderedInstanceContinuity?(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>;
+  /** Includes still-visible exits so a rapid reversal can restore their exact pose. */
+  getTemporalRenderContinuity?(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>;
 
   /**
    * Keeps the captured presentation transform active while a committed
