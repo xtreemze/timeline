@@ -649,10 +649,16 @@
   transform-origin: calc(100% - var(--terminal-anchor)) 50%;
 }
 .is-landscape .timeline-event .timeline-event-terminal {
-  transform: translate(var(--terminal-primary-offset, var(--terminal-offset-x)), var(--terminal-offset-y));
+  transform: translate(
+    var(--terminal-primary-offset, var(--terminal-offset-x)),
+    var(--terminal-offset-y)
+  );
 }
 .is-portrait .timeline-event .timeline-event-terminal {
-  transform: translate(var(--terminal-offset-x), var(--terminal-primary-offset, var(--terminal-offset-y)));
+  transform: translate(
+    var(--terminal-offset-x),
+    var(--terminal-primary-offset, var(--terminal-offset-y))
+  );
 }
 .timeline-event-terminal:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--focus) 35%, transparent);
@@ -5782,7 +5788,8 @@ luum-occurrence-deck {
   min-inline-size: 0;
 }
 
-#app-shell[data-reading="true"] .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+#app-shell[data-reading="true"]
+  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
   > .timeline-project-title {
   display: none;
 }
@@ -5801,14 +5808,19 @@ luum-occurrence-deck {
   border: 0;
 }
 
-#app-shell #presentation-stage > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+#app-shell
+  #presentation-stage
+  > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .story-focus-header[data-structure]:not([hidden]) {
   flex: none;
   padding: 0;
 }
 
-#app-shell #presentation-stage > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .story-focus-header[data-structure] .story-focus-copy {
+#app-shell
+  #presentation-stage
+  > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+  .story-focus-header[data-structure]
+  .story-focus-copy {
   display: none;
 }
 
@@ -5857,18 +5869,26 @@ luum-occurrence-deck {
     --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
   }
 
-  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  #app-shell[data-reading="false"]
+    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
     flex-wrap: wrap;
   }
 
   #app-shell[data-reading="false"]
     #presentation-stage
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-    :is(.story-focus-header:not([hidden], [data-structure]), .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) > .timeline-project-title) {
+    :is(
+      .story-focus-header:not([hidden], [data-structure]),
+      .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+        > .timeline-project-title
+    ) {
     flex: 1 0 100%;
   }
 
-  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) .timeline-project-title input {
+  #app-shell[data-reading="false"]
+    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+    .timeline-project-title
+    input {
     min-block-size: var(--size-control);
     min-height: var(--size-control);
   }
@@ -5880,7 +5900,11 @@ luum-occurrence-deck {
   pointer-events: none;
 }
 /* Keep inline labels and rail focus outlines clear of nearby stems. */
-.timeline-range-track:has(.timeline-span-label:not([hidden]), .timeline-moment-tick, button:focus-visible) {
+.timeline-range-track:has(
+  .timeline-span-label:not([hidden]),
+  .timeline-moment-tick,
+  button:focus-visible
+) {
   z-index: 101;
 }
 .is-landscape .timeline-range-track {
@@ -5943,10 +5967,14 @@ luum-occurrence-deck {
   color: var(--ink);
 }
 
-.is-landscape .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"]) > .semantic-icon {
+.is-landscape
+  .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"])
+  > .semantic-icon {
   inset-inline-start: 0;
 }
-.is-portrait .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"]) > .semantic-icon {
+.is-portrait
+  .timeline-moment-tick[data-moment-kind]:not([data-moment-kind="point"])
+  > .semantic-icon {
   inset-block-start: 0;
 }
 .timeline-moment-tick[data-start-clipped] > .semantic-icon {
@@ -6013,7 +6041,10 @@ luum-occurrence-deck {
   inset-block-end: auto;
   transform: translateY(-100%);
 }
-.is-landscape .timeline-range-track .timeline-moment-tick[data-moment-group] > .timeline-moment-label {
+.is-landscape
+  .timeline-range-track
+  .timeline-moment-tick[data-moment-group]
+  > .timeline-moment-label {
   inset-inline-start: 18px;
 }
 .is-portrait .timeline-range-track .timeline-moment-tick > .timeline-moment-label {
@@ -6023,8 +6054,14 @@ luum-occurrence-deck {
   max-inline-size: min(var(--rail-label-size), calc(var(--timeline-calendar-gutter) - 14px));
   transform: none;
 }
-.is-portrait .timeline-range-track .timeline-moment-tick[data-moment-kind="point"] > .timeline-moment-label,
-.is-portrait .timeline-range-track .timeline-moment-tick[data-moment-group] > .timeline-moment-label {
+.is-portrait
+  .timeline-range-track
+  .timeline-moment-tick[data-moment-kind="point"]
+  > .timeline-moment-label,
+.is-portrait
+  .timeline-range-track
+  .timeline-moment-tick[data-moment-group]
+  > .timeline-moment-label {
   inset-block-start: calc(50% + 7px);
 }
 /* A moment tick grows in when its event expands; transform and opacity only, so it stays cheap. */
@@ -6227,7 +6264,9 @@ luum-occurrence-deck {
   text-transform: uppercase;
 }
 
-#app-shell #presentation-stage > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+#app-shell
+  #presentation-stage
+  > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
   .timeline-project-heading:has(.story-strip:not([hidden])) {
   inline-size: min(72rem, calc(100% - 1rem));
 }
@@ -6262,7 +6301,11 @@ luum-occurrence-deck {
 .journey-playback-overlay {
   position: absolute;
   z-index: 1061;
-  inset-block-start: calc(max(0.5rem, env(safe-area-inset-top)) + var(--workspace-title-block-size) + 0.25rem);
+  inset-block-start: calc(
+    max(0.5rem, env(safe-area-inset-top)) +
+    var(--workspace-title-block-size) +
+    0.25rem
+  );
   inset-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -6384,4 +6427,68 @@ luum-occurrence-deck {
 .timeline-range-track .timeline-moment-tick[aria-current="time"] {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+#context-projection-toggle[hidden] {
+  display: none;
+}
+
+/* An inferred relation chart is an interactive lens, not a backdrop for
+   overflowing timeline cards. Keep the chronology rail and title separate
+   and use the remaining pixels for the structure. */
+#app-shell[data-graph-open="true"]
+  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
+  > .graph-lens:not([hidden]) {
+  inset-block-start: calc(
+    max(0.5rem, env(safe-area-inset-top)) +
+    var(--workspace-title-block-size, 42px) +
+    0.25rem
+  );
+  z-index: 1061;
+}
+.story-chart[data-contextual] {
+  padding: 0.25rem 0.25rem 0.5rem;
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #app-shell
+    > .timeline-panel:has(> .guide-panel:not([hidden])):has(
+      .story-chart[data-contextual]:not([hidden])
+    ) {
+    grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
+  }
+  .timeline-panel:has(.story-chart[data-contextual]:not([hidden])) > .guide-panel:not([hidden]) {
+    align-self: start;
+    max-block-size: calc(100dvh - var(--workspace-footer-block-size) - 0.5rem);
+    margin-inline-end: 0;
+  }
+}
+
+/* The reading onboarding remains available in the map view, but must not
+   float over the focused relation chart and intercept its nodes. */
+.app-shell:has(.story-chart[data-contextual]:not([hidden])) .reading-hint {
+  display: none;
+}
+.story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.125rem;
+}
+.story-chart-hub:not([hidden]) {
+  display: block;
+  margin: 0;
+  text-align: center;
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 650;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (min-width: 900px) {
+  .story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+    display: block;
+  }
+  .story-chart-hub:not([hidden]) {
+    display: none;
+  }
 }
