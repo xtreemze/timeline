@@ -680,12 +680,16 @@ jobs:
             status === "skipped" &&
             (
               (
-                title.includes("mouse-wheel zoom changes the camera on the desktop controller path") &&
+                (
+                  title.includes("mouse-wheel zoom changes the camera on the desktop controller path") ||
+                  title.includes("wheel zoom keeps map-anchored graph spacing bounded with live picking")
+                ) &&
                 (title.endsWith("Mobile Chrome") || title.endsWith("Mobile Chrome Landscape"))
               ) ||
               (
                 (
                   title.includes("two-finger pinch changes the camera on mobile Chromium") ||
+                  title.includes("held touch pinch keeps graph spacing and picks aligned with the geographic anchor") ||
                   title.includes("a quick one-finger touch drag from an entity pans the globe, not the node") ||
                   title.includes("long-press then drag moves an elevated node on mobile touch without panning")
                 ) &&
@@ -703,6 +707,11 @@ jobs:
             ["mouse-wheel zoom changes the camera on the desktop controller path", "Reduced Motion"],
             ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome"],
             ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome Landscape"],
+            ["wheel zoom keeps map-anchored graph spacing bounded with live picking", "Desktop Chrome"],
+            ["wheel zoom keeps map-anchored graph spacing bounded with live picking", "Tablet Touch"],
+            ["wheel zoom keeps map-anchored graph spacing bounded with live picking", "Reduced Motion"],
+            ["held touch pinch keeps graph spacing and picks aligned with the geographic anchor", "Mobile Chrome"],
+            ["held touch pinch keeps graph spacing and picks aligned with the geographic anchor", "Mobile Chrome Landscape"],
             ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome"],
             ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome Landscape"],
             ["long-press then drag moves an elevated node on mobile touch without panning", "Mobile Chrome"],
