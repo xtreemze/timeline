@@ -148,7 +148,7 @@ export class WorldViewRuntimeController {
     this.#gpuLayoutBridge = options.gpuLayoutBridge;
   }
 
-  setProjection(projection: WorldProjection): void {
+  setProjection(projection: WorldProjection, temporal = false): void {
     this.#assertAlive();
 
     // A settled timeline commit reconciles from the exact transient frame the
@@ -159,7 +159,10 @@ export class WorldViewRuntimeController {
       this.#previewProjection ?? (this.#sourceProjection ? this.getRenderProjection() : null);
     const renderedContinuity:
       | ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>
-      | undefined = previous ? this.#surface.getRenderedInstanceContinuity?.() : undefined;
+      | undefined = previous
+      ? ((temporal ? this.#surface.getTemporalRenderContinuity?.() : undefined) ??
+        this.#surface.getRenderedInstanceContinuity?.())
+      : undefined;
     const legacyRenderedPositions =
       previous && !renderedContinuity ? this.#surface.getRenderedInstancePositions?.() : undefined;
     const renderProjection = previous
@@ -216,10 +219,15 @@ export class WorldViewRuntimeController {
       // Commit the preview through the ordinary surface path even when the
       // visible topology is identical, so deferred clustering/fit lifecycle
       // reconciles exactly once at the settled boundary.
-      this.#surface.setProjection(renderProjection);
-      if (previous && !sameAnchoredPlaces(previous, renderProjection)) {
+      this.#surface.setProjection(renderProjection, temporal);
+      if (!temporal && previous && !sameAnchoredPlaces(previous, renderProjection)) {
         this.#surface.refitCommittedProjection?.();
       }
+      return;
+    }
+
+    if (temporal) {
+      this.#surface.setProjection(renderProjection, true);
       return;
     }
 
@@ -240,7 +248,10 @@ export class WorldViewRuntimeController {
       this.#previewProjection ?? (this.#sourceProjection ? this.getRenderProjection() : null);
     const renderedContinuity:
       | ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>
-      | undefined = previous ? this.#surface.getRenderedInstanceContinuity?.() : undefined;
+      | undefined = previous
+      ? (this.#surface.getTemporalRenderContinuity?.() ??
+        this.#surface.getRenderedInstanceContinuity?.())
+      : undefined;
     const legacyRenderedPositions =
       previous && !renderedContinuity ? this.#surface.getRenderedInstancePositions?.() : undefined;
     const renderProjection = previous
@@ -253,6 +264,11 @@ export class WorldViewRuntimeController {
       : projection;
 
     this.#previewProjection = renderProjection;
+    if (this.#surface.getTemporalRenderContinuity) {
+      if (renderedContinuity?.size)
+        this.#surface.setProjectionHandoffPresentation?.(renderedContinuity);
+      else this.#surface.clearProjectionHandoffPresentation?.();
+    }
     if (this.#surface.previewProjection) {
       this.#surface.previewProjection(renderProjection);
       return;

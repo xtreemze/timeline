@@ -10,6 +10,7 @@
  * `rollupOptions.input`).
  */
 export { preserveWorldProjectionRenderContinuity } from "../src/layout/world-geographic-position.ts";
+export { D3WorldForceSimulation } from "../src/layout/d3-world-force-simulation.ts";
 export { directedEdgeArrowhead } from "../src/layout/world-semantic-presentation.ts";
 export {
   createProjectedWorldEdge,

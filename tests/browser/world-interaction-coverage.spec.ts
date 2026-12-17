@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+import type { WorldInstanceId } from "../../src/projection/world-projection.ts";
 import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   WORLD_CAMERA_MAX_ZOOM,
@@ -63,7 +64,218 @@ async function gotoHarness(page: import("@playwright/test").Page) {
   return webgl2;
 }
 
+async function showZoomGraph(page: Page, zoom = 6) {
+  await page.evaluate(async (startZoom) => {
+    const helpers = "/world-test-helpers.mjs";
+    const { createProjectedWorldEdge, createProjectedWorldInstance, createWorldProjection } =
+      await import(helpers);
+    const { surface } = window.__worldPerfHarness;
+    const participants = [-1_080, 1_080].map((eastMeters, index) =>
+      createProjectedWorldInstance({
+        canonicalId: `zoom-participant-${index}`,
+        label: index === 0 ? "West participant" : "East participant",
+        kind: "person",
+        geographicAnchors: [{ placeId: "zoom-place", longitude: 0, latitude: 0, influence: 1 }],
+        localOffset: { eastMeters, northMeters: 0 },
+        temporalWeight: 1,
+        visualWeight: 1,
+        retained: false,
+      }),
+    );
+    surface.setCamera({ longitude: 0, latitude: 0, zoom: startZoom, bearing: 0, pitch: 0 });
+    surface.setProjection(
+      createWorldProjection({
+        instances: participants,
+        edges: [
+          createProjectedWorldEdge({
+            id: "zoom-meeting",
+            label: "met",
+            sourceInstanceId: participants[0].id,
+            targetInstanceId: participants[1].id,
+            temporalWeight: 1,
+            visible: true,
+            retained: false,
+          }),
+        ],
+      }),
+    );
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  }, zoom);
+}
+
+async function sampleZoomGraph(page: Page) {
+  return page.evaluate(() => {
+    const { surface, getProjection } = window.__worldPerfHarness;
+    const camera = surface.getCamera();
+    const [west, east] = [...surface.getRenderedInstanceContinuity().values()];
+    const anchor = surface.project({ longitude: 0, latitude: 0, altitudeMeters: 0 });
+    if (!west || !east || !anchor) throw new Error("The anchored zoom fixture is incomplete.");
+    const left = surface.project(west.position);
+    const right = surface.project(east.position);
+    if (!left || !right) throw new Error("Both graph markers must project during camera input.");
+    const middle = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+    const edgePoint = { x: left.x * 0.65 + right.x * 0.35, y: left.y * 0.65 + right.y * 0.35 };
+    return {
+      camera,
+      anchor,
+      middle,
+      canonical: getProjection(),
+      positions: [west.position, east.position],
+      span: Math.hypot(right.x - left.x, right.y - left.y),
+      spacing: east.offsetScale * 2 ** camera.zoom,
+      hits: [left, right].map((point) => surface.pick({ x: point.x, y: point.y + 16 })),
+      edge: surface.pick(edgePoint),
+    };
+  });
+}
+
+function expectAnchoredZoomGraph(
+  before: Awaited<ReturnType<typeof sampleZoomGraph>>,
+  sample: Awaited<ReturnType<typeof sampleZoomGraph>>,
+) {
+  expect(sample.canonical).toEqual(before.canonical);
+  expect(
+    sample.positions.reduce((longitude, position) => longitude + position.longitude, 0),
+  ).toBeCloseTo(0, 7);
+  expect(sample.hits).toMatchObject([
+    { kind: "entity", entityId: "zoom-participant-0" },
+    { kind: "entity", entityId: "zoom-participant-1" },
+  ]);
+  expect(sample.edge).toEqual({ kind: "relationship", relationshipId: "zoom-meeting" });
+}
+
 test.describe("world interaction coverage (issue #445 Priority 8)", () => {
+  test("wheel zoom keeps map-anchored graph spacing bounded with live picking", async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "Wheel zoom is a desktop/trackpad input.");
+    await page.setViewportSize({ width: 390, height: 720 });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    await showZoomGraph(page);
+    const before = await sampleZoomGraph(page);
+    await page.mouse.move(before.anchor.x, before.anchor.y);
+    for (const step of [1, 2, 3]) {
+      await page.mouse.wheel(0, -650);
+      await expect
+        .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+        .toBeGreaterThan(6 + step - 0.3);
+      const sample = await sampleZoomGraph(page);
+      expectAnchoredZoomGraph(before, sample);
+      expect(
+        Math.hypot(sample.anchor.x - before.anchor.x, sample.anchor.y - before.anchor.y),
+      ).toBeLessThan(2);
+      expect(sample.spacing / before.spacing).toBeGreaterThan(1.02);
+      expect(sample.spacing / before.spacing).toBeLessThanOrEqual(1.151);
+      expect(sample.span / before.span).toBeLessThan(1.18);
+    }
+    await page.mouse.wheel(0, 650);
+    await expect
+      .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+      .toBeLessThan(8.5);
+    const reversed = await sampleZoomGraph(page);
+    expectAnchoredZoomGraph(before, reversed);
+    expect(reversed.spacing / before.spacing).toBeLessThan(1.1);
+
+    await showZoomGraph(page, 11);
+    const beforeHandoff = await sampleZoomGraph(page);
+    await page.mouse.move(beforeHandoff.anchor.x, beforeHandoff.anchor.y);
+    await page.mouse.wheel(0, -650);
+    await expect
+      .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+      .toBeGreaterThan(DEFAULT_WORLD_SPATIAL_MODE_POLICY.enterLocalAtZoom);
+    const crossing = await sampleZoomGraph(page);
+    expectAnchoredZoomGraph(beforeHandoff, crossing);
+    // Let the controller go idle and flush the deferred GlobeView → MapView handoff.
+    await page.waitForTimeout(300);
+    const local = await sampleZoomGraph(page);
+    expectAnchoredZoomGraph(beforeHandoff, local);
+    expect(local.span / crossing.span).toBeCloseTo(1, 1);
+    expect(
+      Math.hypot(local.anchor.x - beforeHandoff.anchor.x, local.anchor.y - beforeHandoff.anchor.y),
+    ).toBeLessThan(2);
+  });
+
+  test("held touch pinch keeps graph spacing and picks aligned with the geographic anchor", async ({
+    page,
+    isMobile,
+    browserName,
+  }) => {
+    test.skip(!isMobile || browserName !== "chromium", "Trusted pinch requires mobile Chromium.");
+    await page.setViewportSize({ width: 390, height: 720 });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    await showZoomGraph(page);
+    const before = await sampleZoomGraph(page);
+    const touch = await touchscreen(page);
+    let held;
+    try {
+      for (const radius of [40, 58, 76, 96]) {
+        await touch.move([
+          { x: before.anchor.x - radius, y: before.anchor.y },
+          { x: before.anchor.x + radius, y: before.anchor.y },
+        ]);
+      }
+      await expect
+        .poll(() => page.evaluate(() => window.__worldPerfHarness.surface.getCamera().zoom))
+        .toBeGreaterThan(6.6);
+      held = await sampleZoomGraph(page);
+      expectAnchoredZoomGraph(before, held);
+      expect(held.spacing / before.spacing).toBeGreaterThan(1.02);
+      expect(held.spacing / before.spacing).toBeLessThan(1.151);
+      expect(held.span / before.span).toBeLessThan(1.18);
+      // The touch controller can pan while pinching. The graph center
+      // follows the projected geographic anchor, including that motion.
+      expect(
+        Math.hypot(
+          held.middle.x - held.anchor.x - (before.middle.x - before.anchor.x),
+          held.middle.y - held.anchor.y - (before.middle.y - before.anchor.y),
+        ),
+      ).toBeLessThan(6);
+    } finally {
+      await touch.end();
+    }
+    const released = await sampleZoomGraph(page);
+    expectAnchoredZoomGraph(before, released);
+    expect(released.span / held.span).toBeCloseTo(1, 1);
+  });
+
+  test("globe rotation moves anchored graph geometry with its place", async ({
+    page,
+    isMobile,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 720 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    await showZoomGraph(page);
+    const before = await sampleZoomGraph(page);
+    const start = { x: before.anchor.x - 50, y: before.anchor.y + 110 };
+    if (isMobile) {
+      await swipe(page, start, { dx: -44, dy: -15 });
+    } else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      await page.mouse.move(start.x + 44, start.y + 15, { steps: 10 });
+      await page.mouse.up();
+    }
+    await expect
+      .poll(() =>
+        page.evaluate(() => Math.abs(window.__worldPerfHarness.surface.getCamera().longitude)),
+      )
+      .toBeGreaterThan(0.1);
+    const rotated = await sampleZoomGraph(page);
+    expectAnchoredZoomGraph(before, rotated);
+    expect(
+      Math.hypot(rotated.anchor.x - before.anchor.x, rotated.anchor.y - before.anchor.y),
+    ).toBeGreaterThan(10);
+    expect(rotated.spacing / before.spacing).toBeCloseTo(1, 3);
+    for (const [index, position] of rotated.positions.entries()) {
+      expect(position.longitude).toBeCloseTo(before.positions[index]?.longitude ?? NaN, 5);
+      expect(position.latitude).toBeCloseTo(before.positions[index]?.latitude ?? NaN, 5);
+    }
+  });
+
   test("globe drag is weighted during direct manipulation and carries release inertia", async ({
     page,
     isMobile,
@@ -775,6 +987,389 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     ).toBeLessThan(0.5);
   });
 
+  test("rapid temporal reversal preserves a surviving node and makes faded exits unpickable", async ({
+    page,
+  }) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const result = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const controllerModule = "/world/world-view-controller.ts";
+      const {
+        createProjectedWorldInstance,
+        createProjectedWorldEdge,
+        createWorldProjection,
+        D3WorldForceSimulation,
+      } = await import(helpers);
+      const { WorldViewRuntimeController } = await import(controllerModule);
+      const { surface } = window.__worldPerfHarness;
+      const controller = new WorldViewRuntimeController({
+        surface,
+        forceBackend: new D3WorldForceSimulation(),
+      });
+      const instance = (id: string, longitude: number) =>
+        createProjectedWorldInstance({
+          canonicalId: id,
+          label: id,
+          geographicAnchors: [
+            { placeId: `place-${id}-${longitude}`, longitude, latitude: 0, influence: 1 },
+          ],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+        });
+      const survivor = instance("survivor", 0);
+      const old = instance("departing", 1.15);
+      const newcomer = instance("incoming", -1.15);
+      const endpoint = instance("survivor", 0.4);
+      const relation = (id: string, target: string) =>
+        createProjectedWorldEdge({
+          id,
+          sourceInstanceId: survivor.id,
+          targetInstanceId: target,
+          temporalWeight: 1,
+          visible: true,
+          retained: false,
+        });
+      const first = createWorldProjection({
+        instances: [survivor, old],
+        edges: [relation("old-edge", old.id)],
+      });
+      const second = createWorldProjection({
+        instances: [endpoint, newcomer],
+        edges: [relation("new-edge", newcomer.id)],
+      });
+      surface.setCamera({ longitude: 0, latitude: 0, zoom: 6, bearing: 0, pitch: 0 });
+      controller.setProjection(first);
+      const frame = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+      await frame();
+      const livePosition = (id: WorldInstanceId) => {
+        const world = surface.getRenderedInstancePositions().get(id);
+        const point = world && surface.project(world);
+        if (!point) throw new Error(`The live graph is missing ${id}.`);
+        return point;
+      };
+      const at = livePosition(survivor.id);
+      const oldPoint = livePosition(old.id);
+      controller.previewProjection(second);
+      const next = livePosition(survivor.id);
+      const exiting = surface.getTemporalRenderContinuity().has(old.id);
+      const oldPick = surface.pick(oldPoint);
+      const logicalEdges = surface
+        .getAccessibleSnapshot()
+        .relationships.map(({ relationshipId }) => relationshipId);
+      controller.previewProjection(createWorldProjection({ instances: [], edges: [] }));
+      const empty = surface.getAccessibleSnapshot().entities.length;
+      controller.previewProjection(first);
+      const reversed = livePosition(survivor.id);
+      const revived = livePosition(old.id);
+      controller.setProjection(first, true);
+      const committed = livePosition(survivor.id);
+      return {
+        reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        exiting,
+        oldPick,
+        logicalEdges,
+        empty,
+        displacement: Math.max(
+          ...[next, reversed, committed].map((point) => Math.hypot(point.x - at.x, point.y - at.y)),
+        ),
+        revivedDrift: Math.hypot(revived.x - oldPoint.x, revived.y - oldPoint.y),
+      };
+    });
+    expect(result.exiting).toBe(!result.reducedMotion);
+    expect(result.oldPick?.kind).not.toBe("entity");
+    expect(result.logicalEdges).toEqual(["new-edge"]);
+    expect(result.empty).toBe(0);
+    expect(result.displacement).toBeLessThan(0.5);
+    expect(result.revivedDrift).toBeLessThan(0.5);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__worldPerfHarness.surface.getTemporalRenderContinuity().size),
+      )
+      .toBe(2);
+  });
+
+  test("dense timeline reversals keep rendered geometry and labels together during globe motion", async ({
+    page,
+    isMobile,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const audit = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const controllerModule = "/world/world-view-controller.ts";
+      const {
+        createProjectedWorldInstance,
+        createProjectedWorldEdge,
+        createWorldProjection,
+        D3WorldForceSimulation,
+      } = await import(helpers);
+      const { WorldViewRuntimeController } = await import(controllerModule);
+      const { surface, getLayers } = window.__worldPerfHarness;
+      const controller = new WorldViewRuntimeController({
+        surface,
+        forceBackend: new D3WorldForceSimulation(),
+      });
+      const instances = Array.from({ length: 28 }, (_, index) => {
+        const group = index % 4;
+        const angle = (Math.floor(index / 4) * Math.PI * 2) / 7;
+        return createProjectedWorldInstance({
+          canonicalId: `dense-member-${index}`,
+          label: index === 0 ? "Central contact" : `Contact ${index}`,
+          kind: "person",
+          geographicAnchors: [
+            {
+              placeId: `dense-sector-${group}`,
+              longitude: (group - 1.5) * 0.095,
+              latitude: 0,
+              influence: 1,
+            },
+          ],
+          localOffset: { eastMeters: 950 * Math.cos(angle), northMeters: 950 * Math.sin(angle) },
+          temporalWeight: 1,
+          visualWeight: index === 0 ? 1 : 0.5,
+          retained: false,
+        });
+      });
+      const [central, departing] = instances;
+      const reanchored = createProjectedWorldInstance({
+        ...central,
+        geographicAnchors: [
+          { placeId: "later-sector", longitude: 0.04, latitude: 0, influence: 1 },
+        ],
+      });
+      const edges = instances.slice(1).map((instance, index) =>
+        createProjectedWorldEdge({
+          id: `dense-edge-${index}`,
+          label: "met",
+          sourceInstanceId: instances[(index + 4) % 4].id,
+          targetInstanceId: instance.id,
+          temporalWeight: 1,
+          visible: true,
+          retained: false,
+        }),
+      );
+      const full = createWorldProjection({ instances, edges });
+      const middle = createWorldProjection({
+        instances: [reanchored, ...instances.slice(1)],
+        edges: edges.slice(1),
+      });
+      const later = createWorldProjection({
+        instances: [reanchored, ...instances.slice(2, 22)],
+        edges: edges.slice(1, 21).filter((edge) => edge.sourceInstanceId !== departing.id),
+      });
+      const camera = { longitude: 0, latitude: 0, zoom: 9.6, bearing: 0, pitch: 0 };
+      surface.setCamera(camera);
+      controller.setProjection(full);
+      surface.setSelection({ kind: "entity", id: central.canonicalId });
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+
+      type Position = readonly [number, number, number];
+      type PaintRow = {
+        key?: string;
+        relationshipId?: string;
+      };
+      type Layer = {
+        id: string;
+        props: {
+          data: PaintRow[];
+          getPath?: (row: PaintRow) => Position[];
+          getPixelOffset?: (row: PaintRow) => [number, number];
+        };
+      };
+      const layer = (id: string) =>
+        (getLayers() as Layer[]).find((candidate) => candidate.id === id)?.props;
+      const currentPosition = (id: WorldInstanceId) => {
+        const position = surface.getTemporalRenderContinuity().get(id)?.position;
+        if (!position) throw new Error(`Missing render continuity for ${id}`);
+        return position;
+      };
+      const screen = (position: Parameters<typeof surface.project>[0]) => {
+        const point = surface.project(position);
+        if (!point) throw new Error("The globe could not project a dense fixture position.");
+        return point;
+      };
+      const toScreen = ([longitude, latitude, altitudeMeters]: Position) =>
+        screen({ longitude, latitude, altitudeMeters });
+      const separation = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+        Math.hypot(a.x - b.x, a.y - b.y);
+      const scrubDrift = (before: ReturnType<typeof surface.getRenderedInstancePositions>) => {
+        let largest = 0;
+        for (const [id, position] of surface.getRenderedInstancePositions()) {
+          const previous = before.get(id);
+          if (previous) largest = Math.max(largest, separation(screen(previous), screen(position)));
+        }
+        return largest;
+      };
+      const labelOffset = () => {
+        const labels = layer("lum-world-labels");
+        const datum = labels?.data.find((row) => row.key === `entity:${central.id}`);
+        return datum && labels?.getPixelOffset?.(datum);
+      };
+      const departingEdge = () => {
+        const overlay = layer("lum-world-temporal-paths");
+        const row = overlay?.data.find(({ relationshipId }) => relationshipId === edges[0].id);
+        return row && overlay?.getPath?.(row);
+      };
+      const initial = currentPosition(central.id);
+      const initialLabels = layer("lum-world-labels")?.data.length ?? 0;
+      const offsets = [labelOffset()];
+      const jumps: number[] = [];
+      let endpointGap = 0;
+      let sampledExits = 0;
+      let peakMembers = 0;
+      const windows = [middle, later, middle, full, later, middle, full];
+      for (const [step, projection] of windows.entries()) {
+        const previous = surface.getRenderedInstancePositions();
+        controller.previewProjection(projection);
+        jumps.push(scrubDrift(previous));
+        surface.setCamera({
+          ...camera,
+          longitude: (step % 2 ? 1 : -1) * 0.016,
+          latitude: step * 0.002,
+          zoom: camera.zoom + (step % 3) * 0.14,
+        });
+        const path = departingEdge();
+        const endpoint = path?.at(-1);
+        if (endpoint) {
+          sampledExits += 1;
+          endpointGap = Math.max(
+            endpointGap,
+            separation(toScreen(endpoint), screen(currentPosition(departing.id))),
+          );
+        }
+        peakMembers = Math.max(peakMembers, surface.getAccessibleSnapshot().entities.length);
+        offsets.push(labelOffset());
+      }
+      controller.setProjection(full, true);
+      const final = currentPosition(central.id);
+      document.addEventListener("dense-scrub", (event) => {
+        const detail = (event as CustomEvent<{ index: number; jump: number }>).detail;
+        const before = surface.getRenderedInstancePositions();
+        controller.previewProjection(windows[detail.index]);
+        detail.jump = scrubDrift(before);
+      });
+      return {
+        initialLabels,
+        jumps,
+        endpointGap,
+        sampledExits,
+        peakMembers,
+        offsets,
+        drift: separation(screen(initial), screen(final)),
+      };
+    });
+    await testInfo.attach("dense-timeline-geometry", {
+      body: JSON.stringify(audit, null, 2),
+      contentType: "application/json",
+    });
+    expect(audit.peakMembers).toBe(28);
+    expect(audit.initialLabels).toBeGreaterThan(3);
+    expect(audit.sampledExits).toBeGreaterThan(0);
+    expect
+      .soft(Math.max(...audit.jumps), "scrubbing alone moves a surviving marker")
+      .toBeLessThan(0.5);
+    expect.soft(audit.endpointGap, "a fading edge detaches from its endpoint").toBeLessThan(0.5);
+    expect.soft(audit.offsets.every(Boolean), "the persistent label drops out").toBe(true);
+    expect
+      .soft(
+        audit.offsets.slice(1).every((offset, index) => {
+          const previous = audit.offsets[index];
+          // The label may slide inward by one marker gap as it meets the viewport.
+          return (
+            offset && previous && Math.hypot(offset[0] - previous[0], offset[1] - previous[1]) <= 8
+          );
+        }),
+        `the persistent label jumps between slots: ${JSON.stringify(audit.offsets)}`,
+      )
+      .toBe(true);
+    expect
+      .soft(audit.drift, "zooming the re-anchored survivor accumulates position error")
+      .toBeLessThan(5);
+
+    const camera = () => page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+    const before = await camera();
+    const scrub = (index: number) =>
+      page.evaluate((target) => {
+        const detail = { index: target, jump: Number.POSITIVE_INFINITY };
+        document.dispatchEvent(new CustomEvent("dense-scrub", { detail }));
+        return detail.jump;
+      }, index);
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Missing viewport for the dense timeline gestures.");
+    const x = viewport.width / 2;
+    const y = viewport.height * 0.72;
+    const gestureJumps: number[] = [];
+    let beforeTurn: number;
+    if (isMobile) {
+      const touch = await touchscreen(page);
+      try {
+        await touch.move([
+          { x: x - 28, y },
+          { x: x + 28, y },
+        ]);
+        gestureJumps.push(await scrub(0));
+        await touch.move([
+          { x: x - 36, y },
+          { x: x + 36, y },
+        ]);
+        gestureJumps.push(await scrub(1));
+        await touch.move([
+          { x: x - 46, y },
+          { x: x + 46, y },
+        ]);
+        gestureJumps.push(await scrub(0));
+      } finally {
+        await touch.end();
+      }
+      await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+      beforeTurn = (await camera()).longitude;
+      const turn = await touchscreen(page);
+      try {
+        await turn.move([{ x, y }]);
+        await turn.move([{ x: x + 30, y }]);
+        gestureJumps.push(await scrub(1));
+        await turn.move([{ x: x + 110, y: y + 10 }]);
+        gestureJumps.push(await scrub(3));
+      } finally {
+        await turn.end();
+      }
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, -160);
+      gestureJumps.push(await scrub(0), await scrub(1), await scrub(0));
+      await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+      beforeTurn = (await camera()).longitude;
+      await page.mouse.down();
+      try {
+        await page.mouse.move(x + 24, y, { steps: 3 });
+        gestureJumps.push(await scrub(1));
+        await page.mouse.move(x + 54, y + 10, { steps: 3 });
+        gestureJumps.push(await scrub(3));
+      } finally {
+        await page.mouse.up();
+      }
+    }
+    await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+    await expect
+      .poll(async () => Math.abs((await camera()).longitude - beforeTurn))
+      .toBeGreaterThan(0.01);
+    expect(
+      gestureJumps.every((jump) => jump < 0.5),
+      JSON.stringify(gestureJumps),
+    ).toBe(true);
+    if (testInfo.project.use.hasTouch) {
+      const path = testInfo.outputPath("dense-timeline-dark-phone.png");
+      await page.screenshot({ path, scale: "css" });
+      await testInfo.attach("dense-timeline-dark-phone", { path, contentType: "image/png" });
+    }
+  });
+
   test("picking resolves a click at a known entity's projected screen point", async ({ page }) => {
     test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
 
@@ -1147,6 +1742,228 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     );
     expect(hit).toEqual({ kind: "relationship", relationshipId: "meeting" });
     expect(errors, "no WebGL/deck.gl errors while rendering labels and markers").toEqual([]);
+  });
+
+  test("a sparse linked pair is compact and pickable on a narrow globe", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 720 });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+
+    const points = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection, createProjectedWorldEdge } =
+        await import(helpers);
+      const { surface } = window.__worldPerfHarness;
+      const participants = [-1_080, 1_080].map((eastMeters, index) =>
+        createProjectedWorldInstance({
+          canonicalId: `participant-${index}`,
+          label: index === 0 ? "West participant" : "East participant",
+          kind: "person",
+          geographicAnchors: [{ placeId: "shared-place", longitude: 0, latitude: 0, influence: 1 }],
+          localOffset: { eastMeters, northMeters: 0 },
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+        }),
+      );
+      surface.setCamera({ longitude: 0, latitude: 0, zoom: 4, bearing: 0, pitch: 0 });
+      surface.setProjection(
+        createWorldProjection({
+          instances: participants,
+          edges: [
+            createProjectedWorldEdge({
+              id: "meeting",
+              label: "met",
+              sourceInstanceId: participants[0].id,
+              targetInstanceId: participants[1].id,
+              temporalWeight: 1,
+              visible: true,
+              retained: false,
+            }),
+          ],
+        }),
+      );
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      return [...surface.getRenderedInstancePositions().values()].map((position) =>
+        surface.project(position),
+      );
+    });
+
+    const [west, east] = points;
+    if (!west || !east) throw new Error("The participant centers did not project.");
+    expect(west.x).toBeGreaterThan(22.5);
+    expect(east.x).toBeLessThan(367.5);
+    expect(east.x - west.x).toBeGreaterThan(65);
+    expect(east.x - west.x).toBeLessThan(210);
+    for (const point of [west, east]) {
+      expect(
+        await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), point),
+      ).toMatchObject({ kind: "entity" });
+    }
+    const middle = { x: (west.x + east.x) / 2, y: (west.y + east.y) / 2 };
+    expect(await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), middle)).toEqual(
+      { kind: "relationship", relationshipId: "meeting" },
+    );
+  });
+
+  test("collision keeps both markers inside a narrow local view", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 720 });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+
+    const points = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const { createProjectedWorldEdge, createProjectedWorldInstance, createWorldProjection } =
+        await import(helpers);
+      const { surface } = window.__worldPerfHarness;
+      const frame = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+      surface.setCamera({ longitude: 0, latitude: 0, zoom: 13, bearing: 0, pitch: 0 });
+      await frame();
+      const instances = [23, 25].map((x) => {
+        const anchor = surface.unproject({ x, y: 360 }, 0);
+        if (!anchor) throw new Error("The edge fixture could not unproject its anchor.");
+        return createProjectedWorldInstance({
+          canonicalId: `participant-${x}`,
+          geographicAnchors: [{ placeId: `place-${x}`, ...anchor, influence: 1 }],
+          kind: "person",
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+        });
+      });
+      surface.setProjection(
+        createWorldProjection({
+          instances,
+          edges: [
+            createProjectedWorldEdge({
+              id: "edge-meeting",
+              sourceInstanceId: instances[0].id,
+              targetInstanceId: instances[1].id,
+              temporalWeight: 1,
+              visible: true,
+              retained: false,
+            }),
+          ],
+        }),
+      );
+      await frame();
+      return [...surface.getRenderedInstancePositions().values()].map((position) =>
+        surface.project(position),
+      );
+    });
+
+    const [left, right] = points;
+    if (!left || !right) throw new Error("The edge fixture did not project both participants.");
+    expect(left.x).toBeGreaterThanOrEqual(22.4);
+    expect(right.x - left.x).toBeGreaterThan(58.5);
+    for (const point of [left, right]) {
+      expect(
+        await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), point),
+      ).toMatchObject({ kind: "entity" });
+    }
+    const middle = { x: (left.x + right.x) / 2, y: (left.y + right.y) / 2 };
+    expect(await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), middle)).toEqual(
+      { kind: "relationship", relationshipId: "edge-meeting" },
+    );
+  });
+
+  test("a dense neighborhood keeps markers, edges, and readable labels on a narrow view", async ({
+    page,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.setViewportSize({ width: 390, height: 720 });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+
+    const show = (withLabels: boolean) =>
+      page.evaluate(async (labelled) => {
+        const helpers = "/world-test-helpers.mjs";
+        const { createProjectedWorldInstance, createWorldProjection, createProjectedWorldEdge } =
+          await import(helpers);
+        const { surface } = window.__worldPerfHarness;
+        const anchor = { placeId: "shared-place", longitude: 0, latitude: 0, influence: 1 };
+        const participant = (index: number, eastMeters: number, northMeters: number) =>
+          createProjectedWorldInstance({
+            canonicalId: `member-${index}`,
+            ...(labelled
+              ? { label: index === 0 ? "Central contact" : `Participant ${index}` }
+              : {}),
+            kind: "person",
+            geographicAnchors: [anchor],
+            localOffset: { eastMeters, northMeters },
+            temporalWeight: 1,
+            visualWeight: 1,
+            retained: false,
+          });
+        const center = participant(0, 0, 0);
+        const members = Array.from({ length: 12 }, (_, index) => {
+          const angle = (index * Math.PI) / 6;
+          return participant(index + 1, 1_080 * Math.cos(angle), 1_080 * Math.sin(angle));
+        });
+        surface.setCamera({ longitude: 0, latitude: 0, zoom: 13, bearing: 0, pitch: 0 });
+        surface.setProjection(
+          createWorldProjection({
+            instances: [center, ...members],
+            edges: members.map((member, index) =>
+              createProjectedWorldEdge({
+                id: `meeting-${index}`,
+                ...(labelled ? { label: "met" } : {}),
+                sourceInstanceId: center.id,
+                targetInstanceId: member.id,
+                temporalWeight: 1,
+                visible: true,
+                retained: false,
+              }),
+            ),
+          }),
+        );
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+        const positions = surface.getRenderedInstancePositions();
+        return [center, ...members].map(({ id }) => {
+          const position = positions.get(id);
+          const point = position ? surface.project(position) : null;
+          if (!point) throw new Error(`Dense fixture member ${id} did not project.`);
+          return point;
+        });
+      }, withLabels);
+
+    await show(false);
+    const top = { x: 0, y: 145, width: 390, height: 190 };
+    const bottom = { x: 0, y: 385, width: 390, height: 190 };
+    const topWithoutLabels = await page.screenshot({ clip: top });
+    const bottomWithoutLabels = await page.screenshot({ clip: bottom });
+    const members = await show(true);
+    const [center, ...outerMembers] = members;
+    if (!center) throw new Error("The dense graph is missing its center marker.");
+    for (const [index, point] of members.entries()) {
+      expect(point.x).toBeGreaterThanOrEqual(22.4);
+      expect(point.x).toBeLessThanOrEqual(367.6);
+      expect(point.y).toBeGreaterThanOrEqual(22.4);
+      expect(point.y).toBeLessThanOrEqual(697.6);
+      for (const other of members.slice(index + 1)) {
+        expect(Math.hypot(point.x - other.x, point.y - other.y)).toBeGreaterThan(50);
+      }
+      expect(
+        await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), point),
+      ).toMatchObject({ kind: "entity", entityId: `member-${index}` });
+    }
+    for (const [index, member] of outerMembers.entries()) {
+      const middle = { x: (center.x + member.x) / 2, y: (center.y + member.y) / 2 };
+      expect(
+        await page.evaluate((at) => window.__worldPerfHarness.surface.pick(at), middle),
+      ).toEqual({ kind: "relationship", relationshipId: `meeting-${index}` });
+    }
+    expect(Buffer.compare(await page.screenshot({ clip: top }), topWithoutLabels)).not.toBe(0);
+    expect(Buffer.compare(await page.screenshot({ clip: bottom }), bottomWithoutLabels)).not.toBe(
+      0,
+    );
+    const screenshot = testInfo.outputPath("dense-world-dark.png");
+    await page.screenshot({ path: screenshot, scale: "css" });
+    await testInfo.attach("dense-world-dark", { path: screenshot, contentType: "image/png" });
   });
 
   test("a quick one-finger touch drag from an entity pans the globe, not the node", async ({

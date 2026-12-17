@@ -36,6 +36,8 @@ declare global {
        * geographic anchors from presentation-only derived offsets applied
        * by the harness's drag sink below. */
       getProjection(): WorldProjection;
+      /** The actual layer instances most recently submitted to deck.gl. */
+      getLayers(): readonly unknown[];
       /** Build a renderer-neutral delta outside timed measurement regions. */
       diffProjection(next: WorldProjection): WorldProjectionDelta;
       /** Exercise the same sparse WorldSurface boundary production force readback uses. */
@@ -52,7 +54,20 @@ declare global {
 const container = document.getElementById("world-container");
 if (!container) throw new Error("world-perf-harness: missing #world-container");
 
-const runtime = createDeckWorldRuntime(realDeckWorldBindings);
+let renderedLayers: readonly unknown[] = [];
+const runtime = createDeckWorldRuntime({
+  ...realDeckWorldBindings,
+  deck(props) {
+    const deck = realDeckWorldBindings.deck(props);
+    return {
+      ...deck,
+      setProps(next) {
+        deck.setProps(next);
+        if (Array.isArray(next.layers)) renderedLayers = next.layers;
+      },
+    };
+  },
+});
 const surface = new DeckWorldSurface(
   container,
   runtime,
@@ -81,9 +96,9 @@ function currentProjection(): WorldProjection {
   });
 }
 
-surface.setProjection = (projection: WorldProjection) => {
+surface.setProjection = (projection: WorldProjection, temporal?: boolean) => {
   replaceHarnessProjection(projection);
-  originalSetProjection(projection);
+  originalSetProjection(projection, temporal);
 };
 
 function applyProjectionDelta(delta: WorldProjectionDelta): void {
@@ -175,6 +190,7 @@ window.__worldPerfHarness = {
   surface,
   ready: true,
   getProjection: currentProjection,
+  getLayers: () => renderedLayers,
   diffProjection: (next) => diffWorldProjection(currentProjection(), next),
   applyProjectionDelta,
   dragSinkCalls,

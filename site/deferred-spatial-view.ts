@@ -11,6 +11,7 @@ export interface DeferredSpatialView {
   getCamera?(): WorldCameraState | undefined;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
+  prepareWindow?(viewport: unknown, focusId?: string | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
   setSelection?(selection: ApplicationSelection | null): void;
   setEmphasis?(selection: ApplicationSelection | null): void;
@@ -70,6 +71,7 @@ export function createDeferredSpatialViewFactory(
       let model: unknown;
       let hasWindow = false;
       let viewport: unknown;
+      let preparedWindow: [viewport: unknown, focusId?: string | null] | null = null;
       let hasFocus = false;
       let focus: string | number | null = null;
       let focusFraming: WorldFocusFraming | undefined;
@@ -92,6 +94,10 @@ export function createDeferredSpatialViewFactory(
         if (hasModel) delegate.setModel(model);
         if (routes.length) delegate.setStoryRoutes?.(routes);
         if (hasWindow) delegate.setWindow(viewport);
+        if (preparedWindow) {
+          delegate.prepareWindow?.(...preparedWindow);
+          preparedWindow = null;
+        }
         if (hasFocus) delegate.setFocus(focus, focusFraming);
         if (selection !== undefined) delegate.setSelection?.(selection);
         if (emphasis !== undefined) delegate.setEmphasis?.(emphasis);
@@ -123,6 +129,7 @@ export function createDeferredSpatialViewFactory(
         setModel(next: unknown): void {
           hasModel = true;
           model = next;
+          preparedWindow = null;
           delegate?.setModel(next);
         },
         setStoryRoutes(next: readonly StoryRoute[]): void {
@@ -146,6 +153,10 @@ export function createDeferredSpatialViewFactory(
         },
         previewWindow(next: unknown): void {
           delegate?.previewWindow?.(next);
+        },
+        prepareWindow(next: unknown, focusId?: string | null): void {
+          if (delegate) delegate.prepareWindow?.(next, focusId);
+          else preparedWindow = [next, focusId];
         },
         setFocus(next: string | number | null, framing?: WorldFocusFraming): void {
           hasFocus = true;

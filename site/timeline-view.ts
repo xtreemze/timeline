@@ -4790,15 +4790,19 @@ export class TimelineViewController {
       new CustomEvent("timelineviewportchange", {
         bubbles: true,
         detail: {
-          viewport: {
-            ...this.viewport,
-            activeOccurrenceIds: isolatedViewportOccurrenceIds(this.occurrences, this.viewport),
-          },
+          viewport: this.spatialViewport(),
           committed,
           renderWindow: { ...this.renderWindow },
         },
       }),
     );
+  }
+
+  spatialViewport(window: TemporalWindow = this.viewport) {
+    return {
+      ...window,
+      activeOccurrenceIds: isolatedViewportOccurrenceIds(this.occurrences, window),
+    };
   }
 
   getViewport(): TemporalWindow {
@@ -5523,6 +5527,15 @@ export class TimelineViewController {
     if (this.pickedIds.size > 0 && !this.pickedIds.has(id)) this.setPicked(new Set());
     const moveViewport = options.moveViewport !== false;
     const changedOccurrence = this.focusedId !== id;
+    const targetViewport = moveViewport ? this.focusViewport(id, options.extent) : null;
+    if (changedOccurrence) {
+      this.root.dispatchEvent(
+        new CustomEvent("timelineviewportprepare", {
+          bubbles: true,
+          detail: { viewport: this.spatialViewport(targetViewport ?? this.viewport), focusId: id },
+        }),
+      );
+    }
     if (changedOccurrence) {
       this.focusMediaIndex = 0;
       this.focusTab = "overview";
@@ -5543,9 +5556,7 @@ export class TimelineViewController {
       this.root.dataset.sceneState = "focused";
       this.hideLegacyFocusView(true);
 
-      if (moveViewport) {
-        this.viewport = this.focusViewport(id, options.extent) ?? this.viewport;
-      }
+      if (targetViewport) this.viewport = targetViewport;
 
       this.root.dispatchEvent(
         new CustomEvent("timelinefocuschange", {
