@@ -27,6 +27,7 @@ on:
       - 'scripts/lint-architecture.mjs'
       - 'scripts/check-quality-changed.mjs'
       - 'scripts/check-test-accompaniment.mjs'
+      - 'scripts/check-world-interaction-report.mjs'
       - 'tests/architecture-lint-policy.test.mjs'
       - 'tests/quality-tooling-policy.test.mjs'
       - 'tests/tdd-policy.test.mjs'
@@ -624,8 +625,14 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
+      - name: Install the Mesa Vulkan software driver
+        run: sudo apt-get install -y mesa-vulkan-drivers
       - name: Verify the WorldSurface negotiates WebGPU with a WebGL fallback
         run: |
+          # Use Mesa lavapipe rather than Chromium's failing SwiftShader canvas path.
+          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          test -f "$VK_DRIVER_FILES"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
           xvfb-run -a pnpm exec playwright test --config=playwright.config.ts \
             tests/browser/world-webgpu.spec.ts \
             --project="Desktop Chrome" --headed
@@ -659,83 +666,8 @@ jobs:
             --project="Reduced Motion" \
             --reporter=json > /tmp/world-interaction-report.json
       - name: Verify WorldSurface interaction certification executed
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from "node:fs";
-          const report = JSON.parse(readFileSync("/tmp/world-interaction-report.json", "utf8"));
-          const results = [];
-          const walk = (suite, ancestry = []) => {
-            const suitePath = [...ancestry, suite.title].filter(Boolean);
-            for (const spec of suite.specs ?? []) {
-              for (const test of spec.tests ?? []) {
-                for (const result of test.results ?? []) {
-                  results.push({
-                    title: [...suitePath, spec.title, test.projectName].filter(Boolean).join(" > "),
-                    status: result.status,
-                    errors: result.errors ?? [],
-                  });
-                }
-              }
-            }
-            for (const child of suite.suites ?? []) walk(child, suitePath);
-          };
-          for (const suite of report.suites ?? []) walk(suite);
-          if (!results.length) throw new Error("WorldSurface interaction certification executed no tests.");
-
-          const allowedComplementarySkip = ({ title, status }) =>
-            status === "skipped" &&
-            (
-              (
-                title.includes("mouse-wheel zoom changes the camera on the desktop controller path") &&
-                (title.endsWith("Mobile Chrome") || title.endsWith("Mobile Chrome Landscape"))
-              ) ||
-              (
-                (
-                  title.includes("two-finger pinch changes the camera on mobile Chromium") ||
-                  title.includes("a quick one-finger touch drag from an entity pans the globe, not the node") ||
-                  title.includes("long-press then drag moves an elevated node on mobile touch without panning")
-                ) &&
-                (
-                  title.endsWith("Desktop Chrome") ||
-                  title.endsWith("Tablet Touch") ||
-                  title.endsWith("Reduced Motion")
-                )
-              )
-            );
-
-          const requiredZoomPasses = [
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Desktop Chrome"],
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Tablet Touch"],
-            ["mouse-wheel zoom changes the camera on the desktop controller path", "Reduced Motion"],
-            ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome"],
-            ["two-finger pinch changes the camera on mobile Chromium", "Mobile Chrome Landscape"],
-            ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome"],
-            ["a quick one-finger touch drag from an entity pans the globe, not the node", "Mobile Chrome Landscape"],
-            ["long-press then drag moves an elevated node on mobile touch without panning", "Mobile Chrome"],
-            ["long-press then drag moves an elevated node on mobile touch without panning", "Mobile Chrome Landscape"],
-          ];
-          for (const [testTitle, project] of requiredZoomPasses) {
-            const passed = results.some(
-              ({ title, status }) =>
-                title.includes(testTitle) && title.endsWith(project) && status === "passed",
-            );
-            if (!passed) {
-              throw new Error(`Required WorldSurface zoom certification did not pass: ${testTitle} > ${project}`);
-            }
-          }
-
-          const nonPassing = results.filter(
-            (result) => result.status !== "passed" && !allowedComplementarySkip(result),
-          );
-          if (nonPassing.length) {
-            console.error("WorldSurface interaction certification failures:");
-            for (const result of nonPassing) {
-              console.error(`- ${result.status}: ${result.title}`);
-              for (const error of result.errors) console.error(error.message ?? String(error));
-            }
-            process.exitCode = 1;
-          }
-          NODE
+        if: always()
+        run: node scripts/check-world-interaction-report.mjs /tmp/world-interaction-report.json
       - name: Upload WorldSurface interaction evidence
         if: always()
         uses: actions/upload-artifact@v4
