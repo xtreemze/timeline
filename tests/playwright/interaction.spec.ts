@@ -366,7 +366,9 @@ test.describe("Timeline interaction contracts", () => {
     await expect(page.locator("#timeline-focus-view:visible")).toHaveCount(0);
   });
 
-  test("viewport events publish canonical occurrence IDs inside the logical window", async ({ page }) => {
+  test("viewport events publish canonical occurrence IDs inside the logical window", async ({
+    page,
+  }) => {
     const occurrences = [
       { id: "earlier-event", start: "1990-01-01" },
       { id: "center-event", start: "2000-01-01" },
@@ -380,7 +382,13 @@ test.describe("Timeline interaction contracts", () => {
         { id: "owner", name: "Owner", type: "person" },
         { id: "company", name: "Company", type: "organization" },
       ],
-      items: occurrences.map(({ id, start }) => ({ id, start, kind: "event", title: id, categoryId: "general" })),
+      items: occurrences.map(({ id, start }) => ({
+        id,
+        start,
+        kind: "event",
+        title: id,
+        categoryId: "general",
+      })),
       relationships: occurrences.map(({ id, start }) => ({
         id: `relationship-${id}`,
         subjectId: "owner",
@@ -417,8 +425,9 @@ test.describe("Timeline interaction contracts", () => {
     expect(Date.parse("2010-01-01")).toBeGreaterThan(end);
     expect(start).toBeLessThan(Date.parse("2000-01-01"));
     expect(end).toBeGreaterThan(Date.parse("2000-01-01"));
-    await expect(page.locator('.timeline-relation-segment[data-relationship-id="relationship-center-event"]'))
-      .toHaveAttribute("aria-hidden", "false");
+    await expect(
+      page.locator('.timeline-relation-segment[data-relationship-id="relationship-center-event"]'),
+    ).toHaveAttribute("aria-hidden", "false");
     expect(activeOccurrenceIds).toEqual(["center-event"]);
   });
 

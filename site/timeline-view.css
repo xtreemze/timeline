@@ -3853,7 +3853,9 @@ luum-occurrence-deck {
     --mobile-relations-inline-rail: clamp(132px, 36dvw, 164px);
     /* Mobile also reserves one chronology lane. Later lanes overflow inward as
        interactive callouts instead of consuming another third of the viewport. */
-    --mobile-relations-block-rail: clamp(132px, 18dvh, 160px);
+    /* Keep the calendar and four relationship lanes inside the rail while
+       leaving 58% for chronology cards on portrait phones. */
+    --mobile-relations-block-rail: clamp(232px, 30dvh, 248px);
     --mobile-bottom-chrome: max(3.95rem, calc(env(safe-area-inset-bottom) + 3.65rem));
   }
 
