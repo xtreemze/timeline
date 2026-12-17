@@ -66,8 +66,8 @@
       "nonNull": 0
     },
     "site/timeline-navigation.ts": {
-      "any": 8,
-      "asAny": 4,
+      "any": 6,
+      "asAny": 2,
       "nonNull": 0
     },
     "site/webmcp.ts": {

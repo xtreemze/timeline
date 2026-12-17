@@ -46,6 +46,26 @@ test("presentation navigation leaves native control keys local", () => {
   assert.equal(navigation.commandFromKeyboard({ key: "Escape", target }, true), "back");
 });
 
+test("presentation shortcuts yield to native editing through shadow boundaries", () => {
+  const host = new FakeElement({ tagName: "LUM-EDIT-REQUEST-SHEET" });
+  for (const target of [
+    new FakeElement({ tagName: "TEXTAREA" }),
+    new FakeElement({ tagName: "INPUT" }),
+    new FakeElement({ tagName: "SELECT" }),
+    { tagName: "DIV", isContentEditable: true },
+  ]) {
+    for (const key of [" ", "Enter", "ArrowLeft", "ArrowRight", "Escape", "MediaPlayPause"]) {
+      assert.equal(
+        navigation.commandFromKeyboard({ key, target: host, composedPath: () => [target, host] }, true),
+        null,
+        key,
+      );
+    }
+  }
+  assert.equal(navigation.commandFromKeyboard({ key: " ", target: host, isComposing: true }, true), null);
+  assert.equal(navigation.commandFromKeyboard({ key: " ", target: host }, true), "toggle-auto");
+});
+
 test("standard gamepad buttons and axes map to the same commands", () => {
   const buttons = Array.from({ length: 16 }, () => ({ pressed: false, value: 0 }));
   buttons[0] = { pressed: true, value: 1 };
