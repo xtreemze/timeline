@@ -423,7 +423,7 @@ export interface WorldEdgeStyleInput {
   readonly inactive?: boolean;
   /** Visual de-emphasis for edges outside the active interaction neighborhood. */
   readonly subdued?: boolean;
-  /** Endpoint-derived colour used when no timeline category colour is available. */
+  /** Legacy endpoint-derived colour used only when there is no authored edge colour. */
   readonly fallbackColor?: string;
 }
 
@@ -434,11 +434,11 @@ export function worldEdgeStyle(
   const own = styleOf(input.attributes);
   const lineStyle = text(own["lineStyle"] ?? own["strokeStyle"], 16)?.toLowerCase();
   const semanticColor =
-    color(own["categoryColor"]) ??
-    color(input.fallbackColor) ??
     color(own["color"]) ??
     color(own["stroke"]) ??
     color(own["lineColor"]) ??
+    color(own["categoryColor"]) ??
+    color(input.fallbackColor) ??
     semanticEdgeColor(input.predicate ?? "", palette);
   const authoredWidth =
     number(own["width"], 0.5, 10) ??
