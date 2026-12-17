@@ -591,3 +591,42 @@ for (const scheme of ["light", "dark"] as const) {
     });
   });
 }
+
+test("imported event galleries retain every safe frame and its exact moment", async ({ page }) => {
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  const src =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC9sAAAAASUVORK5CYII=";
+  const media = Array.from({ length: 6 }, (_, index) => ({
+    src,
+    alt: `Archive photo ${index + 1}`,
+    caption: `Archive context ${index + 1}`,
+    ...(index === 5 ? { momentId: "m2" } : {}),
+  }));
+  const withMedia = {
+    ...compound,
+    attributes: {
+      ...compound.attributes,
+      media: [...media.slice(0, 3), { src: "javascript:alert(1)" }, ...media.slice(3)],
+    },
+  };
+  await open(page, envelope([withMedia]));
+  await page
+    .locator('.timeline-event-terminal[data-id="compound"]')
+    .evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  const gallery = reader.locator(".occurrence-reader-media");
+  await expect(gallery.locator("img")).toHaveCount(6);
+  await expect(gallery.locator("img").first()).toHaveAttribute("alt", "Archive photo 1");
+  const linked = gallery.locator('figure[data-moment-id="m2"]');
+  await expect(linked).toContainText("Moment: Second moment");
+  await expect(linked.getByRole("img")).toHaveAttribute("alt", "Archive photo 6");
+  const enlarge = linked.getByRole("button", { name: "Enlarge: Archive photo 6" });
+  await enlarge.click();
+  const explorer = page.getByRole("dialog", { name: "Archive photo 6" });
+  await expect(explorer).toBeVisible();
+  await expect(explorer.locator("img")).toHaveAttribute("src", src);
+  await explorer.getByRole("button", { name: "Close viewer" }).click();
+  await expect(explorer).toBeHidden();
+  await expect(gallery.locator("img")).toHaveCount(6);
+  await expect(linked).toContainText("Moment: Second moment");
+});

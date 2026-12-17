@@ -18,14 +18,11 @@ test("double tap zooms around the tapped temporal coordinate", async () => {
   assert.match(source, /TOUCH_DOUBLE_TAP_MS\s*=\s*320/);
   assert.match(source, /TOUCH_DOUBLE_TAP_DISTANCE_PX\s*=\s*28/);
   assert.match(source, /const registerTouchTap/);
-  assert.match(
-    source,
-    /zoomable:\s*!timelineInteractionTarget \|\| Boolean\(timelineOccurrenceTarget\)/,
-  );
+  assert.match(source, /zoomable:\s*!interactiveTarget \|\| Boolean\(timelineOccurrenceTarget\)/);
   assert.match(source, /tap\.cancelled \|\| !tap\.zoomable/);
   assert.match(
     source,
-    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY\)/,
+    /addEventListener\("dblclick"[\s\S]*zoomTimelineAtClientPoint\(event\.clientX, event\.clientY, occurrenceTarget\?\.dataset\.id\)/,
   );
   // The tap window is measured on input timestamps, so a long task between
   // the taps cannot turn a quick double-tap into two single taps.
@@ -34,7 +31,30 @@ test("double tap zooms around the tapped temporal coordinate", async () => {
     /const registerTouchTap[\s\S]*?const now = Number\(event\.timeStamp\) \|\| performance\.now\(\)/,
   );
   assert.match(source, /nextSpan = Math\.max\(MIN_SPAN_MS, span \* DOUBLE_TAP_ZOOM_FACTOR\)/);
-  assert.match(source, /start: anchor - nextSpan \* ratio/);
+  assert.match(source, /start: anchor - nextSpan \* anchorRatio/);
+});
+
+test("card double-tap is identity-bound and centers the occurrence rather than its card geometry", async () => {
+  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  assert.match(source, /previous\.occurrenceId === tap\.occurrenceId/);
+  assert.match(source, /zoomTimelineAtClientPoint\(point\.x, point\.y, tap\.occurrenceId\)/);
+  assert.match(
+    source,
+    /zoomTimelineAtClientPoint\(event\.clientX, event\.clientY, occurrenceTarget\?\.dataset\.id\)/,
+  );
+  assert.match(
+    source,
+    /const item = occurrenceId[\s\S]*?this\.items\.find\(\(candidate\) => candidate\.id === occurrenceId\)/,
+  );
+  assert.match(source, /const anchorRatio = item \? 0\.5 : ratio/);
+  assert.match(
+    source,
+    /if \(tap\.occurrenceId\) \{[\s\S]*?this\.activateOccurrence\(id, \{ openReader: false \}\)/,
+  );
+  assert.match(
+    source,
+    /const selectOccurrence = \(event: MouseEvent\): void => \{[\s\S]*?event\.detail > 1[\s\S]*?this\.lastActivatedOccurrenceId === record\.item\.id[\s\S]*?return;/,
+  );
 });
 
 test("one-finger pan caches surface geometry instead of forcing layout on every pointer move", async () => {

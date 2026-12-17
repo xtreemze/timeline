@@ -19,6 +19,7 @@ import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/
 import { createIcon } from "./event-presentation.ts";
 
 interface ReaderMoment {
+  readonly id?: string;
   readonly name: string;
   readonly label?: string;
   readonly description?: string;
@@ -46,6 +47,7 @@ export interface ReaderItem {
     readonly src: string;
     readonly alt?: string;
     readonly caption?: string;
+    readonly momentId?: string;
   }[];
   readonly assessments?: readonly unknown[];
 }
@@ -112,6 +114,7 @@ export interface OccurrenceReaderModel {
     readonly src: string;
     readonly alt: string;
     readonly caption: string;
+    readonly momentId?: string;
   }[];
   /** Why and what authorities found: kept apart from the facts above. */
   readonly assessmentSections: readonly ReaderAssessmentSection[];
@@ -225,7 +228,12 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
       .join("; "),
     media: (item.media ?? [])
       .filter((entry) => typeof entry?.src === "string" && entry.src)
-      .map((entry) => ({ src: entry.src, alt: entry.alt ?? "", caption: entry.caption ?? "" })),
+      .map((entry) => ({
+        src: entry.src,
+        alt: entry.alt ?? "",
+        caption: entry.caption ?? "",
+        ...(entry.momentId ? { momentId: entry.momentId } : {}),
+      })),
     assessmentSections: assessmentSections(
       assessmentsOf({ attributes: { assessments: item.assessments } }),
     ).map((section) => ({
@@ -344,7 +352,18 @@ export function renderOccurrenceReader(
       image.loading = "lazy";
       enlarge.append(image);
       figure.append(enlarge);
-      if (entry.caption) figure.append(element(doc, "figcaption", undefined, entry.caption));
+      const moment = entry.momentId
+        ? model.moments.find((candidate) => candidate.id === entry.momentId)
+        : undefined;
+      if (moment && entry.momentId) figure.dataset.momentId = entry.momentId;
+      if (entry.caption || moment) {
+        const caption = element(doc, "figcaption", undefined, entry.caption);
+        if (moment)
+          caption.append(
+            element(doc, "p", "occurrence-reader-assessment-trail", `Moment: ${moment.name}`),
+          );
+        figure.append(caption);
+      }
       gallery.append(figure);
     }
     body.append(gallery);
