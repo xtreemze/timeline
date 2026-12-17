@@ -9,13 +9,7 @@ import {
 import { CORE_SEMANTIC_ICONS, type SemanticIconName } from "../src/presentation/semantic-icons.ts";
 
 export type OccurrenceComposerStage =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "options"
-  | "complete";
+  "subject" | "predicate" | "object" | "place" | "time" | "options" | "complete";
 
 export interface ComposerEntityReference {
   readonly name: string;
@@ -119,13 +113,7 @@ export interface ComposerSuggestion {
 }
 
 export type ComposerCursorSectionKind =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "options"
-  | "tail";
+  "subject" | "predicate" | "object" | "place" | "time" | "options" | "tail";
 
 export interface ComposerCursorSection {
   readonly kind: ComposerCursorSectionKind;
@@ -135,13 +123,7 @@ export interface ComposerCursorSection {
 }
 
 export type ComposerEditableSectionKind =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "category"
-  | "tag";
+  "subject" | "predicate" | "object" | "place" | "time" | "category" | "tag";
 
 export interface ComposerEditableSection {
   readonly kind: ComposerEditableSectionKind;
@@ -1405,9 +1387,10 @@ export function occurrenceComposerSuggestions(
     parsed.stage === "complete" &&
     Boolean(parsed.object) &&
     (!options.entities.length ||
-      options.entities.some((entity) =>
-        normalizedMatchText(entity.name) === normalizedMatchText(parsed.object?.name ?? "") ||
-        parsed.object?.name === `@${entity.id}`,
+      options.entities.some(
+        (entity) =>
+          normalizedMatchText(entity.name) === normalizedMatchText(parsed.object?.name ?? "") ||
+          parsed.object?.name === `@${entity.id}`,
       ));
   const editableSection = editableSections.find(
     (section) =>

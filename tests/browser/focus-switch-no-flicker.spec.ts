@@ -50,7 +50,10 @@ for (const profile of profiles) {
       });
       await expect(page.locator("#visible-count")).toHaveText(/shown/);
       await page.waitForTimeout(1500);
-      await page.getByRole("button", { name: "Got it" }).click({ timeout: 1000 }).catch(() => undefined);
+      await page
+        .getByRole("button", { name: "Got it" })
+        .click({ timeout: 1000 })
+        .catch(() => undefined);
       await page
         .locator(".timeline-event-terminal")
         .first()
@@ -75,10 +78,16 @@ for (const profile of profiles) {
           const rect = element.getBoundingClientRect();
           if (!element.hidden && rect.width > 0) {
             state.frames += 1;
-            const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            const top = document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2,
+            );
             if (!top || !element.contains(top)) {
               state.covered += 1;
-              if (state.by.length < 6) state.by.push(`f${state.frames}:${top?.tagName}.${String(top?.className).slice(0, 40)}@${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)}x${Math.round(rect.height)}`);
+              if (state.by.length < 6)
+                state.by.push(
+                  `f${state.frames}:${top?.tagName}.${String(top?.className).slice(0, 40)}@${Math.round(rect.x)},${Math.round(rect.y)},${Math.round(rect.width)}x${Math.round(rect.height)}`,
+                );
             }
           }
           requestAnimationFrame(loop);
@@ -92,11 +101,19 @@ for (const profile of profiles) {
       }
 
       const state = await page.evaluate(
-        () => (window as typeof window & { __flicker: { transitions: number; covered: number; frames: number; by: string[] } }).__flicker,
+        () =>
+          (
+            window as typeof window & {
+              __flicker: { transitions: number; covered: number; frames: number; by: string[] };
+            }
+          ).__flicker,
       );
       expect(state.frames).toBeGreaterThan(20);
       expect(state.transitions, "switching events must not start a View Transition").toBe(0);
-      expect(state.covered, `the popover must be the top-most element at its centre in every frame; covered by ${state.by.join(" | ")}`).toBe(0);
+      expect(
+        state.covered,
+        `the popover must be the top-most element at its centre in every frame; covered by ${state.by.join(" | ")}`,
+      ).toBe(0);
     });
   }
 }

@@ -378,16 +378,21 @@ function lintTypeScript(file, source) {
 
 // Inspect identifier references, not incidental words in comments, time-kind
 // strings, document payload keys, or lexically scoped interval parameters.
-const browserName = /^(?:document|window|HTMLElement|HTML[A-Za-z]+Element|Element|CSS|requestAnimationFrame|localStorage|sessionStorage|navigator)$/;
+const browserName =
+  /^(?:document|window|HTMLElement|HTML[A-Za-z]+Element|Element|CSS|requestAnimationFrame|localStorage|sessionStorage|navigator)$/;
 
 function referencesBrowserGlobal(file, source) {
   const { program } = parseSync(file, source);
   const scopes = new WeakMap();
   const parents = new WeakMap();
   const nodes = [];
-  const isFunction = (node) => /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type);
-  const lexicalScope = (node) => isFunction(node) ||
-    /^(?:Program|BlockStatement|CatchClause|ForStatement|ForInStatement|ForOfStatement|SwitchStatement)$/.test(node.type);
+  const isFunction = (node) =>
+    /^(?:FunctionDeclaration|FunctionExpression|ArrowFunctionExpression)$/.test(node.type);
+  const lexicalScope = (node) =>
+    isFunction(node) ||
+    /^(?:Program|BlockStatement|CatchClause|ForStatement|ForInStatement|ForOfStatement|SwitchStatement)$/.test(
+      node.type,
+    );
   function bind(pattern, scope) {
     if (!pattern) return;
     if (pattern.type === "Identifier") scope.names.add(pattern.name);
@@ -402,7 +407,14 @@ function referencesBrowserGlobal(file, source) {
     } else if (pattern.type === "TSParameterProperty") bind(pattern.parameter, scope);
   }
   function visit(node, inherited, parent, key) {
-    const scope = lexicalScope(node) ? { parent: inherited, names: new Set(), function: isFunction(node) || node.type === "Program" } : inherited;
+    const scope = lexicalScope(node)
+      ? {
+          parent: inherited,
+          names: new Set(),
+          typeNames: new Set(),
+          function: isFunction(node) || node.type === "Program",
+        }
+      : inherited;
     scopes.set(node, scope);
     parents.set(node, { parent, key });
     nodes.push(node);
@@ -412,32 +424,55 @@ function referencesBrowserGlobal(file, source) {
       for (const param of node.params) bind(param, scope);
     }
     if (node.type === "CatchClause") bind(node.param, scope);
-    if (node.type === "VariableDeclaration") {
+    if (node.type === "VariableDeclaration" && !node.declare) {
       let owner = scope;
       if (node.kind === "var") while (!owner.function && owner.parent) owner = owner.parent;
       for (const declaration of node.declarations) bind(declaration.id, owner);
     }
     if (node.type === "ImportDeclaration") {
-      for (const specifier of node.specifiers) bind(specifier.local, scope);
+      for (const specifier of node.specifiers) {
+        if (specifier.local?.type === "Identifier") scope.typeNames.add(specifier.local.name);
+        if (node.importKind !== "type" && specifier.importKind !== "type")
+          bind(specifier.local, scope);
+      }
     }
-    if (/^(?:ClassDeclaration|TSInterfaceDeclaration|TSTypeAliasDeclaration|TSEnumDeclaration)$/.test(node.type)) bind(node.id, scope);
+    if (
+      /^(?:ClassDeclaration|TSInterfaceDeclaration|TSTypeAliasDeclaration|TSEnumDeclaration)$/.test(
+        node.type,
+      )
+    ) {
+      if (node.id?.type === "Identifier") scope.typeNames.add(node.id.name);
+      if (node.type === "ClassDeclaration" || node.type === "TSEnumDeclaration")
+        bind(node.id, scope);
+    }
     for (const [field, value] of Object.entries(node)) {
       if (Array.isArray(value)) {
-        for (const child of value) if (typeof child?.type === "string") visit(child, scope, node, field);
+        for (const child of value)
+          if (typeof child?.type === "string") visit(child, scope, node, field);
       } else if (typeof value?.type === "string") visit(value, scope, node, field);
     }
   }
   visit(program, null, null, "");
-  function bound(node) {
+  function bound(node, parent, key) {
+    const typeReference =
+      parent.type === "TSTypeReference" ||
+      parent.type === "TSExpressionWithTypeArguments" ||
+      (parent.type === "TSQualifiedName" && key === "left") ||
+      ((parent.type === "TSInterfaceDeclaration" || parent.type === "TSTypeAliasDeclaration") &&
+        key === "id");
     for (let scope = scopes.get(node); scope; scope = scope.parent) {
-      if (scope.names.has(node.name)) return true;
+      if ((typeReference ? scope.typeNames : scope.names).has(node.name)) return true;
     }
     return false;
   }
   for (const node of nodes) {
     if (node.type !== "Identifier") continue;
     const { parent, key } = parents.get(node);
-    if (!parent || bound(node)) continue;
+    if (!parent || bound(node, parent, key)) continue;
+    if (parent.type === "MemberExpression" && key === "property" && !parent.computed) continue;
+    if (key === "key" && !parent.computed) continue;
+    if (parent.type === "ImportSpecifier" && key === "imported") continue;
+    if (parent.type.startsWith("Import") && key === "local") continue;
     if (node.name === "globalThis") {
       // Unscoped aliasing/destructuring the global object defeats isolation.
       // Permit explicit renderer-neutral members (e.g. crypto), not the DOM.
@@ -446,9 +481,6 @@ function referencesBrowserGlobal(file, source) {
       if (typeof member !== "string" || browserName.test(member)) return true;
     }
     if (!browserName.test(node.name)) continue;
-    if (parent.type === "MemberExpression" && key === "property" && !parent.computed) continue;
-    if (key === "key" && !parent.computed) continue;
-    if (parent.type === "ImportSpecifier" && key === "imported") continue;
     return true;
   }
   return false;
@@ -509,10 +541,7 @@ function lintArchitectureBoundaries(file, source) {
     }
   }
 
-  if (
-    !isRendererAdapter &&
-    referencesBrowserGlobal(file, source)
-  ) {
+  if (!isRendererAdapter && referencesBrowserGlobal(file, source)) {
     report(
       file,
       "renderer-neutral-core",
