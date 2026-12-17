@@ -32,7 +32,15 @@ test("card field selection opens the shared composer at the matching sentence se
   assert.match(view, /detail: \{ id: item\.id, relationshipId: item\.relationshipId, field \}/);
   assert.match(app, /occurrenceComposer\.focusSection\(field\)/);
   assert.match(composer, /composerEditableSections\(this\.value\)/);
-  assert.match(composer, /input\.setSelectionRange\(section\.start, section\.end\)/);
+  assert.match(
+    composer,
+    /const start = section\?\.start \?\? this\.value\.length;\s*const end = section\?\.end \?\? this\.value\.length;/,
+  );
+  assert.match(composer, /this\.focusInputRange\(start, end\)/);
+  assert.match(
+    composer,
+    /private focusInputRange\(start: number, end = start\)[\s\S]*input\.setSelectionRange\(start, end\)/,
+  );
 });
 
 test("direct occurrence activation always requests the composer, including an already-focused card", async () => {
@@ -40,11 +48,11 @@ test("direct occurrence activation always requests the composer, including an al
 
   assert.match(
     view,
-    /const requestComposer = \(\): void =>[\s\S]*timelineoccurrenceeditrequest[\s\S]*detail: \{ id: item\.id, relationshipId: item\.relationshipId \}/,
+    /const requestComposer = \(\): void =>[\s\S]*timelineoccurrenceeditrequest[\s\S]*detail: \{\s*id: record\.item\.id,\s*relationshipId: record\.item\.relationshipId,/,
   );
   assert.match(
     view,
-    /const selectOccurrence = \(\): void =>[\s\S]*if \(this\.focusedId !== item\.id\)[\s\S]*requestComposer\(\)/,
+    /const selectOccurrence = \(\): void => \{\s*if \(this\.focusedId !== record\.item\.id\) \{[^}]*\{ moveViewport: false \}[^}]*\}\s*requestComposer\(\);/,
   );
   assert.doesNotMatch(
     view,

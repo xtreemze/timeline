@@ -503,12 +503,20 @@ test("Temporal graph projection keeps chronology, stories, and places out of the
   assert.equal(projected.edges[0].properties.placeId, "place-a");
 });
 
-test("timeline CSS uses Monaspace texture healing and metric-aware text trimming", async () => {
+test("timeline CSS uses Monaspace texture healing without clipping glyph bounds", async () => {
   const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
   assert.match(css, /Monaspace Krypton/);
   assert.match(css, /"calt"\s+1/);
   assert.match(css, /font-size-adjust:\s*ex-height from-font/);
-  assert.match(css, /text-box:\s*trim-both ex alphabetic/);
+  assert.doesNotMatch(css, /text-box:\s*trim-both/);
+  const contract = await readFile(
+    new URL("../docs/TIMELINE-V3-ARCHITECTURE.md", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    contract,
+    /trimming is not used on the hero heading because display-face glyph bounds can be clipped/,
+  );
   assert.match(css, /grid-template-columns:\s*repeat\(6,/);
   assert.doesNotMatch(css, /grid-template-columns:\s*repeat\(12,/);
 });

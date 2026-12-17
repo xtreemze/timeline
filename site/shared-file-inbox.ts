@@ -6,14 +6,14 @@ const INBOX_CACHE = "lum-shared-inbox";
 
 export interface SharedInboxCaches {
   open(name: string): Promise<{
-    keys(): Promise<readonly { url: string }[]>;
-    match(request: unknown): Promise<Response | undefined>;
-    delete(request: unknown): Promise<boolean>;
+    keys(): Promise<readonly Request[]>;
+    match(request: Request): Promise<Response | undefined>;
+    delete(request: Request): Promise<boolean>;
   }>;
 }
 
 export async function drainSharedProjectFiles(
-  storage: SharedInboxCaches = caches as unknown as SharedInboxCaches,
+  storage: SharedInboxCaches = caches,
 ): Promise<File[]> {
   const inbox = await storage.open(INBOX_CACHE);
   const files: File[] = [];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test, onTestFinished, vi } from "vite-plus/test";
+import { onTestFinished, test, vi } from "vite-plus/test";
 import { TimelineMotion } from "../site/timeline-motion.ts";
 import {
   CLUSTER_ZOOM_THRESHOLD,
@@ -749,7 +749,7 @@ test("world graph label scale matches the compact interface hierarchy", () => {
   assert.equal(worldGraphLabelSize({ kind: "relationship-label", emphasized: false }), 10);
   assert.equal(
     worldGraphLabelSize({ kind: "entity-label", emphasized: true }),
-    13,
+    worldGraphLabelSize({ kind: "entity-label", emphasized: false }),
     "interaction must not resize labels and destabilize declutter placement",
   );
 });
@@ -852,7 +852,7 @@ test("DeckWorldSurface constructs one globe view and controlled deck runtime", (
   assert.deepEqual(surface.getCamera(), {
     longitude: 0,
     latitude: 20,
-    zoom: 1,
+    zoom: WORLD_CAMERA_MIN_ZOOM,
     bearing: 0,
     pitch: 20,
   });
@@ -4296,13 +4296,16 @@ test("node drag prevents automatic refits and programmatic camera movement", () 
 test("canonical edge hover publishes transient intent without changing selection or camera", () => {
   const { calls, runtime } = harness();
   const events = [];
-  const surface = new DeckWorldSurface({
-    style: {},
-    dispatchEvent(event) {
-      events.push({ type: event.type, detail: event.detail });
-      return true;
+  const surface = new DeckWorldSurface(
+    {
+      style: {},
+      dispatchEvent(event) {
+        events.push({ type: event.type, detail: event.detail });
+        return true;
+      },
     },
-  }, runtime);
+    runtime,
+  );
   surface.setProjection(projection());
   surface.setSelection({ kind: "entity", id: "alice" });
   const camera = surface.getCamera();
@@ -4310,10 +4313,12 @@ test("canonical edge hover publishes transient intent without changing selection
   calls.deckProps.onHover(hit);
   calls.deckProps.onHover(hit);
   calls.deckProps.onHover({});
-  assert.deepEqual(events.filter((event) => event.type === "worldemphasischange").map((event) => event.detail.selection), [
-    { kind: "relationship", id: "meeting" },
-    null,
-  ]);
+  assert.deepEqual(
+    events
+      .filter((event) => event.type === "worldemphasischange")
+      .map((event) => event.detail.selection),
+    [{ kind: "relationship", id: "meeting" }, null],
+  );
   assert.deepEqual(surface.getAccessibleSnapshot().selection, { kind: "entity", id: "alice" });
   assert.deepEqual(surface.getCamera(), camera);
   surface.destroy();
@@ -4322,11 +4327,31 @@ test("canonical edge hover publishes transient intent without changing selection
 test("selected story lines reach deck.gl without adding pickable historical occurrences", () => {
   const { calls, runtime } = harness();
   const surface = new DeckWorldSurface({}, runtime);
-  const missed = { id: "missed", name: "Intended route", status: "missed", paths: [[[-5, 49], [3, 54]]] };
-  const connection = { id: "connection", name: "Connection", status: "schematic", paths: missed.paths };
+  const missed = {
+    id: "missed",
+    name: "Intended route",
+    status: "missed",
+    paths: [
+      [
+        [-5, 49],
+        [3, 54],
+      ],
+    ],
+  };
+  const connection = {
+    id: "connection",
+    name: "Connection",
+    status: "schematic",
+    paths: missed.paths,
+  };
   surface.setStoryRoutes([connection, missed]);
-  const layer = calls.pathLayers.findLast(({ props }) => props.id === DECK_WORLD_LAYER_IDS.storyRoutes);
-  assert.deepEqual(layer.props.data.map(({ status }) => status), ["missed", "schematic"]);
+  const layer = calls.pathLayers.findLast(
+    ({ props }) => props.id === DECK_WORLD_LAYER_IDS.storyRoutes,
+  );
+  assert.deepEqual(
+    layer.props.data.map(({ status }) => status),
+    ["missed", "schematic"],
+  );
   assert.deepEqual(layer.props.getPath(layer.props.data[1]), connection.paths[0]);
   assert.equal(layer.props.pickable, false);
   assert.ok(layer.props.getWidth(missed) > layer.props.getWidth(connection));

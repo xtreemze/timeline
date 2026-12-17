@@ -2787,7 +2787,7 @@ function syncOccurrenceComposerData(): void {
 }
 
 function setOccurrenceComposerOpen(open: boolean): void {
-  if (ui.importReviewOpen) return;
+  if (ui.importReviewOpen || (open && readingMode)) return;
   let focusToRestore: HTMLElement | null = null;
   if (open) {
     if (!els.occurrenceComposer.active) {
@@ -8821,6 +8821,8 @@ els.graphViewRoot.addEventListener("worldviewportchange", (event) => {
 });
 
 els.graphViewRoot.addEventListener("worldcontextrequest", (event) => {
+  // Reading mode has no authoring surface: leave the request unconsumed.
+  if (readingMode || ui.importReviewOpen) return;
   const request = event as CustomEvent<{
     position?: { longitude?: unknown; latitude?: unknown } | null;
   }>;

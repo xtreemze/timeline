@@ -474,12 +474,12 @@ test("focused popover chrome derives from the focused timeline event color", asy
 
   assert.match(
     source,
-    /this\.focusView\.style\.setProperty\("--event-color", item\.color \|\| "var\(--accent\)"\)/,
+    /focusHost\.style\.setProperty\("--event-color", item\.color \|\| "var\(--accent\)"\)/,
   );
   assert.match(css, /--focus-chrome-color:\s*var\(--event-color, var\(--accent\)\)/);
   assert.match(
     css,
-    /border-color:\s*color-mix\(in srgb, var\(--focus-chrome-color\) 72%, var\(--line-strong\)\)/,
+    /border-color:\s*color-mix\(in srgb, var\(--focus-chrome-color\) 42%, var\(--line\)\)/,
   );
   assert.match(css, /inset 0 3px 0 var\(--focus-chrome-color\)/);
   assert.match(
@@ -504,7 +504,7 @@ test("coarse-pointer phone controls preserve a 44 CSS px interaction target", as
 
   assert.match(
     styles,
-    /@media \(pointer: coarse\)[\s\S]*\.story-nav-button[\s\S]*width:\s*44px[\s\S]*min-height:\s*44px/,
+    /@media \(pointer: coarse\)\s*\{\s*\.story-nav-button\s*\{[^}]*width:\s*var\(--size-control\)[^}]*min-height:\s*var\(--size-control\)/,
   );
   assert.match(
     styles,
@@ -518,8 +518,10 @@ test("coarse-pointer phone controls preserve a 44 CSS px interaction target", as
 
   assert.match(
     timelineCss,
-    /@media \(pointer: coarse\)[\s\S]*\.story-nav-button,[\s\S]*\.view-icon-button[\s\S]*width:\s*44px[\s\S]*min-height:\s*44px/,
+    /@media \(pointer: coarse\)\s*\{\s*\.view-icon-button\s*\{[^}]*width:\s*44px[^}]*min-height:\s*44px/,
   );
+  const tokens = await readFile(new URL("../site/design/tokens.css", import.meta.url), "utf8");
+  assert.match(tokens, /--size-control:\s*2\.75rem/);
   assert.doesNotMatch(timelineCss, /timeline-project-menu-toggle/);
   assert.match(
     timelineCss,
@@ -544,5 +546,10 @@ test("event semantic tag editors use the shared semantic icon vocabulary", async
     );
   }
   assert.match(app, /input\[id\$="-icon"\]/);
-  assert.doesNotMatch(app, /row\.querySelector\("select"\)/);
+  const tagParts = app.match(/function tagRowParts\(row: HTMLElement\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(
+    tagParts,
+    /icon: requiredDescendant<HTMLInputElement>\(row, 'input\[id\$="-icon"\]'\)/,
+  );
+  assert.doesNotMatch(tagParts, /select/);
 });

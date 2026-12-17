@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lum:editing", "on"));
   await page.goto("/lum/");
   await expect(page.locator("#occurrence-composer .compact")).toBeVisible();
 });

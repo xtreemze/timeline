@@ -118,7 +118,20 @@ test("world user selection publishes while programmatic propagation stays silent
   assert.match(factory, /setSelection\(selection: ApplicationSelection \| null\)/);
   assert.match(compatibility, /setSelection\?\(selection: ApplicationSelection \| null\)/);
   assert.match(app, /createApplicationSelectionController/);
-  assert.match(app, /worldselectionchange[\s\S]*applicationSelection\.select/);
+  const handler =
+    app.match(/function handleWorldSelectionChange\(event: Event\): void \{[\s\S]*?\n\}/)?.[0] ??
+    "";
+  assert.match(handler, /applicationSelection\.select\(worldSelection, "world"\)/);
+  assert.match(handler, /applicationSelection\.select\(\{ kind: selection\.kind, id \}, "world"\)/);
+  assert.match(handler, /applicationSelection\.clear\("world"\)/);
+  assert.match(
+    app,
+    /graphViewRoot\.addEventListener\("worldselectionchange", handleWorldSelectionChange\)/,
+  );
+  assert.match(
+    app,
+    /storyChart\.addEventListener\("worldselectionchange", handleWorldSelectionChange\)/,
+  );
   assert.match(app, /timelinefocuschange[\s\S]*selectionForTimelineFocus/);
   assert.match(app, /applicationSelection\.subscribe[\s\S]*setSelection\?\.\(selection\)/);
   assert.match(app, /applicationSelection\.retain/);
