@@ -465,7 +465,7 @@ Focused event presentation uses the six-column overlay system as a composition c
 - landscape chronology favors a shallow, wide hero so the extension sits immediately above the bottom timeline rail;
 - portrait chronology favors a taller media field while the extension sits immediately left of the right timeline rail;
 - image navigation uses explicit previous/next controls plus position dots, with coarse-pointer hit areas of at least 48 CSS pixels;
-- there is no separate Chronology section: the fullscreen timeline is the chronology, and the hero is the focused event selected from it.
+- there is no separate Chronology section: the fullscreen timeline is the chronology, and the hero is the focused event selected from it; the hero metadata includes an explicit duration for ranged events.
 
 Hero titles use container-relative `cqi` sizing rather than viewport width and deliberately become larger on focus because they are the primary identity of the selected timeline event. Cap/alphabetic `text-box` trimming is not used on the hero heading because display-face glyph bounds can be clipped. The heading retains block padding, balanced wrapping, and break-word protection for unusually long identifiers.
 

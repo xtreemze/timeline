@@ -594,8 +594,9 @@ test("coarse-pointer timeline controls and ranges retain a 44 CSS px interaction
 });
 
 test("focused event detail keeps event semantics compact with explicit image controls", async () => {
-  const [source, cssSource, fictionDocs, architectureDocs] = await Promise.all([
+  const [source, deck, cssSource, fictionDocs, architectureDocs] = await Promise.all([
     readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readFile(new URL("../site/components/occurrence-media-deck.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
     readFile(new URL("../docs/NARRATIVE-FICTION-MODE.md", import.meta.url), "utf8"),
     readFile(new URL("../docs/TIMELINE-V3-ARCHITECTURE.md", import.meta.url), "utf8"),
@@ -603,11 +604,14 @@ test("focused event detail keeps event semantics compact with explicit image con
 
   assert.ok(source.includes("function formatElapsedDuration"));
   assert.ok(source.includes("Duration ${duration}"));
-  assert.ok(source.includes("timeline-focus-slide-dot"));
-  assert.ok(source.includes("timeline-focus-media-control"));
-  assert.ok(source.includes('setAttribute("aria-label", "Previous image")'));
-  assert.ok(source.includes('setAttribute("aria-label", "Next image")'));
-  assert.ok(source.includes("Show image ${index + 1} of ${media.length}"));
+  // The reusable deck owns media navigation, not the timeline controller.
+  assert.ok(source.includes("setDeck("));
+  assert.ok(deck.includes("timeline-focus-slide-dot"));
+  assert.ok(deck.includes("timeline-focus-media-control"));
+  assert.ok(deck.includes('aria-label="Previous frame"'));
+  assert.ok(deck.includes('aria-label="Next frame"'));
+  assert.ok(deck.includes("Show frame ${index + 1} of ${this.frames.length}"));
+  assert.equal(source.includes("timeline-focus-slide-dot"), false);
   assert.equal(source.includes("createFocusEditButton"), false);
   assert.equal(source.includes("timelinefocusedit"), false);
   assert.equal(source.includes("timeline-focus-slide-count"), false);

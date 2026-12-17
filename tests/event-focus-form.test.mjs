@@ -109,13 +109,28 @@ test("item editor exposes reusable PDF/image evidence with extraction controls",
   assert.match(html, /value="pdf"/);
   assert.match(html, /value="image"/);
   assert.match(html, /value="note"/);
-  assert.match(
-    html,
-    /accept="application\/pdf,.pdf,image\/png,image\/jpeg,image\/webp,image\/gif"/,
-  );
+  const evidenceFileInputs = [
+    ...html.matchAll(/<input id="item-evidence-\d+-file"[^>]*accept="([^"]+)"/g),
+  ];
+  assert.ok(evidenceFileInputs.length > 0, "evidence file inputs exist");
+  for (const [, accept] of evidenceFileInputs) {
+    const types = accept.split(",");
+    for (const type of [
+      "application/pdf",
+      ".pdf",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+    ]) {
+      assert.ok(types.includes(type), `evidence accepts ${type}`);
+    }
+  }
   assert.match(html, /class="button secondary evidence-extract-text"/);
   assert.match(html, /class="evidence-extraction-preview field-wide"/);
-  assert.match(html, /evidence-extraction\.bundle\.js/);
+  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  assert.match(app, /import\("\.\.\/src\/evidence-extraction-entry\.js"\)/);
+  assert.match(app, /await loadEvidenceExtraction\(\)/);
   assert.match(html, /id="item-layout-variant"/);
 });
 
