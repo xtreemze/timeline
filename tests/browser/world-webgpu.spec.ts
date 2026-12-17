@@ -7,9 +7,14 @@ import { entityPixels, graphCanvasBox } from "./world-rendered-pixels.ts";
  * Chromium's software Vulkan (SwiftShader) gives CI a real WebGPU adapter.
  */
 test.use({
+  // The stripped-down Chromium headless shell can lose its Dawn instance as
+  // soon as an otherwise valid SwiftShader device is attached to a canvas.
+  // Use Chromium's full-browser headless mode for native canvas certification.
+  channel: "chromium",
   launchOptions: {
     args: [
       "--enable-unsafe-webgpu",
+      "--enable-unsafe-swiftshader",
       "--use-webgpu-adapter=swiftshader",
       "--enable-features=Vulkan",
       "--use-vulkan=swiftshader",
@@ -52,7 +57,9 @@ test("the production world defaults to WebGL2 and renders on WebGPU when opted i
   expect(errors).toEqual([]);
 });
 
-test("a lost experimental WebGPU device recovers via WebGL2 without replacing the project", async ({ page }, testInfo) => {
+test("a lost experimental WebGPU device recovers via WebGL2 without replacing the project", async ({
+  page,
+}, testInfo) => {
   test.skip(testInfo.project.name !== "Desktop Chrome", "one engine run is enough");
   await page.addInitScript(() => {
     const request = GPUAdapter.prototype.requestDevice;
@@ -70,8 +77,10 @@ test("a lost experimental WebGPU device recovers via WebGL2 without replacing th
   await expect(page.locator("html")).toHaveAttribute("data-test-webgpu-requested", "true");
   const world = page.locator(".temporal-graph-canvas").first();
   const outline = world.getByRole("navigation", { name: "World objects" });
-  const entity = outline.locator("h2", { hasText: "Entities" })
-    .locator("xpath=following-sibling::ul[1]//button").first();
+  const entity = outline
+    .locator("h2", { hasText: "Entities" })
+    .locator("xpath=following-sibling::ul[1]//button")
+    .first();
   await entity.focus();
   await page.keyboard.press("Enter");
   await expect(entity).toHaveAttribute("aria-pressed", "true");
@@ -92,5 +101,7 @@ test("a lost experimental WebGPU device recovers via WebGL2 without replacing th
   await expect(page.locator("#timeline-surface")).toBeVisible();
   const before = await page.screenshot({ clip });
   await page.getByRole("button", { name: "Zoom in" }).click();
-  await expect.poll(async () => Buffer.compare(await page.screenshot({ clip }), before) !== 0).toBe(true);
+  await expect
+    .poll(async () => Buffer.compare(await page.screenshot({ clip }), before) !== 0)
+    .toBe(true);
 });

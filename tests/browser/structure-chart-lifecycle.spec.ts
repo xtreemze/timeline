@@ -123,7 +123,9 @@ test("the Structures strip compares two selectable charts and supports holding a
   }
   await expect(surface).not.toHaveAttribute("data-world-touch-drag", "active");
   await chart.evaluate((root) => root.removeAttribute("data-test-selection"));
-  await pick(drop);
+  // The GPU picking frame and selection toggle can settle after pointer release.
+  // Require a genuine pickup at the new location, just as at the initial point.
+  await expect(() => pick(drop)).toPass();
   await first.click();
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await expect(second).toHaveAttribute("aria-pressed", "true");
