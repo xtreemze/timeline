@@ -149,3 +149,22 @@ test("contextual moment marks use inclusive intersection and clip only visible t
   assert.equal(marks[0].label, "day only");
   assert.equal(moments[1].start, 5);
 });
+
+test("moment span collisions group every visible member without moving its time", () => {
+  const moments = [
+    { id: "cover", name: "Broad window", start: 5, end: 100, kind: "precision-window" },
+    { id: "within", name: "Point within", start: 50, end: 50, kind: "point" },
+    { id: "touch", name: "Touches window", start: 100, end: 110, kind: "interval" },
+    { id: "next", name: "Separate window", start: 111, end: 120, kind: "precision-window" },
+  ];
+  const marks = rail.contextualMomentMarks(moments, { start: 0, end: 150 });
+  const groups = rail.groupContextualMomentMarks(marks, time => time);
+  assert.deepEqual(groups.map(group => group.map(mark => mark.id)),
+    [["cover", "within", "touch", "next"]]);
+  // At higher magnification adjacent, non-intersecting spans may become individually reachable.
+  const expanded = rail.groupContextualMomentMarks(marks, time => time * 100);
+  assert.deepEqual(expanded.map(group => group.map(mark => mark.id)),
+    [["cover", "within", "touch"], ["next"]]);
+  assert.deepEqual(expanded.flat().map(mark => [mark.start, mark.end]), marks.map(mark => [mark.start, mark.end]));
+  assert.deepEqual(rail.groupContextualMomentMarks([...marks].reverse(), time => time * 100), expanded);
+});

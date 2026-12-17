@@ -37,6 +37,7 @@ import {
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
   contextualMomentMarks,
+  groupContextualMomentMarks,
   type RelationshipRailKind,
   type RelationshipRailMark,
   type RelationshipRailPlan,
@@ -4627,16 +4628,7 @@ export class TimelineViewController {
     const itemId = record.item.id;
     const wanted = contextualMomentMarks(moments ?? [], window);
     const clippedStarts = new Set((moments ?? []).filter((moment) => moment.start < window.start).map(({ id }) => id));
-    const groups: (typeof wanted)[] = [];
-    for (const mark of wanted) {
-      const current = groups.at(-1);
-      const previous = current?.at(-1);
-      if (current && previous && offsetFor(mark.start) - offsetFor(previous.start) < 24) {
-        current.push(mark);
-      } else {
-        groups.push([mark]);
-      }
-    }
+    const groups = groupContextualMomentMarks(wanted, offsetFor);
 
     const existing = record.momentTicks;
     const keep = new Set<string>();
