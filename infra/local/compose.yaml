@@ -58,12 +58,12 @@ services:
         format: raw
     environment:
       SURREAL_HTTP_MAX_RPC_BODY_SIZE: "134217728"
-    command: ["start", "--bind", "0.0.0.0:8000", "--deny-guests", "--deny-net", "surrealkv:/data/lum.db"]
+    command: ["start", "--bind", "0.0.0.0:8000", "--deny-guests", "--deny-net", "--deny-http=mcp", "--", "surrealkv:/data/lum.db"]
     volumes:
       - graph-data:/data
     networks: [data]
     healthcheck:
-      test: ["CMD", "/surreal", "isready", "--endpoint", "http://127.0.0.1:8000"]
+      test: ["CMD", "/surreal", "is-ready", "--endpoint", "http://127.0.0.1:8000"]
       interval: 5s
       timeout: 5s
       retries: 20

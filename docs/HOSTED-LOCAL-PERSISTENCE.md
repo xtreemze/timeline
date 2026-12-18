@@ -166,11 +166,15 @@ node --test hosted/server/admin.test.mjs hosted/server/server.test.mjs hosted/se
 LUM_TEST_SURREAL_BINARY=/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs hosted/server/semantic.live.test.mjs
 ```
 
-The live test starts a new temporary loopback SurrealKV datastore with
+The live test starts disposable temporary loopback SurrealKV datastores with
 random synthetic credentials. It verifies schema bootstrap and restart,
 actual signed-token checking using a synthetic JWKS, database-backed
 grant revocation, CAS conflict, immutable checkpoint, graph projection,
-bounded CLI retrieval and HNSW capability. It never uses the real
+bounded CLI retrieval and HNSW capability. It verifies the official
+CLI schema/readiness/export/import and compares revision history, canonical
+snapshots, graph and grant recovery on a separate fresh server. The
+canonical test server denies the built-in HTTP MCP endpoint; the official
+MCP tools are tested separately against disposable synthetic memory. It never uses the real
 Vaultwarden, Keycloak, case database or the owner's data. A ~0.93 MB
 synthetic workload reports observed local write/query latency and
 bounded response size; it is not an SEL or production benchmark.
