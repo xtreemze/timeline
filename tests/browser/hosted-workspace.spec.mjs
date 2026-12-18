@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { expect, test } from "@playwright/test";
 import { documentDigest } from "../../site/hosted/hosted-client.mjs";
 
 const origin = "https://lum.example.test";
@@ -136,6 +136,50 @@ for (const colorScheme of ["light", "dark"]) {
       await expect(page.locator("#central")).toBeHidden();
       await expect(page.locator("#central-key")).toBeEmpty();
       await expect(page.getByRole("textbox", { name: "Project key" })).toBeDisabled();
+    });
+
+    test("responsive facts, logical status border and visible text contrast", async ({ page }) => {
+      await fixture(page);
+      await page.goto(origin + "/hosted/");
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await page.getByRole("textbox", { name: "Project key" }).fill(projectKey);
+      await page.getByRole("button", { name: "Load revision" }).click();
+      await expect(page.locator("#central-revision")).toHaveText("12");
+      const layout = await page.evaluate(() => {
+        const status = document.querySelector("#status");
+        const facts = document.querySelector("#central .facts");
+        document.documentElement.dir = "rtl";
+        const statusStyle = getComputedStyle(status);
+        const factsStyle = getComputedStyle(facts);
+        function luminance(css) {
+          const values = css
+            .match(/\d+(?:\.\d+)?/g)
+            .slice(0, 3)
+            .map(Number);
+          const components = values.map((value) => {
+            const c = value / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return components[0] * 0.2126 + components[1] * 0.7152 + components[2] * 0.0722;
+        }
+        const fg = luminance(statusStyle.color);
+        const bg = luminance(getComputedStyle(status.closest("section")).backgroundColor);
+        const button = getComputedStyle(document.querySelector("#load"));
+        const bfg = luminance(button.color),
+          bbg = luminance(button.backgroundColor);
+        return {
+          inlineStart: parseFloat(statusStyle.borderRightWidth),
+          inlineEnd: parseFloat(statusStyle.borderLeftWidth),
+          wide: matchMedia("(min-width: 37rem)").matches,
+          columns: factsStyle.gridTemplateColumns.split(" ").length,
+          statusContrast: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+          buttonContrast: (Math.max(bfg, bbg) + 0.05) / (Math.min(bfg, bbg) + 0.05),
+        };
+      });
+      expect(layout.inlineStart).toBeGreaterThan(layout.inlineEnd);
+      expect(layout.columns).toBe(layout.wide ? 2 : 1);
+      expect(layout.statusContrast).toBeGreaterThanOrEqual(4.5);
+      expect(layout.buttonContrast).toBeGreaterThanOrEqual(4.5);
     });
 
     test("conflict clears preview and requires a fresh central load", async ({ page }) => {

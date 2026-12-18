@@ -1,10 +1,10 @@
-import Keycloak from "./vendor/keycloak.js";
 import {
   createAuthSession,
   createTransferSession,
   HostedError,
   parseConfig,
 } from "./hosted-client.mjs";
+import Keycloak from "./vendor/keycloak.js";
 
 const el = (id) => document.getElementById(id);
 const status = (message) => {
