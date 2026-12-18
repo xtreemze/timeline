@@ -1,4 +1,6 @@
-# Private local Lūm stack (SEL / Hyper-V)
+# Optional private self-hosted Lūm stack (SEL / Hyper-V)
+
+**Cloud-first direction:** for the preferred SurrealDB Earth deployment and the official hosted MCP / Cloud CLI, see [cloud workflow](HOSTED-CLOUD.md). This runbook is a fallback for the self-hosted stack, not a prerequisite.
 
 Status: deployable infrastructure candidate; **not deployed or live-certified**. Do not copy restricted case material, actual hostnames, generated TLS keys, Vaultwarden item identifiers, tokens or passwords into the public Lūm repository, hosted CI, traces or agent conversation. Use synthetic data for initial certification.
 
@@ -334,10 +336,7 @@ configuration. On the canonical private SurrealDB server, the
 `--deny-http=mcp` capability closes the native HTTP MCP endpoint even
 for an authenticated database user, while internal RPC and operator
 export/import continue to work. Real case agents use the bounded Lūm
-task views/proposal tools through Keycloak instead. An optional hosted
-SurrealDB Cloud MCP connection is strictly a separate synthetic sandbox;
-do not connect or copy case evidence, vector embeddings or credentials
-to it. See [native MCP CLI](https://surrealdb.com/docs/reference/cli/db/commands/mcp)
+task views/proposal tools through Keycloak instead. The official hosted SurrealDB Cloud MCP is a separate control-plane/authorized diagnostics route for the preferred Earth deployment. Use the [cloud workflow](HOSTED-CLOUD.md) for authentication, least privilege and restricted-data acceptance; never substitute unrestricted MCP access for the canonical revision and grant policy. See [native MCP CLI](https://surrealdb.com/docs/reference/cli/db/commands/mcp)
 and [capabilities](https://surrealdb.com/docs/learn/security/authorization/capabilities).
 
 ## 4. Recovery and backups
