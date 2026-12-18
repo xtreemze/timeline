@@ -7,6 +7,9 @@ on:
       - 'infra/local/**'
       - 'site/hosted/**'
       - 'tools/agent-hosted/**'
+      - 'scripts/lib/lum-agent-proposal.mjs'
+      - 'site/occurrence-composer-model.ts'
+      - 'src/presentation/**'
       - 'src/application/project-interchange.ts'
       - 'src/application/project-repository.ts'
       - 'src/domain/**'
@@ -18,6 +21,9 @@ on:
       - 'infra/local/**'
       - 'site/hosted/**'
       - 'tools/agent-hosted/**'
+      - 'scripts/lib/lum-agent-proposal.mjs'
+      - 'site/occurrence-composer-model.ts'
+      - 'src/presentation/**'
       - 'src/application/project-interchange.ts'
       - 'src/application/project-repository.ts'
       - 'src/domain/**'
@@ -35,11 +41,12 @@ jobs:
         with:
           node-version: 24
       - name: Hosted API, identity and bounded reader (synthetic only)
-        run: node --test hosted/server/server.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/vault-reader.test.mjs
+        run: node --test hosted/server/admin.test.mjs hosted/server/server.test.mjs hosted/server/proposal.test.mjs hosted/server/semantic.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/lum-proposal.test.mjs tools/agent-hosted/vault-reader.test.mjs infra/local/acceptance.test.mjs infra/local/hyperv/hyperv-plan.test.mjs
       - name: Offline local provisioning checks
         run: |
-          (cd infra/local && python3 -m unittest -v test_prepare.py)
+          (cd infra/local && python3 -m unittest -v test_prepare.py test_stage_release.py)
           bash -n infra/local/backup.sh
+          bash -n infra/local/stage-release.sh
           python3 -m py_compile infra/local/prepare.py infra/local/smoke.py
       - name: Hosted browser client contracts
         working-directory: site/hosted
@@ -48,3 +55,13 @@ jobs:
           npm test
       # Real SurrealDB, Keycloak, physical passkeys, private case import
       # and restores are explicit local-runner tests, never public CI.
+
+
+  windows-hyperv-plan-synthetic:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Parse PowerShell and verify synthetic plan-only safety
+        shell: powershell
+        run: .\infra\local\hyperv\test-sel-hyperv.ps1
+      # Never run -Action Preflight or Provision in GitHub CI.

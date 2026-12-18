@@ -47,7 +47,11 @@ Replace the example hostnames with the operator-approved actual hostnames.
 `LUM_AUTH_ISSUER` is also accepted as an alias for `LUM_OIDC_ISSUER`.
 `LUM_WORKSPACE_PATH=/lum/` can optionally enable an explicit same-origin
 link **only** if the trusted local Lūm renderer is deployed at that path.
-The build destination must not already exist. For updates, prepare a new
+The build destination must be absent or a genuine empty directory (as
+precreated by first-time provisioning). Symlinks and nonempty directories
+are refused. If Caddy already mounted the empty directory, explicitly
+recreate Caddy after the atomic build so it mounts the new directory.
+For updates, prepare a new
 private directory and explicitly switch the static serving root. Do not copy
 this output into public Pages assets.
 

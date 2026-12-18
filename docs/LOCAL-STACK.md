@@ -25,7 +25,7 @@ No case data is bundled or copied into the Lūm code checkout. Case import/expor
 
 ## 1. Prepare SEL without disclosing credentials
 
-Use an isolated generation-2 Linux guest on Hyper-V, with a pre-existing, approved virtual switch and a fixed DHCP reservation (or locally managed static private IP). A reasonable initial **test** allocation is 4 vCPU, 8–16 GiB RAM and an expandable 80–100 GiB VHDX; measure graph/vector indexes, Keycloak and Postgres before sizing production. Linux containers run **inside the VM**, not as Linux images on a Windows container host.
+Use the [guarded SEL Hyper-V handoff](SEL-HYPERV-HANDOFF.md) to plan, preflight and explicitly provision a new isolated generation-2 Linux guest on Hyper-V, with a pre-existing, approved virtual switch and a fixed DHCP reservation (or locally managed static private IP). The native PowerShell checks must execute on SEL before provisioning. A reasonable initial **test** allocation is 4 vCPU, 8–16 GiB RAM and an expandable 80–100 GiB VHDX; measure graph/vector indexes, Keycloak and Postgres before sizing production. Linux containers run **inside the VM**, not as Linux images on a Windows container host.
 
 Install a maintained Linux distribution, Docker Engine, Docker Compose **2.30+**, Python **3.11+**, OpenSSL, Git, Bitwarden Password Manager CLI, and `age` for encrypted backups. Docker administration is privileged; tightly control VM users/docker group membership and use full guest-volume encryption. This recipe targets ordinary Linux Docker with local bind-mount permissions. Rootless/user-namespaced Docker deployments require independent permissions checks.
 
@@ -37,6 +37,43 @@ Reserve **two distinct stable DNS names**, both resolving on the LAN/VPN to the 
 - `lum-app.home.arpa` → same-origin hosted app and API.
 
 These are examples, not the owner's hosts. Use a certificate covering both names (DNS SANs), matching server key, and a chain trusted by every browser/device. A certificate from a publicly trusted CA using DNS validation on an owned domain, with private DNS A records, is one option. For a private CA, deliberately install/trust only the owner-controlled CA on the VM, MacBook, phone and any approved agent client; ensure WebAuthn and the system browser actually consider the HTTPS origin secure. Never disable TLS verification. Do not store the private CA signing key in the VM merely for convenience. Changing the identity DNS hostname changes the passkey relying-party identifier; established passkeys will not automatically follow a hostname migration.
+
+### Verified operator release, separate from Codex checkout
+
+**Never mount the writable agent checkout into a service holding a database
+credential.** A read-only Docker bind mount does not protect against edits
+by a host-side developer. Use a separate trusted local operator identity
+with Docker access and a private release directory. Ordinary agent OS users
+must have no write permission to the release, runtime, deployment-config
+or secret directories, no Docker socket access, and no operator vault
+session. Development with unrestricted agents uses synthetic data and a
+separate test service.
+
+Before opening the vault, stage a reviewed integration commit from a
+trusted Lūm Git checkout (replace the SHA with the exact accepted commit):
+
+```bash
+umask 077
+mkdir -p "$HOME/.local/share/lum-releases"
+chmod 700 "$HOME/.local/share/lum-releases"
+REVIEWED_SHA='<full-reviewed-commit-sha>'
+SOURCE='<trusted-lum-checkout>'
+RELEASE="$HOME/.local/share/lum-releases/$REVIEWED_SHA"
+# Execute only the reviewed version of the script, not a dirty worktree file.
+git -C "$SOURCE" show "$REVIEWED_SHA:infra/local/stage-release.sh" |
+  bash -s -- "$SOURCE" "$REVIEWED_SHA" "$RELEASE"
+cd "$RELEASE"
+```
+
+This stages tracked release files from the exact commit, not mutable
+working-tree changes, private case files, caches or .git. It refuses to
+replace an existing release. The credential preparation command refuses
+an unstaged checkout. This boundary relies on separate OS users and
+operator-controlled files, not on file permissions against the same
+operator account. Review each new release and re-materialize the
+configuration before recreating services; retain the old reviewed
+release for rollback. Run all subsequent deployment commands from
+this operator release, not the agent code checkout.
 
 ## 2. Materialize development credentials from Vaultwarden
 
@@ -81,7 +118,7 @@ For SEL provisioning, use a dedicated development account/collection with only d
 - SurrealDB backend database user password (runtime service).
 - Temporary Keycloak bootstrap administrator password (operator only).
 
-Generate independently random passwords of 32–128 ASCII letters/digits/hyphen/underscore; the provisioning script rejects other formats to prevent dotenv expansion or newline injection. Record item UUIDs on the operator's VM, not in Git. For each future machine client store its own credential in the same restricted development collection, not in the case dataset.
+Generate independently random passwords of 32–128 ASCII letters/digits/hyphen/underscore; the provisioning script rejects other formats to prevent dotenv expansion or newline injection. Record item UUIDs on the operator's VM, not in Git. For each future machine client store its credential in a distinct restricted machine-client collection/account, never in the root/admin deployment collection or the case dataset. Use an operator-controlled broker or explicit injected short-lived access token for autonomous agents; never give an agent the vault session itself.
 
 Prepare local settings and use the CLI interactively on the VM:
 
@@ -113,7 +150,7 @@ The bootstrap credentials are first-start inputs, not an automatic rotation mech
 
 ## 3. Start the base stack, provision identities, then hosted API
 
-Set `RUNTIME` to the actual local runtime path chosen in settings. From the Lūm checkout:
+Set `RUNTIME` to the actual local runtime path chosen in settings. From the reviewed operator release:
 
 ```bash
 RUNTIME="$HOME/.local/share/lum-local"
@@ -149,7 +186,7 @@ After the hosted server changes are present in the checkout, run owner-only main
   --project '<private-case-project-key>' --role owner
 ```
 
-Use a restricted `service` grant with explicit allowed actions for each machine client; do not reuse the owner subject. The `admin revoke --issuer ... --subject ... --project ...` command withdraws case membership. Use the project API/import bridge, not direct graph SQL, to modify case snapshots. A stale base revision must fail explicitly. Seed and test **synthetic projects first**; after authorization/isolation/restore tests pass, use the private case repository CLI and owner's approval to synchronize Velasco. Never include full restricted case data in the public Lūm checkout mounted by API or admin.
+Use a distinct `service` grant with explicit allowed actions for each machine client and `--visibility project-wide` to acknowledge that current access has no per-record evidence ACL. This is a deliberate operator disclosure acknowledgment, not a granular access policy. Do not reuse the owner subject. The `admin revoke --issuer ... --subject ... --project ...` command withdraws case membership. Use the project API/import bridge, not direct graph SQL, to modify case snapshots. A stale base revision must fail explicitly. Seed and test **synthetic projects first**; after authorization/isolation/restore tests pass, use the private case repository CLI and owner's approval to synchronize Velasco. Never include full restricted case data in the public Lūm checkout mounted by API or admin.
 
 ### Same-origin hosted client
 
@@ -164,11 +201,71 @@ After the hosted web client changes are present, install its independently locke
   node prepare.mjs --out "$RUNTIME/web"
 )
 "${compose[@]}" --profile hosted up -d api
+# Initial static build atomically replaced the empty bind-mount directory.
+# Recreate Caddy so it mounts the new directory, without changing DB volumes.
+"${compose[@]}" up -d --force-recreate caddy
 "${compose[@]}" exec -T api node -e 'fetch("http://127.0.0.1:8080/healthz").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))'
 python3 infra/local/smoke.py --settings "$HOME/.config/lum-local/settings.toml" --hosted
 ```
 
 Caddy serves only the generated hosted UI and proxies `/v1` unchanged; no raw database, Docker API, private case files, or management health/metrics port is public. TLS and same-origin browsing allow secure passkey sign-in. The API resolves the issuer over Caddy's private network DNS alias and validates against the provided CA using Node's additional trusted CA setting.
+
+### Synthetic authenticated acceptance (required before case import)
+
+Run on the actual local Linux guest, against the private trusted HTTPS
+origin, after preparing the API and identities. Supply a **new explicitly
+named synthetic project only**, e.g. `synthetic-acceptance-20261218-a1b2c3`.
+Create two different temporary Keycloak service accounts with the exact
+`lum-api` audience and short expiry. Grant the writer only
+`read,write,export` and the reader only `read` on that synthetic key, not
+on the private Velasco projects. Verify the actual token subjects in
+Keycloak before creating the grants. No other project should be granted to
+either client. See the existing owner-only `admin grant` command, using
+`--role service --actions read,write,export --visibility project-wide` and
+`--role service --actions read --visibility project-wide`.
+
+In a **trusted operator shell** with the dedicated development-only
+Bitwarden CLI unlocked, set the following non-secret configuration
+privately (actual values are not in Git):
+
+```bash
+export LUM_API_URL='https://<app-host>'
+export LUM_AGENT_ISSUER='https://<auth-host>/realms/lum'
+export LUM_VAULT_SERVER='https://<vault-host>'
+export LUM_ACCEPTANCE_OWNER_CLIENT_ID='<dedicated-synthetic-writer-client>'
+export LUM_ACCEPTANCE_OWNER_VAULT_ITEM_ID='<item-uuid>'
+export LUM_ACCEPTANCE_READER_CLIENT_ID='<dedicated-synthetic-reader-client>'
+export LUM_ACCEPTANCE_READER_VAULT_ITEM_ID='<different-item-uuid>'
+export NODE_EXTRA_CA_CERTS="$RUNTIME/ca.crt"
+node infra/local/acceptance.mjs --origin "$LUM_API_URL" \
+  --project synthetic-acceptance-20261218-a1b2c3 --vault --execute
+bw lock
+unset BW_SESSION
+```
+
+The acceptance runner obtains separate short-lived tokens in memory;
+it never writes or prints them. Alternatively supply two owner-only
+0600 token files with `--owner-token-file` and `--reader-token-file`
+instead of `--vault`. Do not pass access tokens as command-line values.
+The script refuses normal case keys and requires `--execute`. It checks
+anonymous denial, reader export/write denial, cross-project denial, absent
+project, verified import/export digests, graph traversal, bounded keyword
+queries, optimistic updates, canonical invalid-graph rejection and stale
+revision rejection. It reports only check names, the synthetic key and
+its final digest/revision. Successful execution leaves two synthetic
+revisions for inspection. A partially executed run is never overwritten:
+use a new synthetic key, diagnose the failure and revoke the old grants.
+Revoke both temporary grants and disable the test clients afterward.
+
+This is not a passkey, real user or backup-restore certification. Repeat
+the interactive checks and restore exercise below. The operator owns the
+vault configuration and credentials: an arbitrary agent shell must not
+inherit an unlocked personal or development vault session, nor be able
+to alter issuer, vault host or trusted CA settings while exchanging a
+client secret. Do not treat the helper as a sandbox. Keep actual case
+projects inaccessible to autonomous agents until full project-level
+visibility is explicitly authorized by the owner or a tested finer-grained
+record/evidence ACL is available.
 
 ## 4. Recovery and backups
 

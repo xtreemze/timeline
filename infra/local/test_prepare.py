@@ -49,6 +49,31 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(config["id.token.claim"], "false")
         self.assertEqual(config["access.token.claim"], "true")
 
+    def test_reviewed_release_required_before_vault_access(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)/"release"
+            root.mkdir(mode=0o700)
+            with self.assertRaises(ValueError):
+                prepare.require_reviewed_release(root)
+            marker = root/".lum-reviewed-release"
+            marker.write_text("a"*40+"\n")
+            marker.chmod(0o400)
+            self.assertEqual(prepare.require_reviewed_release(root), "a"*40)
+            (root/".git").mkdir()
+            with self.assertRaises(ValueError):
+                prepare.require_reviewed_release(root)
+            (root/".git").rmdir()
+            marker.chmod(0o644)
+            with self.assertRaises(ValueError):
+                prepare.require_reviewed_release(root)
+            marker.unlink()
+            outside = Path(d)/"fake-marker"
+            outside.write_text("a"*40+"\n")
+            outside.chmod(0o400)
+            marker.symlink_to(outside)
+            with self.assertRaises(ValueError):
+                prepare.require_reviewed_release(root)
+
     def test_invalid_config_rejected(self):
         for key, value in [
             ("lan_bind_ip", "0.0.0.0"),

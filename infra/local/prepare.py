@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import stat
 import sys
 import tempfile
 import tomllib
@@ -236,6 +237,7 @@ def write_runtime(cfg, secrets, tls):
     # secret mounts stay external and private.
     env = {
         "LUM_RUNTIME_DIR": str(path),
+        "LUM_RELEASE_DIR": str(REPO_ROOT),
         "LUM_RUNTIME_UID": str(os.getuid()),
         "LUM_RUNTIME_GID": str(os.getgid()),
         "LUM_LAN_BIND_IP": cfg["lan_bind_ip"],
@@ -245,12 +247,35 @@ def write_runtime(cfg, secrets, tls):
     }
     atomic_write(path/"compose.env", "".join(f"{key}={value}\n" for key, value in env.items()))
 
+def require_reviewed_release(root):
+    """Refuse secret materialization from the mutable agent checkout.
+
+    This is an operator boundary, not a sandbox against the same OS user.
+    The release must be staged by the trusted operator using an exact SHA.
+    """
+    try:
+        info = root.lstat()
+        marker = root/".lum-reviewed-release"
+        minfo = marker.lstat()
+        if (not SAFE_PATH.fullmatch(str(root)) or not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or
+                info.st_mode & 0o077 or (root/".git").exists() or
+                not stat.S_ISREG(minfo.st_mode) or minfo.st_uid != os.getuid() or
+                stat.S_IMODE(minfo.st_mode) != 0o400 or minfo.st_size != 41):
+            raise ValueError()
+        commit = marker.read_text().strip()
+        if not re.fullmatch(r"[a-f0-9]{40}", commit):
+            raise ValueError()
+        return commit
+    except (OSError, ValueError, UnicodeError):
+        raise ValueError("Stage exact reviewed release in private operator-owned directory before opening vault") from None
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--settings", required=True, type=Path)
     parser.add_argument("--bootstrap", action="store_true", help="Include temporary initial Keycloak admin credentials")
     args = parser.parse_args()
     try:
+        require_reviewed_release(REPO_ROOT)
         if args.settings.resolve().is_relative_to(REPO_ROOT):
             raise ValueError("Settings containing vault item IDs must live outside the checkout")
         with args.settings.open("rb") as file:
@@ -265,7 +290,7 @@ def main():
     except (ValueError, OSError):
         # Do not let a malformed TOML document, command error, or path leak
         # secret text into logs or agent context.
-        print("Preparation failed. Check local settings, absolute private runtime/TLS paths, unlocked vault and unique generated passwords.", file=sys.stderr)
+        print("Preparation failed. Check the reviewed operator release, local settings, private runtime/TLS paths, unlocked vault and unique generated passwords.", file=sys.stderr)
         return 1
     print("Local-only runtime materialized. Do not publish it or inspect rendered Compose configuration.")
     return 0

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { test } from "node:test";
 import {
   createEmptyProjectInterchange,
@@ -50,8 +50,7 @@ function fixture(projectKey = key) {
   return doc;
 }
 
-async function setup(t) {
-  const repository = new MemoryRepository();
+async function setup(t, { onAuthorize = () => {}, repository = new MemoryRepository() } = {}) {
   const server = createServer(
     createHandler({
       repository,
@@ -70,6 +69,7 @@ async function setup(t) {
         ) {
           throw Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
         }
+        await onAuthorize(identity, projectKey, action);
       },
       now: () => date,
     }),
@@ -87,9 +87,15 @@ async function setup(t) {
       },
       body: data === undefined ? undefined : JSON.stringify(data),
     });
-    return { status: res.status, body: await res.json(), cache: res.headers.get("cache-control") };
+    const raw = await res.text();
+    return {
+      status: res.status,
+      body: JSON.parse(raw),
+      cache: res.headers.get("cache-control"),
+      bytes: Buffer.byteLength(raw),
+    };
   }
-  return { req, repository };
+  return { req, repository, base };
 }
 
 test("canonical digest ignores object order but retains array order", () => {
@@ -273,4 +279,172 @@ test("bounded queries preserve revision, paginate, find sources and never return
     ).status,
     400,
   );
+});
+
+function denied() {
+  return Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
+}
+
+test("query authorization is checked after the request body arrives and before reading", async (t) => {
+  let allowed = true;
+  let entered;
+  const firstAuthorized = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const repository = new MemoryRepository();
+  const { req, base } = await setup(t, {
+    repository,
+    onAuthorize(identity, _projectKey, action) {
+      if (identity === "agent" && action === "read") {
+        if (!allowed) throw denied();
+        entered();
+      }
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  let loaded = false;
+  const loadHead = repository.loadHead.bind(repository);
+  repository.loadHead = async (...args) => {
+    loaded = true;
+    return loadHead(...args);
+  };
+  const raw = JSON.stringify({ kind: "metadata" });
+  const incoming = request(base + key + "/query", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer agent",
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(raw),
+    },
+  });
+  t.after(() => incoming.destroy());
+  const responsePromise = once(incoming, "response");
+  incoming.flushHeaders();
+  await firstAuthorized;
+  allowed = false;
+  incoming.end(raw);
+  const [response] = await responsePromise;
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, 403);
+  assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString("utf8")), { error: "forbidden" });
+  assert.equal(loaded, false);
+});
+
+test("query fails closed when project grant is revoked during an in-flight read", async (t) => {
+  let deniedAction;
+  const repository = new MemoryRepository();
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize(_identity, _projectKey, action) {
+      if (action === deniedAction) throw denied();
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  const listRows = repository.listRows.bind(repository);
+  repository.listRows = async (...args) => {
+    const rows = await listRows(...args);
+    deniedAction = "read";
+    return rows;
+  };
+  const query = await req(
+    key + "/query",
+    "POST",
+    { kind: "search", text: "complaint", collection: "sources" },
+    "agent",
+  );
+  assert.equal(query.status, 403);
+  assert.deepEqual(query.body, { error: "forbidden" });
+});
+
+test("export fails closed when project grant is revoked during an in-flight snapshot read", async (t) => {
+  let deniedAction;
+  const repository = new MemoryRepository();
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize(_identity, _projectKey, action) {
+      if (action === deniedAction) throw denied();
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  const loadSnapshot = repository.loadSnapshot.bind(repository);
+  repository.loadSnapshot = async (...args) => {
+    const snapshot = await loadSnapshot(...args);
+    deniedAction = "export";
+    return snapshot;
+  };
+  const snapshot = await req(key + "/snapshot");
+  assert.equal(snapshot.status, 403);
+  assert.deepEqual(snapshot.body, { error: "forbidden" });
+});
+
+test("serialized query page respects 20 KiB including multibyte IDs, fields, envelope and cursor", async (t) => {
+  const { req } = await setup(t);
+  const doc = fixture();
+  doc.project.relationships = [];
+  doc.project.entities = Array.from({ length: 50 }, (_, i) => ({
+    ...doc.project.entities[0],
+    id: String(i).padStart(3, "0") + "-" + "é".repeat(300),
+    name: "page-marker-" + "\\".repeat(108) + "é".repeat(100),
+  }));
+  assert.equal(validateProjectInterchange(JSON.stringify(doc)).valid, true);
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const query = { kind: "search", collection: "entities", text: "page-marker", limit: 50 };
+  let cursor;
+  const ids = [];
+  let pages = 0;
+  do {
+    const page = await req(
+      key + "/query",
+      "POST",
+      { ...query, ...(cursor ? { cursor } : {}) },
+      "agent",
+    );
+    assert.equal(page.status, 200);
+    assert.ok(page.bytes <= 20 * 1024, `serialized response has ${page.bytes} bytes`);
+    ids.push(...page.body.items.map((row) => row.id));
+    cursor = page.body.nextCursor;
+    assert.ok(++pages <= 50);
+  } while (cursor);
+  assert.ok(pages > 1);
+  assert.deepEqual(
+    ids,
+    doc.project.entities.map((row) => row.id),
+  );
+});
+
+test("validator-legal oversized record ID fails with bounded explicit diagnostic rather than over-cap page", async (t) => {
+  const { req } = await setup(t);
+  const doc = fixture();
+  doc.project.relationships = [];
+  doc.project.entities = [
+    { ...doc.project.entities[0], id: "a-normal", name: "oversized-marker" },
+    { ...doc.project.entities[0], id: "z-" + "x".repeat(23_000), name: "oversized-marker" },
+  ];
+  assert.equal(validateProjectInterchange(JSON.stringify(doc)).valid, true);
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const query = { kind: "search", collection: "entities", text: "oversized-marker", limit: 50 };
+  const page = await req(key + "/query", "POST", query, "agent");
+  assert.equal(page.status, 200);
+  assert.deepEqual(
+    page.body.items.map((i) => i.id),
+    ["a-normal"],
+  );
+  assert.ok(page.body.nextCursor);
+  assert.ok(page.bytes <= 20 * 1024);
+  const oversized = await req(
+    key + "/query",
+    "POST",
+    { ...query, cursor: page.body.nextCursor },
+    "agent",
+  );
+  assert.equal(oversized.status, 422);
+  assert.deepEqual(oversized.body, { error: "query_row_too_large" });
+  assert.ok(oversized.bytes <= 20 * 1024);
 });

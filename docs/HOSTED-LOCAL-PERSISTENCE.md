@@ -74,6 +74,9 @@ grant denies subsequent requests, including previously issued tokens.
 | GET `/v1/projects/{key}/snapshot` | export | Current complete verified interchange envelope |
 | PUT `/v1/projects/{key}/snapshot` | write | Explicit whole-document, revision-conditioned replace |
 | POST `/v1/projects/{key}/query` | read | Bounded metadata, keyword, record or graph-neighborhood retrieval |
+| GET `/v1/projects/{key}/proposal/base` | read | Hosted and portable revision binding only |
+| POST `/v1/projects/{key}/proposal/validate` | review | Validate typed bounded delta, no mutation |
+| POST `/v1/projects/{key}/proposal/approve` | owner + write | Explicit approval of exact reviewed proposal, conditional atomic publication |
 
 GET/PUT response: `{projectKey, revision, savedAt, document, digest}`.
 PUT body: `{expectedRevision, document}`. Revision 0 only creates an
@@ -91,22 +94,28 @@ Query response: `{projectKey,revision,digest,items,nextCursor}`.
 Optional expected revision and signed, process-local cursors bind
 pagination to the project, identity, revision and identical query.
 A service restart invalidates cursors. Requests return at most 50 rows
-(default 12); page content is limited to 20 KiB, long values truncated
-explicitly, arbitrary attributes excluded. Search is case-insensitive
+(default 12); the entire serialized response is limited to 20 KiB,
+including the envelope and cursor. Long values are truncated explicitly,
+arbitrary attributes excluded. A single oversized row fails with
+`query_row_too_large` (422), not silent truncation of its canonical ID. Search is case-insensitive
 literal keyword search over allowlisted text. Record lookup selects
 specific IDs; neighborhood is one or two hops with a bounded 250 edges
 per hop, not an exhaustive graph export. Use the [agent reader](HOSTED-AGENT-TOOLS.md);
 no full snapshot is retrieved for each agent task.
 
 The initial write endpoint uses complete validated documents and
-rebuilds the revisioned query projection. Incremental validated
-server-side proposal submissions and delta updates are the next
-optimization; do not allow LLMs to write raw SurrealQL or bypass the
-existing revision-bound proposal and approval process. Vector indexing
-has been exercised with synthetic HNSW vectors, but production embedding
-models, dimensions, multilingual retrieval accuracy, index provenance
-and per-project/restricted-evidence permissions are a separate
-acceptance gate. Keep embeddings local by default; do not send private
+rebuilds the revisioned query projection. The new [hosted proposal contract](HOSTED-PROPOSALS.md)
+reduces transfers for small changes: standard Lūm v1 proposals, whole-project
+validation, compact preview and owner approval bound to the exact base and
+candidate digest. The server still stores a complete authoritative revision
+and rebuilds the projection transactionally; incremental database storage
+and projection updates remain performance work. Do not allow raw SurrealQL
+or bypass the existing approval process. An optional [local semantic retrieval
+module](HOSTED-SEMANTIC-RETRIEVAL.md) proves native scope-filtered cosine,
+model provenance and atomic indexing with synthetic embeddings. It is not
+wired into production routes or configuration yet. Multilingual model
+quality, local egress and performance, semantic-specific authorization and
+restricted-evidence visibility remain acceptance gates. Keep embeddings local by default; do not send private
 documents to an external embedding service automatically. Original
 evidence binaries and their access control/backup are separate from
 the JSON graph store.
@@ -116,7 +125,8 @@ the JSON graph store.
 1. Integrate and certify the code with synthetic fixtures; keep the
    public repository and GitHub CI free of confidential records and
    real credentials.
-2. On the SEL local Codex runner, provision the isolated Linux Hyper-V
+2. On the SEL local Codex runner, use the [guarded Hyper-V handoff](SEL-HYPERV-HANDOFF.md),
+   reviewed operator release and synthetic acceptance runner to provision the isolated Linux Hyper-V
    guest, Vaultwarden development credentials, local TLS and distinct
    Keycloak users/service accounts. Run the deployment smoke checks.
    Verify physical Mac Touch ID/passkeys and native Android/iOS device
@@ -134,7 +144,8 @@ the JSON graph store.
    Coordinator fetches metadata once, hands workers key/revision/digest,
    IDs and a narrow task; workers use read-only service accounts and
    field/byte limits. Coordinator reconciles findings and creates
-   revision-bound validated candidates for explicit approval. Publish
+   revision-bound validated candidates for explicit owner approval; separate
+   review permission is required for server proposal validation. Publish
    accepted central changes and retain validated repository exports.
 5. Measure graph/query/write p50/p95, storage growth, backup time and
    10x/100x workload limits on the actual SEL host before claiming
@@ -146,11 +157,11 @@ the JSON graph store.
 Focused contracts:
 
 ```sh
-node --test hosted/server/server.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/vault-reader.test.mjs
-(cd infra/local && python3 -m unittest -v test_prepare.py)
+node --test hosted/server/admin.test.mjs hosted/server/server.test.mjs hosted/server/proposal.test.mjs hosted/server/semantic.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/*.test.mjs infra/local/acceptance.test.mjs infra/local/hyperv/hyperv-plan.test.mjs
+(cd infra/local && python3 -m unittest -v test_prepare.py test_stage_release.py)
 (cd site/hosted && npm ci --ignore-scripts && npm test)
 # Optional live test with the official verified standalone 4.1.1 DB binary:
-LUM_TEST_SURREAL_BINARY=/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs
+LUM_TEST_SURREAL_BINARY=/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs hosted/server/semantic.live.test.mjs
 ```
 
 The live test starts a new temporary loopback SurrealKV datastore with

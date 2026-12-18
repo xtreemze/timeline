@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { validateProjectInterchange } from "../../src/application/project-interchange.ts";
+import { createProposalService, PROPOSAL_BYTES } from "./proposal.mjs";
 
 const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const LIMIT_BYTES = 32 * 1024 * 1024;
@@ -298,18 +299,26 @@ async function runQuery(repository, key, raw, principal, secret) {
   } else {
     rows = await repository.listRows(key, head.revision, opts, offset, opts.limit + 1);
   }
-  const items = [];
-  let bytes = 0;
+  let page = { ...envelope, items: [], nextCursor: null };
   for (const row of rows.slice(0, opts.limit)) {
     const item = clippedFields(row, opts.fields, opts.text);
-    const size = Buffer.byteLength(JSON.stringify(item));
-    if (items.length && bytes + size > MAX_PAGE_BYTES) break;
-    items.push(item);
-    bytes += size;
+    const items = [...page.items, item];
+    const next = offset + items.length;
+    const more = rows.length > items.length && next <= MAX_OFFSET;
+    const candidate = {
+      ...envelope,
+      items,
+      nextCursor: more ? cursorFor(secret, fingerprint, next) : null,
+    };
+    // Count the exact JSON response, including IDs, multibyte characters and pagination.
+    if (Buffer.byteLength(JSON.stringify(candidate)) > MAX_PAGE_BYTES) {
+      // Preserve canonical IDs and pagination; never silently truncate or skip an oversized row.
+      if (page.items.length === 0) throw new HttpError(422, "query_row_too_large");
+      break;
+    }
+    page = candidate;
   }
-  const next = offset + items.length;
-  const more = rows.length > items.length && next <= MAX_OFFSET;
-  return { ...envelope, items, nextCursor: more ? cursorFor(secret, fingerprint, next) : null };
+  return page;
 }
 async function jsonBody(req, cap) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] ?? ""))
@@ -347,13 +356,17 @@ export function createHandler({
   onFailure = () => {},
 }) {
   const cursorSecret = randomBytes(32);
+  const proposals = createProposalService({ repository, authorize, now });
   return async (req, res) => {
     try {
       if (req.url === "/healthz" && req.method === "GET") {
         await repository.health();
         return send(res, 200, { status: "ok" });
       }
-      const match = /^\/v1\/projects\/([^/?]+)\/(snapshot|query)$/.exec(req.url ?? "");
+      const match =
+        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|proposal\/(?:base|validate|approve))$/.exec(
+          req.url ?? "",
+        );
       if (!match) throw new HttpError(404, "not_found");
       let key;
       try {
@@ -364,6 +377,22 @@ export function createHandler({
       if (!PROJECT_KEY.test(key)) invalid("invalid_project_key");
       const route = match[2],
         method = req.method;
+      if (route.startsWith("proposal/")) {
+        if (route === "proposal/base" ? method !== "GET" : method !== "POST")
+          throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        if (route === "proposal/base") return send(res, 200, await proposals.base(key, principal));
+        // Authorize before buffering any request body. The proposal service repeats its
+        // checks, including the owner grant immediately before the final CAS.
+        const approval = route === "proposal/approve";
+        const grant = await authorize(principal, key, approval ? "write" : "review");
+        if (approval && grant?.role !== "owner")
+          throw new HttpError(403, "owner_approval_required");
+        const body = await jsonBody(req, PROPOSAL_BYTES);
+        if (approval) return send(res, 200, await proposals.approve(key, body, principal));
+        const result = await proposals.validate(key, body, principal);
+        return send(res, result.valid ? 200 : 422, result);
+      }
       const action =
         route === "query" && method === "POST"
           ? "read"
@@ -375,18 +404,17 @@ export function createHandler({
       if (!action) throw new HttpError(405, "method_not_allowed");
       const principal = await authenticate(req.headers.authorization);
       await authorize(principal, key, action);
-      if (action === "read")
-        return send(
-          res,
-          200,
-          await runQuery(
-            repository,
-            key,
-            await jsonBody(req, QUERY_BYTES),
-            principal,
-            cursorSecret,
-          ),
-        );
+      if (action === "read") {
+        const body = await jsonBody(req, QUERY_BYTES);
+        // The initial grant could expire or be revoked while the request body streams.
+        await authorize(principal, key, action);
+        const result = await runQuery(repository, key, body, principal, cursorSecret);
+        if (Buffer.byteLength(JSON.stringify(result)) > MAX_PAGE_BYTES)
+          throw new HttpError(422, "query_page_too_large");
+        // Resolve current permissions again immediately before returning case data.
+        await authorize(principal, key, action);
+        return send(res, 200, result);
+      }
       if (action === "export") {
         const head = await repository.loadHead(key);
         if (!head) throw new HttpError(404, "project_not_found");
@@ -398,6 +426,7 @@ export function createHandler({
           documentDigest(snapshot.document) !== head.digest
         )
           throw new HttpError(503, "snapshot_integrity_failure");
+        await authorize(principal, key, action);
         return send(res, 200, { ...publicHead(head), document: snapshot.document });
       }
       const body = await jsonBody(req, LIMIT_BYTES);
