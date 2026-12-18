@@ -1,8 +1,6 @@
-# Hosted local persistence: SurrealDB + Keycloak
+# Hosted persistence: SurrealDB Earth/cloud + Keycloak
 
-Status: local deployment candidate, 2026-12-18. Owner-requested graph-vector
-direction for private multi-user/testing projects; not yet a production
-certification or a replacement for existing browser-local storage.
+Status: cloud-first deployment candidate, 2026-12-19. Use the existing owner-selected SurrealDB Earth instance and the [native cloud operator workflow](HOSTED-CLOUD.md) first. Self-hosting is an optional fallback, not a prerequisite. This is not a production certification or a replacement for existing browser-local storage.
 
 ## Ownership and interchange
 
@@ -22,8 +20,7 @@ certification or a replacement for existing browser-local storage.
   proposal validation and publication.
 - Account identity is Keycloak's verified (issuer, subject), not a
   case entity. Credentials originate in the owner's Vaultwarden and
-  are materialized by local operators. Use the private [deployment
-  runbook](LOCAL-STACK.md) and [identity contract](../hosted/auth/README.md).
+  are materialized by trusted operators. Use the [cloud workflow](HOSTED-CLOUD.md), optional [local deployment runbook](LOCAL-STACK.md) and [identity contract](../hosted/auth/README.md).
   The public code repository and CI accept synthetic fixtures only.
 
 ## Implementation and review boundaries
@@ -65,8 +62,7 @@ identity with an export grant can download the complete project.
 
 ## API contract
 
-All application traffic goes through the trusted local HTTPS reverse
-proxy. Bearer tokens must be Keycloak access tokens for the exact
+All application traffic goes through the trusted HTTPS application origin. Bearer tokens must be Keycloak access tokens for the exact
 configured issuer and `lum-api` audience. Revocation of the server-owned
 grant denies subsequent requests, including previously issued tokens.
 
@@ -127,21 +123,15 @@ the JSON graph store.
 1. Integrate and certify the code with synthetic fixtures; keep the
    public repository and GitHub CI free of confidential records and
    real credentials.
-2. On the SEL local Codex runner, use the [guarded Hyper-V handoff](SEL-HYPERV-HANDOFF.md),
-   reviewed operator release and synthetic acceptance runner to provision the isolated Linux Hyper-V
-   guest, Vaultwarden development credentials, local TLS and distinct
-   Keycloak users/service accounts. Run the deployment smoke checks.
-   Verify physical Mac Touch ID/passkeys and native Android/iOS device
-   authentication, revocation/recovery, network isolation and encrypted
-   restore into a disposable VM. Biometrics are handled by the system
-   authenticator, never read by Lūm.
+2. Use the existing Earth instance through native SurrealDB MCP or Cloud CLI.
+   Follow the [cloud operator workflow](HOSTED-CLOUD.md) to verify identity, network policy, schema, synthetic CAS and graph/vector acceptance, and encrypted logical export/restore. Host the Lūm API and Keycloak separately on an approved runtime; the database service does not host them. Verify device-native passkeys and grant revocation. A managed local machine can be an operator fallback; the [Hyper-V handoff](SEL-HYPERV-HANDOFF.md) is not required.
 3. Validate the existing private repository snapshot from its exact
    reviewed commit. Create separate project grants and import the family
    master and Swedish case as distinct project keys via their own
    bridges. Compare full digest, stable IDs, counts, source references,
    schema/validator results and repo round trip. Do not merge the two
    independent case documents implicitly.
-4. Testing of authorized private project work then uses the LAN
+4. Testing of authorized private project work then uses the cloud
    central snapshot as its baseline. Public CI remains synthetic.
    Coordinator fetches metadata once, hands workers key/revision/digest,
    IDs and a narrow task; confidential workers use explicitly scoped task
@@ -150,7 +140,7 @@ the JSON graph store.
    review permission is required for server proposal validation. Publish
    accepted central changes and retain validated repository exports.
 5. Measure graph/query/write p50/p95, storage growth, backup time and
-   10x/100x workload limits on the actual SEL host before claiming
+   10x/100x workload limits on the selected Earth instance and actual application runtime before claiming
    performance or production readiness. Current full-document API
    requests are capped at 32 MiB; database HTTP RPC cap is 128 MiB.
    Larger projects require separately measured incremental or bulk
