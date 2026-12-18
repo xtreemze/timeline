@@ -1,0 +1,168 @@
+# Local-only stack. Compose v2.30+ supports raw env files. Never add public DB ports.
+name: lum-local
+
+services:
+  identity-db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres-password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - identity-data:/var/lib/postgresql/data
+      - type: bind
+        source: ${LUM_RUNTIME_DIR:?prepare local runtime}/postgres-password
+        target: /run/secrets/postgres-password
+        read_only: true
+    networks: [identity-db]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "keycloak", "-d", "keycloak"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    restart: unless-stopped
+    depends_on:
+      identity-db:
+        condition: service_healthy
+    command: ["start", "--import-realm"]
+    env_file:
+      - path: ${LUM_RUNTIME_DIR:?prepare local runtime}/keycloak.env
+        format: raw
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://identity-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HOSTNAME: https://${LUM_AUTH_HOST:?set DNS hostname}
+      KC_HOSTNAME_STRICT: "true"
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_PROXY_TRUSTED_ADDRESSES: caddy
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - type: bind
+        source: ${LUM_RUNTIME_DIR:?prepare local runtime}/realm.json
+        target: /opt/keycloak/data/import/lum-realm.json
+        read_only: true
+    networks: [identity-db, auth-proxy]
+
+  surrealdb:
+    image: surrealdb/surrealdb:v4.1.1@sha256:8b4a09863f9c50b04bfc4fba87a18a2ac513eda6714b7dbf36aa4023a504c7e5
+    restart: unless-stopped
+    env_file:
+      - path: ${LUM_RUNTIME_DIR:?prepare local runtime}/surreal.env
+        format: raw
+    environment:
+      SURREAL_HTTP_MAX_RPC_BODY_SIZE: "134217728"
+    command: ["start", "--bind", "0.0.0.0:8000", "--deny-guests", "--deny-net", "surrealkv:/data/lum.db"]
+    volumes:
+      - graph-data:/data
+    networks: [data]
+    healthcheck:
+      test: ["CMD", "/surreal", "isready", "--endpoint", "http://127.0.0.1:8000"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  api:
+    # Enabled only after migrations and the hosted API/client PRs are integrated.
+    profiles: [hosted]
+    image: node:24-bookworm-slim
+    restart: unless-stopped
+    user: "${LUM_RUNTIME_UID:?prepare local runtime}:${LUM_RUNTIME_GID:?prepare local runtime}"
+    working_dir: /lum
+    command: ["node", "--experimental-strip-types", "hosted/server/main.mjs"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      surrealdb:
+        condition: service_healthy
+    environment:
+      LUM_API_PORT: "8080"
+      LUM_OIDC_ISSUER: https://${LUM_AUTH_HOST:?set DNS hostname}/realms/lum
+      LUM_OIDC_AUDIENCE: lum-api
+      LUM_APP_ORIGIN: "${LUM_APP_ORIGIN:?set application origin}"
+      LUM_DB_URL: http://surrealdb:8000
+      LUM_DB_NAMESPACE: lum
+      LUM_DB_DATABASE: projects
+      LUM_DB_USER_FILE: /run/secrets/backend-user
+      LUM_DB_PASSWORD_FILE: /run/secrets/backend-password
+      NODE_EXTRA_CA_CERTS: /run/secrets/ca.crt
+    volumes:
+      - ../..:/lum:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-user:/run/secrets/backend-user:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-password:/run/secrets/backend-password:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/ca.crt:/run/secrets/ca.crt:ro
+    networks: [data, api-proxy]
+
+  admin:
+    # One-off migration/bootstrap tool, not a long-lived API service.
+    profiles: [maintenance]
+    image: node:24-bookworm-slim
+    user: "${LUM_RUNTIME_UID:?prepare local runtime}:${LUM_RUNTIME_GID:?prepare local runtime}"
+    working_dir: /lum
+    entrypoint: ["node", "--experimental-strip-types", "hosted/server/admin.mjs"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      surrealdb:
+        condition: service_healthy
+    environment:
+      LUM_DB_URL: http://surrealdb:8000
+      LUM_DB_NAMESPACE: lum
+      LUM_DB_DATABASE: projects
+      LUM_DB_USER_FILE: /run/secrets/root-user
+      LUM_DB_PASSWORD_FILE: /run/secrets/root-password
+      LUM_DB_ROOT_USER_FILE: /run/secrets/root-user
+      LUM_DB_ROOT_PASSWORD_FILE: /run/secrets/root-password
+      LUM_DB_BACKEND_USER_FILE: /run/secrets/backend-user
+      LUM_DB_BACKEND_PASSWORD_FILE: /run/secrets/backend-password
+    volumes:
+      - ../..:/lum:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/root-user:/run/secrets/root-user:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/root-password:/run/secrets/root-password:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-user:/run/secrets/backend-user:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-password:/run/secrets/backend-password:ro
+    networks: [data]
+
+  caddy:
+    image: caddy:2.11.7
+    restart: unless-stopped
+    environment:
+      LUM_AUTH_HOST: "${LUM_AUTH_HOST:?set DNS hostname}"
+      LUM_APP_HOST: "${LUM_APP_HOST:?set DNS hostname}"
+    ports:
+      - "${LUM_LAN_BIND_IP:?bind predetermined private LAN IP}:443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/tls.crt:/run/secrets/tls.crt:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/tls.key:/run/secrets/tls.key:ro
+      - ${LUM_RUNTIME_DIR:?prepare local runtime}/web:/srv/hosted:ro
+    networks:
+      ingress: {}
+      auth-proxy: {}
+      api-proxy:
+        aliases: ["${LUM_AUTH_HOST:?set DNS hostname}"]
+
+volumes:
+  graph-data:
+  identity-data:
+
+networks:
+  ingress:
+  auth-proxy:
+    internal: true
+  api-proxy:
+    internal: true
+  identity-db:
+    internal: true
+  data:
+    internal: true
