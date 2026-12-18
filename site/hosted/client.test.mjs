@@ -1,11 +1,11 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { test } from "node:test";
 import {
-  parseConfig,
   createAuthSession,
   createTransferSession,
   documentDigest,
+  parseConfig,
 } from "./hosted-client.mjs";
 
 const origin = "https://lum.example.test";
