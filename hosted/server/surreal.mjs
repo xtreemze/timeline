@@ -258,7 +258,7 @@ export class SurrealRepository {
   }
   async resolveGrant({ issuer, subject, projectKey }) {
     const [rows] = await this.rpc.query(
-      'SELECT issuer, subject, project_key, role, actions FROM type::record("lum_project_grant", $id);',
+      'SELECT issuer, subject, project_key, role, actions, task_scope_json FROM type::record("lum_project_grant", $id);',
       { id: documentDigest([projectKey, issuer, subject]) },
     );
     const grant = rows[0];
@@ -269,6 +269,9 @@ export class SurrealRepository {
           subject: identityValue(grant.subject),
           projectKey: identityValue(grant.project_key),
           ...(grant.role === "service" ? { actions: grant.actions } : {}),
+          ...(grant.role === "task"
+            ? { taskScope: JSON.parse(grant.task_scope_json ?? "null") }
+            : {}),
         }
       : null;
   }

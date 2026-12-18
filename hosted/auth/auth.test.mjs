@@ -361,3 +361,25 @@ test("safe HTTP error envelope has no token, provider detail or principal; 401 c
   assert.equal(response.headers["cache-control"], "no-store");
   assert.equal(authErrorResponse(new Error("private stack")).status, 500);
 });
+
+test("task grant has only task-read and never exposes broader service permissions", async () => {
+  const h = harness();
+  const p = await h.authenticate(token());
+  const taskScope = { revision: 1 };
+  const resolver = async () => ({ role: "task", taskScope });
+  assert.deepEqual(await authorizeProject(p, "project-a", "task-read", resolver), {
+    role: "task",
+    projectKey: "project-a",
+    actions: ["task-read"],
+    taskScope,
+  });
+  for (const action of ["read", "write", "review", "export", "manage"])
+    await denied(authorizeProject(p, "project-a", action, resolver), 403);
+  await denied(
+    authorizeProject(p, "project-a", "task-read", async () => ({
+      role: "service",
+      actions: ["task-read"],
+    })),
+    403,
+  );
+});
