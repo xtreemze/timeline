@@ -1,4 +1,6 @@
-# SEL Hyper-V deployment handoff
+# SEL Hyper-V deployment handoff (optional fallback)
+
+This path is not a prerequisite for the [preferred cloud-first Earth deployment](HOSTED-CLOUD.md). Do not provision or access SEL solely to make the cloud database available.
 
 The Lūm runtime is Linux containers **inside an isolated Hyper-V Linux VM**. This optional tooling prepares a **new, stopped** VM on the owner's existing Windows Hyper-V host. It does not configure or migrate any running Windows service, existing VM, virtual switch, firewall, DHCP/DNS, remote management, or credentials. It does not install the Linux guest, deploy the stack, or import case data. The actual owner-selected infrastructure is intentionally absent from the repository and from shared agent context.
 
