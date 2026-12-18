@@ -288,6 +288,58 @@ projects inaccessible to autonomous agents until full project-level
 visibility is explicitly authorized by the owner or a tested finer-grained
 record/evidence ACL is available.
 
+## Native SurrealDB operator and agent tools
+
+Use the reviewed, pinned SurrealDB **4.1.1** CLI on the local operator runner
+or the database image's bundled executable. Verify the version before
+deployment; do not upgrade implicitly during a case import. From the
+reviewed Lūm checkout with a version-pinned official CLI:
+
+```sh
+surreal db version
+surreal db validate hosted/server/schema.surql
+# The official container bundles the database component directly.
+"${compose[@]}" exec -T surrealdb /surreal is-ready --endpoint http://127.0.0.1:8000
+```
+
+Use the native export/import for protected, whole-database recovery
+including explicit immutable revision records, projections and grants.
+Use fixed native SurrealQL diagnostics as a trusted local maintainer.
+Do not pass root credentials on command lines, log decrypted exports,
+or give database credentials to delegated agents. Import a portable
+Lūm project through its validated API/bridge (not raw SurrealQL
+`CREATE` or `UPSERT`); an owner-reviewed Git reconciliation still must
+pass the case-local and pinned Lūm checks.
+
+SurrealDB's official [Agent Skills](https://surrealdb.com/docs/build/ai-agents/agent-skills)
+cover SurrealQL and vector indexing; review and pin the upstream
+[agent-skills repository](https://github.com/surrealdb/agent-skills)
+before enabling the selected skills in the local coding agent. They
+are supplementary technology knowledge, not authority to change Lūm
+ontology, private case facts or access rules.
+
+For disposable **synthetic-only** graph experiments, an operator
+may register a separate in-memory native MCP server in Codex using
+the official CLI (after checking the installed component/version):
+
+```sh
+codex mcp add lum-surreal-synthetic -- surreal db mcp --ns synthetic --db pilot --deny-net -- memory
+```
+
+Its stdio surface runs with owner privileges on its own ephemeral
+datastore and provides unrestricted tools such as query/create/relate.
+Do not point this tool at the SEL persistent datastore or import private
+records into it. Never add a real database token to a shared agent
+configuration. On the canonical private SurrealDB server, the
+`--deny-http=mcp` capability closes the native HTTP MCP endpoint even
+for an authenticated database user, while internal RPC and operator
+export/import continue to work. Real case agents use the bounded Lūm
+task views/proposal tools through Keycloak instead. An optional hosted
+SurrealDB Cloud MCP connection is strictly a separate synthetic sandbox;
+do not connect or copy case evidence, vector embeddings or credentials
+to it. See [native MCP CLI](https://surrealdb.com/docs/reference/cli/db/commands/mcp)
+and [capabilities](https://surrealdb.com/docs/learn/security/authorization/capabilities).
+
 ## 4. Recovery and backups
 
 Before any deployment update, establish an owner-approved maintenance window, stop project writes (`"${compose[@]}" stop api`), and pause identity administration. The following produces separately transaction-consistent graph and identity logical backups, encrypted in transit from the dump stream to disk. It is not a single atomic multi-service transaction; retain compatible snapshot/revision timestamps and original exhibit backups separately. A Hyper-V checkpoint is supplemental, not the only backup.
@@ -305,6 +357,20 @@ Copy the encrypted backups to a separately controlled storage location; maintain
 Restore only into a **new isolated test VM/stack** using equivalent image versions and a separate private configuration; never experiment on the live source. Keep maintainer access and passwords in Vaultwarden (a graph database export is not the root user backup). Verify SHA256SUMS, decrypt graph export to a mode-0600 file in a protected temporary directory on the test VM, install the graph with the same DB namespace/database using a one-off SurrealDB CLI container with a read-only mount of the export, and securely remove the temporary file afterward. For the new isolated identity DB, stop Keycloak, restore the dump to the fresh initialized PostgreSQL database using `pg_restore` via `docker compose exec -T identity-db` (target must be the disposable recovery DB), then start Keycloak and verify accounts and RP ID. Do not run destructive `pg_restore --clean` or `docker compose down -v` on the authoritative stack. If testing an actual registered passkey against recovery, use the original identity hostname under isolated DNS and appropriate TLS; do not allow both stacks to accept writes. Restoring to a different host name is not proof of passkey continuity.
 
 Acceptance: after restoring, compare canonical project IDs, revisions, project hash/source IDs, whole-project validator and read-only audit, compare approved user grants, and verify an explicit test sign-in, read, and unauthorized access denial. Record actual RPO/RTO, not estimates. Only resume writes after owner verification.
+
+The optional native 4.1.1 live contract test below exercises CLI schema
+validation, readiness, native export/import to a distinct disposable
+loopback server, compares three synthetic project heads and exact portable
+documents, retained older checkpoints, native graph traversal, restored
+grant scopes and revoked identities, and vector index results. It also
+tests native MCP graph tools in a separate in-memory datastore, and denies
+the HTTP MCP route on the canonical test server. This is a **logical
+database recovery** rehearsal, not proof of encryption/identity recovery,
+SEL operation, real-case synchronization or deployed device authentication.
+
+```sh
+LUM_TEST_SURREAL_BINARY=/verified/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs
+```
 
 ## 5. Verification gates
 
