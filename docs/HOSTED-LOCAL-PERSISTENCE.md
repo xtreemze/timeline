@@ -1,0 +1,166 @@
+# Hosted local persistence: SurrealDB + Keycloak
+
+Status: local deployment candidate, 2026-12-18. Owner-requested graph-vector
+direction for private multi-user/testing projects; not yet a production
+certification or a replacement for existing browser-local storage.
+
+## Ownership and interchange
+
+- SurrealDB owns the **hosted accepted revision** after initial approved
+  private import. Lūm's actual whole-project interchange validator remains
+  authoritative; the database adapter does not invent a new domain schema.
+- The existing IndexedDB repository, local-first app and versioned
+  `.lum.json` interchange remain available. A case repository retains
+  original sources, generator inputs, accepted exports and Git review
+  history. Do not edit the DB and a Git snapshot as independent authorities
+  without reconciling first. Export, validate and review before replacing
+  tracked material. An approved Git revision is a portable checkpoint, not
+  automatically the latest central revision.
+- A hosted revision is an independent monotonically increasing sequence.
+  The embedded document revision is the original interchange revision,
+  untouched by the transport. Both boundaries must be preserved during
+  proposal validation and publication.
+- Account identity is Keycloak's verified (issuer, subject), not a
+  case entity. Credentials originate in the owner's Vaultwarden and
+  are materialized by local operators. Use the private [deployment
+  runbook](LOCAL-STACK.md) and [identity contract](../hosted/auth/README.md).
+  The public code repository and CI accept synthetic fixtures only.
+
+## Implementation and review boundaries
+
+`hosted/server/` contains the Node 24 API, SurrealDB 4.1.1 schema,
+operator-only bootstrap/grant CLI, adapters and executable contracts.
+The remote persistence adapter stores immutable whole interchange
+documents with SHA-256 digests and a lightweight head. One database
+transaction checks the expected head revision, writes a new checkpoint,
+materializes revision-scoped query rows and native enforced graph
+relationships, and updates the head. SurrealKV offers snapshot isolation;
+competing updates write the same head and unique revision, so conflicting
+writes abort rather than overwrite. No duplicate authoritative database.
+The graph is a **rebuildable projection**; original occurrence/time/place
+records are preserved losslessly in the canonical document. Audit actor
+identity is recorded on each committed revision outside the portable
+document. Runtime user grants remain in a separate table managed via the
+operator CLI.
+
+SurrealDB JSON RPC can infer UUID/date values from lexical strings.
+Identity and record IDs use JSON-quoted string encoding in indexed
+database fields and deterministic hashed internal IDs; the API exposes
+original identifiers. This is a persistence detail, not an ontology
+change. `saved_at` is a database datetime; document dates, precision and
+uncertainty remain unmodified. Keep revision history and encrypted
+backups; a database restart check is not backup-restore certification.
+
+No arbitrary database queries, public DB ports, user-provided graph
+predicates as executable syntax, public raw case endpoints or browser
+database credentials. The backend database user is a scoped database
+EDITOR, not root. The application rejects unauthorized requests before
+retrieval or writes; it rechecks grants before committing. Project
+membership is the **current isolation unit**: field allowlists only bound
+agent retrieval; they are not yet a separate evidence-label ACL. Do not
+seed projects whose permissions require record-level isolation until
+that policy and its tests are implemented. An identity with an export
+grant can download the complete project.
+
+## API contract
+
+All application traffic goes through the trusted local HTTPS reverse
+proxy. Bearer tokens must be Keycloak access tokens for the exact
+configured issuer and `lum-api` audience. Revocation of the server-owned
+grant denies subsequent requests, including previously issued tokens.
+
+| Route | Role action | Behavior |
+| --- | --- | --- |
+| GET `/v1/projects/{key}/snapshot` | export | Current complete verified interchange envelope |
+| PUT `/v1/projects/{key}/snapshot` | write | Explicit whole-document, revision-conditioned replace |
+| POST `/v1/projects/{key}/query` | read | Bounded metadata, keyword, record or graph-neighborhood retrieval |
+
+GET/PUT response: `{projectKey, revision, savedAt, document, digest}`.
+PUT body: `{expectedRevision, document}`. Revision 0 only creates an
+absent project after a grant exists; stale writes return HTTP 409.
+Missing projects return 404 **after** authorization. Invalid portable
+documents or mismatched project keys return 422. Digest = SHA-256 of
+compact UTF-8 JSON with recursively sorted object keys, unchanged array
+order, JSON primitive serialization. The canonical document is preserved
+exactly semantically (not byte formatting). The server rejects invalid
+or excessively deep input and returns only safe diagnostic codes.
+After an ambiguous network failure, retrieve the current revision and
+digest; never blindly retry a write.
+
+Query response: `{projectKey,revision,digest,items,nextCursor}`.
+Optional expected revision and signed, process-local cursors bind
+pagination to the project, identity, revision and identical query.
+A service restart invalidates cursors. Requests return at most 50 rows
+(default 12); page content is limited to 20 KiB, long values truncated
+explicitly, arbitrary attributes excluded. Search is case-insensitive
+literal keyword search over allowlisted text. Record lookup selects
+specific IDs; neighborhood is one or two hops with a bounded 250 edges
+per hop, not an exhaustive graph export. Use the [agent reader](HOSTED-AGENT-TOOLS.md);
+no full snapshot is retrieved for each agent task.
+
+The initial write endpoint uses complete validated documents and
+rebuilds the revisioned query projection. Incremental validated
+server-side proposal submissions and delta updates are the next
+optimization; do not allow LLMs to write raw SurrealQL or bypass the
+existing revision-bound proposal and approval process. Vector indexing
+has been exercised with synthetic HNSW vectors, but production embedding
+models, dimensions, multilingual retrieval accuracy, index provenance
+and per-project/restricted-evidence permissions are a separate
+acceptance gate. Keep embeddings local by default; do not send private
+documents to an external embedding service automatically. Original
+evidence binaries and their access control/backup are separate from
+the JSON graph store.
+
+## Testing and rollout
+
+1. Integrate and certify the code with synthetic fixtures; keep the
+   public repository and GitHub CI free of confidential records and
+   real credentials.
+2. On the SEL local Codex runner, provision the isolated Linux Hyper-V
+   guest, Vaultwarden development credentials, local TLS and distinct
+   Keycloak users/service accounts. Run the deployment smoke checks.
+   Verify physical Mac Touch ID/passkeys and native Android/iOS device
+   authentication, revocation/recovery, network isolation and encrypted
+   restore into a disposable VM. Biometrics are handled by the system
+   authenticator, never read by Lūm.
+3. Validate the existing private repository snapshot from its exact
+   reviewed commit. Create separate project grants and import the family
+   master and Swedish case as distinct project keys via their own
+   bridges. Compare full digest, stable IDs, counts, source references,
+   schema/validator results and repo round trip. Do not merge the two
+   independent case documents implicitly.
+4. Testing of authorized private project work then uses the LAN
+   central snapshot as its baseline. Public CI remains synthetic.
+   Coordinator fetches metadata once, hands workers key/revision/digest,
+   IDs and a narrow task; workers use read-only service accounts and
+   field/byte limits. Coordinator reconciles findings and creates
+   revision-bound validated candidates for explicit approval. Publish
+   accepted central changes and retain validated repository exports.
+5. Measure graph/query/write p50/p95, storage growth, backup time and
+   10x/100x workload limits on the actual SEL host before claiming
+   performance or production readiness. Current full-document API
+   requests are capped at 32 MiB; database HTTP RPC cap is 128 MiB.
+   Larger projects require separately measured incremental or bulk
+   import support.
+
+Focused contracts:
+
+```sh
+node --test hosted/server/server.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/vault-reader.test.mjs
+(cd infra/local && python3 -m unittest -v test_prepare.py)
+(cd site/hosted && npm ci --ignore-scripts && npm test)
+# Optional live test with the official verified standalone 4.1.1 DB binary:
+LUM_TEST_SURREAL_BINARY=/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs
+```
+
+The live test starts a new temporary loopback SurrealKV datastore with
+random synthetic credentials. It verifies schema bootstrap and restart,
+actual signed-token checking using a synthetic JWKS, database-backed
+grant revocation, CAS conflict, immutable checkpoint, graph projection,
+bounded CLI retrieval and HNSW capability. It never uses the real
+Vaultwarden, Keycloak, case database or the owner's data. A ~0.93 MB
+synthetic workload reports observed local write/query latency and
+bounded response size; it is not an SEL or production benchmark.
+
+See [local stack](LOCAL-STACK.md), [hosted agent tools](HOSTED-AGENT-TOOLS.md)
+and [project persistence](PROJECT-PERSISTENCE.md) for precise contracts.

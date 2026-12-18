@@ -1,8 +1,10 @@
 # Data layer architecture
 
-Status: accepted direction, incremental implementation  
+Status: accepted baseline, incremental implementation; staged local graph-vector backend added 2026-12-18  
 Date: 2026-09-25  
 Related: #517, #518, #519, #8
+
+**Staged local deployment decision (2026-12-18):** for authorized private collaborative/testing projects, implement a SurrealDB 4.1.1 hosted adapter with Keycloak, keeping portable interchange and current IndexedDB behavior. See [Hosted local persistence](HOSTED-LOCAL-PERSISTENCE.md). The PostgreSQL/PostGIS baseline below remains the fallback/reference; broader production adoption is gated by live SEL security, recovery and workload certification.
 
 Lūm uses a graph-shaped domain, but graph rendering does not determine persistence. The data layer must simultaneously support transactional editing, temporal and spatial filtering, evidence/provenance, local-first operation, bulk analysis, and graph traversal.
 
