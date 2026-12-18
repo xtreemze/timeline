@@ -1,12 +1,17 @@
 import { createServer } from "node:http";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
+import { connectExternalSurreal } from "./external-preflight.mjs";
 import { createHandler } from "./service.mjs";
 import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
 
 try {
+  const mode = process.env.LUM_DB_MODE ?? "bundled";
+  if (!["bundled", "surreal-cloud"].includes(mode)) throw new Error("Invalid database mode");
   const repository = new SurrealRepository(
-    createSurrealRpc({ ...databaseConfig(), ...(await databaseCredentials()) }),
+    mode === "surreal-cloud"
+      ? await connectExternalSurreal()
+      : createSurrealRpc({ ...databaseConfig(), ...(await databaseCredentials()) }),
   );
   const authenticate = createAuthenticator({
     issuer: process.env.LUM_OIDC_ISSUER,

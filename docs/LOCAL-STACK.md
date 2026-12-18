@@ -309,3 +309,66 @@ Live SEL certification, before confidential import:
 - [SurrealDB installation/current stable version](https://surrealdb.com/docs/running/installation), [official v4.1.1 OCI image](https://hub.docker.com/layers/surrealdb/surrealdb/v4.1.1/images/sha256-24819d69f486a414cd6ac5c71a87a47ce55a584bd791afb67a7a4422a76513fa), [Docker Compose](https://surrealdb.com/docs/running/docker/compose), [CLI export](https://surrealdb.com/docs/reference/cli/db/commands/export).
 - [Keycloak 26.8.3 release](https://www.keycloak.org/2026/12/keycloak-2683-released), [container](https://www.keycloak.org/server/containers), [reverse proxy](https://www.keycloak.org/server/reverseproxy.html), [Postgres compatibility](https://www.keycloak.org/server/db), [passkeys and administration](https://www.keycloak.org/docs/latest/server_admin/).
 - [Bitwarden CLI](https://bitwarden.com/help/cli/), [vault biometric unlock](https://bitwarden.com/help/biometrics/), [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+
+## Optional: managed Surreal Cloud, private Keycloak
+
+Use the default bundled, digest-pinned SurrealDB unless remote persistence is
+explicitly desired. The opt-in overlay connects the API to an already
+provisioned Surreal Cloud instance (including Earth Free when it passes
+the same gates). The app and Keycloak remain behind the existing private Caddy
+listener; do not broaden ingress to accommodate the database. The overlay
+does not provision, seed, migrate, copy, back up, or open access to a remote
+database. Do not run `admin init` against it.
+
+1. In a separate, operator-owned runtime directory made with the usual private
+   Vaultwarden procedure, put **only a database-scoped EDITOR** username and
+   password into the API's backend credential files. They must be distinct
+   from the local deployment's credentials. Provision the scope and reviewed
+   `hosted/server/schema.surql` separately using operator access. Do not put
+   operator credentials into the API, use account-wide credentials, or reuse
+   the bundled graph store and live project as a test fixture.
+2. In a private Compose interpolation environment, set
+   `LUM_EXTERNAL_DB_URL` to the exact instance **HTTPS origin** (use the host
+   from the [Cloud endpoint](https://surrealdb.com/docs/reference/cli/cloud/commands/instance),
+   without credentials, path, or query); explicitly set
+   `LUM_EXTERNAL_DB_NAMESPACE` and `LUM_EXTERNAL_DB_DATABASE` to the intended
+   disposable scope. Set `LUM_EXTERNAL_DB_VERSION` to the exact stable 4.x
+   server version confirmed by [GET /version](https://surrealdb.com/docs/reference/protocols/http-protocol#GET-version),
+   not a dashboard or Studio version. If labels disagree, or an upgrade
+   changes the server response, leave the API stopped until the runtime build
+   and synthetic acceptance are verified. No wildcards or automatic bump.
+3. Restrict the Cloud allowlist to the VM's verified public egress address
+   where available and ensure the VM/container egress rules restrict DNS and
+   outbound HTTPS to the needed destinations. Compose's outbound bridge does
+   **not** implement a destination allowlist. Check that internal Keycloak DNS
+   resolves from the API container and keep normal TLS certificate validation.
+4. From the staged release, use a separate Compose project and only start
+   the named services. Choose distinct private LAN listener/IP for an isolated
+   rehearsal or leave other stacks stopped; don't run two writers against the
+   same project.
+
+   ```bash
+   compose=(docker compose --project-name lum-cloud-rehearsal --env-file "$RUNTIME/compose.env" \
+      -f infra/local/compose.yaml -f infra/local/compose.surreal-cloud.yaml --profile external)
+   "${compose[@]}" config --quiet
+   "${compose[@]}" up -d identity-db keycloak caddy
+   "${compose[@]}" run --rm --no-deps api node hosted/server/external-check.mjs
+   # Only after preflight and operator review, for synthetic testing:
+   "${compose[@]}" up -d api
+   "${compose[@]}" up -d --force-recreate caddy
+   ```
+
+The check validates the exact server version, configured Keycloak discovery
+issuer/endpoints and PKCE S256 metadata, database-scoped login and EDITOR role,
+compatibility level, and the expected schema objects. It issues metadata-only
+queries and never prints credentials, endpoints, or response bodies. The same
+check runs before the external API listens. It does not certify Cloud IP rules,
+all schema semantics, editorial writes, passkeys, quotas, recoverability, or
+release compatibility. Run the existing smoke check and synthetic hosted
+browser/API acceptance from the private LAN: signed-in read/write/reopen,
+anonymous/other-project denial, concurrency, restart/read, FTS/graph as
+applicable, and encrypted backup/restore to an isolated scope. Verify real
+passkeys and API recovery separately before any sensitive import. Keep Earth
+plan limits, sleep, and version changes in the availability plan. The
+bundled backup script is not a Cloud backup. Stop only the rehearsal API if
+any gate fails; do not import private data or change the bundled stack.
