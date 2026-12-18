@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { runAcceptance } from "../../infra/local/acceptance.mjs";
 import { createEmptyProjectInterchange } from "../../src/application/project-interchange.ts";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { initialize, setGrant } from "./admin.mjs";
@@ -109,7 +110,8 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     subject: "agent",
     projectKey: key,
     role: "service",
-    actions: ["read"],
+    visibility: "project-wide",
+    actions: ["read", "review"],
   });
   let repository = new SurrealRepository(backend);
   const uuidSubject = "ca11ab1e-846f-4fa2-bb26-a55e0fe1366f";
@@ -138,6 +140,31 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   await once(api, "listening");
   t.after(() => api.close());
   const base = "http://127.0.0.1:" + api.address().port + "/v1/projects/";
+  const acceptanceKey = "synthetic-acceptance-20261218-dbtest";
+  await setGrant(root, {
+    issuer,
+    subject: "acceptance-owner",
+    projectKey: acceptanceKey,
+    role: "owner",
+    actions: [],
+  });
+  await setGrant(root, {
+    issuer,
+    subject: "acceptance-reader",
+    projectKey: acceptanceKey,
+    role: "service",
+    visibility: "project-wide",
+    actions: ["read"],
+  });
+  const acceptance = await runAcceptance({
+    origin: base.split("/v1/")[0],
+    projectKey: acceptanceKey,
+    ownerToken: token("acceptance-owner"),
+    readerToken: token("acceptance-reader"),
+    allowLoopbackHttp: true,
+  });
+  assert.equal(acceptance.finalRevision, 2);
+  assert.equal((await repository.loadHead(acceptanceKey)).revision, 2);
   async function req(path, method = "GET", body, sub = "owner") {
     const response = await fetch(base + path, {
       method,
@@ -266,6 +293,65 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     JSON.stringify(concurrent.map((x) => ({ status: x.status, error: x.body.error }))),
   );
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
+  // One bounded delta is evaluated centrally against the existing canonical validator;
+  // the service reader cannot export the source or approve its own proposal.
+  const proposalBase = await req(key + "/proposal/base", "GET", undefined, "agent");
+  assert.equal(proposalBase.status, 200);
+  assert.equal(proposalBase.body.revision, 2);
+  assert.equal(proposalBase.body.interchangeRevision, 1);
+  const proposalBody = {
+    expectedRevision: proposalBase.body.revision,
+    expectedDigest: proposalBase.body.digest,
+    proposal: {
+      $schema: "https://xtreemze.github.io/timeline/schemas/lum-change-proposal-v1.schema.json",
+      format: "lum-change-proposal",
+      version: 1,
+      projectKey: key,
+      expectedRevision: proposalBase.body.interchangeRevision,
+      verificationRequired: true,
+      instruction: "Correct fictional source title",
+      unresolvedFacts: [],
+      operations: [
+        {
+          op: "replace",
+          collection: "sources",
+          record: {
+            ...doc.project.sources[0],
+            title: "Synthetic complaint corrected",
+          },
+        },
+      ],
+    },
+  };
+  assert.equal((await req(key + "/proposal/base", "GET", undefined, uuidSubject)).status, 200);
+  assert.equal(
+    (await req(key + "/proposal/validate", "POST", proposalBody, uuidSubject)).status,
+    403,
+  );
+  const proposalPreview = await req(key + "/proposal/validate", "POST", proposalBody, "agent");
+  assert.equal(proposalPreview.status, 200, JSON.stringify(proposalPreview.body));
+  assert.equal("document" in proposalPreview.body, false);
+  assert.equal((await repository.loadHead(key)).revision, 2);
+  const approvalBody = {
+    ...proposalBody,
+    approvalReceipt: proposalPreview.body.approvalReceipt,
+    approve: true,
+  };
+  assert.equal((await req(key + "/proposal/approve", "POST", approvalBody, "agent")).status, 403);
+  const approvals = await Promise.all([
+    req(key + "/proposal/approve", "POST", approvalBody),
+    req(key + "/proposal/approve", "POST", approvalBody),
+  ]);
+  assert.deepEqual(approvals.map((approval) => approval.status).sort(), [200, 409]);
+  const accepted = approvals.find((approval) => approval.status === 200).body;
+  assert.equal(accepted.revision, 3);
+  assert.equal(accepted.interchangeRevision, 2);
+  assert.equal(accepted.digest, proposalPreview.body.candidateDigest);
+  assert.equal((await repository.loadSnapshot(key, 2)).digest, proposalBase.body.digest);
+  assert.equal(
+    (await repository.loadSnapshot(key, 3)).document.project.sources[0].title,
+    "Synthetic complaint corrected",
+  );
   await setGrant(root, { issuer, subject: "agent", projectKey: key }, true);
   assert.equal((await req(key + "/query", "POST", { kind: "metadata" }, "agent")).status, 403);
   const volumeKey = "synthetic-volume";
@@ -351,8 +437,9 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   repository = new SurrealRepository(
     createSurrealRpc({ ...cfg, username: "lum_backend", password: backendPassword }),
   );
-  assert.equal((await repository.loadHead(key)).revision, 2);
+  assert.equal((await repository.loadHead(key)).revision, 3);
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
+  assert.equal((await repository.loadSnapshot(key, 3)).digest, accepted.digest);
   const vectorRpc = createSurrealRpc({ ...cfg, username: "root", password, root: true });
   await vectorRpc.query(
     "DEFINE TABLE synthetic_vector SCHEMAFULL; DEFINE FIELD embedding ON synthetic_vector TYPE array<float>; DEFINE INDEX synthetic_hnsw ON synthetic_vector FIELDS embedding HNSW DIMENSION 4 DIST COSINE; CREATE synthetic_vector:near SET embedding=[1f,0f,0f,0f]; CREATE synthetic_vector:far SET embedding=[0f,0f,0f,1f];",

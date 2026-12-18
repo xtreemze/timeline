@@ -95,7 +95,7 @@ services:
       LUM_DB_PASSWORD_FILE: /run/secrets/backend-password
       NODE_EXTRA_CA_CERTS: /run/secrets/ca.crt
     volumes:
-      - ../..:/lum:ro
+      - ${LUM_RELEASE_DIR:?stage reviewed operator release}:/lum:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-user:/run/secrets/backend-user:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-password:/run/secrets/backend-password:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/ca.crt:/run/secrets/ca.crt:ro
@@ -126,7 +126,7 @@ services:
       LUM_DB_BACKEND_USER_FILE: /run/secrets/backend-user
       LUM_DB_BACKEND_PASSWORD_FILE: /run/secrets/backend-password
     volumes:
-      - ../..:/lum:ro
+      - ${LUM_RELEASE_DIR:?stage reviewed operator release}:/lum:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/root-user:/run/secrets/root-user:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/root-password:/run/secrets/root-password:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/backend-user:/run/secrets/backend-user:ro
@@ -142,7 +142,7 @@ services:
     ports:
       - "${LUM_LAN_BIND_IP:?bind predetermined private LAN IP}:443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${LUM_RELEASE_DIR:?stage reviewed operator release}/infra/local/Caddyfile:/etc/caddy/Caddyfile:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/tls.crt:/run/secrets/tls.crt:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/tls.key:/run/secrets/tls.key:ro
       - ${LUM_RUNTIME_DIR:?prepare local runtime}/web:/srv/hosted:ro

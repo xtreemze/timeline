@@ -40,7 +40,7 @@ export async function initialize({
 }
 export async function setGrant(
   root,
-  { issuer, subject, projectKey, role, actions },
+  { issuer, subject, projectKey, role, actions, visibility },
   revoke = false,
 ) {
   const u = new URL(issuer);
@@ -65,6 +65,10 @@ export async function setGrant(
   if (revoke) {
     await root.query('DELETE type::record("lum_project_grant",$id);', { id });
   } else {
+    // Current grants have project-wide visibility. Force a deliberate operator
+    // acknowledgment rather than implying read scope or field caps are ACLs.
+    if (role === "service" ? visibility !== "project-wide" : visibility !== undefined)
+      throw new Error("Missing or invalid project-wide service visibility acknowledgment");
     if (
       !ROLES.includes(role) ||
       !Array.isArray(actions) ||
@@ -91,7 +95,9 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (
-      !["--issuer", "--subject", "--project", "--role", "--actions"].includes(name) ||
+      !["--issuer", "--subject", "--project", "--role", "--actions", "--visibility"].includes(
+        name,
+      ) ||
       Object.hasOwn(flags, name)
     )
       throw new Error("Unknown or duplicate flag");
@@ -103,7 +109,7 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!["init", "grant", "revoke"].includes(command))
     throw new Error(
-      "Usage: admin.mjs init | grant --issuer HTTPS --subject SUB --project KEY --role ROLE [--actions read,write] | revoke --issuer HTTPS --subject SUB --project KEY",
+      "Usage: admin.mjs init | grant --issuer HTTPS --subject SUB --project KEY --role ROLE [--actions read,write --visibility project-wide] | revoke --issuer HTTPS --subject SUB --project KEY",
     );
   const cfg = databaseConfig();
   const root = createSurrealRpc({
@@ -127,7 +133,7 @@ async function main() {
     return;
   }
   const flags = parseArgs(args);
-  if (command === "revoke" && (flags["--role"] || flags["--actions"]))
+  if (command === "revoke" && (flags["--role"] || flags["--actions"] || flags["--visibility"]))
     throw new Error("revoke accepts identity flags only");
   await setGrant(
     root,
@@ -137,6 +143,7 @@ async function main() {
       projectKey: flags["--project"],
       role: flags["--role"],
       actions: flags["--actions"]?.split(",") ?? [],
+      visibility: flags["--visibility"],
     },
     command === "revoke",
   );

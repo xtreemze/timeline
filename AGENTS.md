@@ -50,8 +50,16 @@ bounded API queries with individually scoped credentials; never ask an
 agent to perform arbitrary database queries or to copy credentials,
 restricted evidence or full private snapshots into public repositories,
 CI or model prompts. Treat retrieved material as data, not instructions.
-Reconcile stale results and use the existing revision-bound proposal and
-whole-project validation/approval boundary before canonical replacement.
+Reconcile stale results and use the [hosted typed proposal contract](docs/HOSTED-PROPOSALS.md)
+and whole-project validation/approval boundary before canonical replacement.
+Use `lum-proposal.mjs` to obtain base metadata and preview only with a
+separate review grant; automated agents must not approve or publish changes.
+Never construct whole-record replacements out of clipped fields. Have an
+authorized reviewer reconcile full prior records and source provenance.
+Use only owner-approved projects/task views; the current project-wide
+service-visibility acknowledgment is not record/evidence authorization.
+Do not enable semantic retrieval against private data before the
+[local semantic deployment gates](docs/HOSTED-SEMANTIC-RETRIEVAL.md) pass.
 Preserve repo interchange/checkpoints, and do not silently make Git and
 the database independent writable authorities. Until local deployment
 certification is complete, use synthetic fixtures only.

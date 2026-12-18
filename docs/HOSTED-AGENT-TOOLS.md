@@ -66,7 +66,11 @@ node tools/agent-hosted/vault-reader.mjs --project synthetic-case metadata
 ```
 
 The operator-pinned issuer and API origin must not be derived from an
-agent prompt. The helper is deliberately not a generic secret-fetching
+agent prompt. The helper must run in a trusted, isolated operator account or broker with
+operator-controlled configuration. Never allow an arbitrary LLM or worker
+shell to inherit an unlocked Vaultwarden session or mutate issuer, vault
+host, API origin or trust settings while exchanging a secret.
+The helper is deliberately not a generic secret-fetching
 tool; it cannot output the secret or token or launch arbitrary commands.
 It still requires private local execution, the installed CLI, trusted
 TLS, and an explicitly granted short-lived machine account. Lock the
@@ -74,6 +78,15 @@ vault after use; never forward a personal vault/SSH agent to cloud Codex.
 Synthetic helper tests cover server matching, locked vault rejection,
 token exchange and child environment isolation; actual Vaultwarden and
 Keycloak connectivity must be tested on SEL.
+
+## Typed change proposals
+
+Use the separate [proposal preview CLI](HOSTED-PROPOSALS.md) for
+`base` and `preview`. It retrieves the two revision identifiers without
+exporting the project, validates the existing typed delta through the
+canonical server validator, and never exposes an approval route. Review
+permission is a distinct grant, not automatic for read-only workers.
+Only a human-designated owner may approve the exact reviewed candidate.
 
 ## Agent workflow
 
@@ -174,9 +187,15 @@ error bodies and transport exception details are never echoed. Successful
 stdout consists of one compact JSON object on one line.
 
 The server must independently authenticate every request, authorize project
-and evidence access before retrieval, enforce field/row/depth/byte budgets,
+access before retrieval and immediately before response delivery, enforce
+field/row/depth/byte budgets,
 and bind cursors to the same query, principal, project and revision.
-The client cannot secure a misconfigured API. Do not expose the database
+The current reader has **project-level access only**, not a record/evidence
+ACL. Fields and page caps are retrieval bounds, not disclosure policy;
+repeat requests can reconstruct much of the project and keyword search
+can reveal matches in allowlisted fields. No autonomous private-project
+grant before a reviewed disclosure policy or explicit owner approval of
+the full project-level visibility. The client cannot secure a misconfigured API. Do not expose the database
 itself to agents. Use explicit service accounts with narrow grants,
 expiration/revocation, server-side audit, and independent human review.
 
