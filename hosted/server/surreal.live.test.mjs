@@ -223,6 +223,45 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   const first = await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.digest, documentDigest(doc));
+  const taskScope = {
+    revision: 1,
+    digest: first.body.digest,
+    expiresAt: new Date(Date.now() + 600000).toISOString(),
+    records: [
+      { collection: "entities", id: "first", fields: ["name"] },
+      { collection: "sources", id: "fixture-source", fields: ["title"] },
+    ],
+  };
+  await setGrant(root, {
+    issuer,
+    subject: "task-agent",
+    projectKey: key,
+    role: "task",
+    actions: [],
+    taskScope,
+  });
+  const task = await req(key + "/task", "GET", undefined, "task-agent");
+  assert.equal(task.status, 200, JSON.stringify(task.body));
+  assert.deepEqual(task.body.items, [
+    { collection: "entities", id: "first", fields: { name: "First fictional character" } },
+    { collection: "sources", id: "fixture-source", fields: { title: "Synthetic complaint" } },
+  ]);
+  assert.equal(task.body.nextCursor, null);
+  const scopeIdentity = { issuer, subject: "task-agent", projectKey: key };
+  assert.deepEqual((await repository.resolveGrant(scopeIdentity)).taskScope, taskScope);
+  assert.equal((await req(key + "/query", "POST", { kind: "metadata" }, "task-agent")).status, 403);
+  assert.equal(
+    (await req(key + "/query", "POST", { kind: "neighborhood", entityId: "first" }, "task-agent"))
+      .status,
+    403,
+  );
+  assert.equal((await req(key + "/snapshot", "GET", undefined, "task-agent")).status, 403);
+  assert.equal((await req(key + "/proposal/base", "GET", undefined, "task-agent")).status, 403);
+  assert.equal((await req(key + "/proposal/validate", "POST", {}, "task-agent")).status, 403);
+  await setGrant(root, { ...scopeIdentity, role: "reader", actions: [] });
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+  assert.equal((await repository.resolveGrant(scopeIdentity)).taskScope, undefined);
+  await setGrant(root, { ...scopeIdentity, role: "task", actions: [], taskScope });
   const [edges] = await root.query(
     "SELECT predicate,subject_id,object_id FROM lum_graph_action WHERE project_key=$key;",
     { key: JSON.stringify(key) },
@@ -293,6 +332,9 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     JSON.stringify(concurrent.map((x) => ({ status: x.status, error: x.body.error }))),
   );
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
+  await setGrant(root, scopeIdentity, true);
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
   // One bounded delta is evaluated centrally against the existing canonical validator;
   // the service reader cannot export the source or approve its own proposal.
   const proposalBase = await req(key + "/proposal/base", "GET", undefined, "agent");
@@ -439,6 +481,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   );
   assert.equal((await repository.loadHead(key)).revision, 3);
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
   assert.equal((await repository.loadSnapshot(key, 3)).digest, accepted.digest);
   const vectorRpc = createSurrealRpc({ ...cfg, username: "root", password, root: true });
   await vectorRpc.query(

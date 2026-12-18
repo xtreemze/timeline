@@ -8,6 +8,7 @@ const ERROR_STATUS = Object.freeze({
   authentication_unavailable: 503,
 });
 const ACTIONS = Object.freeze(["read", "write", "review", "manage", "export"]);
+const ALL_ACTIONS = Object.freeze([...ACTIONS, "task-read"]);
 const ROLE_ACTIONS = Object.freeze({
   owner: ACTIONS,
   admin: ACTIONS,
@@ -15,6 +16,7 @@ const ROLE_ACTIONS = Object.freeze({
   reviewer: Object.freeze(["read", "review"]),
   reader: Object.freeze(["read"]),
   service: Object.freeze([]),
+  task: Object.freeze(["task-read"]),
 });
 const MAX_JWT_LENGTH = 16_384;
 const MAX_JWKS_BYTES = 128 * 1024;
@@ -312,7 +314,7 @@ export async function authorizeProject(principal, projectKey, action, resolveGra
     !nonempty(projectKey, 256) ||
     projectKey.includes("/") ||
     projectKey.includes("\\") ||
-    !ACTIONS.includes(action)
+    !ALL_ACTIONS.includes(action)
   )
     throw forbidden();
   if (typeof resolveGrant !== "function") throw unavailable();
@@ -343,5 +345,10 @@ export async function authorizeProject(principal, projectKey, action, resolveGra
   const scopes = grant.actions ?? (grant.role === "service" ? [] : base);
   const granted = base.filter((item) => scopes.includes(item));
   if (!granted.includes(action)) throw forbidden();
-  return Object.freeze({ projectKey, role: grant.role, actions: Object.freeze(granted) });
+  return Object.freeze({
+    projectKey,
+    role: grant.role,
+    actions: Object.freeze(granted),
+    ...(grant.role === "task" ? { taskScope: structuredClone(grant.taskScope) } : {}),
+  });
 }

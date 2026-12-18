@@ -1,10 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
-import { documentDigest } from "./service.mjs";
+import { canonicalJson, documentDigest, normalizeTaskScope } from "./service.mjs";
 import { createSurrealRpc, identityText } from "./surreal.mjs";
 
-const ROLES = ["owner", "admin", "investigator", "reviewer", "reader", "service"];
+const ROLES = ["owner", "admin", "investigator", "reviewer", "reader", "service", "task"];
 const ACTIONS = ["read", "write", "export", "review", "manage"];
 const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
@@ -40,7 +40,7 @@ export async function initialize({
 }
 export async function setGrant(
   root,
-  { issuer, subject, projectKey, role, actions, visibility },
+  { issuer, subject, projectKey, role, actions, visibility, taskScope },
   revoke = false,
 ) {
   const u = new URL(issuer);
@@ -77,6 +77,9 @@ export async function setGrant(
       (role === "service" ? actions.length === 0 : actions.length !== 0)
     )
       throw new Error("Invalid role/action grant");
+    if (role !== "task" && taskScope !== undefined)
+      throw new Error("Task scope requires task role");
+    const scope = role === "task" ? normalizeTaskScope(taskScope, Date.now()) : undefined;
     await root.query('UPSERT type::record("lum_project_grant",$id) CONTENT $grant;', {
       id,
       grant: {
@@ -85,6 +88,7 @@ export async function setGrant(
         project_key: identityText(projectKey),
         role,
         actions,
+        ...(scope ? { task_scope_json: canonicalJson(scope) } : {}),
       },
     });
   }
@@ -95,9 +99,15 @@ function parseArgs(args) {
   for (let i = 0; i < args.length; i += 2) {
     const name = args[i];
     if (
-      !["--issuer", "--subject", "--project", "--role", "--actions", "--visibility"].includes(
-        name,
-      ) ||
+      ![
+        "--issuer",
+        "--subject",
+        "--project",
+        "--role",
+        "--actions",
+        "--visibility",
+        "--task-scope",
+      ].includes(name) ||
       Object.hasOwn(flags, name)
     )
       throw new Error("Unknown or duplicate flag");
@@ -105,11 +115,16 @@ function parseArgs(args) {
   }
   return flags;
 }
+async function readTaskScope(path) {
+  const raw = await readFile(path);
+  if (raw.length > 16 * 1024) throw new Error("Task scope file exceeds byte limit");
+  return JSON.parse(raw.toString("utf8"));
+}
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!["init", "grant", "revoke"].includes(command))
     throw new Error(
-      "Usage: admin.mjs init | grant --issuer HTTPS --subject SUB --project KEY --role ROLE [--actions read,write --visibility project-wide] | revoke --issuer HTTPS --subject SUB --project KEY",
+      "Usage: admin.mjs init | grant --issuer HTTPS --subject SUB --project KEY --role ROLE [--actions read,write --visibility project-wide] | grant --issuer HTTPS --subject SUB --project KEY --role task --task-scope PRIVATE_JSON | revoke --issuer HTTPS --subject SUB --project KEY",
     );
   const cfg = databaseConfig();
   const root = createSurrealRpc({
@@ -133,7 +148,10 @@ async function main() {
     return;
   }
   const flags = parseArgs(args);
-  if (command === "revoke" && (flags["--role"] || flags["--actions"] || flags["--visibility"]))
+  if (
+    command === "revoke" &&
+    (flags["--role"] || flags["--actions"] || flags["--visibility"] || flags["--task-scope"])
+  )
     throw new Error("revoke accepts identity flags only");
   await setGrant(
     root,
@@ -144,6 +162,7 @@ async function main() {
       role: flags["--role"],
       actions: flags["--actions"]?.split(",") ?? [],
       visibility: flags["--visibility"],
+      taskScope: flags["--task-scope"] ? await readTaskScope(flags["--task-scope"]) : undefined,
     },
     command === "revoke",
   );

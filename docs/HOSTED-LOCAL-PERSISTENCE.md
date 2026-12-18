@@ -56,11 +56,12 @@ predicates as executable syntax, public raw case endpoints or browser
 database credentials. The backend database user is a scoped database
 EDITOR, not root. The application rejects unauthorized requests before
 retrieval or writes; it rechecks grants before committing. Project
-membership is the **current isolation unit**: field allowlists only bound
-agent retrieval; they are not yet a separate evidence-label ACL. Do not
-seed projects whose permissions require record-level isolation until
-that policy and its tests are implemented. An identity with an export
-grant can download the complete project.
+membership is the default isolation unit. Ordinary read field caps are
+not evidence ACLs. The separate `task` role provides a fixed, expiring,
+revision-bound record/field allowlist with no broader access; see the
+[task-view contract](HOSTED-AGENT-TOOLS.md#revision-bound-confidential-task-views).
+This does not implement generalized evidence-label or binary ACLs. An
+identity with an export grant can download the complete project.
 
 ## API contract
 
@@ -74,6 +75,7 @@ grant denies subsequent requests, including previously issued tokens.
 | GET `/v1/projects/{key}/snapshot` | export | Current complete verified interchange envelope |
 | PUT `/v1/projects/{key}/snapshot` | write | Explicit whole-document, revision-conditioned replace |
 | POST `/v1/projects/{key}/query` | read | Bounded metadata, keyword, record or graph-neighborhood retrieval |
+| GET `/v1/projects/{key}/task` | task-read | Fixed operator-approved revision, digest, record and field scope; no selectors |
 | GET `/v1/projects/{key}/proposal/base` | read | Hosted and portable revision binding only |
 | POST `/v1/projects/{key}/proposal/validate` | review | Validate typed bounded delta, no mutation |
 | POST `/v1/projects/{key}/proposal/approve` | owner + write | Explicit approval of exact reviewed proposal, conditional atomic publication |
@@ -142,8 +144,8 @@ the JSON graph store.
 4. Testing of authorized private project work then uses the LAN
    central snapshot as its baseline. Public CI remains synthetic.
    Coordinator fetches metadata once, hands workers key/revision/digest,
-   IDs and a narrow task; workers use read-only service accounts and
-   field/byte limits. Coordinator reconciles findings and creates
+   IDs and a narrow task; confidential workers use explicitly scoped task
+   accounts and field/byte limits (only authorized broad readers use query). Coordinator reconciles findings and creates
    revision-bound validated candidates for explicit owner approval; separate
    review permission is required for server proposal validation. Publish
    accepted central changes and retain validated repository exports.
