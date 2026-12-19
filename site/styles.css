@@ -4712,3 +4712,70 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   font-size: 0.75rem;
   color: var(--muted);
 }
+
+.linked-project-dialog {
+  inline-size: min(29rem, calc(100% - 1.5rem));
+  max-block-size: calc(100% - 1.5rem);
+  padding: 1rem;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.linked-project-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.linked-project-header,
+.linked-project-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.linked-project-dialog .linked-project-header h2,
+.linked-project-dialog p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.linked-project-dialog p,
+.linked-project-fields {
+  margin-block-start: 0.75rem;
+}
+
+.linked-project-actions {
+  justify-content: flex-start;
+  margin-block-start: 0.5rem;
+}
+
+.linked-project-fields {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 0.75rem;
+}
+
+.linked-project-fields[hidden] {
+  display: none;
+}
+
+.linked-project-dialog .linked-project-fields input[type] {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding-inline: 0.6rem;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+
+.linked-project-dialog button {
+  min-block-size: 2.75rem;
+}
