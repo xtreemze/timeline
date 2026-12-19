@@ -66,7 +66,7 @@ async function smallText(url, fetchImpl, limit) {
 
 export async function connectExternalSurreal(
   env = process.env,
-  { fetchImpl = fetch, credentials = databaseCredentials } = {},
+  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealRpc } = {},
 ) {
   const { url, namespace, database, issuer, expectedVersion } = externalSettings(env);
   if ((await smallText(new URL("/version", url), fetchImpl, 128)).trim() !== `surrealdb-${expectedVersion}`)
@@ -123,5 +123,5 @@ export async function connectExternalSurreal(
         throw new Error("external_schema_mismatch");
     }
   }
-  return createSurrealRpc({ url, namespace, database, ...account, fetchImpl });
+  return connect({ url, namespace, database, ...account, fetchImpl });
 }
