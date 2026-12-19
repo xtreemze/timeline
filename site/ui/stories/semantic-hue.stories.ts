@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
 
-import { SemanticHueElement } from "../components/reusable/semantic-hue.ts";
+import { SemanticHueElement } from "../../components/reusable/semantic-hue.ts";
 
 if (!customElements.get("story-semantic-hue")) {
   customElements.define("story-semantic-hue", class extends SemanticHueElement {});

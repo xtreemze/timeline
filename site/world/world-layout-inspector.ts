@@ -63,10 +63,12 @@ function showPanel(
   state.scope.value = placeId === null ? "global" : "place";
 
   const popover = panel as HTMLElement & {
-    showPopover?: () => void;
+    showPopover?: (options?: { source: HTMLElement }) => void;
   };
   if (popover.showPopover) {
-    if (!panel.matches(":popover-open")) popover.showPopover();
+    // Associate the real invoker: otherwise releasing the pointer that
+    // opened an automatic popover is interpreted as an outside click.
+    if (!panel.matches(":popover-open")) popover.showPopover({ source: button });
   } else {
     panel.hidden = false;
   }
@@ -102,6 +104,9 @@ function advancedButton(
   element.setAttribute("aria-label", options.label);
   element.setAttribute("aria-haspopup", "dialog");
   element.setAttribute("aria-controls", options.panel.id);
+  // Register the invoker before pointer-down so native light dismissal
+  // recognizes the same button throughout the long-press gesture.
+  element.setAttribute("popovertarget", options.panel.id);
   element.setAttribute("aria-expanded", "false");
   element.title = `${options.label} · long press for options`;
   element.append(createIcon(options.icon, { size: 20 }));
@@ -153,6 +158,9 @@ function advancedButton(
   });
   element.addEventListener("click", (event) => {
     event.stopPropagation();
+    // The usual click executes the primary layout command; the native
+    // popover invoker relationship is only for dismissal/anchoring.
+    event.preventDefault();
     clearTimer();
     if (suppressClick) {
       suppressClick = false;

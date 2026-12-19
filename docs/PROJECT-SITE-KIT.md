@@ -28,11 +28,28 @@ The kit currently registers:
 
 - `<xt-project-timeline>` — the compact timeline projection extracted from Lūm.
 - `<xt-project-graph>` — the compact relationship graph projection extracted from Lūm.
-- `<xt-project-media-viewer>` — domain-neutral image pan/zoom viewer.
+- `<xt-project-media-viewer>` — domain-neutral image and PDF pan/zoom viewer.
 - `<xt-project-capability>` — native lifecycle host for product-owned adapters.
 - `runProjectViewTransition(update)` — progressive enhancement for same-document state changes.
 
 The standalone project-site bundle registers only the `xt-project-*` names. The separate Lūm embed bundle keeps its existing `luum-embed-*` names and also re-exports the generic API for compatibility.
+
+## Interactive media
+
+Use the existing image viewer as before, or opt into PDF mode for one document:
+
+```html
+<xt-project-media-viewer
+  kind="pdf" src="./document.pdf" alt="Source document" max-zoom="8"
+></xt-project-media-viewer>
+```
+
+The viewer owns pinch, wheel, drag and keyboard navigation. PDF mode adds bounded
+previous/next controls, a page-number field and Page Up/Page Down shortcuts, and
+rerenders the current page at higher resolution after zooming. `Fit` resets the
+view without changing pages. The PDF URL must be accessible to the browser
+(same-origin/CORS or a local blob URL); keep an original-file link for fallback.
+The viewer does not own the containing application's media deck or selection.
 
 ## Static project definition
 

@@ -1,5 +1,5 @@
 import { expect, type Locator, test } from "@playwright/test";
-import { doubleTap, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
+import { doubleTap, tap, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
 
 async function installViewportRecorder(page) {
   await page.evaluate(() => {
@@ -33,6 +33,120 @@ async function waitForViewportEvents(page, minimum = 1) {
 
 function span(event) {
   return event.viewport.end - event.viewport.start;
+}
+
+async function occurrenceCenter(page, id: string): Promise<number> {
+  return page.evaluate((occurrenceId) => {
+    const root = document.querySelector("#timeline-view") as
+      | (HTMLElement & {
+          ensureTimelineController(): {
+            items: { id: string; start: number; end?: number | null }[];
+          };
+        })
+      | null;
+    const item = root
+      ?.ensureTimelineController()
+      .items.find((candidate) => candidate.id === occurrenceId);
+    if (!item) throw new Error(`Missing occurrence ${occurrenceId}`);
+    return (
+      item.start +
+      (typeof item.end === "number" && Number.isFinite(item.end) ? (item.end - item.start) / 2 : 0)
+    );
+  }, id);
+}
+
+// A point and a short period separated by enough time to stay individually
+// accessible on narrow timelines; do not rely on the bundled sample's clusters.
+const gestureItems = [
+  {
+    id: "gesture-point",
+    kind: "event",
+    start: "2000-01-01",
+    title: "First observation",
+    categoryId: "gesture",
+  },
+  {
+    id: "gesture-range",
+    kind: "range",
+    start: "2000-08-01",
+    end: "2000-10-01",
+    title: "Observation period",
+    categoryId: "gesture",
+  },
+];
+
+async function importGestureFixture(page, { editable = false } = {}) {
+  // The typed integration seam is already used by the touch-browser suite.
+  // Wait for app initialization, not the sample count rendered during startup.
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "gestures.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 4,
+        title: "Gesture fixture",
+        categories: [{ id: "gesture", name: "Observations", color: "#2563EB" }],
+        items: gestureItems,
+        ...(editable
+          ? {
+              entities: [
+                { id: "observer", name: "Observer", type: "person" },
+                { id: "object", name: "Observed object", type: "organization" },
+              ],
+              relationships: [
+                {
+                  id: "gesture-observation",
+                  subjectId: "observer",
+                  predicate: "observes",
+                  objectId: "object",
+                  itemIds: ["gesture-point"],
+                  time: { type: "instant", start: { value: "2000-01-01", precision: "day" } },
+                },
+              ],
+            }
+          : {}),
+      }),
+    ),
+  });
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  const hint = page.locator("#reading-hint-dismiss");
+  if (await hint.isVisible()) await hint.click();
+}
+
+async function installOccurrenceActivationRecorder(page) {
+  await page.evaluate(() => {
+    globalThis.__occurrenceActivations = [];
+    const root = document.querySelector("#timeline-view");
+    if (!root) throw new Error("Missing timeline root.");
+    root.addEventListener("timelineoccurrenceeditrequest", (event) => {
+      globalThis.__occurrenceActivations.push((event as CustomEvent).detail.id);
+    });
+  });
+}
+
+async function fitGestureTimeline(page) {
+  await page.locator(".timeline-surface").focus();
+  await clearViewportEvents(page);
+  await page.keyboard.press("Home");
+  await waitForViewportEvents(page);
+  await settleTimeline(page);
+  const baseline = (await viewportEvents(page)).at(-1);
+  if (!baseline) throw new Error("Timeline has no baseline viewport event.");
+  return baseline;
+}
+
+async function assertReaderSelection(page, id: string, title: string) {
+  await expect(page.locator("#occurrence-reader")).toBeVisible();
+  await expect(page.locator("#occurrence-reader-title")).toHaveText(title);
+  await expect(page.locator(`.timeline-event-terminal[data-id="${id}"]`)).toHaveAttribute(
+    "data-focus-anchor",
+    "",
+  );
+  expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([id]);
 }
 
 async function settleTimeline(page) {
@@ -204,6 +318,8 @@ test.describe("Timeline interaction contracts", () => {
     page,
   }, testInfo) => {
     test.skip(!testInfo.project.use.hasTouch, "Requires a touch-enabled browser project.");
+    await importGestureFixture(page);
+    await installOccurrenceActivationRecorder(page);
 
     const surface = page.locator(".timeline-surface");
     await surface.focus();
@@ -212,11 +328,7 @@ test.describe("Timeline interaction contracts", () => {
     await settleTimeline(page);
     await clearViewportEvents(page);
 
-    const terminal = page
-      .locator(
-        ".timeline-event:not(.timeline-cluster):not(.is-buffered) .timeline-event-terminal:visible",
-      )
-      .first();
+    const terminal = page.locator('.timeline-event-terminal[data-id="gesture-point"]');
     await expect(terminal).toBeVisible();
     const [box, surfaceBox] = await Promise.all([terminal.boundingBox(), surface.boundingBox()]);
     if (!box || !surfaceBox) throw new Error("Timeline card or surface has no layout box.");
@@ -235,14 +347,12 @@ test.describe("Timeline interaction contracts", () => {
     await finger.end();
     await settleTimeline(page);
     await expect(page.locator("#timeline-focus-view")).toBeHidden();
+    expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([]);
   });
 
   test("event card activation exposes composer-owned occurrence detail", async ({ page }) => {
-    const terminal = page
-      .locator(
-        ".timeline-event:not(.timeline-cluster):not(.is-buffered) .timeline-event-terminal:visible",
-      )
-      .first();
+    await importGestureFixture(page, { editable: true });
+    const terminal = page.locator('.timeline-event-terminal[data-id="gesture-point"]');
     await expect(terminal).toBeVisible();
 
     await terminal.focus();
@@ -256,7 +366,9 @@ test.describe("Timeline interaction contracts", () => {
     await expect(page.locator("#timeline-focus-view:visible")).toHaveCount(0);
   });
 
-  test("viewport events publish canonical occurrence IDs inside the logical window", async ({ page }) => {
+  test("viewport events publish canonical occurrence IDs inside the logical window", async ({
+    page,
+  }) => {
     const occurrences = [
       { id: "earlier-event", start: "1990-01-01" },
       { id: "center-event", start: "2000-01-01" },
@@ -270,7 +382,13 @@ test.describe("Timeline interaction contracts", () => {
         { id: "owner", name: "Owner", type: "person" },
         { id: "company", name: "Company", type: "organization" },
       ],
-      items: occurrences.map(({ id, start }) => ({ id, start, kind: "event", title: id, categoryId: "general" })),
+      items: occurrences.map(({ id, start }) => ({
+        id,
+        start,
+        kind: "event",
+        title: id,
+        categoryId: "general",
+      })),
       relationships: occurrences.map(({ id, start }) => ({
         id: `relationship-${id}`,
         subjectId: "owner",
@@ -307,8 +425,9 @@ test.describe("Timeline interaction contracts", () => {
     expect(Date.parse("2010-01-01")).toBeGreaterThan(end);
     expect(start).toBeLessThan(Date.parse("2000-01-01"));
     expect(end).toBeGreaterThan(Date.parse("2000-01-01"));
-    await expect(page.locator('.timeline-relation-segment[data-relationship-id="relationship-center-event"]'))
-      .toHaveAttribute("aria-hidden", "false");
+    await expect(
+      page.locator('.timeline-relation-segment[data-relationship-id="relationship-center-event"]'),
+    ).toHaveAttribute("aria-hidden", "false");
     expect(activeOccurrenceIds).toEqual(["center-event"]);
   });
 
@@ -376,6 +495,8 @@ test.describe("Timeline interaction contracts", () => {
   test("touch double-tap zooms the retained chronology using pointer semantics", async ({
     page,
   }) => {
+    // Isolate empty-time zoom from changing sample clusters and hit targets.
+    await importGestureFixture(page);
     const surface = page.locator(".timeline-surface");
     await surface.focus();
     await page.keyboard.press("Home");
@@ -385,12 +506,12 @@ test.describe("Timeline interaction contracts", () => {
     if (!baseline) throw new Error("Home fit emitted no viewport event.");
     await clearViewportEvents(page);
 
+    await waitForQuietMainThread(page);
     const {
       xs: [x],
       y,
     } = await openSurfaceRow(surface, [0.5]);
 
-    await waitForQuietMainThread(page);
     await doubleTap(page, { x, y });
 
     await expect
@@ -402,135 +523,66 @@ test.describe("Timeline interaction contracts", () => {
       .toBeLessThan(span(baseline));
   });
 
-  test("desktop point and range double-click keep occurrence selection and zoom further", async ({
-    page,
-  }) => {
-    const surface = page.locator(".timeline-surface");
-    await surface.focus();
-    await page.keyboard.press("Home");
-    await waitForViewportEvents(page);
-    await settleTimeline(page);
+  test.describe("individual occurrence gestures", () => {
+    test.use({ storageState: { cookies: [], origins: [] } });
+    test.beforeEach(async ({ page }) => {
+      await importGestureFixture(page);
+      await installOccurrenceActivationRecorder(page);
+    });
 
-    const targets = [
-      page
-        .locator(
-          ".timeline-event:not(.timeline-cluster):not(.is-buffered) .timeline-event-terminal:visible",
-        )
-        .first(),
-      page.locator(".timeline-range-segment:not(.is-buffered):visible").first(),
-    ];
+    for (const item of gestureItems) {
+      const selector =
+        item.kind === "range"
+          ? `.timeline-range-segment[data-id="${item.id}"]`
+          : `.timeline-event-terminal[data-id="${item.id}"]`;
 
-    for (const target of targets) {
-      await surface.focus();
-      await page.keyboard.press("Home");
-      await waitForViewportEvents(page);
-      await settleTimeline(page);
-      const baseline = (await viewportEvents(page)).at(-1);
-      if (!baseline) throw new Error("Timeline has no baseline viewport event.");
-      await clearViewportEvents(page);
-      await expect(target).toBeVisible();
-      const id = await target.getAttribute("data-id");
-      if (!id) throw new Error("Occurrence target has no data-id.");
+      test(`single activation opens ${item.kind} details without panning or zooming`, async ({
+        page,
+      }, testInfo) => {
+        const baseline = await fitGestureTimeline(page);
+        const target = page.locator(selector);
+        await expect(target).toBeVisible();
+        if (testInfo.project.use.hasTouch) {
+          const box = await target.boundingBox();
+          if (!box) throw new Error("Missing occurrence geometry.");
+          await waitForQuietMainThread(page);
+          await tap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        } else {
+          await target.click();
+        }
+        await assertReaderSelection(page, item.id, item.title);
+        await settleTimeline(page);
+        const latest = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+        expect(latest.viewport.start).toBe(baseline.viewport.start);
+        expect(latest.viewport.end).toBe(baseline.viewport.end);
+      });
 
-      await target.click();
-      await settleTimeline(page);
-      await expect
-        .poll(() =>
-          page
-            .locator(".timeline-event-terminal")
-            .evaluateAll(
-              (nodes, occurrenceId) =>
-                nodes
-                  .find((node) => node.getAttribute("data-id") === occurrenceId)
-                  ?.getAttribute("aria-expanded") ?? null,
-              id,
-            ),
-        )
-        .toBe("true");
-
-      const selectedViewport = (await viewportEvents(page)).at(-1);
-      if (!selectedViewport) throw new Error("Occurrence selection emitted no viewport event.");
-      expect(span(selectedViewport)).toBe(span(baseline));
-      await clearViewportEvents(page);
-
-      await target.dblclick();
-
-      await expect
-        .poll(async () => {
-          const latest = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
-          return latest ? span(latest) : Number.POSITIVE_INFINITY;
-        })
-        .toBeLessThan(span(selectedViewport));
-      await expect
-        .poll(() =>
-          page
-            .locator(".timeline-event-terminal")
-            .evaluateAll(
-              (nodes, occurrenceId) =>
-                nodes
-                  .find((node) => node.getAttribute("data-id") === occurrenceId)
-                  ?.getAttribute("aria-expanded") ?? null,
-              id,
-            ),
-        )
-        .toBe("true");
-    }
-  });
-
-  test("touch double-tap on point and range selects the occurrence and zooms", async ({
-    page,
-  }, testInfo) => {
-    test.skip(!testInfo.project.use.hasTouch, "Requires a touch-enabled browser project.");
-
-    const surface = page.locator(".timeline-surface");
-    await surface.focus();
-    await page.keyboard.press("Home");
-    await waitForViewportEvents(page);
-    await settleTimeline(page);
-
-    const targets = [
-      page
-        .locator(
-          ".timeline-event:not(.timeline-cluster):not(.is-buffered) .timeline-event-terminal:visible",
-        )
-        .first(),
-      page.locator(".timeline-range-segment:not(.is-buffered):visible").first(),
-    ];
-
-    for (const target of targets) {
-      await surface.focus();
-      await page.keyboard.press("Home");
-      await waitForViewportEvents(page);
-      await settleTimeline(page);
-      const baseline = (await viewportEvents(page)).at(-1);
-      if (!baseline) throw new Error("Timeline has no baseline viewport event.");
-      await clearViewportEvents(page);
-      await expect(target).toBeVisible();
-      const [id, box] = await Promise.all([target.getAttribute("data-id"), target.boundingBox()]);
-      if (!id || !box) throw new Error("Occurrence target is missing identity or geometry.");
-
-      await waitForQuietMainThread(page);
-      await doubleTap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
-
-      await expect
-        .poll(() =>
-          page
-            .locator(".timeline-event-terminal")
-            .evaluateAll(
-              (nodes, occurrenceId) =>
-                nodes
-                  .find((node) => node.getAttribute("data-id") === occurrenceId)
-                  ?.getAttribute("aria-expanded") ?? null,
-              id,
-            ),
-        )
-        .toBe("true");
-      await expect
-        .poll(async () => {
-          const latest = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
-          return latest ? span(latest) : Number.POSITIVE_INFINITY;
-        })
-        .toBeLessThan(span(baseline));
+      test(`double activation centers ${item.kind} time and opens details only once`, async ({
+        page,
+      }, testInfo) => {
+        const baseline = await fitGestureTimeline(page);
+        const target = page.locator(selector);
+        const centerTime = await occurrenceCenter(page, item.id);
+        await expect(target).toBeVisible();
+        if (testInfo.project.use.hasTouch) {
+          const box = await target.boundingBox();
+          if (!box) throw new Error("Missing occurrence geometry.");
+          await waitForQuietMainThread(page);
+          await doubleTap(page, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+        } else {
+          await target.dblclick();
+        }
+        await assertReaderSelection(page, item.id, item.title);
+        await expect
+          .poll(async () => {
+            const latest = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+            return latest ? span(latest) : Number.POSITIVE_INFINITY;
+          })
+          .toBeLessThan(span(baseline));
+        const centered = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+        expect(centered.viewport.start + span(centered) / 2).toBeCloseTo(centerTime, 0);
+        await assertReaderSelection(page, item.id, item.title);
+      });
     }
   });
 

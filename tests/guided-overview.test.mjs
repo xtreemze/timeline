@@ -242,3 +242,28 @@ test("each waypoint carries the selected event's own precision-aware extent, not
   });
   assert.ok(plan.chapters[0].to > plan.path[0].extent.to);
 });
+
+test("authored walkthrough stops group related records without adding next steps", () => {
+  const plan = planGuidedOverview({
+    occurrences,
+    stories: [
+      story("chronology", ["a1", "a2", "a3"], { guide: { order: 1 } }),
+      story("opening", ["a1", "a2"], {
+        guide: {
+          order: 1,
+          leadIds: ["a1"],
+          summary: "Compare the report and the response.",
+          walkthrough: {
+            records: [{ eventId: "a1" }, { eventId: "a2", label: "Read the response" }, { eventId: "missing" }],
+            compareIds: ["a1", "a2"],
+          },
+        },
+      }),
+      story("conclusion", ["b1"], { guide: { order: 2, leadIds: ["b1"], walkthrough: {} } }),
+    ],
+  });
+  assert.deepEqual(plan.path.map(({ eventId }) => eventId), ["a1", "b1"]);
+  assert.deepEqual(plan.chapters[0].walkthrough.records.map(({ eventId }) => eventId), ["a1", "a2"]);
+  assert.equal(plan.chapters[0].walkthrough.records[1].label, "Read the response");
+  assert.deepEqual(plan.chapters[0].walkthrough.compareIds, ["a1", "a2"]);
+});

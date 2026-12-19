@@ -160,9 +160,11 @@ test("map runtime is local and basemap failure cannot remove semantic geometry",
   ]);
   const pkg = JSON.parse(packageSource);
   assert.equal(pkg.dependencies.leaflet, "1.9.4");
-  assert.match(pkg.scripts["build:leaflet"], /src\/leaflet-entry\.js/);
-  assert.match(html, /href="\.\/leaflet\.css"/);
-  assert.match(html, /src="\.\/leaflet\.bundle\.js"/);
+  const entry = await readFile(new URL("../src/leaflet-entry.js", import.meta.url), "utf8");
+  assert.match(entry, /import \* as LeafletModule from "leaflet"/);
+  assert.match(mapSource, /import \{ Leaflet \} from "\.\.\/src\/leaflet-entry\.js"/);
+  assert.match(html, /href="\/leaflet\.css"/);
+  assert.doesNotMatch(html, /https?:[^"]*leaflet(?:\.css|\.js)/);
   assert.doesNotMatch(mapSource, /unpkg\.com\/leaflet/);
   assert.match(mapSource, /function attachBasemap\(/);
   assert.match(mapSource, /(?:nextLayer|layer)\.on\("tileerror"/);

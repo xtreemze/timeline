@@ -66,8 +66,8 @@
       "nonNull": 0
     },
     "site/timeline-navigation.ts": {
-      "any": 8,
-      "asAny": 4,
+      "any": 6,
+      "asAny": 2,
       "nonNull": 0
     },
     "site/webmcp.ts": {
@@ -78,7 +78,7 @@
     "site/occurrence-composer-model.ts": {
       "any": 0,
       "asAny": 0,
-      "nonNull": 1
+      "nonNull": 0
     },
     "site/ui/investigation-workspace.ts": {
       "any": 0,
@@ -201,7 +201,7 @@
       "nonNull": 0
     },
     "site/timeline-graph.ts": {
-      "any": 68,
+      "any": 66,
       "asAny": 0,
       "nonNull": 0
     },
@@ -281,7 +281,6 @@
       },
       "primarySurfaceOverflow": {
         ".app-shell => overflow: clip;": 1,
-        ".temporal-graph-canvas => overflow: hidden;": 1,
         ".presentation-stage:fullscreen => overflow: hidden;": 1,
         ".presentation-stage:fullscreen > .timeline-view, .presentation-stage:fullscreen > .graph-lens => overflow: hidden;": 1,
         ".presentation-stage:fullscreen .temporal-graph-view => overflow: hidden;": 1,
@@ -415,7 +414,7 @@
       "site/sample-case-shim.ts": 1,
       "site/sample-case.ts": 1,
       "site/timeline-graph-shim.ts": 1,
-      "site/timeline-graph.ts": 8,
+      "site/timeline-graph.ts": 4,
       "site/timeline-view-shim.ts": 1,
       "site/timeline-view.ts": 0,
       "tests/browser/occurrence-composer-integration.spec.ts": 1,

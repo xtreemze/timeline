@@ -12,7 +12,6 @@ import {
 import {
   acceptComposerSuggestion,
   advanceComposerMultiOption,
-  toggleComposerMultiOption,
   composerCompletionSuffix,
   composerCursorSection,
   composerEditableSections,
@@ -20,6 +19,7 @@ import {
   occurrenceComposerSuggestions,
   parseOccurrenceSentence,
   replaceComposerTail,
+  toggleComposerMultiOption,
 } from "../site/occurrence-composer-model.ts";
 
 test("occurrence sentence maps grammar into canonical authoring slots", () => {
@@ -893,7 +893,16 @@ test("caret over the time section suggests the live timeline center with iconogr
 
   assert.equal(suggestions[0]?.kind, "time");
   assert.equal(suggestions[0]?.icon, "milestone");
-  assert.equal(suggestions[0]?.insertText, "2026-09-28T10:00:00Z");
+  assert.equal(suggestions[0]?.insertText, "on 2026-09-28T10:00:00Z");
+  const applied = acceptComposerSuggestion(
+    sentence,
+    suggestions[0],
+    parseOccurrenceSentence(sentence).stage,
+  );
+  assert.deepEqual(parseOccurrenceSentence(applied.value).time, {
+    kind: "instant",
+    start: "2026-09-28T10:00:00Z",
+  });
 });
 
 test("composer exposes cursor-local entity properties before generic entity completion", () => {
@@ -1003,47 +1012,39 @@ test("ambiguous entity names complete by canonical ID", () => {
 });
 
 test("composer reuses existing tags and categories as contextual suggestions", () => {
-  const tagSuggestions = occurrenceComposerSuggestions("Alice meets Bob [tags: fri", {
-    entities: [],
-    places: [],
-    categories: [{ id: "observation", name: "Observation" }],
-    tags: ["friend", "family", "work"],
-    predicates: [],
-  });
-  assert.ok(
-    tagSuggestions.some(
-      (suggestion) => suggestion.kind === "tag" && suggestion.insertText === "tags: friend",
-    ),
-  );
-
-  const secondTagSuggestions = occurrenceComposerSuggestions("Alice meets Bob [tags: friend|wo", {
-    entities: [],
-    places: [],
-    categories: [],
-    tags: ["friend", "work"],
-    predicates: [],
-  });
-  assert.equal(
-    secondTagSuggestions.some((suggestion) => suggestion.insertText.includes("friend|friend")),
-    false,
-  );
-  assert.ok(
-    secondTagSuggestions.some((suggestion) => suggestion.insertText === "tags: friend|work"),
-  );
-
-  const categorySuggestions = occurrenceComposerSuggestions("Alice meets Bob [category: obs", {
-    entities: [],
-    places: [],
-    categories: [{ id: "observation", name: "Observation" }],
-    tags: [],
-    predicates: [],
-  });
-  assert.ok(
-    categorySuggestions.some(
-      (suggestion) =>
-        suggestion.kind === "category" && suggestion.insertText === "category: Observation",
-    ),
-  );
+  const cases = [
+    { input: "Alice meets Bob [tags: fri", kind: "tag", label: "friend", tags: ["friend"] },
+    {
+      input: "Alice meets Bob [tags: friend|wo",
+      kind: "tag",
+      label: "work",
+      tags: ["friend", "work"],
+    },
+    { input: "Alice meets Bob [category: obs", kind: "category", label: "Observation", tags: [] },
+  ];
+  for (const { input, kind, label, tags } of cases) {
+    const suggestions = occurrenceComposerSuggestions(input, {
+      entities: [],
+      places: [],
+      categories: [{ id: "observation", name: "Observation" }],
+      tags: ["friend", "family", "work"],
+      predicates: [],
+    });
+    const suggestion = suggestions.find(
+      (candidate) => candidate.kind === kind && candidate.label === label,
+    );
+    assert.ok(suggestion?.multiSelect && suggestion.replaceRange, input);
+    assert.equal(suggestion.selected, false);
+    const accepted = acceptComposerSuggestion(
+      input,
+      suggestion,
+      parseOccurrenceSentence(input).stage,
+    );
+    const parsed = parseOccurrenceSentence(accepted.value);
+    assert.equal(parsed.stage, "complete", accepted.value);
+    assert.deepEqual(parsed.options.tags, tags);
+    assert.deepEqual(parsed.options.categories, kind === "category" ? [label] : []);
+  }
 });
 
 test("composer exposes shell-style ghost completion text without mutating the draft", () => {
@@ -1162,7 +1163,11 @@ test("Lit composer is a touch-safe ARIA combobox with inline semantic context", 
   assert.match(source, /role="listbox"/);
   assert.match(source, /min-block-size:\s*44px/);
   assert.match(source, /class="compact"/);
-  assert.match(source, /class="ghost-completion"/);
+  assert.match(source, /class="ghost-suffix"[^>]*>\$\{ghostSuffix\}/);
+  assert.match(
+    source,
+    /this\.cursorOffset === this\.value\.length\s*\? composerCompletionSuffix\(this\.value, activeSuggestion\)/,
+  );
   assert.match(source, /aria-autocomplete="both"/);
   assert.match(source, /suggestions\(\)\.slice\(0, 7\)/);
   assert.match(source, /Open occurrence composer/);
@@ -1200,8 +1205,12 @@ test("Lit composer is a touch-safe ARIA combobox with inline semantic context", 
   assert.doesNotMatch(source, /data-context-kind="details"/);
   assert.doesNotMatch(source, /id="occurrence-composer-metadata"/);
   assert.doesNotMatch(source, /event\.key === "Tab"/);
-  assert.doesNotMatch(source, /event\.key === "Home"/);
-  assert.doesNotMatch(source, /event\.key === "End"/);
+  const ordinarySuggestions =
+    source
+      .match(/private onKeyDown\(event: KeyboardEvent\): void \{[\s\S]*?\n {2}\}/)?.[0]
+      ?.split("const suggestions = this.suggestions().slice(0, 7);")[1] ?? "";
+  assert.ok(ordinarySuggestions);
+  assert.doesNotMatch(ordinarySuggestions, /event\.key === "Home"|event\.key === "End"/);
   assert.match(source, /--composer-completion-max-height/);
 });
 
@@ -1233,8 +1242,17 @@ test("application keeps timeline and World live while composer uses their center
     /setOccurrenceComposerOpen[\s\S]*temporalGraphView\?\.getCamera\?\.\(\)[\s\S]*setWorldContext/,
   );
   assert.match(source, /occurrenceComposer\.beginSession\(\)/);
-  assert.match(source, /tags:\s*\[[\s\S]*state\.items\.flatMap/);
-  assert.match(source, /predicates:\s*\[\.\.\.new Set\(state\.relationships\.map/);
+  assert.match(source, /tags:\s*composerTagOptions\(\)/);
+  assert.match(source, /predicates:\s*composerPredicateOptions\(\)/);
+  const tags = source.match(/function composerTagOptions\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  const predicates =
+    source.match(/function composerPredicateOptions\(\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(tags, /for \(const item of state\.items\)/);
+  assert.match(tags, /for \(const tag of item\.tags \?\? \[\]\)/);
+  assert.match(tags, /options\.set\(label,/);
+  assert.match(predicates, /for \(const relationship of state\.relationships\)/);
+  assert.match(predicates, /options\.set\(name,/);
+  assert.match(predicates, /composerSemanticVisual\(relationship\.attributes\)/);
   assert.match(
     source,
     /createPointPlace:[\s\S]*suggestSemanticIconForPlace\(\{ name \}\)\?\.icon \?\? "place"/,
@@ -1259,7 +1277,7 @@ test("application keeps timeline and World live while composer uses their center
     source,
     /import \{[\s\S]*authorOccurrence,[\s\S]*updateOccurrence,[\s\S]*\} from ["']\.\.\/src\/application\/occurrence-authoring\.ts["']/,
   );
-  assert.match(source, /authorOccurrence\(state,[\s\S]*activeStoryId:[\s\S]*ui\.activeStoryId/);
+  assert.match(source, /authorOccurrence\(\s*state,[\s\S]*activeStoryId:[\s\S]*ui\.activeStoryId/);
   assert.match(
     source,
     /updateOccurrence\([\s\S]*relationshipId:\s*detail\.editTarget\.relationshipId/,
@@ -1274,10 +1292,14 @@ test("application keeps timeline and World live while composer uses their center
   assert.match(source, /result\.semanticReviewRequired/);
   assert.match(source, /Review its evidence, confidence, and semantic context/);
   assert.match(source, /composerItemIdForRelationship/);
-  assert.doesNotMatch(source, /draft\.entities\.push\(entity\)/);
-  assert.doesNotMatch(source, /draft\.places\.push\(place\)/);
-  assert.doesNotMatch(source, /draft\.items\.push\(item\)/);
-  assert.doesNotMatch(source, /draft\.relationships\.push\(relationship\)/);
+  const commit =
+    source.match(
+      /function commitOccurrenceComposer\(detail: OccurrenceCommitDetail\): void \{[\s\S]*?\n\}/,
+    )?.[0] ?? "";
+  assert.ok(commit);
+  assert.match(commit, /const result = updateOccurrence\(/);
+  assert.match(commit, /const result = authorOccurrence\(/);
+  assert.doesNotMatch(commit, /draft\.(?:entities|places|items|relationships)\.push\(/);
   assert.doesNotMatch(
     source,
     /function composerEntityByReference|function composerPlace|function composerCategory/,
@@ -1366,7 +1388,7 @@ test("composer exposes stable editable spans for every semantic sentence section
       ["object", null, '"Big Bad Wolf"'],
       ["place", null, '"Deep Forest"'],
       ["time", null, "from 2026-09-28T08:00Z to 2026-09-28T09:00Z"],
-      ["category", null, '"Critical Event"'],
+      ["category", 0, '"Critical Event"'],
       ["tag", 0, "work"],
       ["tag", 1, "urgent"],
     ],
@@ -1518,7 +1540,12 @@ test("live composer preserves project tags for option completion", async () => {
   );
   assert.match(source, /tags:\s*Object\.freeze\(\[\.\.\.\(data\.tags \?\? \[\]\)\]\)/);
   assert.match(source, /composerEditableSections\(this\.value\)/);
-  assert.match(source, /editSentenceSection\(section\)/);
+  assert.match(source, /focusSection\([\s\S]*composerEditableSections\(this\.value\)\.find/);
+  assert.match(source, /this\.focusInputRange\(start, end\)/);
+  assert.match(
+    source,
+    /private focusInputRange\(start: number, end = start\)[\s\S]*input\.setSelectionRange\(start, end\)/,
+  );
 });
 
 test("composer-local glyphs preserve the shared Lucide construction contract", async () => {
@@ -1529,7 +1556,11 @@ test("composer-local glyphs preserve the shared Lucide construction contract", a
   assert.doesNotMatch(source, /stroke-width:\s*1\.8/);
   assert.match(
     source,
-    /\.preview-node svg\s*\{[^}]*stroke:\s*currentColor;[^}]*stroke-width:\s*2;[^}]*stroke-linecap:\s*round;[^}]*stroke-linejoin:\s*round;/s,
+    /\.preview-edge svg\s*\{[^}]*stroke:\s*currentColor;[^}]*stroke-width:\s*2;[^}]*stroke-linecap:\s*round;[^}]*stroke-linejoin:\s*round;/s,
+  );
+  assert.match(
+    source,
+    /class="preview-node"><img alt="" src=\$\{composerWorldNodeMarker\(node, this\.data\.entities, palette\)\.url\}/,
   );
   assert.match(source, /iconPathData\("check"\)/);
   assert.match(source, /iconPathData\("close"\)/);
