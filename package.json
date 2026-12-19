@@ -69,7 +69,7 @@
     "test:structural-composition-runtime": "vp test run --config vitest.config.ts tests/retained-structural-composition-runtime.test.mjs",
     "test:structural-composition-browser": "playwright test --config=playwright.config.ts retained-structural-composition.spec.ts",
     "test:semantic-hierarchy-runtime": "vp test run --config vitest.config.ts tests/semantic-hierarchy-runtime.test.mjs",
-    "test:webmcp-lifecycle-runtime": "vp test run --config vitest.config.ts tests/webmcp-lifecycle-runtime.test.mjs && node --test tests/webmcp-local-timeline-query.test.mjs",
+    "test:webmcp-lifecycle-runtime": "vp test run --config vitest.config.ts tests/webmcp-lifecycle-runtime.test.mjs tests/webmcp-local-timeline-query.test.mjs",
     "test:semantic-chronology-browser": "playwright test --config=playwright.config.ts semantic-chronology.spec.ts",
     "test:graph-touch-browser": "playwright test --config=playwright.config.ts tests/playwright/graph-touch.spec.ts --project=\"Mobile Chrome\" --project=\"Mobile Chrome Landscape\" --project=\"Tablet Touch\"",
     "test:browser-certification-config": "vp test run --config vitest.config.ts tests/playwright-certification-config.test.mjs",
