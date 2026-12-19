@@ -149,3 +149,72 @@ test("operator command fails closed without disclosing invalid configuration", (
   assert.equal(run.stdout, "");
   assert.equal(run.stderr.trim(), "External database preflight failed: external_settings_invalid");
 });
+
+test("Earth Free uses the scoped SDK for both preflight and application queries", async () => {
+  const earth = { ...env, LUM_DB_URL: "https://synthetic.surrealdb.earth" };
+  const expected = fake();
+  const calls = [];
+  const driver = {
+    async query(sql) {
+      calls.push(sql);
+      const response = await expected.fetchImpl(env.LUM_DB_URL + "/rpc", {
+        redirect: "error",
+        headers: { "surreal-ns": "demo", "surreal-db": "projects" },
+        body: JSON.stringify({ params: [sql] }),
+      });
+      return (await response.json()).result.map(({ result }) => result);
+    },
+  };
+  const deps = {
+    credentials: expected.credentials,
+    async fetchImpl(target, options) {
+      assert.notEqual(
+        new URL(target).pathname,
+        "/signin",
+        "Earth must not use legacy JSON sign-in",
+      );
+      assert.notEqual(new URL(target).pathname, "/rpc", "Earth preflight must use the SDK");
+      return expected.fetchImpl(target, options);
+    },
+    connect(settings) {
+      assert.equal(settings.url, earth.LUM_DB_URL);
+      assert.equal(settings.namespace, "demo");
+      assert.equal(settings.database, "projects");
+      return driver;
+    },
+  };
+  assert.equal(await connectExternalSurreal(earth, deps), driver);
+  assert.equal(calls[0], "INFO FOR DB;");
+  assert.equal(calls.length, 6);
+  assert.ok(calls.slice(1).every((sql) => /^INFO FOR TABLE \w+;$/.test(sql)));
+});
+
+test("Earth rejects lookalike or credential-bearing origins before I/O", async () => {
+  for (const url of [
+    "https://synthetic.surrealdb.earth.example",
+    "https://synthetic.surrealdb.earth:444",
+    "https://user@synthetic.surrealdb.earth",
+    "https://synthetic.surrealdb.earth/rpc",
+    "https://nested.synthetic.surrealdb.earth",
+  ])
+    assert.throws(() => externalSettings({ ...env, LUM_DB_URL: url }), /external_settings_invalid/);
+});
+
+test("Earth closes the SDK on rejected database permissions", async () => {
+  const earth = { ...env, LUM_DB_URL: "https://synthetic.surrealdb.earth" };
+  let closed = false;
+  await assert.rejects(
+    () =>
+      connectExternalSurreal(earth, {
+        ...fake(),
+        connect: () => ({
+          query: async () => [{ compatibility: 4, users: { service: "ON DATABASE ROLES VIEWER" } }],
+          close: async () => {
+            closed = true;
+          },
+        }),
+      }),
+    /external_schema_or_backend_mismatch/,
+  );
+  assert.equal(closed, true);
+});
