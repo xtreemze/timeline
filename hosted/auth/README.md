@@ -58,7 +58,7 @@ lookup, not a request value and not a token-role mapper. It returns `null` for
 absent/inactive/revoked membership or `{role, actions?}` for active membership;
 optional `issuer`, `subject` and `projectKey` fields are checked if returned. If
 provided, `actions` narrows a human role and explicitly scopes a service role;
-unknown roles/actions or mismatched bindings are denied. Provide a lookup scoped
+unknown roles/actions or mismatched bindings are denied. For the `task` role, the resolver also returns the operator-owned `taskScope` manifest. The API validates its exact revision, digest, record/field selection and expiry. No other role has `task-read`. Provide a lookup scoped
 by the exact tuple, never email, display name, or client-supplied role. Resolve
 permissions anew per request. A resolver failure is a closed 503, not a bypass.
 
@@ -70,6 +70,7 @@ permissions anew per request. A resolver failure is a closed 503, not a bypass.
 | reviewer | yes | no | yes | no | no |
 | reader | yes | no | no | no | no |
 | service | explicit only | explicit only | explicit only | explicit only | explicit only |
+| task | no (only `task-read` on fixed task endpoint) | no | no | no | no |
 
 Use `export` rather than `read` for whole-project downloads, including the snapshot
 GET endpoint. Use `read` for bounded queries, `write` for validated revision-bound

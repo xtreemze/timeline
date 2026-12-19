@@ -262,6 +262,96 @@ function clippedFields(row, fields, searchTerm) {
     ...(truncatedFields.length ? { truncatedFields } : {}),
   };
 }
+// Operator-owned task manifests never inherit project-wide visibility. A scope is
+// pinning and field authorization, not automatic evidence classification.
+export function normalizeTaskScope(scope, nowMs) {
+  const deny = () => {
+    throw new HttpError(403, "invalid_task_scope");
+  };
+  const exact = (obj, keys) =>
+    obj &&
+    typeof obj === "object" &&
+    !Array.isArray(obj) &&
+    Object.keys(obj).length === keys.length &&
+    keys.every((k) => Object.hasOwn(obj, k));
+  if (
+    !exact(scope, ["revision", "digest", "expiresAt", "records"]) ||
+    !integer(scope.revision, 1, Number.MAX_SAFE_INTEGER) ||
+    typeof scope.digest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(scope.digest) ||
+    typeof scope.expiresAt !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(scope.expiresAt) ||
+    !Array.isArray(scope.records) ||
+    scope.records.length < 1 ||
+    scope.records.length > 16
+  )
+    deny();
+  const expiresMs = Date.parse(scope.expiresAt);
+  if (
+    !Number.isFinite(expiresMs) ||
+    new Date(expiresMs).toISOString() !== scope.expiresAt ||
+    !Number.isFinite(nowMs) ||
+    expiresMs <= nowMs ||
+    expiresMs - nowMs > 24 * 60 * 60 * 1000
+  )
+    deny();
+  const seen = new Set();
+  for (const record of scope.records) {
+    if (
+      !exact(record, ["collection", "id", "fields"]) ||
+      !COLLECTIONS.includes(record.collection) ||
+      !cleanText(record.id, 512) ||
+      /[\u0000-\u001f\u007f]/u.test(record.id) ||
+      !Array.isArray(record.fields) ||
+      record.fields.length < 1 ||
+      record.fields.length > FIELDS[record.collection].length ||
+      !record.fields.every((f) => FIELDS[record.collection].includes(f)) ||
+      new Set(record.fields).size !== record.fields.length
+    )
+      deny();
+    const identity = canonicalJson([record.collection, record.id]);
+    if (seen.has(identity)) deny();
+    seen.add(identity);
+  }
+  if (Buffer.byteLength(canonicalJson(scope)) > 16 * 1024) deny();
+  return structuredClone(scope);
+}
+async function taskView(repository, key, scope) {
+  const head = await repository.loadHead(key);
+  if (!head || head.revision !== scope.revision || head.digest !== scope.digest)
+    throw new HttpError(409, "task_revision_conflict");
+  if (head.projectKey !== key) throw new HttpError(503, "snapshot_integrity_failure");
+  const groups = new Map();
+  for (const record of scope.records) {
+    const group = groups.get(record.collection) ?? [];
+    group.push(record.id);
+    groups.set(record.collection, group);
+  }
+  const rows = (
+    await Promise.all(
+      [...groups].map(([collection, ids]) =>
+        repository.listRows(key, scope.revision, { collection, ids }, 0, ids.length),
+      ),
+    )
+  ).flat();
+  const items = scope.records.map((record) => {
+    const matching = rows.filter(
+      (row) => row.collection === record.collection && row.record_id === record.id,
+    );
+    if (matching.length !== 1) throw new HttpError(422, "task_record_unavailable");
+    return clippedFields(matching[0], record.fields);
+  });
+  const result = {
+    projectKey: key,
+    revision: head.revision,
+    digest: head.digest,
+    items,
+    nextCursor: null,
+  };
+  if (Buffer.byteLength(JSON.stringify(result)) > MAX_PAGE_BYTES)
+    throw new HttpError(422, "task_view_too_large");
+  return result;
+}
 function publicHead(head) {
   return {
     projectKey: head.projectKey,
@@ -364,7 +454,7 @@ export function createHandler({
         return send(res, 200, { status: "ok" });
       }
       const match =
-        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|proposal\/(?:base|validate|approve))$/.exec(
+        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|task|proposal\/(?:base|validate|approve))$/.exec(
           req.url ?? "",
         );
       if (!match) throw new HttpError(404, "not_found");
@@ -377,6 +467,29 @@ export function createHandler({
       if (!PROJECT_KEY.test(key)) invalid("invalid_project_key");
       const route = match[2],
         method = req.method;
+      if (route === "task") {
+        if (method !== "GET") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        const initial = await authorize(principal, key, "task-read");
+        if (initial?.role !== "task") throw new HttpError(403, "invalid_task_scope");
+        const scope = normalizeTaskScope(initial.taskScope, Date.parse(now()));
+        const result = await taskView(repository, key, scope);
+        const currentHead = await repository.loadHead(key);
+        if (
+          !currentHead ||
+          currentHead.revision !== scope.revision ||
+          currentHead.digest !== scope.digest
+        )
+          throw new HttpError(409, "task_revision_conflict");
+        const current = await authorize(principal, key, "task-read");
+        if (
+          current?.role !== "task" ||
+          canonicalJson(normalizeTaskScope(current.taskScope, Date.parse(now()))) !==
+            canonicalJson(scope)
+        )
+          throw new HttpError(403, "task_scope_changed");
+        return send(res, 200, result);
+      }
       if (route.startsWith("proposal/")) {
         if (route === "proposal/base" ? method !== "GET" : method !== "POST")
           throw new HttpError(405, "method_not_allowed");

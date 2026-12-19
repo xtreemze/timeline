@@ -35,3 +35,34 @@ test("human-designated roles and revocations are not service acknowledgments", a
   );
   assert.equal(calls.length, 2);
 });
+
+test("task grants require an explicit bounded current-revision record/field manifest", async () => {
+  const calls = [];
+  const root = { query: async (...args) => calls.push(args) };
+  const task = { ...grant, role: "task", actions: [] };
+  const taskScope = {
+    revision: 1,
+    digest: "a".repeat(64),
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+    records: [{ collection: "entities", id: "fictional-person", fields: ["name"] }],
+  };
+  await assert.rejects(setGrant(root, task));
+  await assert.rejects(setGrant(root, { ...task, taskScope: { ...taskScope, records: [] } }));
+  await assert.rejects(
+    setGrant(root, {
+      ...task,
+      taskScope: {
+        ...taskScope,
+        records: [{ collection: "entities", id: "fictional-person", fields: ["attributes"] }],
+      },
+    }),
+  );
+  await assert.rejects(
+    setGrant(root, { ...task, taskScope: { ...taskScope, expiresAt: "2099-01-01T00:00:00.000Z" } }),
+  );
+  await assert.rejects(setGrant(root, { ...grant, visibility: "project-wide", taskScope }));
+  assert.equal(calls.length, 0);
+  await setGrant(root, { ...task, taskScope });
+  assert.equal(calls[0][1].grant.role, "task");
+  assert.deepEqual(JSON.parse(calls[0][1].grant.task_scope_json), taskScope);
+});

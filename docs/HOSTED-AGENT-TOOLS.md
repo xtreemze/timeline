@@ -105,6 +105,8 @@ node tools/agent-hosted/lum-hosted.mjs --project synthetic-case neighborhood \
   --revision 3 --entity-id person-sample --depth 1 --limit 10
 ```
 
+For confidential delegated work use the [fixed task view](#revision-bound-confidential-task-views) instead of the broad query examples above.
+
 1. **Coordinator:** fetch compact metadata and share the project key,
    revision, digest, narrowly defined task, known IDs, and budget with each
    authorized sub-agent. Do not send the full snapshot to every worker.
@@ -190,12 +192,14 @@ The server must independently authenticate every request, authorize project
 access before retrieval and immediately before response delivery, enforce
 field/row/depth/byte budgets,
 and bind cursors to the same query, principal, project and revision.
-The current reader has **project-level access only**, not a record/evidence
+The ordinary query reader has **project-level access**, not a record/evidence
 ACL. Fields and page caps are retrieval bounds, not disclosure policy;
 repeat requests can reconstruct much of the project and keyword search
-can reveal matches in allowlisted fields. No autonomous private-project
-grant before a reviewed disclosure policy or explicit owner approval of
-the full project-level visibility. The client cannot secure a misconfigured API. Do not expose the database
+can reveal matches in allowlisted fields. For confidential delegation use
+the revocable [fixed task view](#revision-bound-confidential-task-views)
+with explicit record/field selection. Do not grant ordinary autonomous
+private-project queries without explicit owner approval of project-wide
+visibility and a reviewed disclosure policy. The client cannot secure a misconfigured API. Do not expose the database
 itself to agents. Use explicit service accounts with narrow grants,
 expiration/revocation, server-side audit, and independent human review.
 
@@ -222,3 +226,64 @@ before treating any exported project as a validated candidate.
 A hosted MCP adapter may later expose these same fixed operations as
 read-only tools to MCP-capable clients. Reuse this protocol and permissions;
 do not add generic database-query tools or a second canonical store.
+
+## Revision-bound confidential task views
+
+For confidential delegated work, prefer the `task` role over project-wide
+`service` read access. An operator selects the exact record IDs, allowed
+top-level fields, hosted revision and digest, and an expiration (at most
+24 hours away). The task account has **only** `task-read`: no metadata count,
+search, graph expansion, proposal base/preview, export or mutation. One
+GET returns at most 16 approved records and 20 KiB including the envelope.
+There is no pagination or automatic traversal. Field truncation is explicit.
+Missing records or oversize views fail closed, not as partial successes.
+
+On the authorized local operator machine, inspect the current trusted
+snapshot and review the **actual values** of every selected field, including
+references to other records and nested data. Save the scope manifest outside
+repositories with restricted permissions. Synthetic shape (replace digest,
+revision and expiry with the reviewed current values):
+
+```json
+{
+  "revision": 3,
+  "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expiresAt": "2099-01-01T00:00:00.000Z",
+  "records": [
+    {"collection": "sources", "id": "sample-1", "fields": ["title", "kind"]},
+    {"collection": "entities", "id": "person-sample", "fields": ["name"]}
+  ]
+}
+```
+
+The example expiry is deliberately not usable; choose a current UTC expiry
+within 24 hours. Use a dedicated machine identity, not a human or existing
+broad service account. Run the operator grant CLI (see [local stack](LOCAL-STACK.md))
+with `--role task --task-scope /private/path/task.json`. Initialize the reviewed
+schema before issuing this role. One grant per issuer/subject/project means
+replacing the role replaces the prior grant; use distinct subjects for
+distinct concurrent views. The API checks scope and head again before release.
+Revision or digest changes yield 409; revoked, expired or changed scope yields
+403. Reissue only with a fresh reviewed manifest; never automatically expand
+access to fix an agent request.
+
+Worker, with an approved local short-lived access token:
+
+```sh
+node tools/agent-hosted/lum-hosted.mjs --project synthetic-case task --revision 3
+```
+
+The same `task` arguments work with the local Vaultwarden reader helper.
+Compare the returned digest with the coordinator's approved baseline.
+Return compact findings, canonical IDs, source locators, evidentiary status
+and unresolved questions. The coordinator (separate trusted identity)
+reconciles findings and creates the typed proposal; the restricted worker
+does not validate or publish proposals. Disable/revoke the task grant when
+finished. No task access authorizes onward disclosure to an LLM provider.
+
+This is an explicit revision-bound record/field allowlist, not a generalized
+evidence-label ACL, automatic redaction, binary-evidence permission system
+or proof of a factual assertion. Each selected field can itself contain
+sensitive information or references. Project-wide human and service roles
+remain broad; grant them only when approved. A selected record's omission
+or truncated evidence cannot establish nonexistence or a legal conclusion.

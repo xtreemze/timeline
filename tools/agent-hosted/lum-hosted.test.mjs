@@ -273,3 +273,21 @@ test("token ambiguity and parse errors fail without disclosing command-line argu
   assert.doesNotMatch(stderr, /secret-example/);
   assert.match(stderr, /Unsupported option/);
 });
+
+test("task reader requests a fixed grant-owned view, not caller-chosen selectors", async () => {
+  const req = config("task", "--revision", "3");
+  const result = await queryHostedProject(req, env.LUM_ACCESS_TOKEN, async (url, init) => {
+    assert.equal(String(url), "https://lum.example.test/v1/projects/synthetic-case/task");
+    assert.equal(init.method, "GET");
+    assert.equal(init.body, undefined);
+    return response();
+  });
+  assert.deepEqual(result, fixture);
+  for (const args of [
+    ["task"],
+    ["task", "--revision", "3", "--fields", "name"],
+    ["task", "--revision", "3", "--limit", "1"],
+    ["task", "--revision", "3", "--cursor", "x"],
+  ])
+    assert.throws(() => config(...args));
+});

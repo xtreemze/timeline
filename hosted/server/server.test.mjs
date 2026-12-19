@@ -50,7 +50,10 @@ function fixture(projectKey = key) {
   return doc;
 }
 
-async function setup(t, { onAuthorize = () => {}, repository = new MemoryRepository() } = {}) {
+async function setup(
+  t,
+  { onAuthorize = () => {}, repository = new MemoryRepository(), taskGrant = () => null } = {},
+) {
   const server = createServer(
     createHandler({
       repository,
@@ -63,6 +66,9 @@ async function setup(t, { onAuthorize = () => {}, repository = new MemoryReposit
         return authorization.slice(7);
       },
       authorize: async (identity, projectKey, action) => {
+        if (identity === "task-agent" && projectKey === key && action === "task-read") {
+          return { role: "task", taskScope: taskGrant() };
+        }
         if (
           projectKey !== key ||
           (identity !== "owner" && !(identity === "agent" && action === "read"))
@@ -447,4 +453,133 @@ test("validator-legal oversized record ID fails with bounded explicit diagnostic
   assert.equal(oversized.status, 422);
   assert.deepEqual(oversized.body, { error: "query_row_too_large" });
   assert.ok(oversized.bytes <= 20 * 1024);
+});
+
+test("task reader receives only the explicitly approved revision-bound records and fields", async (t) => {
+  const repository = new MemoryRepository();
+  const doc = fixture();
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: [
+      { collection: "entities", id: "alice", fields: ["name"] },
+      { collection: "sources", id: "source-1", fields: ["title"] },
+    ],
+  };
+  let activeScope = scope;
+  const { req } = await setup(t, {
+    repository,
+    taskGrant: () => activeScope,
+  });
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const result = await req(key + "/task", "GET", undefined, "task-agent");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    projectKey: key,
+    revision: 1,
+    digest: scope.digest,
+    nextCursor: null,
+    items: [
+      { collection: "entities", id: "alice", fields: { name: "Alice" } },
+      { collection: "sources", id: "source-1", fields: { title: "Synthetic complaint" } },
+    ],
+  });
+  for (const [path, method, data] of [
+    ["snapshot", "GET", undefined],
+    ["query", "POST", { kind: "metadata" }],
+    ["query", "POST", { kind: "search", text: "Bob" }],
+    ["proposal/base", "GET", undefined],
+    ["proposal/validate", "POST", {}],
+    ["snapshot", "PUT", {}],
+  ])
+    assert.equal((await req(key + "/" + path, method, data, "task-agent")).status, 403);
+  assert.equal((await req("other/task", "GET", undefined, "task-agent")).status, 403);
+  assert.equal((await req(key + "/task?record=bob", "GET", undefined, "task-agent")).status, 404);
+  activeScope = {
+    ...scope,
+    records: [{ collection: "entities", id: "alice", fields: ["attributes"] }],
+  };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+  activeScope = { ...scope, expiresAt: "2020-01-01T00:00:00.000Z" };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+  activeScope = scope;
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: doc })).status,
+    200,
+  );
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
+});
+
+test("task scope replacement during retrieval fails closed, without returning partial results", async (t) => {
+  class ChangingRepository extends MemoryRepository {
+    async listRows(...args) {
+      const result = await super.listRows(...args);
+      changed = true;
+      return result;
+    }
+  }
+  let changed = false;
+  const doc = fixture();
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: [{ collection: "entities", id: "alice", fields: ["name"] }],
+  };
+  const { req } = await setup(t, {
+    repository: new ChangingRepository(),
+    taskGrant: () =>
+      changed
+        ? { ...scope, records: [{ collection: "entities", id: "bob", fields: ["name"] }] }
+        : scope,
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
+  const result = await req(key + "/task", "GET", undefined, "task-agent");
+  assert.equal(result.status, 403);
+  assert.deepEqual(result.body, { error: "task_scope_changed" });
+});
+
+test("task manifests reject invalid identity, missing records, mismatched digest and excessive output", async (t) => {
+  const doc = fixture();
+  doc.project.entities = Array.from({ length: 16 }, (_, i) => ({
+    ...doc.project.entities[0],
+    id: "p" + i,
+    name: "x".repeat(900),
+    alternateNames: ["y".repeat(900)],
+  }));
+  doc.project.relationships = [];
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: doc.project.entities.map((entity) => ({
+      collection: "entities",
+      id: entity.id,
+      fields: ["name", "alternateNames"],
+    })),
+  };
+  let activeScope = scope;
+  const { req } = await setup(t, { taskGrant: () => activeScope });
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.deepEqual((await req(key + "/task", "GET", undefined, "task-agent")).body, {
+    error: "task_view_too_large",
+  });
+  activeScope = {
+    ...scope,
+    records: [{ collection: "entities", id: "unknown", fields: ["name"] }],
+  };
+  assert.deepEqual((await req(key + "/task", "GET", undefined, "task-agent")).body, {
+    error: "task_record_unavailable",
+  });
+  activeScope = { ...scope, digest: "a".repeat(64), records: [scope.records[0]] };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
+  activeScope = { ...scope, records: [scope.records[0], scope.records[0]] };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
 });
