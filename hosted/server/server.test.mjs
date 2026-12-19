@@ -52,11 +52,17 @@ function fixture(projectKey = key) {
 
 async function setup(
   t,
-  { onAuthorize = () => {}, repository = new MemoryRepository(), taskGrant = () => null } = {},
+  {
+    onAuthorize = () => {},
+    repository = new MemoryRepository(),
+    taskGrant = () => null,
+    ranked,
+  } = {},
 ) {
   const server = createServer(
     createHandler({
       repository,
+      ranked,
       authenticate: async (authorization) => {
         if (!authorization?.startsWith("Bearer "))
           throw Object.assign(new Error("not authenticated"), {
@@ -103,6 +109,42 @@ async function setup(
   }
   return { req, repository, base };
 }
+
+test("ranked route is opt-in, requires both grants and rechecks revocation before disclosure", async (t) => {
+  const inactive = await setup(t);
+  assert.equal((await inactive.req(key + "/ranked", "POST", {})).status, 404);
+  const calls = [];
+  let revoke = false;
+  const { req } = await setup(t, {
+    onAuthorize: async (_identity, _project, action) => {
+      if (revoke && action === "ranked-read") {
+        throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+      }
+    },
+    ranked: {
+      async query(body) {
+        calls.push(body);
+        revoke = body.text === "revoked";
+        return { items: [{ id: "synthetic", evidence: [{ sourceId: "source-1" }] }] };
+      },
+    },
+  });
+  const body = {
+    mode: "hybrid",
+    text: "test",
+    expectedRevision: 1,
+    digest: "a".repeat(64),
+    limit: 5,
+  };
+  assert.equal((await req(key + "/ranked", "POST", body, "agent")).status, 403);
+  assert.equal((await req(key + "/ranked", "POST", { ...body, projectKey: "other" })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal((await req(key + "/ranked", "POST", body)).status, 200);
+  assert.deepEqual(calls, [{ ...body, projectKey: key }]);
+  assert.deepEqual((await req(key + "/ranked", "POST", { ...body, text: "revoked" })).body, {
+    error: "forbidden",
+  });
+});
 
 test("canonical digest ignores object order but retains array order", () => {
   assert.equal(documentDigest({ b: [1, 2], a: "x" }), documentDigest({ a: "x", b: [1, 2] }));

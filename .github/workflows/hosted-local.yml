@@ -43,7 +43,7 @@ jobs:
       - name: Install pinned hosted server runtime
         run: npm --prefix hosted/server ci --omit=dev --ignore-scripts --no-audit --no-fund
       - name: Hosted API, identity and bounded reader (synthetic only)
-        run: node --test hosted/server/admin.test.mjs hosted/server/external-preflight.test.mjs hosted/server/surreal-sdk.test.mjs hosted/server/server.test.mjs hosted/server/proposal.test.mjs hosted/server/semantic.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/lum-proposal.test.mjs tools/agent-hosted/vault-reader.test.mjs infra/local/acceptance.test.mjs infra/local/hyperv/hyperv-plan.test.mjs
+        run: node --test hosted/server/admin.test.mjs hosted/server/external-preflight.test.mjs hosted/server/surreal-sdk.test.mjs hosted/server/server.test.mjs hosted/server/ranked-loopback.test.mjs hosted/server/proposal.test.mjs hosted/server/semantic.test.mjs hosted/auth/auth.test.mjs tools/agent-hosted/lum-hosted.test.mjs tools/agent-hosted/lum-proposal.test.mjs tools/agent-hosted/vault-reader.test.mjs infra/local/acceptance.test.mjs infra/local/hyperv/hyperv-plan.test.mjs
       - name: Offline local provisioning checks
         run: |
           (cd infra/local && python3 -m unittest -v test_prepare.py test_stage_release.py)

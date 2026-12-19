@@ -1,5 +1,5 @@
 /** Optional, restricted local semantic retrieval. No canonical record writes. */
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
@@ -437,7 +437,7 @@ export function createSemanticService({ model, source, store, enabledProjects = 
       const [vector] = await embed([req.text.normalize("NFC")]);
       await model.verify();
       await getHead(req);
-      const matches = await store.search(scope, vector, req.limit);
+      const matches = await store.search(scope, vector, req.limit, manifest.generationId);
       if (!Array.isArray(matches) || matches.length > Math.min(req.limit, manifest.vectorCount))
         fail("semantic_index_integrity");
       const seen = new Set();
@@ -500,6 +500,7 @@ export function createSurrealSemanticSource(rpc, repository) {
 export const SEMANTIC_SCHEMA = `
 DEFINE TABLE IF NOT EXISTS lum_semantic_manifest SCHEMAFULL TYPE NORMAL PERMISSIONS NONE;
 DEFINE FIELD IF NOT EXISTS scope_id ON lum_semantic_manifest TYPE string;
+DEFINE FIELD IF NOT EXISTS generation_id ON lum_semantic_manifest TYPE option<string>;
 DEFINE FIELD IF NOT EXISTS project_key ON lum_semantic_manifest TYPE string;
 DEFINE FIELD IF NOT EXISTS revision ON lum_semantic_manifest TYPE int;
 DEFINE FIELD IF NOT EXISTS document_digest ON lum_semantic_manifest TYPE string;
@@ -523,8 +524,11 @@ DEFINE INDEX IF NOT EXISTS semantic_embedding_identity ON lum_semantic_embedding
 export function createSurrealSemanticStore(rpc) {
   return {
     async publish(scope, vectors, recordCount) {
+      const builtAt = new Date().toISOString();
+      const generationId = "g_" + sha(JSON.stringify([scope.scopeId, randomUUID()]));
       const manifest = {
         scope_id: scope.scopeId,
+        generation_id: generationId,
         project_key: identityText(scope.projectKey),
         revision: scope.revision,
         document_digest: scope.digest,
@@ -534,52 +538,79 @@ export function createSurrealSemanticStore(rpc) {
         text_policy: scope.textPolicy,
         record_count: recordCount,
         vector_count: vectors.length,
-        built_at: new Date().toISOString(),
+        built_at: rpc.datetime?.(builtAt) ?? builtAt,
       };
       const rows = vectors.map((v) => ({
-        key: "v_" + sha(JSON.stringify([scope.scopeId, v.collection, v.recordId])),
+        key: "v_" + sha(JSON.stringify([generationId, v.collection, v.recordId])),
         data: {
-          scope_id: scope.scopeId,
+          scope_id: generationId,
           collection: v.collection,
           record_id: identityText(v.recordId),
           text_hash: v.textHash,
           embedding: normalizeVector(v.embedding, scope.dimensions),
         },
       }));
-      // Transactional, complete generation; failed build cannot publish partial results.
-      await rpc.query(
-        `
+      // Stage immutable rows under an unpublished ID in requests below the Earth body limit.
+      // Keep old generations available to readers that already pinned the old manifest.
+      const chunk = Math.min(32, Math.max(1, Math.floor(400_000 / (scope.dimensions * 12 + 1000))));
+      let publishing = false;
+      try {
+        for (let offset = 0; offset < rows.length; offset += chunk) {
+          await rpc.query(
+            `
+BEGIN TRANSACTION ISOLATION LEVEL SNAPSHOT;
+FOR $row IN $batch {
+  CREATE type::record("lum_semantic_embedding", $row.key) CONTENT $row.data RETURN NONE;
+};
+COMMIT TRANSACTION;
+`,
+            { batch: rows.slice(offset, offset + chunk) },
+          );
+        }
+        publishing = true;
+        await rpc.query(
+          `
 BEGIN TRANSACTION ISOLATION LEVEL SNAPSHOT;
 LET $head = SELECT project_key,revision,digest FROM type::record("lum_project_head",$headKey);
 IF $head[0].project_key != $projectKey OR $head[0].revision != $revision OR $head[0].digest != $digest { THROW "LUM_REVISION_CONFLICT"; };
-DELETE lum_semantic_embedding WHERE scope_id = $scopeId RETURN NONE;
-FOR $row IN $rows {
- CREATE type::record("lum_semantic_embedding", $row.key) CONTENT $row.data RETURN NONE;
-};
+LET $count = (SELECT VALUE count() FROM lum_semantic_embedding WHERE scope_id = $generationId GROUP ALL)[0] ?? 0;
+IF $count != $manifest.vector_count { THROW "LUM_SEMANTIC_GENERATION_INCOMPLETE"; };
 UPSERT type::record("lum_semantic_manifest", $scopeId) CONTENT $manifest RETURN NONE;
 COMMIT TRANSACTION;
 `,
-        {
-          scopeId: scope.scopeId,
-          rows,
-          manifest,
-          headKey: sha(JSON.stringify(scope.projectKey)),
-          projectKey: identityText(scope.projectKey),
-          revision: scope.revision,
-          digest: scope.digest,
-        },
-      );
+          {
+            scopeId: scope.scopeId,
+            generationId,
+            manifest,
+            headKey: sha(JSON.stringify(scope.projectKey)),
+            projectKey: identityText(scope.projectKey),
+            revision: scope.revision,
+            digest: scope.digest,
+          },
+        );
+      } catch (error) {
+        // Once publication was attempted, a lost response could hide a successful commit.
+        if (!publishing) {
+          await rpc
+            .query("DELETE lum_semantic_embedding WHERE scope_id = $generationId RETURN NONE;", {
+              generationId,
+            })
+            .catch(() => undefined);
+        }
+        throw error;
+      }
     },
     async manifest(scope) {
       const [row] = expectRows(
         await rpc.query(
-          "SELECT scope_id,project_key,revision,document_digest,model,model_digest,dimensions,text_policy,record_count,vector_count FROM type::record('lum_semantic_manifest',$scopeId);",
+          "SELECT scope_id,generation_id,project_key,revision,document_digest,model,model_digest,dimensions,text_policy,record_count,vector_count FROM type::record('lum_semantic_manifest',$scopeId);",
           { scopeId: scope.scopeId },
         ),
       );
       if (!row) return null;
       if (
         row.scope_id !== scope.scopeId ||
+        (row.generation_id != null && !/^g_[a-f0-9]{64}$/.test(row.generation_id)) ||
         decodeId(row.project_key) !== scope.projectKey ||
         row.revision !== scope.revision ||
         row.document_digest !== scope.digest ||
@@ -591,18 +622,22 @@ COMMIT TRANSACTION;
         fail("semantic_index_integrity");
       return {
         scopeId: row.scope_id,
+        generationId: row.generation_id ?? row.scope_id,
         recordCount: row.record_count,
         vectorCount: row.vector_count,
       };
     },
-    async search(scope, embedding, limit) {
+    async search(scope, embedding, limit, generationId = scope.scopeId) {
       const rows = expectRows(
         await rpc.query(
           "SELECT scope_id,collection,record_id,vector::similarity::cosine(embedding,$query) AS score FROM lum_semantic_embedding WHERE scope_id = $scopeId ORDER BY score DESC,collection,record_id LIMIT $limit;",
-          { scopeId: scope.scopeId, query: normalizeVector(embedding, scope.dimensions), limit },
+          { scopeId: generationId, query: normalizeVector(embedding, scope.dimensions), limit },
         ),
       );
-      return rows.map((row) => ({ ...row, record_id: decodeId(row.record_id) }));
+      return rows.map((row) => {
+        if (row.scope_id !== generationId) fail("semantic_index_integrity");
+        return { ...row, scope_id: scope.scopeId, record_id: decodeId(row.record_id) };
+      });
     },
   };
 }
