@@ -1,0 +1,362 @@
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_REQUEST_BYTES = 32 * 1024 * 1024;
+const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const HEX_DIGEST = /^[a-f0-9]{64}$/;
+const encoder = new TextEncoder();
+
+export class HostedError extends Error {
+  constructor(message, status = 0) {
+    super(message);
+    this.name = "HostedError";
+    this.status = status;
+  }
+}
+
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function secureUrl(value) {
+  if (typeof value !== "string") throw new HostedError("Invalid hosted configuration.");
+  const url = new URL(value);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new HostedError("Hosted workspace requires an exact HTTPS URL.");
+  }
+  return url;
+}
+
+/** Deployment-owned, non-secret configuration; no config fields come from URL parameters. */
+export function parseConfig(raw, pageUrl) {
+  if (!isRecord(raw)) throw new HostedError("Invalid hosted configuration.");
+  const app = secureUrl(raw.appOrigin);
+  const issuer = secureUrl(raw.issuer);
+  const page = new URL(pageUrl);
+  const redirectUri = app.origin + "/hosted/";
+  if (
+    raw.appOrigin !== app.origin ||
+    page.origin !== app.origin ||
+    page.pathname !== "/hosted/" ||
+    issuer.pathname !== "/realms/lum" ||
+    raw.issuer !== issuer.origin + issuer.pathname
+  ) {
+    throw new HostedError(
+      "Issuer, app origin or callback does not match the hosted configuration.",
+    );
+  }
+  let workspacePath = null;
+  if (raw.workspacePath != null) {
+    if (
+      typeof raw.workspacePath !== "string" ||
+      !/^\/[A-Za-z0-9._/-]*\/$/.test(raw.workspacePath) ||
+      raw.workspacePath.includes("//") ||
+      raw.workspacePath.split("/").includes("..")
+    ) {
+      throw new HostedError("Workspace path must be a same-origin local directory.");
+    }
+    const workspace = secureUrl(new URL(raw.workspacePath, app.origin).href);
+    if (workspace.origin !== app.origin || workspace.pathname === "/hosted/") {
+      throw new HostedError("Workspace path must be a separate same-origin directory.");
+    }
+    workspacePath = workspace.pathname;
+  }
+  return Object.freeze({
+    appOrigin: app.origin,
+    issuer: raw.issuer,
+    authUrl: issuer.origin,
+    redirectUri,
+    workspacePath,
+  });
+}
+
+/** Official Keycloak client owns state, nonce, PKCE verifier and token refresh. */
+export function createAuthSession({ config, KeycloakClass }) {
+  const identity = new KeycloakClass({ url: config.authUrl, realm: "lum", clientId: "lum-web" });
+  return Object.freeze({
+    async initialize() {
+      return identity.init({
+        flow: "standard",
+        pkceMethod: "S256",
+        useNonce: true,
+        responseMode: "fragment",
+        checkLoginIframe: false,
+        redirectUri: config.redirectUri,
+      });
+    },
+    isAuthenticated: () => identity.authenticated === true,
+    async signIn() {
+      await identity.login({ redirectUri: config.redirectUri });
+    },
+    async getAccessToken() {
+      if (!identity.authenticated) throw new HostedError("Please sign in first.", 401);
+      try {
+        await identity.updateToken(30);
+      } catch {
+        await identity.clearToken();
+        throw new HostedError("Session expired. Please sign in again.", 401);
+      }
+      if (!identity.authenticated || !identity.token)
+        throw new HostedError("Please sign in again.", 401);
+      return identity.token;
+    },
+    async signOut() {
+      try {
+        // POST prevents an ID-token hint from appearing in the navigation URL.
+        await identity.logout({ redirectUri: config.redirectUri, logoutMethod: "POST" });
+      } finally {
+        await identity.clearToken();
+      }
+    },
+    async clearSession() {
+      await identity.clearToken();
+    },
+  });
+}
+
+// Encode object keys in lexicographic order without relying on JS's integer-key ordering.
+function canonicalJson(value, depth = 0) {
+  if (depth > 64) throw new HostedError("Project document is too deep.");
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw new HostedError("Project contains a nonfinite number.");
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value))
+    return "[" + value.map((item) => canonicalJson(item, depth + 1)).join(",") + "]";
+  return (
+    "{" +
+    Object.keys(value)
+      .sort()
+      .map((key) => JSON.stringify(key) + ":" + canonicalJson(value[key], depth + 1))
+      .join(",") +
+    "}"
+  );
+}
+
+export async function documentDigest(document) {
+  const bytes = encoder.encode(canonicalJson(document));
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function checkProjectKey(key) {
+  if (typeof key !== "string" || !PROJECT_KEY.test(key))
+    throw new HostedError("Invalid project key.");
+}
+
+function checkDocument(document, key) {
+  if (!isRecord(document) || document.projectKey !== key || !isRecord(document.project)) {
+    throw new HostedError("Document project key does not match the selected project key.");
+  }
+}
+
+async function parseResponse(response) {
+  if (!response.ok) {
+    if (response.status === 401) throw new HostedError("Session expired. Sign in again.", 401);
+    if (response.status === 403)
+      throw new HostedError("This operation is not permitted for your project grant.", 403);
+    if (response.status === 404) throw new HostedError("Project not found or not available.", 404);
+    if (response.status === 409)
+      throw new HostedError(
+        "Revision conflict. Load the current central revision and review again.",
+        409,
+      );
+    if (response.status === 422)
+      throw new HostedError("The server rejected the project validation.", 422);
+    throw new HostedError(
+      "The hosted API rejected the request. Load the project again.",
+      response.status,
+    );
+  }
+  if (!/^application\/json(?:;|$)/i.test(response.headers.get("content-type") || "")) {
+    throw new HostedError("Unexpected hosted response format.");
+  }
+  if (Number(response.headers.get("content-length")) > MAX_RESPONSE_BYTES || !response.body) {
+    throw new HostedError("Hosted response exceeds the transfer limit or is empty.");
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let size = 0;
+  let text = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_RESPONSE_BYTES)
+        throw new HostedError("Hosted response exceeds the transfer limit.");
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+    return JSON.parse(text);
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
+async function verifySnapshot(raw, key) {
+  if (
+    !isRecord(raw) ||
+    raw.projectKey !== key ||
+    !Number.isSafeInteger(raw.revision) ||
+    raw.revision < 1 ||
+    typeof raw.savedAt !== "string" ||
+    !Number.isFinite(Date.parse(raw.savedAt)) ||
+    !HEX_DIGEST.test(raw.digest)
+  ) {
+    throw new HostedError("Malformed central snapshot.");
+  }
+  checkDocument(raw.document, key);
+  if ((await documentDigest(raw.document)) !== raw.digest)
+    throw new HostedError("Central snapshot digest does not match the document.");
+  return raw;
+}
+
+function summary(document) {
+  return Object.fromEntries(
+    [
+      "entities",
+      "relationships",
+      "occurrences",
+      "trajectories",
+      "places",
+      "sources",
+      "stories",
+      "categories",
+    ].map((key) => [key, Array.isArray(document.project[key]) ? document.project[key].length : 0]),
+  );
+}
+
+/** Only an explicitly loaded central revision and explicitly staged file can be committed. */
+export function createTransferSession({ config, getAccessToken, fetchImpl = globalThis.fetch }) {
+  let current = null;
+  let staged = null;
+  let generation = 0;
+  let busy = false;
+
+  function reset() {
+    generation++;
+    current = null;
+    staged = null;
+  }
+
+  async function request(key, method, body) {
+    checkProjectKey(key);
+    const token = await getAccessToken();
+    if (typeof token !== "string" || !token || /\s/.test(token))
+      throw new HostedError("Sign in again.", 401);
+    return parseResponse(
+      await fetchImpl(config.appOrigin + "/v1/projects/" + encodeURIComponent(key) + "/snapshot", {
+        method,
+        credentials: "omit",
+        cache: "no-store",
+        redirect: "error",
+        referrerPolicy: "no-referrer",
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+        },
+        body,
+        signal: AbortSignal.timeout(60000),
+      }),
+    );
+  }
+
+  function run(action) {
+    if (busy) throw new HostedError("A transfer is already in progress.");
+    busy = true;
+    return action().finally(() => {
+      busy = false;
+    });
+  }
+
+  function assertGeneration(expected) {
+    if (expected !== generation) throw new HostedError("Transfer was cancelled.");
+  }
+
+  return Object.freeze({
+    async load(key) {
+      return run(async () => {
+        reset();
+        checkProjectKey(key);
+        const epoch = generation;
+        const result = await verifySnapshot(await request(key, "GET"), key);
+        assertGeneration(epoch);
+        current = result;
+        return structuredClone(result);
+      });
+    },
+    snapshot() {
+      return current ? structuredClone(current) : null;
+    },
+    async stage(jsonText) {
+      return run(async () => {
+        staged = null;
+        if (!current) throw new HostedError("Load a central revision first.");
+        if (
+          typeof jsonText !== "string" ||
+          encoder.encode(jsonText).byteLength > MAX_REQUEST_BYTES
+        ) {
+          throw new HostedError("Project file exceeds the transfer limit.");
+        }
+        const epoch = generation;
+        let document;
+        try {
+          document = JSON.parse(jsonText);
+        } catch {
+          throw new HostedError("Choose a valid .lum.json project file.");
+        }
+        checkDocument(document, current.projectKey);
+        const digest = await documentDigest(document);
+        assertGeneration(epoch);
+        if (digest === current.digest)
+          throw new HostedError("The selected document is identical to the central snapshot.");
+        const review = Object.freeze({
+          projectKey: current.projectKey,
+          expectedRevision: current.revision,
+          previousDigest: current.digest,
+          digest,
+          previous: summary(current.document),
+          candidate: summary(document),
+        });
+        staged = { document, review };
+        return structuredClone(review);
+      });
+    },
+    async commit() {
+      return run(async () => {
+        if (!current || !staged)
+          throw new HostedError("Stage and review a candidate before committing.");
+        const epoch = generation;
+        const { document, review } = staged;
+        staged = null;
+        try {
+          const body = JSON.stringify({ expectedRevision: review.expectedRevision, document });
+          if (encoder.encode(body).byteLength > MAX_REQUEST_BYTES)
+            throw new HostedError("Project transfer exceeds the request limit.");
+          const saved = await verifySnapshot(
+            await request(review.projectKey, "PUT", body),
+            review.projectKey,
+          );
+          if (saved.revision !== review.expectedRevision + 1 || saved.digest !== review.digest) {
+            throw new HostedError("Unexpected write acknowledgement. Reload the central project.");
+          }
+          assertGeneration(epoch);
+          current = saved;
+          return structuredClone(saved);
+        } catch (error) {
+          // A lost response might conceal a successful commit. Never retry automatically.
+          reset();
+          throw error;
+        }
+      });
+    },
+    reset,
+    clearCandidate() {
+      if (busy) {
+        reset();
+        return;
+      }
+      staged = null;
+    },
+  });
+}
