@@ -9786,6 +9786,15 @@ els.exportJson.addEventListener("click", async () => {
   const content = canonicalProjectJson();
   const filename = canonicalProjectFilename();
   try {
+    if (
+      state.evidence.some(({ file }) => file?.blobKey) &&
+      !window.confirm(
+        "Save a portable project containing original evidence files? Cancel to save nothing.",
+      )
+    ) {
+      showStatus("Portable save cancelled.");
+      return;
+    }
     const portable = await portableProjectDownload();
     if (portable) {
       download(portable, portable.name, portable.type);
@@ -9807,12 +9816,6 @@ els.exportJson.addEventListener("click", async () => {
 els.shareProject.hidden = !canShareProjectFile();
 els.shareProject.addEventListener("click", async () => {
   try {
-    const portable = await portableProjectDownload();
-    if (portable) {
-      download(portable, portable.name, portable.type);
-      showStatus("Portable project with evidence downloaded for sharing.");
-      return;
-    }
     const result = await shareProjectFile(
       canonicalProjectJson(),
       canonicalProjectFilename(),
