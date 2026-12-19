@@ -350,7 +350,27 @@ test("a single portable project opens and re-exports its embedded evidence", asy
       sourceIds: [],
     },
   ]);
-  page.on("dialog", (dialog) => dialog.accept());
+  let confirmOriginals = false;
+  page.on("dialog", (dialog) => {
+    if (!confirmOriginals && dialog.message().includes("original evidence files"))
+      return dialog.dismiss();
+    return dialog.accept();
+  });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: () => true });
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      value: async (data: ShareData) => {
+        const file = data.files?.[0];
+        if (file) {
+          Reflect.set(globalThis, "sharedProject", {
+            name: file.name,
+            text: await file.text(),
+          });
+        }
+      },
+    });
+  });
   await page.goto("/lum/");
   await page.waitForFunction(() => typeof Reflect.get(globalThis, "TimelineAgentAPI") === "object");
   await page.locator("#import-json").setInputFiles({
@@ -371,6 +391,21 @@ test("a single portable project opens and re-exports its embedded evidence", asy
   ).toBe(bytes);
   await viewer.getByRole("button", { name: "Close viewer" }).click();
   await reader.getByRole("button", { name: "Close details" }).click();
+  await page.locator("#project-menu-toggle").click();
+  await page.getByRole("menuitem", { name: "Share project JSON" }).click();
+  await page.waitForFunction(() => Boolean(Reflect.get(globalThis, "sharedProject")));
+  const shared = await page.evaluate(
+    () => Reflect.get(globalThis, "sharedProject") as { name: string; text: string },
+  );
+  expect(shared.name).toBe("portable-fixture.lum.json");
+  expect(JSON.parse(shared.text).title).toBe("Portable fixture");
+  expect(shared.text).not.toContain("%PDF-1.4");
+
+  await page.locator("#project-menu-toggle").click();
+  await page.getByRole("menuitem", { name: "Save project", exact: true }).click();
+  await expect(page.getByText("Portable save cancelled.", { exact: true })).toBeVisible();
+
+  confirmOriginals = true;
   await page.locator("#project-menu-toggle").click();
   const saved = page.waitForEvent("download");
   await page.getByRole("menuitem", { name: "Save project" }).click();
