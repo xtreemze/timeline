@@ -583,3 +583,26 @@ test("task manifests reject invalid identity, missing records, mismatched digest
   activeScope = { ...scope, records: [scope.records[0], scope.records[0]] };
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
 });
+
+test("process liveness does not wake the database and deep health still checks it", async (t) => {
+  let checks = 0;
+  let databaseUp = true;
+  const repository = new MemoryRepository();
+  repository.health = async () => {
+    checks++;
+    if (!databaseUp) throw new Error("synthetic outage");
+  };
+  const { base } = await setup(t, { repository });
+  for (let probe = 0; probe < 4; probe++) {
+    const response = await fetch(new URL("/livez", base));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { status: "ok" });
+  }
+  assert.equal(checks, 0);
+  assert.equal((await fetch(new URL("/healthz", base))).status, 200);
+  assert.equal(checks, 1);
+  databaseUp = false;
+  assert.equal((await fetch(new URL("/healthz", base))).ok, false);
+  assert.equal((await fetch(new URL("/livez", base))).status, 200);
+  assert.equal(checks, 2);
+});

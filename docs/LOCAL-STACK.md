@@ -401,7 +401,13 @@ Live SEL certification, before confidential import:
 Use the default bundled, digest-pinned SurrealDB unless remote persistence is
 explicitly desired. The opt-in overlay connects the API to an already
 provisioned Surreal Cloud instance (including Earth Free when it passes
-the same gates). The app and Keycloak remain behind the existing private Caddy
+the same gates). Use the internal API port's `GET /livez` or a process check
+for recurring liveness probes. `/livez` does not touch the database. Keep
+the real startup database checks, and use `GET /healthz` only for deliberate
+database-backed checks: frequent requests can keep [Earth cells active](https://surrealdb.com/docs/operate/instances/earth#what-is-measured)
+and consume the free allowance even when nobody uses Lūm. Do not expose
+these internal endpoints at the reverse proxy. The app and Keycloak remain
+behind the existing private Caddy
 listener; do not broaden ingress to accommodate the database. The overlay
 does not provision, seed, migrate, copy, back up, or open access to a remote
 database. Do not run `admin init` against it.
