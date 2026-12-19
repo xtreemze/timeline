@@ -447,8 +447,11 @@ database. Do not run `admin init` against it.
 The check validates the exact server version, configured Keycloak discovery
 issuer/endpoints and PKCE S256 metadata, database-scoped login and EDITOR role,
 compatibility level, and the expected schema objects. It issues metadata-only
-queries and never prints credentials, endpoints, or response bodies. The same
-check runs before the external API listens. It does not certify Cloud IP rules,
+queries and never prints credentials, endpoints, or response bodies. For a
+vendor-issued Earth HTTPS origin, the preflight and API use the same scoped
+SurrealDB JavaScript SDK connection. The dedicated Cloud probe continues to
+use its existing JSON transport. The same check runs before the external API
+listens. It does not certify Cloud IP rules,
 all schema semantics, editorial writes, passkeys, quotas, recoverability, or
 release compatibility. Run the existing smoke check and synthetic hosted
 browser/API acceptance from the private LAN: signed-in read/write/reopen,

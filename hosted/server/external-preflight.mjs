@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import { databaseCredentials } from "./config.mjs";
 import { createSurrealRpc } from "./surreal.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 const VERSION = /^4\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const CLOUD_ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+surreal\.cloud\/?$/;
+const EARTH_ORIGIN = /^https:\/\/[a-z0-9]+\.surrealdb\.earth\/?$/;
 const HTTPS_ORIGIN =
   /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
@@ -19,9 +21,10 @@ export function externalSettings(env) {
     LUM_APP_ORIGIN: appOrigin,
     LUM_AUTH_HOST: authHost,
   } = env;
+  const earth = EARTH_ORIGIN.test(url ?? "");
   if (
     env.LUM_DB_MODE !== "surreal-cloud" ||
-    !CLOUD_ORIGIN.test(url ?? "") ||
+    (!earth && !CLOUD_ORIGIN.test(url ?? "")) ||
     !NAME.test(namespace ?? "") ||
     !NAME.test(database ?? "") ||
     !VERSION.test(expectedVersion ?? "") ||
@@ -46,7 +49,7 @@ export function externalSettings(env) {
   ) {
     throw new Error("external_settings_invalid");
   }
-  return { url, namespace, database, issuer, expectedVersion };
+  return { url, namespace, database, issuer, expectedVersion, earth };
 }
 
 async function smallText(url, fetchImpl, limit) {
@@ -72,9 +75,9 @@ async function smallText(url, fetchImpl, limit) {
 
 export async function connectExternalSurreal(
   env = process.env,
-  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealRpc } = {},
+  { fetchImpl = fetch, credentials = databaseCredentials, connect } = {},
 ) {
-  const { url, namespace, database, issuer, expectedVersion } = externalSettings(env);
+  const { url, namespace, database, issuer, expectedVersion, earth } = externalSettings(env);
   if (
     (await smallText(new URL("/version", url), fetchImpl, 128)).trim() !==
     `surrealdb-${expectedVersion}`
@@ -99,16 +102,23 @@ export async function connectExternalSurreal(
   const account = await credentials(env);
   if (!NAME.test(account.username ?? "") || account.username.toLowerCase() === "root")
     throw new Error("external_backend_required");
-  const rpc = createSurrealRpc({
-    url,
-    namespace,
-    database,
-    ...account,
-    fetchImpl,
-    timeoutMs: 10000,
-  });
+  const settings = { url, namespace, database, ...account, fetchImpl };
+  const makeDriver = connect ?? (earth ? createSurrealSdk : createSurrealRpc);
+  // Earth uses the same restricted SDK connection for preflight and runtime.
+  // Leave the dedicated-cloud JSON probe intact for its existing operators.
+  const rpc = earth ? makeDriver(settings) : createSurrealRpc({ ...settings, timeoutMs: 10000 });
+  try {
+    await verifyExternalSchema(rpc, account.username);
+    return earth ? rpc : makeDriver(settings);
+  } catch (error) {
+    await rpc.close?.().catch(() => undefined);
+    throw error;
+  }
+}
+
+async function verifyExternalSchema(rpc, username) {
   const [info] = await rpc.query("INFO FOR DB;");
-  const role = info?.users?.[account.username];
+  const role = info?.users?.[username];
   if (
     info?.compatibility !== 4 ||
     typeof role !== "string" ||
@@ -140,5 +150,4 @@ export async function connectExternalSurreal(
         throw new Error("external_schema_mismatch");
     }
   }
-  return connect({ url, namespace, database, ...account, fetchImpl });
 }
