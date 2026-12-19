@@ -97,7 +97,9 @@ function readRadius(value: unknown): TimelineRadius | null {
     )
       return { longitude, latitude, meters };
   }
-  throw new Error("Timeline radius needs WGS84 longitude, latitude and positive meters (up to 1000000).");
+  throw new Error(
+    "Timeline radius needs WGS84 longitude, latitude and positive meters (up to 1000000).",
+  );
 }
 
 function pointInRadius(place: Rec | undefined, radius: TimelineRadius): boolean {
