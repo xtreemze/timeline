@@ -127,7 +127,12 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
-import { assertPortableSourceChecksum, createPortableProjectFile, PORTABLE_PROJECT_MIME, readPortableProjectFile } from "./portable-project-file.ts";
+import {
+  assertPortableSourceChecksum,
+  createPortableProjectFile,
+  PORTABLE_PROJECT_MIME,
+  readPortableProjectFile,
+} from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
@@ -9087,7 +9092,13 @@ async function openEvidenceRecord(id: string, page?: number) {
         name: record.file.name,
       });
       if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({ kind, blob, title: record.title, fileName: record.file.name });
+        openMediaExplorer({
+          kind,
+          blob,
+          title: record.title,
+          fileName: record.file.name,
+          ...(page ? { initialPage: page } : {}),
+        });
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -9636,31 +9647,57 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       return false;
     }
     if (portable) {
-      const records = new Map(evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]));
+      const records = new Map(
+        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
+      );
       const blobs = new Map<string, Blob>();
       for (const asset of portable.assets) {
         const blobKey = `evidence:sha256:${asset.sha256}`;
         blobs.set(blobKey, asset.blob);
-        const file = { blobKey, name: asset.name, size: asset.blob.size, mimeType: asset.blob.type, sha256: asset.sha256 };
+        const file = {
+          blobKey,
+          name: asset.name,
+          size: asset.blob.size,
+          mimeType: asset.blob.type,
+          sha256: asset.sha256,
+        };
         if (!asset.sourceIds.length) {
           const id = `portable-${asset.sha256}`;
-          if (records.has(id)) throw new Error("A portable evidence file conflicts with a project source ID.");
-          const type = file.mimeType.startsWith("image/") ? "image" : file.mimeType === "application/pdf" ? "pdf" : "document";
-          const record = evidenceStore.normalizeRecord({ id, title: asset.name || asset.sha256, type, file });
+          if (records.has(id))
+            throw new Error("A portable evidence file conflicts with a project source ID.");
+          const type = file.mimeType.startsWith("image/")
+            ? "image"
+            : file.mimeType === "application/pdf"
+              ? "pdf"
+              : "document";
+          const record = evidenceStore.normalizeRecord({
+            id,
+            title: asset.name || asset.sha256,
+            type,
+            file,
+          });
           if (record) records.set(id, record);
         }
         for (const id of asset.sourceIds) {
           const record = records.get(id);
-          if (!record) throw new Error(`The portable project references an unknown evidence source (${id}).`);
+          if (!record)
+            throw new Error(`The portable project references an unknown evidence source (${id}).`);
           assertPortableSourceChecksum(record, asset.sha256);
           records.set(id, { ...record, file });
         }
       }
       // Validate the graph before writing any package files, then commit the files together.
-      const candidate = normalizeTimeline({ ...imported, evidence: [...records.values()] }, { strictGraph: true });
+      const candidate = normalizeTimeline(
+        { ...imported, evidence: [...records.values()] },
+        { strictGraph: true },
+      );
       await evidenceStore.putBlobs(blobs);
       timelineView?.closeFocus();
-      applyImportedTimeline(candidate, `${statusPrefix} portable project`, converted?.warnings?.length ?? 0);
+      applyImportedTimeline(
+        candidate,
+        `${statusPrefix} portable project`,
+        converted?.warnings?.length ?? 0,
+      );
       return true;
     }
     timelineView?.closeFocus();

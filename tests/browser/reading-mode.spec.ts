@@ -17,23 +17,45 @@ const project = {
       categoryId: "violence",
       tags: [{ label: "Release" }],
     },
-    { id: "e2", kind: "event", start: "2012-06-14", title: "Warning call recorded", categoryId: "violence" },
+    {
+      id: "e2",
+      kind: "event",
+      start: "2012-06-14",
+      title: "Warning call recorded",
+      categoryId: "violence",
+    },
   ],
   stories: [{ id: "s1", title: "May 2012 rescue", itemIds: ["e1", "e2"] }],
   entities: [
     { id: "rsu", type: "organization", name: "RSU" },
     { id: "marta", type: "person", name: "Marta Almeida Duarte" },
   ],
-  places: [{ id: "teg", name: "Tegucigalpa", geometry: { type: "Point", coordinates: [-87.2, 14.07] }, crs: "OGC:CRS84" }],
+  places: [
+    {
+      id: "teg",
+      name: "Tegucigalpa",
+      geometry: { type: "Point", coordinates: [-87.2, 14.07] },
+      crs: "OGC:CRS84",
+    },
+  ],
   relationships: [
-    { id: "r1", subjectId: "rsu", objectId: "marta", predicate: "rescues", placeId: "teg", itemIds: ["e1"] },
+    {
+      id: "r1",
+      subjectId: "rsu",
+      objectId: "marta",
+      predicate: "rescues",
+      placeId: "teg",
+      itemIds: ["e1"],
+    },
   ],
 };
 
 async function openFixture(page: Page, fixture: unknown = project) {
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/lum/");
-  await page.waitForFunction(() => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
   await page.locator("#import-json").setInputFiles({
     name: "fixture.lum.json",
     mimeType: "application/json",
@@ -53,7 +75,9 @@ test("selecting an event opens a compact read-only detail panel", async ({ page 
   await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
   const reader = page.getByRole("complementary", { name: "Event details" });
   await expect(reader).toBeVisible();
-  await expect(reader.getByRole("heading", { name: "RSU releases Marta at Riverbend" })).toBeVisible();
+  await expect(
+    reader.getByRole("heading", { name: "RSU releases Marta at Riverbend" }),
+  ).toBeVisible();
   await expect(reader).toContainText("4 May 2012 · Tegucigalpa");
   await expect(reader).toContainText("RSU rescues Marta Almeida Duarte");
   await expect(page.locator("[data-composer-open='true']")).toHaveCount(0);
@@ -61,8 +85,9 @@ test("selecting an event opens a compact read-only detail panel", async ({ page 
   const chrome = await reader.evaluate((panel) => {
     const header = panel.querySelector(".occurrence-reader-header")?.getBoundingClientRect();
     const footer = panel.querySelector(".occurrence-reader-footer")?.getBoundingClientRect();
-    const buttons = [...panel.querySelectorAll(".occurrence-reader-footer button")]
-      .map((button) => button.getBoundingClientRect());
+    const buttons = [...panel.querySelectorAll(".occurrence-reader-footer button")].map((button) =>
+      button.getBoundingClientRect(),
+    );
     const title = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
     const dock = document.querySelector(".app-footer-bar")?.getBoundingClientRect();
     const bounds = panel.getBoundingClientRect();
@@ -104,7 +129,10 @@ test("stories are listed in the header without opening search", async ({ page })
   await openFixture(page);
   const strip = page.getByRole("navigation", { name: "Display views" });
   await expect(strip).toBeVisible();
-  await strip.getByRole("group", { name: "Stories" }).getByRole("button", { name: "May 2012 rescue" }).click();
+  await strip
+    .getByRole("group", { name: "Stories" })
+    .getByRole("button", { name: "May 2012 rescue" })
+    .click();
   await expect(page.locator("#story-focus-title")).toHaveText("May 2012 rescue");
 });
 
@@ -146,7 +174,9 @@ test("reading mode keeps the toolbar to what a reader needs", async ({ page }) =
     const actions = element.querySelector(".app-footer-actions")?.getBoundingClientRect();
     return {
       height: bounds.height,
-      playbackVisible: Boolean(play && rate && play.left >= bounds.left && rate.right <= bounds.right),
+      playbackVisible: Boolean(
+        play && rate && play.left >= bounds.left && rate.right <= bounds.right,
+      ),
       playbackGap: play && actions ? play.left - actions.right : Infinity,
     };
   });
@@ -172,12 +202,29 @@ test("reader presents relationship sources beside the corresponding fact", async
     title: "Synthetic provenance fixture",
     categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
     items: [
-      { id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["event-source"] },
+      {
+        id: "e1",
+        kind: "event",
+        start: "2026-01-01",
+        title: "Meeting",
+        categoryId: "c",
+        evidenceIds: ["event-source"],
+      },
       { id: "e2", kind: "event", start: "2026-01-02", title: "Follow-up", categoryId: "c" },
     ],
-    entities: [{ id: "a", type: "person", name: "Alice" }, { id: "b", type: "person", name: "Bob" }],
+    entities: [
+      { id: "a", type: "person", name: "Alice" },
+      { id: "b", type: "person", name: "Bob" },
+    ],
     relationships: [
-      { id: "r-a", subjectId: "a", objectId: "b", predicate: "contacts", itemIds: ["e1"], sourceIds: ["relationship-source"] },
+      {
+        id: "r-a",
+        subjectId: "a",
+        objectId: "b",
+        predicate: "contacts",
+        itemIds: ["e1"],
+        sourceIds: ["relationship-source"],
+      },
       { id: "r-b", subjectId: "b", objectId: "a", predicate: "meets", itemIds: ["e1"] },
     ],
     evidence: [
@@ -187,12 +234,21 @@ test("reader presents relationship sources beside the corresponding fact", async
   });
   await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
   const reader = page.getByRole("complementary", { name: "Event details" });
-  await expect(reader.locator('[data-relationship-id="r-a"]')).toContainText("Relationship sources: relationship-source");
-  await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText("No relationship source attached");
-  await expect(reader.locator(".occurrence-reader-sources")).toHaveText("Event sources: event-source");
+  await expect(reader.locator('[data-relationship-id="r-a"]')).toContainText(
+    "Relationship sources: relationship-source",
+  );
+  await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText(
+    "No relationship source attached",
+  );
+  await expect(reader.locator(".occurrence-reader-sources")).toHaveText(
+    "Event sources: event-source",
+  );
 });
 
-test("readers can open cited PDFs and images from the occurrence", async ({ page, baseURL }, testInfo) => {
+test("readers can open cited PDFs and images from the occurrence", async ({
+  page,
+  baseURL,
+}, testInfo) => {
   if (testInfo.project.name === "Mobile Chrome") {
     await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   }
@@ -203,7 +259,14 @@ test("readers can open cited PDFs and images from the occurrence", async ({ page
     title: "Synthetic evidence fixture",
     categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
     items: [
-      { id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["pdf-a", "image-b", "unresolved"] },
+      {
+        id: "e1",
+        kind: "event",
+        start: "2026-01-01",
+        title: "Meeting",
+        categoryId: "c",
+        evidenceIds: ["pdf-a", "image-b", "unresolved"],
+      },
       { id: "e2", kind: "event", start: "2026-01-02", title: "Follow-up", categoryId: "c" },
     ],
     evidence: [
@@ -213,12 +276,20 @@ test("readers can open cited PDFs and images from the occurrence", async ({ page
     ],
   });
   await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
-  const citations = page.getByRole("complementary", { name: "Event details" }).locator(".occurrence-reader-sources");
+  const citations = page
+    .getByRole("complementary", { name: "Event details" })
+    .locator(".occurrence-reader-sources");
   const pdfLink = citations.getByRole("link", { name: /Filed exhibit/ });
   await expect(pdfLink).toHaveAttribute("href", pdf.href);
   await expect(pdfLink).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(citations.getByRole("link", { name: /Original scan/ })).toHaveAttribute("href", image.href);
-  await expect(citations).toContainText("unresolved");
+  await expect(citations.getByRole("link", { name: /Original scan/ })).toHaveAttribute(
+    "href",
+    image.href,
+  );
+  await expect(citations.getByRole("button", { name: "Metadata without a file" })).toHaveAttribute(
+    "title",
+    "unresolved",
+  );
   await expect(citations.getByRole("link")).toHaveCount(2);
   await pdfLink.click({ trial: true });
   if (testInfo.project.name === "Mobile Chrome") {
@@ -226,38 +297,79 @@ test("readers can open cited PDFs and images from the occurrence", async ({ page
   }
 });
 
+function testPdf(): Buffer {
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 500] /Contents 5 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 300] /Contents 6 0 R >>",
+    "<< /Length 23 >>\nstream\n0 0 1 rg 0 0 50 50 re f\nendstream",
+    "<< /Length 23 >>\nstream\n1 0 0 rg 0 0 50 50 re f\nendstream",
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [index, object] of objects.entries()) {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf);
+}
+
 test("a single portable project opens and re-exports its embedded evidence", async ({ page }) => {
-  const { createPortableProjectFile, readPortableProjectFile } = await import("../../site/portable-project-file");
-  const bytes = "%PDF-1.4 fixture portable document";
+  const { createPortableProjectFile, readPortableProjectFile } = await import(
+    "../../site/portable-project-file"
+  );
+  const bytes = testPdf().toString("utf8");
   const fixture = {
     version: 4,
     title: "Portable fixture",
     categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
-    items: [{ id: "e1", kind: "event", start: "2026-01-01", title: "Meeting", categoryId: "c", evidenceIds: ["p"] }],
+    items: [
+      {
+        id: "e1",
+        kind: "event",
+        start: "2026-01-01",
+        title: "Meeting",
+        categoryId: "c",
+        evidenceIds: ["p"],
+        extensions: { lumProject: { reviewedEvidence: [{ sourceId: "p", pages: [2] }] } },
+      },
+    ],
     evidence: [{ id: "p", type: "pdf", title: "Filed exhibit" }],
   };
   const file = await createPortableProjectFile(fixture, [
     { blob: new Blob([bytes], { type: "application/pdf" }), name: "exhibit.pdf", sourceIds: ["p"] },
-    { blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }), name: "unlinked.jpg", sourceIds: [] },
+    {
+      blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: "image/jpeg" }),
+      name: "unlinked.jpg",
+      sourceIds: [],
+    },
   ]);
   page.on("dialog", (dialog) => dialog.accept());
   await page.goto("/lum/");
   await page.waitForFunction(() => typeof Reflect.get(globalThis, "TimelineAgentAPI") === "object");
   await page.locator("#import-json").setInputFiles({
-    name: "fixture.lum", mimeType: file.type, buffer: Buffer.from(await file.arrayBuffer()),
+    name: "fixture.lum",
+    mimeType: file.type,
+    buffer: Buffer.from(await file.arrayBuffer()),
   });
   await expect(page.locator("#visible-count")).toHaveText("1 shown");
   await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
   const reader = page.getByRole("complementary", { name: "Event details" });
-  await page.evaluate(() => {
-    window.open = (url) => {
-      Reflect.set(globalThis, "openedEvidence", fetch(String(url)).then((response) => response.text()));
-      return null;
-    };
-  });
   await reader.getByRole("button", { name: /Filed exhibit/ }).click();
-  await page.waitForFunction(() => Boolean(Reflect.get(globalThis, "openedEvidence")));
-  expect(await page.evaluate(() => Reflect.get(globalThis, "openedEvidence"))).toBe(bytes);
+  const viewer = page.getByRole("dialog", { name: "Filed exhibit" });
+  await expect(viewer.getByRole("img", { name: "Filed exhibit — page 2" })).toBeVisible();
+  expect(
+    await viewer
+      .getByRole("link", { name: "Download" })
+      .evaluate(async (link: HTMLAnchorElement) => (await fetch(link.href)).text()),
+  ).toBe(bytes);
+  await viewer.getByRole("button", { name: "Close viewer" }).click();
   await reader.getByRole("button", { name: "Close details" }).click();
   await page.locator("#project-menu-toggle").click();
   const saved = page.waitForEvent("download");

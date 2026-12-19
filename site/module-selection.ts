@@ -17,7 +17,9 @@ export async function combineSelectedProjectFiles(files: readonly File[]): Promi
   const manifestFile = files.find((file) => file.name.endsWith(LUM_BUNDLE_MANIFEST_FILE_EXTENSION));
   if (manifestFile) return openBundle(manifestFile, files);
   const prefixes = await Promise.all(files.map((file) => file.slice(0, 2400).text()));
-  const modules = files.filter((_, index) => prefixes[index]?.slice(0, 600).includes(MODULE_FORMAT));
+  const modules = files.filter((_, index) =>
+    prefixes[index]?.slice(0, 600).includes(MODULE_FORMAT),
+  );
   if (modules.length === 0) {
     if (files.length > 1) throw new Error("Select one project file, or a set of module files.");
     return first;

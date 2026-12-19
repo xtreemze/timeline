@@ -1,5 +1,5 @@
-import { parse } from "./temporal-standards.ts";
 import { safeUrl } from "./evidence-store.ts";
+import { parse } from "./temporal-standards.ts";
 
 /**
  * Read-only presentation of one occurrence: what a reader needs to understand
@@ -44,7 +44,9 @@ export interface ReaderItem {
   readonly placeId?: string | null;
   readonly tags?: readonly ({ readonly label?: string } | string)[];
   readonly evidenceIds?: readonly string[];
-  readonly extensions?: { readonly lumProject?: { readonly reviewedEvidence?: readonly unknown[] } };
+  readonly extensions?: {
+    readonly lumProject?: { readonly reviewedEvidence?: readonly unknown[] };
+  };
   readonly media?: readonly {
     readonly src: string;
     readonly alt?: string;
@@ -55,7 +57,12 @@ export interface ReaderItem {
 }
 
 export interface ReaderState {
-  readonly evidence?: readonly { readonly id: string; readonly title: string; readonly url?: string; readonly file?: { readonly blobKey: string } | null }[];
+  readonly evidence?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly url?: string;
+    readonly file?: { readonly blobKey: string } | null;
+  }[];
   readonly categories?: readonly {
     readonly id: string;
     readonly name?: string;
@@ -213,7 +220,12 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
   for (const citation of item.extensions?.lumProject?.reviewedEvidence ?? []) {
     if (!citation || typeof citation !== "object") continue;
     const { sourceId, pages } = citation as { sourceId?: unknown; pages?: unknown };
-    if (typeof sourceId === "string" && Array.isArray(pages) && Number.isSafeInteger(pages[0]) && pages[0] > 0) {
+    if (
+      typeof sourceId === "string" &&
+      Array.isArray(pages) &&
+      Number.isSafeInteger(pages[0]) &&
+      pages[0] > 0
+    ) {
       sourcePages.set(sourceId, pages[0]);
     }
   }
@@ -299,7 +311,10 @@ function element<K extends keyof HTMLElementTagNameMap>(
 export function renderOccurrenceReader(
   body: HTMLElement,
   model: OccurrenceReaderModel,
-  actions?: { sourceTitle(id: string): string | undefined; openSource(id: string, page?: number): void },
+  actions?: {
+    sourceTitle(id: string): string | undefined;
+    openSource(id: string, page?: number): void;
+  },
 ): void {
   const doc = body.ownerDocument;
   body.replaceChildren();
@@ -435,7 +450,12 @@ export function renderOccurrenceReader(
   }
   if (model.sources.length) {
     const citations = element(doc, "p", "occurrence-reader-sources");
-    if (!model.sourceLinks.size && !(actions && model.sources.some((id) => model.localSources.has(id) || actions.sourceTitle(id)))) {
+    if (
+      !model.sourceLinks.size &&
+      !(
+        actions && model.sources.some((id) => model.localSources.has(id) || actions.sourceTitle(id))
+      )
+    ) {
       citations.textContent = `Event sources: ${model.sources.join(", ")}`;
     } else {
       citations.append("Event sources: ");
@@ -443,9 +463,16 @@ export function renderOccurrenceReader(
         if (index) citations.append(", ");
         const localTitle = model.localSources.get(sourceId);
         if (localTitle && actions) {
-          const button = element(doc, "button", "occurrence-reader-source-file", `${sourceId} · ${localTitle}`);
+          const button = element(
+            doc,
+            "button",
+            "occurrence-reader-source-file",
+            `${sourceId} · ${localTitle}`,
+          );
           button.type = "button";
-          button.addEventListener("click", () => actions.openSource(sourceId, model.sourcePages.get(sourceId)));
+          button.addEventListener("click", () =>
+            actions.openSource(sourceId, model.sourcePages.get(sourceId)),
+          );
           citations.append(button);
           continue;
         }
@@ -456,7 +483,9 @@ export function renderOccurrenceReader(
             const button = element(doc, "button", "occurrence-reader-source", title);
             button.type = "button";
             button.title = sourceId;
-            button.addEventListener("click", () => actions.openSource(sourceId, model.sourcePages.get(sourceId)));
+            button.addEventListener("click", () =>
+              actions.openSource(sourceId, model.sourcePages.get(sourceId)),
+            );
             citations.append(button);
           } else citations.append(sourceId);
           continue;
