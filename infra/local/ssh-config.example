@@ -1,0 +1,14 @@
+# Copy only into your private local SSH config after substituting real values.
+# Example hostnames are not the owner's infrastructure.
+# Choose exactly one IdentityAgent path for the installed Bitwarden distribution.
+Host lum-sel-test
+    HostName lum-test.home.arpa
+    User lum-operator
+    IdentityAgent ~/.bitwarden-ssh-agent.sock
+    # App Store alternative:
+    # IdentityAgent ~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock
+    # Public key file ONLY; the private key is in the vault, not ~/.ssh.
+    IdentityFile ~/.ssh/lum-development.pub
+    IdentitiesOnly yes
+    ForwardAgent no
+    StrictHostKeyChecking yes
