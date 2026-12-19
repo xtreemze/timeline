@@ -68,10 +68,17 @@ export function createSurrealSdk({
   const endpoint = new URL(url);
   if (
     !["http:", "https:"].includes(endpoint.protocol) ||
-    endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash ||
-    !SAFE_NAME.test(namespace ?? "") || !SAFE_NAME.test(database ?? "") ||
-    !SAFE_NAME.test(username ?? "") || username.toLowerCase() === "root" ||
-    typeof password !== "string" || !password
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.pathname !== "/" ||
+    endpoint.search ||
+    endpoint.hash ||
+    !SAFE_NAME.test(namespace ?? "") ||
+    !SAFE_NAME.test(database ?? "") ||
+    !SAFE_NAME.test(username ?? "") ||
+    username.toLowerCase() === "root" ||
+    typeof password !== "string" ||
+    !password
   ) {
     throw new Error("Invalid SDK database connection settings");
   }
@@ -82,24 +89,28 @@ export function createSurrealSdk({
   let connecting;
   async function ready() {
     if (!connecting) {
-      connecting = client.connect(endpoint.origin, {
-        namespace,
-        database,
-        authentication: { namespace, database, username, password },
-        reconnect: false,
-        retry: false,
-      }).catch((error) => {
-        connecting = undefined;
-        throw error;
-      });
+      connecting = client
+        .connect(endpoint.origin, {
+          namespace,
+          database,
+          authentication: { namespace, database, username, password },
+          reconnect: false,
+          retry: false,
+        })
+        .catch((error) => {
+          connecting = undefined;
+          throw error;
+        });
     }
     await connecting;
   }
   return {
     async query(sql, params = {}) {
       // Preserve the existing request-size gate before SDK CBOR encoding.
-      if (Buffer.byteLength(JSON.stringify({ id: 1, method: "query", params: [sql, params] })) >
-          MAX_RPC_REQUEST_BYTES) {
+      if (
+        Buffer.byteLength(JSON.stringify({ id: 1, method: "query", params: [sql, params] })) >
+        MAX_RPC_REQUEST_BYTES
+      ) {
         throw new HttpError(413, "database_request_too_large");
       }
       try {
@@ -110,8 +121,12 @@ export function createSurrealSdk({
         if (error instanceof HttpError || error instanceof DatabaseError) throw error;
         if (error instanceof ServerError) {
           const conflict =
-            (error instanceof ThrownError && /^(?:An error occurred: )?LUM_REVISION_CONFLICT$/.test(error.message)) ||
-            (error instanceof QueryError && /^(?:Cannot COMMIT: )?Transaction (?:conflict|write conflict)\b/i.test(error.message));
+            (error instanceof ThrownError &&
+              /^(?:An error occurred: )?LUM_REVISION_CONFLICT$/.test(error.message)) ||
+            (error instanceof QueryError &&
+              /^(?:Cannot COMMIT: )?Transaction (?:conflict|write conflict)\b/i.test(
+                error.message,
+              ));
           throw new DatabaseError(conflict ? "conflict" : "database_query_failed");
         }
         throw new DatabaseError();
