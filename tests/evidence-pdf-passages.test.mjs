@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import { test } from "vite-plus/test";
-
-import { normalizeRecord, sha256Blob } from "../site/evidence-store.ts";
 import { stagePdfPassages } from "../site/evidence-pdf-passages.ts";
+import { normalizeRecord, sha256Blob } from "../site/evidence-store.ts";
 import { createEvidenceExtraction } from "../src/evidence-extraction-core.js";
 
 const scope = { projectKey: "synthetic-pdf", revision: 3, digest: "a".repeat(64) };
