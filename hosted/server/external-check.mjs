@@ -15,7 +15,9 @@ try {
     "external_schema_or_backend_mismatch",
     "external_schema_mismatch",
   ];
-  const reason = reasons.includes(error?.message) ? error.message : "external_connection_check_failed";
+  const reason = reasons.includes(error?.message)
+    ? error.message
+    : "external_connection_check_failed";
   process.stderr.write(`External database preflight failed: ${reason}\n`);
   process.exitCode = 1;
 }
