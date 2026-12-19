@@ -19,12 +19,21 @@ const env = {
 };
 const schema = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
 
-function fake({ version = "surrealdb-4.0.2", metadata = {}, missing = false, role = "EDITOR" } = {}) {
+function fake({
+  version = "surrealdb-4.0.2",
+  metadata = {},
+  missing = false,
+  role = "EDITOR",
+} = {}) {
   const calls = [];
   const issuer = env.LUM_OIDC_ISSUER;
   const oidc = `${issuer}/protocol/openid-connect`;
-  const tables = Object.fromEntries([...schema.matchAll(/^DEFINE TABLE IF NOT EXISTS (\w+) (.+);$/gm)]
-    .map(([, name, ddl]) => [name, ddl]));
+  const tables = Object.fromEntries(
+    [...schema.matchAll(/^DEFINE TABLE IF NOT EXISTS (\w+) (.+);$/gm)].map(([, name, ddl]) => [
+      name,
+      ddl,
+    ]),
+  );
   const rpc = (result) => Response.json({ result: [{ status: "OK", result }] });
   return {
     calls,
@@ -47,7 +56,10 @@ function fake({ version = "surrealdb-4.0.2", metadata = {}, missing = false, rol
       assert.equal(url.origin, env.LUM_DB_URL);
       if (url.pathname === "/signin") {
         assert.deepEqual(JSON.parse(options.body), {
-          user: "service", pass: "synthetic-only", NS: "demo", DB: "projects",
+          user: "service",
+          pass: "synthetic-only",
+          NS: "demo",
+          DB: "projects",
         });
         return Response.json({ token: "synthetic-token" });
       }
@@ -77,7 +89,9 @@ test("external startup verifies version, Keycloak, database scope, role and sche
   const rpc = await connectExternalSurreal(env, deps);
   assert.equal(typeof rpc.query, "function");
   assert.deepEqual(deps.calls.slice(0, 3), [
-    "/version", "/realms/lum/.well-known/openid-configuration", "/signin",
+    "/version",
+    "/realms/lum/.well-known/openid-configuration",
+    "/signin",
   ]);
   assert.equal(deps.calls.filter((call) => call === "/rpc").length, 6);
 });
@@ -100,7 +114,8 @@ test("secure scope rejects misconfigured or broadened environment before I/O", a
     { LUM_DB_USER_FILE: "/old/ambiguous" },
     { LUM_DB_PASSWORD: "synthetic-should-not-leak" },
     { NODE_TLS_REJECT_UNAUTHORIZED: "0" },
-  ]) assert.throws(() => externalSettings({ ...env, ...change }), /external_settings_invalid/);
+  ])
+    assert.throws(() => externalSettings({ ...env, ...change }), /external_settings_invalid/);
 });
 
 test("refuses version and trust mismatches before sending database credentials", async () => {
@@ -127,7 +142,8 @@ test("rejects broader DB role and absent schema fields", async () => {
 
 test("operator command fails closed without disclosing invalid configuration", () => {
   const run = spawnSync(process.execPath, ["hosted/server/external-check.mjs"], {
-    env: { ...env, LUM_DB_URL: "https://synthetic-private.example" }, encoding: "utf8",
+    env: { ...env, LUM_DB_URL: "https://synthetic-private.example" },
+    encoding: "utf8",
   });
   assert.equal(run.status, 1);
   assert.equal(run.stdout, "");
