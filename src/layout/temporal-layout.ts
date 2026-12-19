@@ -236,7 +236,10 @@ interface CardCrossPlacement extends LaneCrossPlacement {
   readonly fixedLane?: boolean;
 }
 
-/** Give cards cross-axis clearance only from cards occupying the same part of the rail. */
+/**
+ * Lane order determines who claims space first, not how far each automatic card
+ * is pushed. Reuse the first gap between locally intersecting rectangles.
+ */
 export function planCardCrossOffsets(
   placements: readonly CardCrossPlacement[],
   options: TemporalLaneCrossOffsetsOptions & { pixelLength: number; cardAnchorInsetPx?: number },
@@ -248,8 +251,14 @@ export function planCardCrossOffsets(
     ? planLaneCrossOffsets(placements, options)
     : {};
   const offsets: Record<string, number> = {};
-  const occupied: { lane: number; interval: CardInterval; farEdge: number }[] = [];
-  const order = [...placements].sort((a, b) => a.lane - b.lane || a.position - b.position);
+  const occupied: { lane: number; interval: CardInterval; nearEdge: number; farEdge: number }[] = [];
+  const order = [...placements].sort(
+    (a, b) =>
+      a.lane - b.lane ||
+      Number(Boolean(b.fixedLane)) - Number(Boolean(a.fixedLane)) ||
+      a.position - b.position ||
+      a.id.localeCompare(b.id),
+  );
 
   for (const placement of order) {
     const start = placement.position + (placement.primaryOffset ?? 0);
@@ -257,14 +266,28 @@ export function planCardCrossOffsets(
       ? extentOf(placement.position, placement.inlineSize)
       : { start, end: start + placement.inlineSize };
     const edges = cardCrossEdges(placement, options.crossAlignment);
-    let offset = placement.fixedLane ? fixedOffsets[placement.lane] ?? axisOffset : axisOffset;
-    for (const obstacle of occupied) {
-      if (obstacle.lane < placement.lane && cardOverlaps(interval, obstacle.interval, gap)) {
+    const obstacles = occupied.filter((obstacle) => cardOverlaps(interval, obstacle.interval, gap));
+    let offset = axisOffset;
+    if (placement.fixedLane) {
+      // Preserve the aligned minimum and outward clearance of authored lanes.
+      offset = fixedOffsets[placement.lane] ?? axisOffset;
+      for (const obstacle of obstacles) {
+        if (obstacle.lane < placement.lane) offset = Math.max(offset, obstacle.farEdge + gap + edges.near);
+      }
+    } else {
+      obstacles.sort((a, b) => a.nearEdge - b.nearEdge);
+      for (const obstacle of obstacles) {
+        if (offset + edges.far + gap <= obstacle.nearEdge) break;
         offset = Math.max(offset, obstacle.farEdge + gap + edges.near);
       }
     }
     offsets[placement.id] = offset;
-    occupied.push({ lane: placement.lane, interval, farEdge: offset + edges.far });
+    occupied.push({
+      lane: placement.lane,
+      interval,
+      nearEdge: offset - edges.near,
+      farEdge: offset + edges.far,
+    });
   }
   return Object.freeze(offsets);
 }
