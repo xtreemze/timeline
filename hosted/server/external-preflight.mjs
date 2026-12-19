@@ -5,7 +5,8 @@ import { createSurrealRpc } from "./surreal.mjs";
 const VERSION = /^4\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const CLOUD_ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+surreal\.cloud\/?$/;
-const HTTPS_ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const HTTPS_ORIGIN =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
 export function externalSettings(env) {
   const {
@@ -30,10 +31,15 @@ export function externalSettings(env) {
     appOrigin === `https://${authHost}` ||
     issuer !== `https://${authHost}/realms/lum` ||
     env.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
-    ["LUM_DB_ROOT_USER_FILE", "LUM_DB_ROOT_PASSWORD_FILE", "LUM_DB_USER_FILE",
-      "LUM_DB_PASSWORD_FILE", "LUM_DB_USER", "LUM_DB_PASSWORD", "LUM_DB_TOKEN"].some(
-      (key) => env[key] !== undefined,
-    ) ||
+    [
+      "LUM_DB_ROOT_USER_FILE",
+      "LUM_DB_ROOT_PASSWORD_FILE",
+      "LUM_DB_USER_FILE",
+      "LUM_DB_PASSWORD_FILE",
+      "LUM_DB_USER",
+      "LUM_DB_PASSWORD",
+      "LUM_DB_TOKEN",
+    ].some((key) => env[key] !== undefined) ||
     !env.LUM_DB_BACKEND_USER_FILE?.startsWith("/") ||
     !env.LUM_DB_BACKEND_PASSWORD_FILE?.startsWith("/") ||
     env.LUM_DB_BACKEND_USER_FILE === env.LUM_DB_BACKEND_PASSWORD_FILE
@@ -66,10 +72,13 @@ async function smallText(url, fetchImpl, limit) {
 
 export async function connectExternalSurreal(
   env = process.env,
-  { fetchImpl = fetch, credentials = databaseCredentials } = {},
+  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealRpc } = {},
 ) {
   const { url, namespace, database, issuer, expectedVersion } = externalSettings(env);
-  if ((await smallText(new URL("/version", url), fetchImpl, 128)).trim() !== `surrealdb-${expectedVersion}`)
+  if (
+    (await smallText(new URL("/version", url), fetchImpl, 128)).trim() !==
+    `surrealdb-${expectedVersion}`
+  )
     throw new Error("external_version_mismatch");
 
   const metadata = JSON.parse(
@@ -90,7 +99,14 @@ export async function connectExternalSurreal(
   const account = await credentials(env);
   if (!NAME.test(account.username ?? "") || account.username.toLowerCase() === "root")
     throw new Error("external_backend_required");
-  const rpc = createSurrealRpc({ url, namespace, database, ...account, fetchImpl, timeoutMs: 10000 });
+  const rpc = createSurrealRpc({
+    url,
+    namespace,
+    database,
+    ...account,
+    fetchImpl,
+    timeoutMs: 10000,
+  });
   const [info] = await rpc.query("INFO FOR DB;");
   const role = info?.users?.[account.username];
   if (
@@ -105,7 +121,8 @@ export async function connectExternalSurreal(
   const names = [...ddl.matchAll(/^DEFINE TABLE IF NOT EXISTS (\w+) /gm)].map((match) => match[1]);
   if (!names.length) throw new Error("external_schema_mismatch");
   for (const table of names) {
-    const type = table === "lum_graph_action" ? /\bTYPE RELATION\b.*\bENFORCED\b/ : /\bTYPE NORMAL\b/;
+    const type =
+      table === "lum_graph_action" ? /\bTYPE RELATION\b.*\bENFORCED\b/ : /\bTYPE NORMAL\b/;
     const definition = info?.tables?.[table];
     if (
       typeof definition !== "string" ||
@@ -123,5 +140,5 @@ export async function connectExternalSurreal(
         throw new Error("external_schema_mismatch");
     }
   }
-  return createSurrealRpc({ url, namespace, database, ...account, fetchImpl });
+  return connect({ url, namespace, database, ...account, fetchImpl });
 }

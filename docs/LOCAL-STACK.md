@@ -27,7 +27,7 @@ No case data is bundled or copied into the Lūm code checkout. Case import/expor
 
 Use the [guarded SEL Hyper-V handoff](SEL-HYPERV-HANDOFF.md) to plan, preflight and explicitly provision a new isolated generation-2 Linux guest on Hyper-V, with a pre-existing, approved virtual switch and a fixed DHCP reservation (or locally managed static private IP). The native PowerShell checks must execute on SEL before provisioning. A reasonable initial **test** allocation is 4 vCPU, 8–16 GiB RAM and an expandable 80–100 GiB VHDX; measure graph/vector indexes, Keycloak and Postgres before sizing production. Linux containers run **inside the VM**, not as Linux images on a Windows container host.
 
-Install a maintained Linux distribution, Docker Engine, Docker Compose **2.30+**, Python **3.11+**, OpenSSL, Git, Bitwarden Password Manager CLI, and `age` for encrypted backups. Docker administration is privileged; tightly control VM users/docker group membership and use full guest-volume encryption. This recipe targets ordinary Linux Docker with local bind-mount permissions. Rootless/user-namespaced Docker deployments require independent permissions checks.
+Install a maintained Linux distribution, Docker Engine, Docker Compose **2.30+**, Python **3.11+**, Node.js **24** with npm, OpenSSL, Git, Bitwarden Password Manager CLI, and `age` for encrypted backups. Docker administration is privileged; tightly control VM users/docker group membership and use full guest-volume encryption. This recipe targets ordinary Linux Docker with local bind-mount permissions. Rootless/user-namespaced Docker deployments require independent permissions checks.
 
 Keep the VM and host firewall restricted to the private LAN or approved WireGuard peers; never configure WAN port forwards, public tunnels, database ports (8000/5432), Keycloak direct/management ports (8080/9000) or an unrestricted Docker socket. Docker-published addresses require actual network/firewall verification; do not rely on a guest GUI firewall alone. Provide an authenticated operator SSH route only after owner authorization. No remote-access password, key or Vaultwarden token is needed in this repository.
 
@@ -372,3 +372,30 @@ passkeys and API recovery separately before any sensitive import. Keep Earth
 plan limits, sleep, and version changes in the availability plan. The
 bundled backup script is not a Cloud backup. Stop only the rehearsal API if
 any gate fails; do not import private data or change the bundled stack.
+
+### Hosted database runtime SDK
+
+The hosted API uses the official [SurrealDB JavaScript SDK](https://surrealdb.com/docs/sdk/javascript)
+from the server-only `hosted/server` package and its exact npm lockfile. Neither
+the browser nor agent tools import it. The operator's release-staging step
+installs the locked production dependencies into that release before it is
+mounted read-only, with npm lifecycle scripts disabled. The staged release
+keeps dependencies separate from runtime secrets; CI uses the same lock.
+For a source-tree development run, install with
+`npm --prefix hosted/server ci --omit=dev --ignore-scripts --no-audit --no-fund`.
+
+The application retains its existing schema, bounded query shapes, canonical
+digest, transactional expected-revision checks, and Keycloak-based permissions.
+The official SDK uses database-scoped HTTP authentication and typed timestamp
+bindings. Its per-instance transport restricts the configured origin and
+protocol paths, denies redirects, and applies request/response byte caps and
+deadlines. Do not enable automatic transaction replay; a confirmed transaction
+conflict surfaces as HTTP 409, whereas an ambiguous timeout does not. Local
+bootstrap and Cloud compatibility verification retain the separate, bounded
+JSON RPC transport; operator credentials never pass through the hosted API.
+
+To qualify the SDK against a disposable local 4.x executable, run
+`LUM_TEST_SURREAL_DRIVER=sdk LUM_TEST_SURREAL_BINARY=/trusted/path/to/surreal node --test hosted/server/surreal.live.test.mjs`.
+The harness starts and destroys its own localhost-only database with synthetic
+data. This is not a replacement for the private Cloud acceptance,
+the real Keycloak deployment or passkey and recovery tests.
