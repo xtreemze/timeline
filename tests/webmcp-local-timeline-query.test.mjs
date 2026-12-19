@@ -62,7 +62,7 @@ test("invalid inputs do not turn into unfiltered local results", async () => {
   for (const data of [
     { radius: null }, { radius: { ...radius, longitude: 181 } }, { radius: { ...radius, meters: Infinity } },
     { radius: { ...radius, meters: 0 } }, { radius: { ...radius, SELECT: "unexpected" } },
-    { sourceId: "" }, { sourceId: 2 },
+    { sourceId: "" }, { sourceId: 2 }, { sourceId: "source-\u0001a" }, { sourceId: "source-\u007fa" },
   ]) await assert.rejects(tool.execute(data), /radius|sourceId/);
 });
 
