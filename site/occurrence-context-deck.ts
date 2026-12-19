@@ -1,4 +1,4 @@
-export type OccurrenceContextMediaKind = "image" | "video" | "audio";
+export type OccurrenceContextMediaKind = "image" | "video" | "audio" | "pdf";
 
 export interface OccurrenceContextMediaFrame {
   readonly kind?: OccurrenceContextMediaKind;
@@ -39,7 +39,9 @@ export function occurrenceContextDeckFrames(
     )
     .map((entry) => {
       const kind: OccurrenceContextMediaKind =
-        entry.kind === "video" || entry.kind === "audio" ? entry.kind : "image";
+        entry.kind === "video" || entry.kind === "audio" || entry.kind === "pdf"
+          ? entry.kind
+          : "image";
       return Object.freeze({
         kind,
         ...(entry.src?.trim() ? { src: entry.src } : {}),

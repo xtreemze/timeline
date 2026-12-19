@@ -6,6 +6,7 @@ import {
 } from "../src/presentation/occurrence-semantic-color.ts";
 import { normalizeSemanticIconName } from "../src/presentation/semantic-icons.ts";
 import {
+  acceptComposerSuggestion,
   type ComposerCategoryOption,
   type ComposerEntityOption,
   type ComposerPlaceOption,
@@ -121,10 +122,17 @@ export function projectComposerPreview(
           `@${candidate.id}` === parsed.place?.name,
       )
     : null;
-  const previewCategories = parsed.options.categories.length
-    ? [...parsed.options.categories]
-    : sections.filter((section) => section.kind === "category").map((section) => section.text);
-  if (suggestion?.kind === "category") {
+  const multiOptionPreview =
+    suggestion?.multiSelect && (suggestion.kind === "category" || suggestion.kind === "tag")
+      ? parseOccurrenceSentence(acceptComposerSuggestion(input, suggestion, parsed.stage).value)
+          .options
+      : null;
+  const previewCategories = multiOptionPreview
+    ? [...multiOptionPreview.categories]
+    : parsed.options.categories.length
+      ? [...parsed.options.categories]
+      : sections.filter((section) => section.kind === "category").map((section) => section.text);
+  if (suggestion?.kind === "category" && !multiOptionPreview) {
     const current = sections.findLast((section) => section.kind === "category");
     if (current && previewCategories.length) {
       previewCategories[previewCategories.length - 1] = suggestion.insertText;
@@ -133,17 +141,23 @@ export function projectComposerPreview(
     }
   }
 
-  const previewTags = parsed.options.tags.length
-    ? [...parsed.options.tags]
-    : sections.filter((section) => section.kind === "tag").map((section) => section.text);
-  if (suggestion?.kind === "tag") {
+  const previewTags = multiOptionPreview
+    ? [...multiOptionPreview.tags]
+    : parsed.options.tags.length
+      ? [...parsed.options.tags]
+      : sections.filter((section) => section.kind === "tag").map((section) => section.text);
+  if (suggestion?.kind === "tag" && !multiOptionPreview) {
     const current = sections.findLast((section) => section.kind === "tag");
     if (current && previewTags.length) previewTags[previewTags.length - 1] = suggestion.insertText;
     else previewTags.push(suggestion.insertText);
   }
 
   const categoryColors = previewCategories.map((name) => {
-    if (suggestion?.kind === "category" && suggestion.insertText === name && suggestion.color) {
+    if (
+      suggestion?.kind === "category" &&
+      (suggestion.multiSelect ? suggestion.label : suggestion.insertText) === name &&
+      suggestion.color
+    ) {
       return suggestion.color;
     }
     return categories.find(
@@ -151,7 +165,11 @@ export function projectComposerPreview(
     )?.color;
   });
   const tagColors = previewTags.map((label) => {
-    if (suggestion?.kind === "tag" && suggestion.insertText === label && suggestion.color) {
+    if (
+      suggestion?.kind === "tag" &&
+      (suggestion.multiSelect ? suggestion.label : suggestion.insertText) === label &&
+      suggestion.color
+    ) {
       return suggestion.color;
     }
     const tag = tags

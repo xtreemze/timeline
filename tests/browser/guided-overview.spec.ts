@@ -9,7 +9,14 @@ const project = {
   categories: [{ id: "c", name: "Works", color: "#7C3AED" }],
   items: [
     { id: "a", kind: "event", start: "1998-04-02", title: "Survey", categoryId: "c" },
-    { id: "b", kind: "range", start: "1999-09-14", end: "1999-10-14", title: "Funding vote", categoryId: "c" },
+    {
+      id: "b",
+      kind: "range",
+      start: "1999-09-14",
+      end: "1999-10-14",
+      title: "Funding vote",
+      categoryId: "c",
+    },
     { id: "c", kind: "event", start: "2004-11-03", title: "Lens returns", categoryId: "c" },
   ],
   stories: [
@@ -22,13 +29,44 @@ const project = {
     { id: "archive", type: "organization", name: "Archive" },
   ],
   places: [
-    { id: "stockholm", name: "Stockholm", geometry: { type: "Point", coordinates: [18.0686, 59.3293] }, crs: "OGC:CRS84" },
-    { id: "oslo", name: "Oslo", geometry: { type: "Point", coordinates: [10.7522, 59.9139] }, crs: "OGC:CRS84" },
+    {
+      id: "stockholm",
+      name: "Stockholm",
+      geometry: { type: "Point", coordinates: [18.0686, 59.3293] },
+      crs: "OGC:CRS84",
+    },
+    {
+      id: "oslo",
+      name: "Oslo",
+      geometry: { type: "Point", coordinates: [10.7522, 59.9139] },
+      crs: "OGC:CRS84",
+    },
   ],
   relationships: [
-    { id: "r1", subjectId: "surveyors", predicate: "surveys", objectId: "lens", placeId: "stockholm", itemIds: ["a"] },
-    { id: "r2", subjectId: "surveyors", predicate: "funds", objectId: "lens", placeId: "oslo", itemIds: ["b"] },
-    { id: "r3", subjectId: "surveyors", predicate: "restores", objectId: "archive", placeId: "stockholm", itemIds: ["c"] },
+    {
+      id: "r1",
+      subjectId: "surveyors",
+      predicate: "surveys",
+      objectId: "lens",
+      placeId: "stockholm",
+      itemIds: ["a"],
+    },
+    {
+      id: "r2",
+      subjectId: "surveyors",
+      predicate: "funds",
+      objectId: "lens",
+      placeId: "oslo",
+      itemIds: ["b"],
+    },
+    {
+      id: "r3",
+      subjectId: "surveyors",
+      predicate: "restores",
+      objectId: "archive",
+      placeId: "stockholm",
+      itemIds: ["c"],
+    },
   ],
 };
 
@@ -63,35 +101,53 @@ for (const colorScheme of ["light", "dark"] as const) {
           });
         });
         const cameraIsRegionalAt = async (longitude: number, latitude: number) => {
-          await expect.poll(async () => page.evaluate(({ longitude, latitude }) => {
-            const raw = document.documentElement.dataset.guideTestCamera;
-            const graph = document.querySelector(".temporal-graph-canvas")?.getBoundingClientRect();
-            if (!raw || !graph) return null;
-            const camera = JSON.parse(raw);
-            const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
-            const visibleDegrees = Math.min(graph.width, graph.height * Math.cos(latitude * Math.PI / 180)) / pixelsPerDegree;
-            // Small/short viewports may reach the renderer's minimum zoom clamp; in
-            // that case the camera must be at the widest available view.
-            return {
-              centered: Math.abs(camera.longitude - longitude) < 0.1 &&
-                Math.abs(camera.latitude - latitude) < 0.1,
-              regional: visibleDegrees >= 24 || camera.zoom <= 0.6,
-              zoom: camera.zoom,
-              height: graph.height,
-              visibleDegrees,
-            };
-          }, { longitude, latitude })).toMatchObject({ centered: true, regional: true });
+          await expect
+            .poll(async () =>
+              page.evaluate(
+                ({ longitude, latitude }) => {
+                  const raw = document.documentElement.dataset.guideTestCamera;
+                  const graph = document
+                    .querySelector(".temporal-graph-canvas")
+                    ?.getBoundingClientRect();
+                  if (!raw || !graph) return null;
+                  const camera = JSON.parse(raw);
+                  const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
+                  const visibleDegrees =
+                    Math.min(graph.width, graph.height * Math.cos((latitude * Math.PI) / 180)) /
+                    pixelsPerDegree;
+                  // Small/short viewports may reach the renderer's minimum zoom clamp; in
+                  // that case the camera must be at the widest available view.
+                  return {
+                    centered:
+                      Math.abs(camera.longitude - longitude) < 0.1 &&
+                      Math.abs(camera.latitude - latitude) < 0.1,
+                    regional: visibleDegrees >= 24 || camera.zoom <= 0.6,
+                    zoom: camera.zoom,
+                    height: graph.height,
+                    visibleDegrees,
+                  };
+                },
+                { longitude, latitude },
+              ),
+            )
+            .toMatchObject({ centered: true, regional: true });
         };
 
         await guide.getByRole("button", { name: /Decline/ }).click();
         await expect(guide.getByText("Survey", { exact: true })).toBeVisible();
         const rail = page.locator(".timeline-guide-chapter-rail");
         await expect(rail).toHaveAttribute("aria-label", "Decline");
-        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Survey");
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute(
+          "aria-label",
+          "Survey",
+        );
         await cameraIsRegionalAt(18.0686, 59.3293);
         await guide.getByRole("button", { name: "Next step" }).click();
         await expect(guide.getByText("Funding vote")).toBeVisible();
-        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute("aria-label", "Funding vote");
+        await expect(page.locator(".timeline-guide-lead-tick.is-current")).toHaveAttribute(
+          "aria-label",
+          "Funding vote",
+        );
         const extent = await page.evaluate(() => {
           const root = document.querySelector("#timeline-view") as HTMLElement & {
             ensureTimelineController: () => { getViewport: () => { start: number; end: number } };
@@ -141,19 +197,21 @@ for (const colorScheme of ["light", "dark"] as const) {
           buffer: Buffer.from(JSON.stringify(project)),
         });
         const guide = page.locator("#guide-panel");
-        const overlap = () => page.evaluate(() => {
-          const sheet = document.querySelector("#guide-panel")?.getBoundingClientRect();
-          const card = document.querySelector("#timeline-surface")?.getBoundingClientRect();
-          if (!sheet || !card || card.width === 0 || card.height === 0) return -1;
-          const w = Math.min(sheet.right, card.right) - Math.max(sheet.left, card.left);
-          const h = Math.min(sheet.bottom, card.bottom) - Math.max(sheet.top, card.top);
-          return Math.max(0, w) * Math.max(0, h);
-        });
+        const overlap = () =>
+          page.evaluate(() => {
+            const sheet = document.querySelector("#guide-panel")?.getBoundingClientRect();
+            const card = document.querySelector("#timeline-surface")?.getBoundingClientRect();
+            if (!sheet || !card || card.width === 0 || card.height === 0) return -1;
+            const w = Math.min(sheet.right, card.right) - Math.max(sheet.left, card.left);
+            const h = Math.min(sheet.bottom, card.bottom) - Math.max(sheet.top, card.top);
+            return Math.max(0, w) * Math.max(0, h);
+          });
         await expect.poll(overlap).toBe(0);
         await guide.getByRole("button", { name: "Start" }).click();
         await expect.poll(overlap).toBe(0);
         if (orientation === "landscape") {
-          await expect.poll(async () => (await page.locator("#presentation-stage").boundingBox())?.width ?? 0)
+          await expect
+            .poll(async () => (await page.locator("#presentation-stage").boundingBox())?.width ?? 0)
             .toBeGreaterThan(viewport.width * 0.9);
         }
         await guide.getByRole("button", { name: "Chapters" }).click();
@@ -171,9 +229,30 @@ test("guide coexists with distinct Stories and Structures display modes", async 
   );
   const mixed = {
     ...project,
-    entities: [{ id: "parent", type: "organization", name: "Parent" }, { id: "child", type: "organization", name: "Child" }],
-    relationships: [{ id: "ownership", subjectId: "parent", predicate: "owns", objectId: "child", itemIds: ["a"] }],
-    stories: [...project.stories, { id: "structure", title: "Ownership", itemIds: ["a"], extensions: { graph: { layout: "generations", entityIds: ["parent", "child"], descent: ["owns"] } } }],
+    entities: [
+      { id: "parent", type: "organization", name: "Parent" },
+      { id: "child", type: "organization", name: "Child" },
+    ],
+    relationships: [
+      {
+        id: "ownership",
+        subjectId: "parent",
+        predicate: "owns",
+        objectId: "child",
+        itemIds: ["a"],
+      },
+    ],
+    stories: [
+      ...project.stories,
+      {
+        id: "structure",
+        title: "Ownership",
+        itemIds: ["a"],
+        extensions: {
+          graph: { layout: "generations", entityIds: ["parent", "child"], descent: ["owns"] },
+        },
+      },
+    ],
   };
   await page.locator("#import-json").setInputFiles({
     name: "mixed-guide.lum.json",
@@ -182,8 +261,14 @@ test("guide coexists with distinct Stories and Structures display modes", async 
   });
   await expect(page.locator("#guide-panel")).toBeVisible();
   await expect(page.getByRole("group", { name: "Stories", exact: true })).toBeVisible();
-  await page.getByRole("group", { name: "Structures", exact: true }).getByRole("button", { name: "Ownership" }).click();
-  await expect(page.locator("#presentation-stage")).toHaveAttribute("data-display-mode", "structures");
+  await page
+    .getByRole("group", { name: "Structures", exact: true })
+    .getByRole("button", { name: "Ownership" })
+    .click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute(
+    "data-display-mode",
+    "structures",
+  );
   await expect(page.locator("#guide-panel")).toBeHidden();
   await page.locator("#story-exit").click();
   await expect(page.getByRole("button", { name: "Guide", exact: true })).toBeVisible();
@@ -255,7 +340,9 @@ test.describe("returning to the project overview", () => {
     await expect(page.locator("#guide-panel")).toBeVisible();
   });
 
-  test("closing a guide from inside a chapter restores the full timeline and World", async ({ page }) => {
+  test("closing a guide from inside a chapter restores the full timeline and World", async ({
+    page,
+  }) => {
     const guide = page.locator("#guide-panel");
     await guide.getByRole("button", { name: /Decline/ }).click();
     await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
@@ -272,13 +359,19 @@ test.describe("returning to the project overview", () => {
     await expect(guide.getByRole("button", { name: /Decline/ })).toBeVisible();
   });
 
-  test("an event with a recorded place keeps the pin when its participants have no edges", async ({ page }) => {
+  test("an event with a recorded place keeps the pin when its participants have no edges", async ({
+    page,
+  }) => {
     const placeOnly = {
       ...project,
-      items: project.items.map((item) => item.id === "b" ? {
-        ...item,
-        extensions: { lumProject: { placeId: "oslo", participantEntityIds: ["archive"] } },
-      } : item),
+      items: project.items.map((item) =>
+        item.id === "b"
+          ? {
+              ...item,
+              extensions: { lumProject: { placeId: "oslo", participantEntityIds: ["archive"] } },
+            }
+          : item,
+      ),
       relationships: project.relationships.filter((relationship) => relationship.id !== "r2"),
     };
     await page.locator("#import-json").setInputFiles({
@@ -294,12 +387,19 @@ test.describe("returning to the project overview", () => {
     const world = page.locator(".world-accessible-outline");
     await expect(world.getByRole("button", { name: "Oslo", exact: true })).toHaveCount(1);
     await expect(world.getByRole("heading", { name: "Entities (0)", exact: true })).toHaveCount(1);
-    await expect(world.getByRole("heading", { name: "Relationships (0)", exact: true })).toHaveCount(1);
+    await expect(
+      world.getByRole("heading", { name: "Relationships (0)", exact: true }),
+    ).toHaveCount(1);
   });
 
-  test("exiting a story clears its focused event and restores other World relationships", async ({ page }) => {
+  test("exiting a story clears its focused event and restores other World relationships", async ({
+    page,
+  }) => {
     await page.locator("#guide-panel").getByRole("button", { name: "Close guide" }).click();
-    await page.getByRole("group", { name: "Stories", exact: true }).getByRole("button", { name: "Decline" }).click();
+    await page
+      .getByRole("group", { name: "Stories", exact: true })
+      .getByRole("button", { name: "Decline" })
+      .click();
     await page.locator("#story-next").click();
     await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
     const world = page.locator(".world-accessible-outline");
@@ -317,7 +417,9 @@ test.describe("returning to the project overview", () => {
     await guide.getByRole("button", { name: "Close guide" }).click();
     await page.locator("#timeline-view").evaluate((root) => {
       const timeline = root as HTMLElement & {
-        ensureTimelineController(): { focusItem(id: string, options: { transition: boolean }): void };
+        ensureTimelineController(): {
+          focusItem(id: string, options: { transition: boolean }): void;
+        };
       };
       timeline.ensureTimelineController().focusItem("a", { transition: false });
     });
@@ -333,7 +435,10 @@ test.describe("returning to the project overview", () => {
     await page.locator("#timeline-view").evaluate((root) => {
       const timeline = root as HTMLElement & {
         ensureTimelineController(): {
-          focusItem(id: string, options: { transition: boolean; extent: { start: number; end: number } }): void;
+          focusItem(
+            id: string,
+            options: { transition: boolean; extent: { start: number; end: number } },
+          ): void;
         };
       };
       const first = Date.UTC(1998, 3, 2);
@@ -355,5 +460,246 @@ test.describe("returning to the project overview", () => {
     await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "populated");
     await expect(world.getByRole("button", { name: /^Archive(?: ·|$)/ })).toHaveCount(1);
   });
+});
 
+test("walkthrough comparisons retain the stop when exploring and restoring records", async ({
+  page,
+}, testInfo) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 390, height: 800 });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  const walkthrough = {
+    ...project,
+    stories: [
+      {
+        id: "opening",
+        title: "Compare two records",
+        itemIds: ["a", "b"],
+        extensions: {
+          guide: {
+            order: 1,
+            leadIds: ["a"],
+            summary: "Follow the survey and the vote together.",
+            walkthrough: {
+              compareIds: ["a", "b"],
+              records: [
+                { eventId: "a", label: "Survey record" },
+                { eventId: "b", label: "Vote record" },
+              ],
+              explore: [{ label: "Survey structure", storyIds: ["structure"] }],
+            },
+          },
+        },
+      },
+      {
+        id: "conclusion",
+        title: "Return",
+        itemIds: ["c"],
+        extensions: {
+          guide: { order: 2, leadIds: ["c"], walkthrough: {} },
+        },
+      },
+      {
+        id: "structure",
+        title: "Survey structure",
+        itemIds: ["a", "b"],
+        extensions: {
+          graph: { layout: "generations", entityIds: ["surveyors", "lens"], descent: ["surveys"] },
+        },
+      },
+    ],
+  };
+  await page.locator("#import-json").setInputFiles({
+    name: "walkthrough.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(walkthrough)),
+  });
+  const guide = page.locator("#guide-panel");
+  await page.evaluate(() => {
+    document.addEventListener("timelinepickchange", (event) => {
+      document.documentElement.dataset.guidePicks = JSON.stringify(
+        (event as CustomEvent).detail.ids,
+      );
+    });
+  });
+  await guide.getByRole("button", { name: "Start" }).click();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  const focus = () =>
+    page.evaluate(() => {
+      const controller = (
+        document.querySelector("#timeline-view") as HTMLElement & {
+          ensureTimelineController: () => {
+            focusedItemId: () => string;
+            getViewport: () => { start: number; end: number };
+          };
+        }
+      ).ensureTimelineController();
+      return { eventId: controller.focusedItemId(), ...controller.getViewport() };
+    });
+  await expect.poll(focus).toMatchObject({ eventId: "a" });
+  await expect(page.locator("html")).toHaveAttribute("data-guide-picks", '["a","b"]');
+  const opening = await focus();
+  expect(opening.start).toBeLessThanOrEqual(Date.UTC(1998, 3, 2));
+  expect(opening.end).toBeGreaterThanOrEqual(Date.UTC(1999, 9, 14));
+  await guide.getByText("Records", { exact: true }).click();
+  await guide.getByRole("button", { name: "Vote record" }).click();
+  await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect(guide.getByRole("button", { name: "Vote record" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.screenshot({ path: testInfo.outputPath("walkthrough-dark-phone.png") });
+  await guide.getByRole("button", { name: "Back to Guide" }).click();
+  await expect.poll(focus).toMatchObject(opening);
+  // Deck's public selection event is also emitted by its accessible action picker.
+  await page.locator("#temporal-graph-view").evaluate((root) => {
+    root.dispatchEvent(
+      new CustomEvent("worldselectionchange", {
+        bubbles: true,
+        detail: { selection: { kind: "relationship", id: "r2" } },
+      }),
+    );
+  });
+  await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(page.locator("html")).toHaveAttribute("data-guide-picks", '["a","b"]');
+  await guide.getByRole("button", { name: "Survey structure" }).click();
+  await expect(page.locator("#presentation-stage")).toHaveAttribute(
+    "data-display-mode",
+    "structures",
+  );
+  await page.locator("#story-exit").click();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect.poll(focus).toMatchObject(opening);
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect.poll(focus).toMatchObject({ eventId: "c" });
+});
+
+test("a hub-focused guide step uses structure, permits map override, and restores geography on the next step", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const members = Array.from({ length: 15 }, (_, i) => ({
+    id: `member-${i}`,
+    type: "person",
+    name: `Royal official ${i + 1}`,
+  }));
+  const hubProject = {
+    ...project,
+    entities: [
+      ...project.entities,
+      { id: "scribe", type: "person", name: "Royal Scribe" },
+      { id: "keeper", type: "person", name: "Royal Keeper" },
+      ...members,
+    ],
+    relationships: [
+      ...project.relationships,
+      {
+        id: "summons",
+        subjectId: "surveyors",
+        predicate: "summons",
+        objectId: "scribe",
+        placeId: "stockholm",
+        itemIds: ["a"],
+      },
+      {
+        id: "petitions",
+        subjectId: "keeper",
+        predicate: "petitions",
+        objectId: "surveyors",
+        placeId: "stockholm",
+        itemIds: ["a"],
+      },
+      ...members.map(({ id }) => ({
+        id: `petition-${id}`,
+        subjectId: id,
+        predicate: "petitions",
+        objectId: "surveyors",
+        placeId: "stockholm",
+        itemIds: ["a"],
+      })),
+    ],
+  };
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#import-json").setInputFiles({
+    name: "hub-guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(hubProject)),
+  });
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: /Decline/ }).click();
+  const chart = page.locator("#story-chart");
+  const toggle = page.locator("#context-projection-toggle");
+  await expect(chart).toBeVisible();
+  await expect(chart.locator("#story-chart-hub")).toHaveText("Surveyors");
+  if ((page.viewportSize()?.width ?? 1000) < 900) {
+    await expect(chart.locator("#story-chart-hub")).toBeVisible();
+  }
+  const headingBox = await page.locator(".timeline-project-heading").boundingBox();
+  expect(headingBox).not.toBeNull();
+  if (headingBox) {
+    const center = {
+      x: headingBox.x + headingBox.width / 2,
+      y: headingBox.y + headingBox.height / 2,
+    };
+    expect(
+      await page.evaluate(
+        (p) => Boolean(document.elementFromPoint(p.x, p.y)?.closest(".timeline-project-heading")),
+        center,
+      ),
+    ).toBe(true);
+  }
+
+  await expect(chart.locator(".story-chart-canvas")).toHaveAttribute(
+    "data-world-renderer",
+    "webgl",
+  );
+  await expect(guide).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-label", "Show map view");
+  await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+  const canvas = chart.locator(".story-chart-canvas");
+  await chart.evaluate((root) =>
+    root.addEventListener("worldselectionchange", (event) =>
+      root.setAttribute(
+        "data-test-selection",
+        JSON.stringify((event as CustomEvent).detail.selection),
+      ),
+    ),
+  );
+  await expect(canvas).toHaveAttribute("data-structure-camera", /zoom/);
+  const center = await canvas.evaluate((root) => {
+    const rect = root.getBoundingClientRect();
+    const camera = JSON.parse((root as HTMLElement).dataset.structureCamera ?? "null");
+    return {
+      x: rect.x + rect.width / 2 - camera.target[0] * 2 ** camera.zoom,
+      y: rect.y + rect.height / 2 - camera.target[1] * 2 ** camera.zoom,
+    };
+  });
+  expect(
+    await page.evaluate(
+      (p) => Boolean(document.elementFromPoint(p.x, p.y)?.closest(".story-chart-canvas")),
+      center,
+    ),
+  ).toBe(true);
+  if (isMobile) await page.touchscreen.tap(center.x, center.y);
+  else await page.mouse.click(center.x, center.y);
+  await expect(chart).toHaveAttribute("data-test-selection", '{"kind":"entity","id":"surveyors"}');
+  await toggle.click();
+  await expect(chart).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-label", "Show structure view");
+  await toggle.click();
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("contextual-radial-guide.png") });
+  await guide.getByRole("button", { name: "Next step" }).click();
+  await expect(guide.getByText("Funding vote")).toBeVisible();
+  await expect(chart).toBeHidden();
+  await expect(toggle).toBeHidden();
 });

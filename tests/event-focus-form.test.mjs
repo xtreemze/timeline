@@ -19,14 +19,19 @@ test("single-event display includes year", () => {
   assert.match(picker.formatDisplay("2026-09-19", "", "event"), /2026/);
 });
 
-test("media is capped at three images and unsafe protocols are removed", () => {
+test("all safe event images and their moment links are retained in order", () => {
+  const fixtures = Array.from({ length: 6 }, (_, index) => ({
+    src: `https://example.test/${index}.jpg`,
+    alt: `Photo ${index}`,
+    caption: `Context ${index}`,
+    ...(index === 4 ? { momentId: "m2" } : {}),
+  }));
   const media = presentation.normalizeMedia([
-    { src: "https://example.test/a.jpg", alt: "A" },
-    { src: "https://example.test/b.jpg", alt: "B" },
-    { src: "https://example.test/c.jpg", alt: "C" },
-    { src: "https://example.test/d.jpg", alt: "D" },
+    ...fixtures.slice(0, 3),
+    { src: "javascript:alert(1)" },
+    ...fixtures.slice(3),
   ]);
-  assert.equal(media.length, 3);
+  assert.deepEqual(media, fixtures);
   assert.equal(presentation.normalizeMedia([{ src: "javascript:alert(1)" }]).length, 0);
 });
 
@@ -109,13 +114,28 @@ test("item editor exposes reusable PDF/image evidence with extraction controls",
   assert.match(html, /value="pdf"/);
   assert.match(html, /value="image"/);
   assert.match(html, /value="note"/);
-  assert.match(
-    html,
-    /accept="application\/pdf,.pdf,image\/png,image\/jpeg,image\/webp,image\/gif"/,
-  );
+  const evidenceFileInputs = [
+    ...html.matchAll(/<input id="item-evidence-\d+-file"[^>]*accept="([^"]+)"/g),
+  ];
+  assert.ok(evidenceFileInputs.length > 0, "evidence file inputs exist");
+  for (const [, accept] of evidenceFileInputs) {
+    const types = accept.split(",");
+    for (const type of [
+      "application/pdf",
+      ".pdf",
+      "image/png",
+      "image/jpeg",
+      "image/webp",
+      "image/gif",
+    ]) {
+      assert.ok(types.includes(type), `evidence accepts ${type}`);
+    }
+  }
   assert.match(html, /class="button secondary evidence-extract-text"/);
   assert.match(html, /class="evidence-extraction-preview field-wide"/);
-  assert.match(html, /evidence-extraction\.bundle\.js/);
+  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  assert.match(app, /import\("\.\.\/src\/evidence-extraction-entry\.js"\)/);
+  assert.match(app, /await loadEvidenceExtraction\(\)/);
   assert.match(html, /id="item-layout-variant"/);
 });
 
@@ -459,12 +479,12 @@ test("focused popover chrome derives from the focused timeline event color", asy
 
   assert.match(
     source,
-    /this\.focusView\.style\.setProperty\("--event-color", item\.color \|\| "var\(--accent\)"\)/,
+    /focusHost\.style\.setProperty\("--event-color", item\.color \|\| "var\(--accent\)"\)/,
   );
   assert.match(css, /--focus-chrome-color:\s*var\(--event-color, var\(--accent\)\)/);
   assert.match(
     css,
-    /border-color:\s*color-mix\(in srgb, var\(--focus-chrome-color\) 72%, var\(--line-strong\)\)/,
+    /border-color:\s*color-mix\(in srgb, var\(--focus-chrome-color\) 42%, var\(--line\)\)/,
   );
   assert.match(css, /inset 0 3px 0 var\(--focus-chrome-color\)/);
   assert.match(
@@ -489,7 +509,7 @@ test("coarse-pointer phone controls preserve a 44 CSS px interaction target", as
 
   assert.match(
     styles,
-    /@media \(pointer: coarse\)[\s\S]*\.story-nav-button[\s\S]*width:\s*44px[\s\S]*min-height:\s*44px/,
+    /@media \(pointer: coarse\)\s*\{\s*\.story-nav-button\s*\{[^}]*width:\s*var\(--size-control\)[^}]*min-height:\s*var\(--size-control\)/,
   );
   assert.match(
     styles,
@@ -503,8 +523,10 @@ test("coarse-pointer phone controls preserve a 44 CSS px interaction target", as
 
   assert.match(
     timelineCss,
-    /@media \(pointer: coarse\)[\s\S]*\.story-nav-button,[\s\S]*\.view-icon-button[\s\S]*width:\s*44px[\s\S]*min-height:\s*44px/,
+    /@media \(pointer: coarse\)\s*\{\s*\.view-icon-button\s*\{[^}]*width:\s*44px[^}]*min-height:\s*44px/,
   );
+  const tokens = await readFile(new URL("../site/design/tokens.css", import.meta.url), "utf8");
+  assert.match(tokens, /--size-control:\s*2\.75rem/);
   assert.doesNotMatch(timelineCss, /timeline-project-menu-toggle/);
   assert.match(
     timelineCss,
@@ -529,5 +551,10 @@ test("event semantic tag editors use the shared semantic icon vocabulary", async
     );
   }
   assert.match(app, /input\[id\$="-icon"\]/);
-  assert.doesNotMatch(app, /row\.querySelector\("select"\)/);
+  const tagParts = app.match(/function tagRowParts\(row: HTMLElement\) \{[\s\S]*?\n\}/)?.[0] ?? "";
+  assert.match(
+    tagParts,
+    /icon: requiredDescendant<HTMLInputElement>\(row, 'input\[id\$="-icon"\]'\)/,
+  );
+  assert.doesNotMatch(tagParts, /select/);
 });

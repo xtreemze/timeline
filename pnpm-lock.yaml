@@ -239,6 +239,9 @@ importers:
       '@types/topojson-specification':
         specifier: 1.0.5
         version: 1.0.5
+      '@webgpu/types':
+        specifier: 0.1.74
+        version: 0.1.74
       storybook:
         specifier: ^11.0.5
         version: 11.0.5(@types/react@19.3.3)(react@19.3.1)

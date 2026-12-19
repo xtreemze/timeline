@@ -10,7 +10,6 @@ import {
 } from "../../src/layout/world-graph-style.ts";
 import { semanticColorCss } from "../../src/presentation/semantic-color.ts";
 import { iconPathData } from "../event-presentation.ts";
-import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import {
   type ComposerTimelineContext,
   type ComposerWorldContext,
@@ -40,6 +39,7 @@ import {
   projectComposerPreview,
   projectInvestigativeQualifiers,
 } from "../occurrence-composer-preview.ts";
+import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
 
@@ -71,7 +71,7 @@ export interface OccurrenceComposerSelectionContext {
   readonly description?: string | null;
   readonly media?:
     | readonly {
-        readonly kind?: "image" | "video" | "audio";
+        readonly kind?: "image" | "video" | "audio" | "pdf";
         readonly src?: string;
         readonly blob?: Blob;
         readonly mimeType?: string;
@@ -730,6 +730,25 @@ export class LuumOccurrenceComposerElement extends LitElement {
       font-size: 0.7rem;
       line-height: 1.35;
     }
+    .composer-context-deck .timeline-occurrence-deck-expand-image {
+      position: absolute;
+      z-index: 4;
+      inset-block-start: 0.55rem;
+      inset-inline-end: 0.55rem;
+      min-block-size: 44px;
+      padding-inline: 0.65rem;
+      border: 1px solid var(--line, GrayText);
+      border-radius: 0.5rem;
+      color: var(--ink, CanvasText);
+      background: var(--paper, Canvas);
+      font: inherit;
+      font-size: 0.8rem;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .composer-context-deck[data-active-kind="image"] .timeline-occurrence-deck-caption {
+      max-inline-size: calc(100% - 6.5rem);
+    }
     .composer-context-deck .timeline-occurrence-deck-context {
       z-index: 1;
       display: grid;
@@ -757,11 +776,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .composer-context-deck .timeline-focus-slideshow-controls {
       position: absolute;
       z-index: 4;
-      inset-inline-start: 50%;
+      inset-inline: 0;
       inset-block-end: 0.35rem;
       display: flex;
       align-items: center;
-      transform: translateX(-50%);
+      justify-content: safe center;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
     .composer-context-deck[data-active-kind="video"] .timeline-focus-slideshow-controls {
       inset-block-end: 3.5rem;
@@ -769,6 +790,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .composer-context-deck .timeline-focus-media-control,
     .composer-context-deck .timeline-focus-slide-dot {
       display: grid;
+      flex: 0 0 44px;
       inline-size: 44px;
       block-size: 44px;
       padding: 0;
@@ -939,6 +961,32 @@ export class LuumOccurrenceComposerElement extends LitElement {
       }
     }
 
+    /* The desktop dock also gets narrow on landscape phones and tablets.
+       Respond to the actual composer allocation, not device width. Keep
+       guidance announced while reserving meaningful space for text entry. */
+    @media (min-width: 700px) {
+      .composer {
+        container-type: inline-size;
+      }
+
+      @container (max-width: 25rem) {
+        .input-row {
+          grid-template-columns: minmax(0, 1fr) 44px 44px;
+        }
+
+        .stage {
+          position: absolute;
+          inline-size: 1px;
+          block-size: 1px;
+          min-block-size: 0;
+          padding: 0;
+          border: 0;
+          overflow: hidden;
+          clip-path: inset(50%);
+        }
+      }
+    }
+
     @media (max-width: 699px) {
       .composer {
         inline-size: 100dvi;
@@ -1003,6 +1051,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     @media (max-width: 699px), (max-width: 1024px) and (max-height: 500px) and (pointer: coarse) {
+      .completion-panel {
+        max-block-size: min(
+          var(--composer-completion-max-height, 65dvh),
+          max(112px, calc(var(--composer-visual-viewport-height, 100dvh) * 0.42))
+        );
+      }
+
       .listbox {
         --composer-suggestions-max-height: 132px;
       }
@@ -1157,6 +1212,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private choiceWheelLastStepAt = 0;
   private composing = false;
   private programmaticSelection = false;
+  private selectionEpoch = 0;
   private cursorOffset = 0;
   private externalError = "";
   private explicitPlaceContext: ComposerWorldContext | null = null;
@@ -1165,6 +1221,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private hasPendingSelectionContext = false;
   private selectionSeeded = false;
   private sessionKey = "";
+  private footerResize: ResizeObserver | null = null;
 
   constructor() {
     super();
@@ -1397,8 +1454,15 @@ export class LuumOccurrenceComposerElement extends LitElement {
     this.focusInputRange(start, end);
   }
 
+  private cancelProgrammaticSelection(): void {
+    this.selectionEpoch += 1;
+    this.programmaticSelection = false;
+  }
+
   private focusInputRange(start: number, end = start): void {
+    const epoch = ++this.selectionEpoch;
     void this.updateComplete.then(() => {
+      if (epoch !== this.selectionEpoch) return;
       const input = this.renderRoot.querySelector<HTMLInputElement>("input");
       if (!input) return;
       this.programmaticSelection = true;
@@ -1408,6 +1472,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       let remainingFrames = 3;
       const reinforceSelection = () => {
         requestAnimationFrame(() => {
+          if (epoch !== this.selectionEpoch) return;
           const liveInput = this.renderRoot.querySelector<HTMLInputElement>("input");
           if (liveInput) {
             liveInput.setSelectionRange(start, end);
@@ -1469,6 +1534,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     const viewportLeft = visualViewport?.offsetLeft ?? 0;
     const viewportWidth = visualViewport?.width ?? window.innerWidth;
     const laneRect = lane.getBoundingClientRect();
+    // Only the viewport-wide mobile lane needs to take ownership of footer scroll.
+    if (laneRect.width < viewportWidth - 2) return;
     const delta = laneRect.left + laneRect.width / 2 - (viewportLeft + viewportWidth / 2);
     const maximum = Math.max(0, footer.scrollWidth - footer.clientWidth);
     footer.scrollTo({
@@ -1477,35 +1544,56 @@ export class LuumOccurrenceComposerElement extends LitElement {
     });
   }
 
+  private observeFooterGeometry(): void {
+    this.footerResize?.disconnect();
+    const footer = this.closest<HTMLElement>(".app-footer-bar");
+    if (!footer) return;
+    // Late renderer controls and font metrics can resize the scrollable dock
+    // after focus has already centered the lane. Track actual layout changes,
+    // not scroll events, so deliberate horizontal panning remains independent.
+    this.footerResize = new ResizeObserver(() => this.revealMobileInputLane());
+    this.footerResize.observe(footer);
+    for (const child of footer.children) this.footerResize.observe(child);
+  }
+
+  override disconnectedCallback(): void {
+    this.footerResize?.disconnect();
+    this.footerResize = null;
+    super.disconnectedCallback();
+  }
+
   show(): void {
     this.active = true;
     this.externalError = "";
     void this.updateComplete.then(() => {
-      const footer = this.closest<HTMLElement>(".app-footer-bar");
+      if (!this.active) return;
+      this.observeFooterGeometry();
       this.revealMobileInputLane();
-      const centeredScrollLeft = footer?.scrollLeft ?? null;
       this.renderRoot.querySelector<HTMLInputElement>("input")?.focus({ preventScroll: true });
-      requestAnimationFrame(() => {
-        if (
-          footer &&
-          centeredScrollLeft !== null &&
-          Math.abs(footer.scrollLeft - centeredScrollLeft) > 1
-        ) {
-          return;
-        }
-        this.revealMobileInputLane();
-      });
+      // Chromium may scroll again after laying out the focused input. Complete
+      // the initial recenter instead of mistaking that native scroll for a user pan.
+      requestAnimationFrame(() => this.revealMobileInputLane());
     });
   }
 
   hide(): void {
+    this.footerResize?.disconnect();
+    this.footerResize = null;
     this.sessionKey = this.currentContextKey();
     this.active = false;
     this.externalError = "";
     // Revealing the input lane pans the narrow dock; closing the lane must pan it back so the
     // primary actions are not left scrolled out of view.
     void this.updateComplete.then(() => {
-      this.closest<HTMLElement>(".app-footer-bar")?.scrollTo({ left: 0, behavior: "auto" });
+      const resetDock = () => {
+        if (!this.active) {
+          this.closest<HTMLElement>(".app-footer-bar")?.scrollTo({ left: 0, behavior: "auto" });
+        }
+      };
+      resetDock();
+      // The active lane's removal changes the dock's scroll-snap layout.
+      // Clear any native re-snap after that layout has been committed.
+      requestAnimationFrame(resetDock);
     });
   }
 
@@ -1854,6 +1942,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onInput(event: Event): void {
+    this.cancelProgrammaticSelection();
     const target = event.currentTarget;
     if (!(target instanceof HTMLInputElement)) return;
     if (this.composing) {
@@ -1868,6 +1957,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onCompositionStart(): void {
+    this.cancelProgrammaticSelection();
     this.composing = true;
   }
 
@@ -2085,7 +2175,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       null;
     const unknownEntityId = (() => {
       if (!(activeQualifier && ["subject", "object"].includes(activeQualifier.kind))) return null;
-      const clueId = activeQualifier.text.replace(/\?$/, "").replace(/^@/, "").trim();
+      const clueId = activeQualifier.text.replace(/\?$/u, "").replace(/^@/u, "").trim();
       if (clueId && this.data.entities.some((entity) => entity.id === clueId)) return clueId;
       const contextualId =
         activeQualifier.kind === "subject"
@@ -2125,6 +2215,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   private onKeyDown(event: KeyboardEvent): void {
+    // A real key stroke owns the caret immediately, even when frames are pending.
+    this.cancelProgrammaticSelection();
     if (event.isComposing || this.composing) return;
     const target = event.currentTarget;
     if (target instanceof HTMLInputElement) {
@@ -2286,7 +2378,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     const computed = getComputedStyle(this);
     const token = (name: string, value: string) => {
       const raw = computed.getPropertyValue(`--${name}`).trim();
-      return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(raw) ? raw : value;
+      return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iu.test(raw) ? raw : value;
     };
     return {
       ink: token("ink", fallback.ink),
@@ -2484,6 +2576,11 @@ export class LuumOccurrenceComposerElement extends LitElement {
         aria-label="Occurrence composer"
         data-semantic-color=${String(Boolean(deckAccent))}
         style=${deckAccent ? `--composer-semantic-accent: ${deckAccent}` : nothing}
+        @focusin=${() => {
+          // Native focus scrolling can pan the linked completion panel offscreen.
+          // Recenter only on a new focus, not on ordinary manual footer panning.
+          requestAnimationFrame(() => this.revealMobileInputLane());
+        }}
       >
         <div class="input-row">
           <span
@@ -2532,6 +2629,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
               @compositionstart=${() => this.onCompositionStart()}
               @compositionend=${(event: CompositionEvent) => this.onCompositionEnd(event)}
               @beforeinput=${(event: InputEvent) => this.onBeforeInput(event)}
+              @pointerdown=${() => this.cancelProgrammaticSelection()}
               @input=${(event: Event) => this.onInput(event)}
               @focus=${(event: Event) => this.onCaretMove(event)}
               @click=${(event: Event) => this.onCaretMove(event)}

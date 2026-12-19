@@ -219,6 +219,23 @@ test("shared keyboard navigation ignores controls and platform shortcuts", () =>
   assert.equal(surfaceKeyboardMayNavigate({ key: "ArrowLeft", target: { tagName: "DIV" } }), true);
 });
 
+test("shared keyboard policy respects shadow-root controls and composition", () => {
+  const target = { tagName: "LUM-COMPOSER" };
+  for (const control of [
+    { tagName: "TEXTAREA" },
+    { tagName: "INPUT" },
+    { tagName: "BUTTON" },
+    { tagName: "DIV", isContentEditable: true },
+  ]) {
+    assert.equal(
+      surfaceKeyboardMayNavigate({ key: " ", target, composedPath: () => [control, target] }),
+      false,
+    );
+  }
+  assert.equal(surfaceKeyboardMayNavigate({ key: "ArrowLeft", target, isComposing: true }), false);
+  assert.equal(surfaceKeyboardMayNavigate({ key: " ", target }), true);
+});
+
 test("application navigation yields to a focused local-navigation surface", () => {
   const navigationSurface = {};
   const target = {

@@ -1,13 +1,3 @@
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
-import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
-import {
-  deckGraphDirection,
-  deckGraphEdgeAlpha,
-  deckGraphLabel,
-  deckGraphMarker,
-  deckGraphMarkerAlpha,
-  deckGraphPath,
-} from "./deck-graph-layers.ts";
 import type {
   CanonicalOccurrenceId,
   EntityId,
@@ -25,14 +15,7 @@ import {
   createWorldTouchDragArbiter,
   WORLD_TOUCH_HOLD_MS,
 } from "../../src/interaction/world-touch-drag-arbiter.ts";
-import {
-  fitWorldCamera,
-  globeOverviewCamera,
-} from "../../src/layout/world-camera-fit.ts";
-import {
-  overviewClusterGroups,
-  WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS,
-} from "../../src/layout/world-overview-clusters.ts";
+import { fitWorldCamera, globeOverviewCamera } from "../../src/layout/world-camera-fit.ts";
 import {
   WORLD_CLUSTER_EDGE_RELEASE_MS,
   WORLD_CLUSTER_SETTLE_MS,
@@ -67,6 +50,11 @@ import {
   worldPlaceStyle,
 } from "../../src/layout/world-graph-style.ts";
 import {
+  overviewClusterGroups,
+  WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS,
+} from "../../src/layout/world-overview-clusters.ts";
+import { spreadWorldPixels } from "../../src/layout/world-screen-spread.ts";
+import {
   directedEdgePathArrowhead,
   edgePathMidpoint,
   medianNearestPlaceMeters,
@@ -90,7 +78,6 @@ import {
   worldPresentationOffsetScale,
   worldShowsOrdinaryPlaceLabels,
 } from "../../src/layout/world-semantic-presentation.ts";
-import { spreadWorldPixels } from "../../src/layout/world-screen-spread.ts";
 import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   selectWorldSpatialMode,
@@ -114,6 +101,8 @@ import {
   type WorldTemporalWindow,
   worldSelectionFromHit,
 } from "../../src/layout/world-surface.ts";
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type {
   ProjectedWorldInstance,
   SpatialAnchor,
@@ -128,6 +117,14 @@ import {
 } from "../../src/projection/world-projection-delta.ts";
 import { createIcon } from "../event-presentation.ts";
 import { pulseHaptic, TimelineMotion } from "../timeline-motion.ts";
+import {
+  deckGraphDirection,
+  deckGraphEdgeAlpha,
+  deckGraphLabel,
+  deckGraphMarker,
+  deckGraphMarkerAlpha,
+  deckGraphPath,
+} from "./deck-graph-layers.ts";
 import { buildWorldAccessibleOutline, WorldAccessibleMirror } from "./world-accessible-mirror.ts";
 import {
   clipWorldLines,
@@ -1222,9 +1219,10 @@ function accessibleSnapshotSummary(
     `${snapshot.relationships.length} relationship${snapshot.relationships.length === 1 ? "" : "s"}`,
     `${snapshot.entities.length} entit${snapshot.entities.length === 1 ? "y" : "ies"}`,
   ];
-  const base = rendererState === "failed"
-    ? `World objects: ${parts.join(", ")} available in the outline. Graphics unavailable.`
-    : `World view: ${parts.join(", ")} visible.`;
+  const base =
+    rendererState === "failed"
+      ? `World objects: ${parts.join(", ")} available in the outline. Graphics unavailable.`
+      : `World view: ${parts.join(", ")} visible.`;
   const selection = snapshot.selection;
   if (!selection) return `${base} No selection.`;
   const label =
@@ -2867,6 +2865,10 @@ function labelDatums(input: {
     if (!relationship) return;
     interactionEntityIds.add(relationship.sourceEntityId);
     interactionEntityIds.add(relationship.targetEntityId);
+    // A directly interacted edge must identify its two endpoints even if the
+    // ordinary declutter pass omitted their labels.
+    requiredInteractionLabelKeys.add(`entity:${relationship.sourceInstanceId}`);
+    requiredInteractionLabelKeys.add(`entity:${relationship.targetInstanceId}`);
   };
   addRelationshipEndpointEntities(input.selection);
   addRelationshipEndpointEntities(input.hoverSelection);
@@ -2908,6 +2910,13 @@ function labelDatums(input: {
   }
 
   const interactionRelationshipIds = new Set<RelationshipId>(input.contextRelationshipIds);
+  // Selecting a place exposes its incident edges. Their predicates must remain
+  // readable just as they do for a directly selected node's incident edges.
+  if (input.selection?.kind === "place") {
+    for (const relationshipId of input.contextRelationshipIds) {
+      requiredInteractionLabelKeys.add(`relationship:${relationshipId}`);
+    }
+  }
   for (const relationshipId of input.activeRelationshipIds) {
     interactionRelationshipIds.add(relationshipId);
     requiredInteractionLabelKeys.add(`relationship:${relationshipId}`);
@@ -3112,11 +3121,14 @@ export class DeckWorldSurface implements WorldSurface {
   #controls: HTMLElement | null = null;
   #zoomSlider: HTMLInputElement | null = null;
   #basemap: WorldBasemap | null = null;
-  #playbackStopFrames = new WeakMap<RouteCoordinate, {
-    viewport: { width: number; height: number };
-    zoom: number;
-    regional: boolean;
-  }>();
+  #playbackStopFrames = new WeakMap<
+    RouteCoordinate,
+    {
+      viewport: { width: number; height: number };
+      zoom: number;
+      regional: boolean;
+    }
+  >();
   #storyRoutes: readonly StoryRoutePath[] = [];
   #storyPlaybackFollowing = false;
   #pathDashExtension: unknown;
@@ -3705,7 +3717,9 @@ export class DeckWorldSurface implements WorldSurface {
     const nextClusterId = cluster ? clusterIdFromPicking(info) : null;
     const next = cluster ? null : this.#selectionFromPickingInfo(info);
     const selectionUnchanged =
-      next === null ? this.#localHoverSelection === null : selectionEquals(next, this.#localHoverSelection);
+      next === null
+        ? this.#localHoverSelection === null
+        : selectionEquals(next, this.#localHoverSelection);
     const clusterUnchanged = nextClusterId === this.#hoverClusterId;
     if (selectionUnchanged && clusterUnchanged) return;
     this.#localHoverSelection = next;
@@ -4692,7 +4706,8 @@ export class DeckWorldSurface implements WorldSurface {
 
   fitStoryRoutes(): void {
     const positions = this.#storyRoutes.flatMap((route) =>
-      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]));
+      route.path.map((position): WorldRenderPosition => [position[0], position[1], 0]),
+    );
     this.#focusRegion(positions);
   }
 
@@ -4728,8 +4743,13 @@ export class DeckWorldSurface implements WorldSurface {
       zoom = position.opening.zoom + (zoom - position.opening.zoom) * position.opening.progress;
     }
     zoom = Math.max(WORLD_CAMERA_MIN_ZOOM, zoom);
-    if (wasFollowing && longitude === this.#camera.longitude &&
-        latitude === this.#camera.latitude && zoom === this.#camera.zoom) return;
+    if (
+      wasFollowing &&
+      longitude === this.#camera.longitude &&
+      latitude === this.#camera.latitude &&
+      zoom === this.#camera.zoom
+    )
+      return;
     this.setCamera({ ...this.#camera, longitude, latitude, zoom });
   }
 
@@ -4740,10 +4760,16 @@ export class DeckWorldSurface implements WorldSurface {
   ): number {
     const frame = this.#playbackStopFrames.get(anchor);
     if (frame?.viewport === viewport && frame.regional === regional) return frame.zoom;
-    const outline = regional ? [] : this.#basemap?.countryOutlineAt(anchor) ?? [];
+    const outline = regional ? [] : (this.#basemap?.countryOutlineAt(anchor) ?? []);
     const point: WorldRenderPosition = [anchor[0], anchor[1], 0];
-    const zoom = fitWorldCamera(outline.length ? outline : [point], viewport, this.#camera, regional ? 18 : 12, anchor)?.zoom
-      ?? WORLD_CAMERA_MIN_ZOOM;
+    const zoom =
+      fitWorldCamera(
+        outline.length ? outline : [point],
+        viewport,
+        this.#camera,
+        regional ? 18 : 12,
+        anchor,
+      )?.zoom ?? WORLD_CAMERA_MIN_ZOOM;
     this.#playbackStopFrames.set(anchor, { viewport, zoom, regional });
     return zoom;
   }
@@ -4850,7 +4876,12 @@ export class DeckWorldSurface implements WorldSurface {
 
   /** Silent counterpart of user hover; no focus, camera or force changes. */
   setEmphasis(selection: WorldSelection | null): void {
-    if (selection === null ? this.#hoverSelection === null : selectionEquals(selection, this.#hoverSelection)) return;
+    if (
+      selection === null
+        ? this.#hoverSelection === null
+        : selectionEquals(selection, this.#hoverSelection)
+    )
+      return;
     this.#hoverSelection = selection;
     this.#scheduleHoverRender();
   }
@@ -5215,16 +5246,13 @@ export class DeckWorldSurface implements WorldSurface {
    * a fresh full scan of `#projection.instances`.
    */
   getAccessibleSnapshot(): AccessibleWorldSnapshot {
-    const places = placeDatums(
-      this.#projection,
-      this.#selection,
-      this.#placeDatumCache,
-    ).datums.map((datum) =>
-      Object.freeze({
-        placeId: datum.placeId,
-        selected: datum.selected,
-        ...(datum.label === undefined ? {} : { label: datum.label }),
-      }),
+    const places = placeDatums(this.#projection, this.#selection, this.#placeDatumCache).datums.map(
+      (datum) =>
+        Object.freeze({
+          placeId: datum.placeId,
+          selected: datum.selected,
+          ...(datum.label === undefined ? {} : { label: datum.label }),
+        }),
     );
     const relationships = relationshipDatums(
       this.#projection,
@@ -6360,9 +6388,7 @@ export class DeckWorldSurface implements WorldSurface {
     return state;
   }
 
-  #temporalEdgeStyle(
-    datum: DeckWorldTemporalRelationshipDatum,
-  ): WorldEdgeStyle {
+  #temporalEdgeStyle(datum: DeckWorldTemporalRelationshipDatum): WorldEdgeStyle {
     const state = this.#temporalRelationshipStateFor(datum);
     return this.#edgeStyle({
       relationshipId: datum.relationshipId,
@@ -6825,27 +6851,42 @@ export class DeckWorldSurface implements WorldSurface {
               : []),
           ]
         : []),
-      ...(this.#storyRoutes.length ? [this.#runtime.createPathLayer({
-        id: DECK_WORLD_LAYER_IDS.storyRoutes,
-        data: this.#storyRoutes,
-        pickable: false,
-        getPath: (route: StoryRoutePath) => route.path,
-        getColor: (route: StoryRoutePath) => worldColorBytes(
-          route.status === "missed" ? this.#palette.muted : route.status === "observed" ? this.#palette.focus : this.#palette.story,
-          route.status === "schematic" ? 205 : 255,
-        ),
-        getWidth: (route: StoryRoutePath) => route.status === "missed" ? 6 : 2.5,
-        widthUnits: "pixels",
-        positionFormat: "XY",
-        wrapLongitude: true,
-        ...(this.#pathDashExtension ? {
-          extensions: [this.#pathDashExtension],
-          dashUnits: "pixels",
-          getDashArray: (route: StoryRoutePath) =>
-            route.status === "missed" ? [5, 6] : route.status === "estimated" ? [2, 4] : [0, 0],
-        } : {}),
-        updateTriggers: { getColor: this.#palette },
-      })] : []),
+      ...(this.#storyRoutes.length
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.storyRoutes,
+              data: this.#storyRoutes,
+              pickable: false,
+              getPath: (route: StoryRoutePath) => route.path,
+              getColor: (route: StoryRoutePath) =>
+                worldColorBytes(
+                  route.status === "missed"
+                    ? this.#palette.muted
+                    : route.status === "observed"
+                      ? this.#palette.focus
+                      : this.#palette.story,
+                  route.status === "schematic" ? 205 : 255,
+                ),
+              getWidth: (route: StoryRoutePath) => (route.status === "missed" ? 6 : 2.5),
+              widthUnits: "pixels",
+              positionFormat: "XY",
+              wrapLongitude: true,
+              ...(this.#pathDashExtension
+                ? {
+                    extensions: [this.#pathDashExtension],
+                    dashUnits: "pixels",
+                    getDashArray: (route: StoryRoutePath) =>
+                      route.status === "missed"
+                        ? [5, 6]
+                        : route.status === "estimated"
+                          ? [2, 4]
+                          : [0, 0],
+                  }
+                : {}),
+              updateTriggers: { getColor: this.#palette },
+            }),
+          ]
+        : []),
       this.#runtime.createScatterplotLayer({
         id: DECK_WORLD_LAYER_IDS.places,
         data: renderedPlaces,
@@ -6970,10 +7011,7 @@ export class DeckWorldSurface implements WorldSurface {
               widthUnits: "pixels",
               getPath: (segment: DeckWorldReleasingRelationshipSegment) => segment.path,
               getWidth: (segment: DeckWorldReleasingRelationshipSegment) =>
-                Math.max(
-                  1,
-                  this.#edgeStyle(segment.edge).width * 0.7,
-                ),
+                Math.max(1, this.#edgeStyle(segment.edge).width * 0.7),
               getColor: () => worldColorBytes(this.#palette.muted, 180),
               updateTriggers: { getColor: this.#palette, getWidth: clusterPhase },
               parameters: { cullMode: "none" },
@@ -7130,9 +7168,7 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
       deckGraphDirection(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationshipDirections,
-        data: directionResult.datums.filter(
-          (datum) => this.#edgeStyle(datum.edge).arrow,
-        ),
+        data: directionResult.datums.filter((datum) => this.#edgeStyle(datum.edge).arrow),
         dataComparator: sameDatumSequence,
         pickable: true,
         widthUnits: "pixels",

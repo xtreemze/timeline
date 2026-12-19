@@ -30,16 +30,16 @@ test("composer owns one sentence-first inline semantic editor and contextual pre
   assert.match(source, /composerEditableSections\(this\.value\)/);
   assert.match(
     source,
-    /focusSection\([\s\S]*input\.setSelectionRange\(section\.start, section\.end\)/,
+    /focusSection\([\s\S]*const start = section\?\.start[\s\S]*const end = section\?\.end[\s\S]*this\.focusInputRange\(start, end\)/,
   );
   assert.match(source, /onInputDoubleClick\(event: MouseEvent\)/);
-  assert.match(source, /target\.setSelectionRange\(range\.start, range\.end\)/);
+  assert.match(source, /input\.setSelectionRange\(range\.start, range\.end\)/);
   assert.match(
     source,
-    /focusSection\([\s\S]*this\.cursorOffset = section\?\.start[\s\S]*this\.requestUpdate\(\)[\s\S]*this\.updateComplete\.then[\s\S]*input\.setSelectionRange/,
+    /focusSection\([\s\S]*this\.cursorOffset = start[\s\S]*this\.requestUpdate\(\)[\s\S]*private focusInputRange\([\s\S]*this\.updateComplete\.then[\s\S]*input\.setSelectionRange\(start, end\)/,
   );
   assert.match(source, /aria-label="Approve occurrence"/);
-  assert.match(source, /import \{ LitElement, css, html, nothing, svg \} from "lit"/);
+  assert.match(source, /import \{ css, html, LitElement, nothing, svg \} from "lit"/);
   assert.match(
     source,
     /iconPathData\("close"\)\.map\(\(path\) => svg`<path d=\$\{path\}><\/path>`\)/,
@@ -117,8 +117,14 @@ test("composer owns one sentence-first inline semantic editor and contextual pre
   assert.match(source, /class="composer-chip composer-chip-button pending-selection-action"/);
   assert.match(source, /toggleComposerMultiOption/);
   assert.match(source, /advanceComposerMultiOption/);
-  assert.match(source, /event\.key === " " && activeSuggestion\?\.multiSelect/);
-  assert.match(source, /event\.key === "Enter" && activeSuggestion\?\.multiSelect/);
+  assert.match(
+    source,
+    /const editingOptions =\s*Boolean\(activeSuggestion\?\.multiSelect\)[\s\S]*if \(spacePressed && activeSuggestion && editingOptions\)\s*\{[^}]*this\.toggleMultiSelectSuggestion\(activeSuggestion\)/,
+  );
+  assert.match(
+    source,
+    /if \(event\.key === "Enter" && activeSuggestion && editingOptions\)\s*\{[^}]*this\.advanceMultiSelectSuggestion\(activeSuggestion\)/,
+  );
   assert.match(source, /data-multiselect=\$\{String\(Boolean\(suggestion\.multiSelect\)\)\}/);
   assert.match(source, /data-selected=\$\{String\(Boolean\(suggestion\.selected\)\)\}/);
   assert.match(source, /Space toggles choices and Enter advances to the next part/);
@@ -133,7 +139,10 @@ test("composer owns one sentence-first inline semantic editor and contextual pre
     source,
     /\.composer-context-deck \.timeline-focus-hero-image \{[\s\S]*object-fit:\s*contain/,
   );
-  assert.match(source, /transform:\s*scale\(var\(--occurrence-image-zoom, 1\)\)/);
+  assert.match(
+    source,
+    /transform:\s*translate3d\([\s\S]*var\(--occurrence-image-pan-x, 0px\)[\s\S]*var\(--occurrence-image-pan-y, 0px\)[\s\S]*scale\(var\(--occurrence-image-zoom, 1\)\)/,
+  );
   assert.match(source, /timeline-occurrence-deck-zoom-controls/);
   assert.match(
     source,

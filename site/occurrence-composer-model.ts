@@ -9,13 +9,7 @@ import {
 import { CORE_SEMANTIC_ICONS, type SemanticIconName } from "../src/presentation/semantic-icons.ts";
 
 export type OccurrenceComposerStage =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "options"
-  | "complete";
+  "subject" | "predicate" | "object" | "place" | "time" | "options" | "complete";
 
 export interface ComposerEntityReference {
   readonly name: string;
@@ -119,13 +113,7 @@ export interface ComposerSuggestion {
 }
 
 export type ComposerCursorSectionKind =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "options"
-  | "tail";
+  "subject" | "predicate" | "object" | "place" | "time" | "options" | "tail";
 
 export interface ComposerCursorSection {
   readonly kind: ComposerCursorSectionKind;
@@ -135,13 +123,7 @@ export interface ComposerCursorSection {
 }
 
 export type ComposerEditableSectionKind =
-  | "subject"
-  | "predicate"
-  | "object"
-  | "place"
-  | "time"
-  | "category"
-  | "tag";
+  "subject" | "predicate" | "object" | "place" | "time" | "category" | "tag";
 
 export interface ComposerEditableSection {
   readonly kind: ComposerEditableSectionKind;
@@ -737,7 +719,7 @@ function readEntitySpan(
     let escaped = false;
     nameEnd = start + 1;
     while (nameEnd < input.length) {
-      const character = input[nameEnd]!;
+      const character = input.charAt(nameEnd);
       if (escaped) {
         escaped = false;
       } else if (character === "\\") {
@@ -1187,15 +1169,23 @@ function editDistance(left: string, right: string): number {
     const current = [row];
     // Both rows are dense: the current prefix and all previous columns exist.
     for (let column = 1; column <= right.length; column += 1) {
+      const insertion = current[column - 1];
+      const deletion = previous[column];
+      const substitution = previous[column - 1];
+      if (insertion === undefined || deletion === undefined || substitution === undefined) {
+        throw new Error("Incomplete edit-distance row");
+      }
       current[column] = Math.min(
-        current[column - 1]! + 1,
-        previous[column]! + 1,
-        previous[column - 1]! + (left[row - 1] === right[column - 1] ? 0 : 1),
+        insertion + 1,
+        deletion + 1,
+        substitution + (left[row - 1] === right[column - 1] ? 0 : 1),
       );
     }
     previous.splice(0, previous.length, ...current);
   }
-  return previous[right.length]!;
+  const distance = previous[right.length];
+  if (distance === undefined) throw new Error("Incomplete edit-distance result");
+  return distance;
 }
 
 function entityReferenceNeedsCanonicalId(
@@ -1392,8 +1382,21 @@ export function occurrenceComposerSuggestions(
   const prefix = input.slice(0, cursorOffset);
   const token = currentToken(prefix);
   const editableSections = composerEditableSections(input);
+  const defaultTail =
+    options.cursorOffset == null &&
+    parsed.stage === "complete" &&
+    Boolean(parsed.object) &&
+    (!options.entities.length ||
+      options.entities.some(
+        (entity) =>
+          normalizedMatchText(entity.name) === normalizedMatchText(parsed.object?.name ?? "") ||
+          parsed.object?.name === `@${entity.id}`,
+      ));
   const editableSection = editableSections.find(
-    (section) => cursorOffset >= section.start && cursorOffset <= section.end,
+    (section) =>
+      cursorOffset >= section.start &&
+      cursorOffset <= section.end &&
+      !(defaultTail && section.kind === "object" && section.end === input.length),
   );
 
   const structuralPrefix = structuralComposerText(prefix);
@@ -1429,7 +1432,11 @@ export function occurrenceComposerSuggestions(
     const partialOptionRange = (kind: "category" | "tag", choices: readonly string[]) => {
       if (editableSection?.kind !== kind) return undefined;
       const key = normalizedMatchText(editableSection.text);
-      if (!key || choices.some((choice) => normalizedMatchText(choice) === key)) return undefined;
+      if (!key) return undefined;
+      const isExisting = choices.some((choice) => normalizedMatchText(choice) === key);
+      const isInteriorEdit =
+        options.cursorOffset != null && /^\s*[,|]/.test(input.slice(editableSection.end));
+      if (isExisting && !isInteriorEdit) return undefined;
       return Object.freeze({ start: editableSection.start, end: editableSection.end });
     };
 
@@ -1468,7 +1475,7 @@ export function occurrenceComposerSuggestions(
             insertText: quoteComposerName(tag.label),
             ...(partialRange &&
             !selectedKeys.has(normalizedMatchText(tag.label)) &&
-            normalizedMatchText(tag.label).includes(lastTag)
+            (!activeTag || normalizedMatchText(tag.label).includes(lastTag))
               ? { replaceRange: partialRange }
               : {}),
             multiSelect: true,
@@ -1513,7 +1520,7 @@ export function occurrenceComposerSuggestions(
         insertText: quoteComposerName(category.name),
         ...(partialRange &&
         !selectedKeys.has(normalizedMatchText(category.name)) &&
-        normalizedMatchText(category.name).includes(lastCategory)
+        (!activeCategory || normalizedMatchText(category.name).includes(lastCategory))
           ? { replaceRange: partialRange }
           : {}),
         multiSelect: true,
@@ -1600,7 +1607,7 @@ export function occurrenceComposerSuggestions(
       options.places,
     );
   }
-  if (cursorSection.kind === "subject" || cursorSection.kind === "object") {
+  if (cursorSection.kind === "subject" || (cursorSection.kind === "object" && !defaultTail)) {
     return cursorEntitySuggestions(cursorSection, options.entities);
   }
   if (cursorSection.kind === "predicate") {
@@ -1830,7 +1837,17 @@ export function toggleComposerMultiOption(
         candidate.start === replaceRange.start &&
         candidate.end === replaceRange.end,
     );
-  const source = section ? input.slice(0, section.start) + input.slice(section.end) : input;
+  if (section) {
+    const source =
+      input.slice(0, section.start) + composerListSyntax([normalized]) + input.slice(section.end);
+    const draft = composerDraftOptions(source);
+    const result = composerOptionSentence(source, draft.categories, draft.tags);
+    return Object.freeze({
+      value: result.value,
+      cursorOffset: kind === "category" ? result.categoryEnd : result.tagEnd,
+    });
+  }
+  const source = input;
   const draftOptions = composerDraftOptions(source);
   const current = kind === "category" ? [...draftOptions.categories] : [...draftOptions.tags];
   const key = normalizedMatchText(normalized);

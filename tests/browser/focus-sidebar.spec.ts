@@ -38,34 +38,44 @@ test.beforeEach(async ({ page }) => {
   await expect(page.locator("#timeline-view")).toBeVisible();
 });
 
-test("landscape matches portrait timeline spacing at the physical edge", async ({ page }) => {
-  const outerEdgePixels = async (orientation: "landscape" | "portrait") => {
+test("calendar clearance accounts for the orientation-specific rail at the physical edge", async ({
+  page,
+}) => {
+  // The horizontal rail has a separate tick-label row (+16px) and the calendar
+  // must clear all relationship lanes in either orientation. Compact rail
+  // proportions may reserve even more room; parity is the calendar contract,
+  // not the old fixed 63–94px physical gutter.
+  for (const orientation of ["portrait", "landscape"] as const) {
     await ensureOrientation(page, orientation);
-    const [surfaceBox, axisBox] = await Promise.all([
-      page.locator(".timeline-surface").boundingBox(),
+    const surface = page.locator(".timeline-surface");
+    const [surfaceBox, axisBox, metrics] = await Promise.all([
+      surface.boundingBox(),
       page.locator(".timeline-axis").boundingBox(),
+      surface.evaluate((element) => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+        rootFontSize: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        empty: element.parentElement?.dataset.empty === "true",
+      })),
     ]);
-    expect(surfaceBox).not.toBeNull();
-    expect(axisBox).not.toBeNull();
-    if (!surfaceBox || !axisBox) {
-      throw new Error(`${orientation} timeline geometry is unavailable.`);
-    }
-
-    if (orientation === "landscape") {
-      const axisCenter = axisBox.y + axisBox.height / 2;
-      return surfaceBox.y + surfaceBox.height - axisCenter;
-    }
-
-    const axisCenter = axisBox.x + axisBox.width / 2;
-    return surfaceBox.x + surfaceBox.width - axisCenter;
-  };
-
-  const portraitEdgePixels = await outerEdgePixels("portrait");
-  const landscapeEdgePixels = await outerEdgePixels("landscape");
-
-  expect(landscapeEdgePixels).toBeGreaterThanOrEqual(63);
-  expect(landscapeEdgePixels).toBeLessThanOrEqual(94);
-  expect(Math.abs(landscapeEdgePixels - portraitEdgePixels)).toBeLessThanOrEqual(2);
+    if (!surfaceBox || !axisBox) throw new Error(`${orientation} geometry unavailable.`);
+    const landscape = orientation === "landscape";
+    const rail = landscape ? surfaceBox.height : surfaceBox.width;
+    const physicalGutter = landscape
+      ? surfaceBox.y + surfaceBox.height - (axisBox.y + axisBox.height / 2)
+      : surfaceBox.x + surfaceBox.width - (axisBox.x + axisBox.width / 2);
+    const dateSize = Math.max(
+      1.05 * metrics.rootFontSize,
+      Math.min(1.65 * metrics.rootFontSize, 0.022 * metrics.width),
+    );
+    const calendarGutter = (landscape ? 52 + 28 : 48 + 16) + 1.05 * dateSize;
+    const edgeGutter =
+      metrics.width >= 700
+        ? Math.max(64, Math.min(92.16, 0.0864 * metrics.height))
+        : rail * (!landscape && metrics.empty ? 0.38 : 0.42);
+    expect(Math.abs(physicalGutter - Math.max(calendarGutter, edgeGutter))).toBeLessThanOrEqual(2);
+    expect(physicalGutter).toBeLessThan(rail);
+  }
 });
 
 test("selected occurrence context is owned by the composer without mutating footer controls", async ({
@@ -144,8 +154,8 @@ test("Edit hydrates the selected item's category and tag hues and round-trips ch
   await expect(secondaryCategory.locator('input[type="range"]')).toHaveValue("4");
   await expect(secondaryCategory.locator('input[type="number"]')).toHaveValue("4");
   await expect(page.locator("#item-tags-details")).toHaveAttribute("open", "");
-  await expect(page.locator("#item-tag-1-label")).toHaveValue("Place");
-  await expect(page.locator("#item-tag-1-icon")).toHaveValue("home");
+  await expect(page.locator("#item-tag-1-label")).toHaveValue("Brick-house construction");
+  await expect(page.locator("#item-tag-1-icon")).toHaveValue("bricks");
   await expect(page.locator("#item-tag-1-hue")).toHaveValue("28");
   await expect(page.locator("#item-tag-1-hue-number")).toHaveValue("28");
 
@@ -272,6 +282,7 @@ test("Browse and persistent View controls retain selected occurrence context", a
   await page.locator("#timeline-browser-toggle").click();
   await expect(page.locator("#app-shell")).toHaveAttribute("data-browser-open", "true");
   await expect(page.locator("#app-shell")).toHaveClass(/is-event-card-focused/);
+  await expect(composer).not.toHaveAttribute("active", "");
   await page.locator("#timeline-browser-close").click();
 
   await expect(page.locator("#timeline-view-controls")).toBeVisible();
@@ -279,7 +290,6 @@ test("Browse and persistent View controls retain selected occurrence context", a
   await expect(composer.locator('input[role="combobox"]')).toHaveValue(selectedValue);
   await expect(page.locator(".timeline-event-detail:visible")).toHaveCount(0);
 });
-
 
 test("reader Edit event hydrates the exact multi-relationship occurrence", async ({ page }) => {
   // Unlike the legacy authoring tests, exercise the default reading-mode entry point.
@@ -314,31 +324,42 @@ test("reader Edit event hydrates the exact multi-relationship occurrence", async
   await expect(page.locator("#save-item")).toHaveText("Save changes");
 });
 
-test("mobile composer close control stays inside the visible viewport", async ({ page }, testInfo) => {
+test("mobile composer close control stays inside the visible viewport", async ({
+  page,
+}, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("Mobile Chrome"), "Phone layout contract");
   await ensureSample(page);
   const composer = page.locator("#occurrence-composer");
   await composer.getByRole("button", { name: "Open occurrence composer" }).click();
   const close = composer.getByRole("button", { name: "Close occurrence composer" });
   await expect(close).toBeVisible();
-  await expect.poll(async () =>
-    close.evaluate((button) => {
-      const rect = button.getBoundingClientRect();
-      const viewport = window.visualViewport;
-      const left = viewport?.offsetLeft ?? 0;
-      const top = viewport?.offsetTop ?? 0;
-      const right = left + (viewport?.width ?? window.innerWidth);
-      const bottom = top + (viewport?.height ?? window.innerHeight);
-      return rect.width >= 44 && rect.height >= 44 &&
-        rect.left >= left - 1 && rect.top >= top - 1 &&
-        rect.right <= right + 1 && rect.bottom <= bottom + 1;
-    }),
-  ).toBe(true);
+  await expect
+    .poll(async () =>
+      close.evaluate((button) => {
+        const rect = button.getBoundingClientRect();
+        const viewport = window.visualViewport;
+        const left = viewport?.offsetLeft ?? 0;
+        const top = viewport?.offsetTop ?? 0;
+        const right = left + (viewport?.width ?? window.innerWidth);
+        const bottom = top + (viewport?.height ?? window.innerHeight);
+        return (
+          rect.width >= 44 &&
+          rect.height >= 44 &&
+          rect.left >= left - 1 &&
+          rect.top >= top - 1 &&
+          rect.right <= right + 1 &&
+          rect.bottom <= bottom + 1
+        );
+      }),
+    )
+    .toBe(true);
   await close.click();
   await expect(composer).not.toHaveAttribute("active", "");
 });
 
-test("mobile composer limits visible suggestions to three while keeping more navigable", async ({ page }, testInfo) => {
+test("mobile composer limits visible suggestions to three while keeping more navigable", async ({
+  page,
+}, testInfo) => {
   test.skip(!testInfo.project.name.startsWith("Mobile Chrome"), "Phone layout contract");
   await ensureSample(page);
   const composer = page.locator("#occurrence-composer");

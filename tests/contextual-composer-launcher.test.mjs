@@ -12,7 +12,12 @@ test("empty-world context request launches the existing footer occurrence compos
     world,
     /new CustomEvent\("worldcontextrequest"[\s\S]*bubbles:\s*true[\s\S]*cancelable:\s*true/,
   );
-  assert.match(world, /position:\s*this\.unproject\(point,\s*0\)/);
+  const dispatch = world.match(/^ {2}#dispatchAuthoringContext\([\s\S]*?\n {2}\}/m)?.[0] ?? "";
+  assert.match(
+    dispatch,
+    /const position = this\.unproject\(point, 0\);\s*if \(!position\) return false/,
+  );
+  assert.match(dispatch, /detail:\s*\{\s*point,\s*clientPoint,\s*position,/);
   assert.match(world, /#handleTouchContextMenu[\s\S]*#dispatchAuthoringContext/);
 
   assert.match(

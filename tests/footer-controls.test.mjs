@@ -193,10 +193,15 @@ test("footer zoom controls neutralize legacy timeline grid geometry", async () =
 
 test("all footer buttons and controls share the canonical toolbar surface", async () => {
   const [index, css] = await Promise.all([readFile(indexUrl, "utf8"), readFile(shellUrl, "utf8")]);
-  assert.match(css, /--toolbar-control-size:\s*44px/);
-  assert.match(css, /--toolbar-icon-size:\s*20px/);
-  assert.match(css, /--toolbar-slider-track-size:\s*4px/);
-  assert.match(css, /--toolbar-slider-thumb-size:\s*18px/);
+  const tokens = await readFile(new URL("../site/design/tokens.css", import.meta.url), "utf8");
+  assert.match(tokens, /--size-control:\s*2\.75rem/);
+  assert.match(css, /--toolbar-control-size:\s*var\(--size-control\)/);
+  // Native range controls retain their platform track/thumb and accent rather than
+  // forcing the retired custom WebKit appearance.
+  assert.match(
+    css,
+    /\.app-footer-view \.toolbar-zoom-slider\s*\{[^}]*accent-color:\s*var\(--ink\)/,
+  );
   assert.match(
     css,
     /\.app-footer-bar :is\(\.toolbar-control, \.toolbar-compound-control\)\s*\{[\s\S]*block-size:\s*var\(--toolbar-control-size\)[\s\S]*border:\s*1px solid color-mix/,
@@ -223,7 +228,7 @@ test("all footer buttons and controls share the canonical toolbar surface", asyn
   );
   assert.match(
     css,
-    /\.app-footer-bar \.toolbar-control > \.semantic-icon\s*\{[\s\S]*inline-size:\s*var\(--toolbar-icon-size\)[\s\S]*block-size:\s*var\(--toolbar-icon-size\)/,
+    /\.app-footer-bar \.toolbar-control \.semantic-icon\s*\{[^}]*inline-size:\s*20px[^}]*block-size:\s*20px/,
   );
   assert.doesNotMatch(css, /\.app-footer-bar \.toolbar-control-wide/);
   assert.doesNotMatch(css, /\.app-footer-bar \.toolbar-range-control/);
@@ -268,7 +273,7 @@ test("narrow toolbar keeps the composer and controls in one horizontal command s
   );
   assert.match(
     css,
-    /#occurrence-composer\[active\][\s\S]*order:\s*2[\s\S]*flex:\s*0 0 auto[\s\S]*inline-size:\s*max-content[\s\S]*min-inline-size:\s*100dvi/,
+    /#occurrence-composer\[active\]\s*\{[^}]*order:\s*2[^}]*flex:\s*0 0 100dvi[^}]*inline-size:\s*100dvi[^}]*max-inline-size:\s*100dvi/,
   );
   assert.match(
     css,
@@ -286,21 +291,18 @@ test("narrow toolbar keeps the composer and controls in one horizontal command s
   );
   assert.match(
     css,
-    /\.app-footer-view \.toolbar-zoom-control[\s\S]*var\(--toolbar-zoom-track-width\)[\s\S]*max-inline-size:/,
+    /\.app-footer-view \.toolbar-zoom-control\s*\{[^}]*grid-template-columns:\s*var\(--toolbar-control-size\) minmax\(72px, 96px\)\s*var\(--toolbar-control-size\)/,
   );
   assert.match(
     css,
-    /\.app-footer-view \.toolbar-zoom-slider\s*\{[\s\S]*appearance:\s*none[\s\S]*block-size:\s*var\(--toolbar-control-size\)/,
+    /\.app-footer-view \.toolbar-zoom-slider\s*\{[^}]*inline-size:\s*100%[^}]*block-size:\s*var\(--toolbar-control-size\)/,
   );
   assert.match(
     css,
-    /\.toolbar-zoom-slider::-webkit-slider-runnable-track[\s\S]*var\(--toolbar-slider-track-size\)/,
+    /\.toolbar-zoom-slider:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--focus\)/,
   );
-  assert.match(
-    css,
-    /\.toolbar-zoom-slider::-webkit-slider-thumb[\s\S]*var\(--toolbar-slider-thumb-size\)/,
-  );
-  assert.match(css, /\.app-footer-view \.toolbar-zoom-endpoint-button/);
+  assert.match(css, /\.toolbar-zoom-slider:disabled\s*\{[^}]*cursor:\s*not-allowed/);
+  assert.match(css, /\.app-footer-view \.toolbar-zoom-control \.toolbar-zoom-endpoint-button/);
   assert.doesNotMatch(css, /\.app-view-controls\[popover\]/);
   assert.doesNotMatch(css, /#timeline-view-controls-toggle/);
 });
@@ -353,7 +355,7 @@ test("semantic icon buttons keep visible glyphs, accessible names, and tooltips"
     readFile(composerUrl, "utf8"),
   ]);
 
-  const semanticButtons = [...index.matchAll(/<button\\b[^>]*data-semantic-icon="[^"]+"[^>]*>/g)];
+  const semanticButtons = [...index.matchAll(/<button\b[^>]*data-semantic-icon="[^"]+"[^>]*>/g)];
   assert.ok(semanticButtons.length > 0);
   for (const match of semanticButtons) {
     const tag = match[0];
@@ -378,11 +380,11 @@ test("semantic icon buttons keep visible glyphs, accessible names, and tooltips"
 
   assert.match(
     composer,
-    /class="semantic-icon"[\\s\\S]*stroke="currentColor"[\\s\\S]*iconPathData\\("close"\\)/,
+    /class="semantic-icon"[\s\S]*stroke="currentColor"[\s\S]*iconPathData\("close"\)/,
   );
   assert.match(
     composer,
-    /aria-label="Approve occurrence" title="Approve occurrence"[\\s\\S]*class="semantic-icon"[\\s\\S]*iconPathData\\("check"\\)/,
+    /aria-label="Approve occurrence" title="Approve occurrence"[\s\S]*class="semantic-icon"[\s\S]*iconPathData\("check"\)/,
   );
 });
 
@@ -403,7 +405,7 @@ test("every persistent toolbar button family has an executable interaction path"
   assert.match(app, /focusNext\.addEventListener\("click"[\s\S]*focusAdjacent\(1/);
   assert.match(
     app,
-    /function revealFocusedToolbarNavigation\([\s\S]*max-width: 699px[\s\S]*appToolDock\.scrollLeft/,
+    /function syncTimelineContextControls\(\)[\s\S]*\[data-focus-context-actions\][\s\S]*slot\.prepend\(\.\.\.controls\)/,
   );
   assert.match(app, /relatedZoom\.addEventListener\("click"[\s\S]*zoomContext/);
   assert.match(app, /relatedFit\.addEventListener\("click"[\s\S]*fitContext/);
@@ -434,7 +436,10 @@ test("overflowing view controls fade at whichever scroll edge hides more control
   assert.match(shell, /@property --dock-fade-start\s*\{[^}]*syntax:\s*"<length>"/);
   assert.match(shell, /@property --dock-fade-end\s*\{[^}]*syntax:\s*"<length>"/);
 
-  const rule = shell.match(/\.app-footer-view\s*\{[^}]*\}/)?.[0] ?? "";
+  const rule =
+    [...shell.matchAll(/\.app-footer-view\s*\{[^}]*\}/g)].find(([rule]) =>
+      rule.includes("mask-image:"),
+    )?.[0] ?? "";
   assert.match(rule, /mask-image:[^;]*var\(--dock-fade-start\)[^;]*var\(--dock-fade-end\)/);
   assert.match(rule, /animation-timeline:\s*scroll\(self inline\)/);
 

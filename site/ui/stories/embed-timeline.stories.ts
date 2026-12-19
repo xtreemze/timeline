@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from "@storybook/web-components-vite";
 import { html } from "lit";
 
-import "../embed-entry.ts";
+import "../../embed-entry.ts";
 
 const items = [
   { id: "a", label: "Founded", timeLabel: "1998", detail: "Neutral sample event." },

@@ -1,0 +1,98 @@
+/* The document explorer is a native top-layer modal, not a timeline overlay. */
+.media-explorer {
+  box-sizing: border-box;
+  inline-size: min(96%, 72rem);
+  height: min(94dvh, 58rem);
+  max-width: 100%;
+  max-height: 100%;
+  padding: clamp(0.5rem, 2vw, 1rem);
+  border: 1px solid var(--line, GrayText);
+  border-radius: 0.75rem;
+  background: var(--paper, Canvas);
+  color: var(--ink, CanvasText);
+  overflow: hidden;
+}
+
+.media-explorer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.media-explorer::backdrop {
+  background: color-mix(in srgb, #000 65%, transparent);
+}
+
+.media-explorer header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.media-explorer-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 1rem;
+  margin: 0;
+}
+
+.media-explorer header :is(button, a) {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  padding-inline: 0.65rem;
+  background: var(--panel, Canvas);
+  border: 1px solid var(--line, GrayText);
+  border-radius: var(--radius-control, 0.5rem);
+  color: var(--ink, CanvasText);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.media-explorer luum-evidence-viewer {
+  min-height: 0;
+  --media-viewer-surface: var(--panel, Canvas);
+  --media-viewer-focus: var(--focus, Highlight);
+  --media-viewer-muted: var(--muted, CanvasText);
+}
+
+.occurrence-reader-source {
+  min-height: 44px;
+  padding: 0.25rem 0.55rem;
+  margin: 0.15rem;
+  background: var(--panel, Canvas);
+  color: var(--ink, CanvasText);
+  border: 1px solid var(--line, GrayText);
+  border-radius: var(--radius-control, 0.5rem);
+  font: inherit;
+  cursor: pointer;
+}
+
+.timeline-occurrence-deck-expand-image,
+.timeline-occurrence-deck-open-pdf {
+  min-height: 44px;
+  padding-inline: 0.65rem;
+  color: var(--ink, CanvasText);
+  background: var(--paper, Canvas);
+  border: 1px solid var(--line, GrayText);
+  border-radius: 0.5rem;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.timeline-occurrence-deck-expand-image {
+  position: absolute;
+  z-index: 4;
+  inset-block-start: 0.55rem;
+  inset-inline-end: 0.55rem;
+}
+
+luum-occurrence-deck[data-active-kind="image"] .timeline-occurrence-deck-caption {
+  max-inline-size: calc(100% - 6.5rem);
+}
