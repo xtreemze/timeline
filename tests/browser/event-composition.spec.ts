@@ -630,3 +630,45 @@ test("imported event galleries retain every safe frame and its exact moment", as
   await expect(gallery.locator("img")).toHaveCount(6);
   await expect(linked).toContainText("Moment: Second moment");
 });
+test("a broad precision window and a nested point share a reachable moment mark", async ({
+  page,
+}) => {
+  const event = occurrence(
+    "review",
+    "Document review",
+    {
+      type: "interval",
+      start: { value: "2026-03-01", precision: "day" },
+      end: { value: "2026-03-31", precision: "day" },
+    },
+    {
+      significance: 5,
+      moments: [
+        {
+          id: "broad",
+          name: "Month-only record",
+          time: { type: "instant", start: { value: "2026-03", precision: "month" }, end: null },
+        },
+        { id: "nested", name: "Dated follow-up", time: day("2026-03-15") },
+      ],
+    },
+  );
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  await open(page, envelope([event, occurrence("after-review", "After", day("2026-04-04"))]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if ((await view.getAttribute("data-orientation")) !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    await setViewport(page, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z");
+    const marks = view.locator(".timeline-moment-tick");
+    await expect(marks).toHaveCount(1);
+    await expect(marks.first()).toHaveAttribute("data-moment-group", "2");
+    await expect(marks.first()).toHaveAccessibleName(/Month-only record.*Dated follow-up/);
+  }
+  await page.locator('.timeline-event-terminal[data-id="review"]').click();
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.getByText("Month-only record", { exact: true })).toBeVisible();
+  await expect(reader.getByText("Dated follow-up", { exact: true })).toBeVisible();
+});

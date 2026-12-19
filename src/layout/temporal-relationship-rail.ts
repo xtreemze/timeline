@@ -2,10 +2,10 @@ import type { GuidedOverview } from "../application/guided-overview.ts";
 import {
   describeTemporalExtent,
   precisionRank,
-  temporalLowerBound,
-  temporalUpperBound,
   type TemporalExtentLike,
   type TemporalPointLike,
+  temporalLowerBound,
+  temporalUpperBound,
 } from "../application/temporal-notation.ts";
 
 export interface RailExtent {
@@ -117,6 +117,35 @@ export function contextualMomentMarks<Moment extends ContextualMoment>(
     .sort((a, b) => a.start - b.start || a.end - b.end || a.id.localeCompare(b.id));
 }
 
+/** Groups coincident origins and intersecting visible extents without changing recorded time. */
+export function groupContextualMomentMarks<Moment extends ContextualMoment>(
+  marks: readonly Moment[],
+  offsetFor: (time: number) => number,
+): Moment[][] {
+  const groups: Moment[][] = [];
+  let groupEnd = -Infinity;
+  const ordered = [...marks].sort(
+    (a, b) =>
+      a.start - b.start || (a.end ?? a.start) - (b.end ?? b.start) || a.id.localeCompare(b.id),
+  );
+  for (const mark of ordered) {
+    const current = groups.at(-1);
+    const previous = current?.at(-1);
+    if (
+      current &&
+      previous &&
+      (mark.start <= groupEnd || offsetFor(mark.start) - offsetFor(previous.start) < 24)
+    ) {
+      current.push(mark);
+      groupEnd = Math.max(groupEnd, mark.end ?? mark.start);
+    } else {
+      groups.push([mark]);
+      groupEnd = mark.end ?? mark.start;
+    }
+  }
+  return groups;
+}
+
 export interface RailBand extends RailExtent {
   readonly lane: number;
 }
@@ -185,7 +214,10 @@ export interface GuideRailContext {
   readonly start: number;
   readonly end: number;
   readonly leads: readonly (RailExtent & { readonly current: boolean })[];
-  readonly comparison?: { readonly ids: readonly string[]; readonly window: { readonly start: number; readonly end: number } };
+  readonly comparison?: {
+    readonly ids: readonly string[];
+    readonly window: { readonly start: number; readonly end: number };
+  };
 }
 
 export function guideRailContext(
@@ -204,10 +236,14 @@ export function guideRailContext(
     title: chapter.title,
     start: chapter.from,
     end: chapter.to,
-    ...(stop?.frame ? { comparison: {
-      ids: stop.compareIds,
-      window: { start: stop.frame.from, end: stop.frame.to },
-    } } : {}),
+    ...(stop?.frame
+      ? {
+          comparison: {
+            ids: stop.compareIds,
+            window: { start: stop.frame.from, end: stop.frame.to },
+          },
+        }
+      : {}),
     leads: guide.path
       .filter((entry) => entry.chapterId === chapter.id && ids.has(entry.eventId))
       .map((entry) => ({
