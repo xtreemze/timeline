@@ -1,8 +1,6 @@
-# Hosted local persistence: SurrealDB + Keycloak
+# Hosted persistence: SurrealDB Earth/cloud + Keycloak
 
-Status: local deployment candidate, 2026-12-18. Owner-requested graph-vector
-direction for private multi-user/testing projects; not yet a production
-certification or a replacement for existing browser-local storage.
+Status: cloud-first deployment candidate, 2026-12-19. Use the existing owner-selected SurrealDB Earth instance and the [native cloud operator workflow](HOSTED-CLOUD.md) first. Self-hosting is an optional fallback, not a prerequisite. This is not a production certification or a replacement for existing browser-local storage.
 
 ## Ownership and interchange
 
@@ -22,8 +20,7 @@ certification or a replacement for existing browser-local storage.
   proposal validation and publication.
 - Account identity is Keycloak's verified (issuer, subject), not a
   case entity. Credentials originate in the owner's Vaultwarden and
-  are materialized by local operators. Use the private [deployment
-  runbook](LOCAL-STACK.md) and [identity contract](../hosted/auth/README.md).
+  are materialized by trusted operators. Use the [cloud workflow](HOSTED-CLOUD.md), optional [local deployment runbook](LOCAL-STACK.md) and [identity contract](../hosted/auth/README.md).
   The public code repository and CI accept synthetic fixtures only.
 
 ## Implementation and review boundaries
@@ -56,16 +53,16 @@ predicates as executable syntax, public raw case endpoints or browser
 database credentials. The backend database user is a scoped database
 EDITOR, not root. The application rejects unauthorized requests before
 retrieval or writes; it rechecks grants before committing. Project
-membership is the **current isolation unit**: field allowlists only bound
-agent retrieval; they are not yet a separate evidence-label ACL. Do not
-seed projects whose permissions require record-level isolation until
-that policy and its tests are implemented. An identity with an export
-grant can download the complete project.
+membership is the default isolation unit. Ordinary read field caps are
+not evidence ACLs. The separate `task` role provides a fixed, expiring,
+revision-bound record/field allowlist with no broader access; see the
+[task-view contract](HOSTED-AGENT-TOOLS.md#revision-bound-confidential-task-views).
+This does not implement generalized evidence-label or binary ACLs. An
+identity with an export grant can download the complete project.
 
 ## API contract
 
-All application traffic goes through the trusted local HTTPS reverse
-proxy. Bearer tokens must be Keycloak access tokens for the exact
+All application traffic goes through the trusted HTTPS application origin. Bearer tokens must be Keycloak access tokens for the exact
 configured issuer and `lum-api` audience. Revocation of the server-owned
 grant denies subsequent requests, including previously issued tokens.
 
@@ -74,6 +71,7 @@ grant denies subsequent requests, including previously issued tokens.
 | GET `/v1/projects/{key}/snapshot` | export | Current complete verified interchange envelope |
 | PUT `/v1/projects/{key}/snapshot` | write | Explicit whole-document, revision-conditioned replace |
 | POST `/v1/projects/{key}/query` | read | Bounded metadata, keyword, record or graph-neighborhood retrieval |
+| GET `/v1/projects/{key}/task` | task-read | Fixed operator-approved revision, digest, record and field scope; no selectors |
 | GET `/v1/projects/{key}/proposal/base` | read | Hosted and portable revision binding only |
 | POST `/v1/projects/{key}/proposal/validate` | review | Validate typed bounded delta, no mutation |
 | POST `/v1/projects/{key}/proposal/approve` | owner + write | Explicit approval of exact reviewed proposal, conditional atomic publication |
@@ -125,30 +123,24 @@ the JSON graph store.
 1. Integrate and certify the code with synthetic fixtures; keep the
    public repository and GitHub CI free of confidential records and
    real credentials.
-2. On the SEL local Codex runner, use the [guarded Hyper-V handoff](SEL-HYPERV-HANDOFF.md),
-   reviewed operator release and synthetic acceptance runner to provision the isolated Linux Hyper-V
-   guest, Vaultwarden development credentials, local TLS and distinct
-   Keycloak users/service accounts. Run the deployment smoke checks.
-   Verify physical Mac Touch ID/passkeys and native Android/iOS device
-   authentication, revocation/recovery, network isolation and encrypted
-   restore into a disposable VM. Biometrics are handled by the system
-   authenticator, never read by Lūm.
+2. Use the existing Earth instance through native SurrealDB MCP or Cloud CLI.
+   Follow the [cloud operator workflow](HOSTED-CLOUD.md) to verify identity, network policy, schema, synthetic CAS and graph/vector acceptance, and encrypted logical export/restore. Host the Lūm API and Keycloak separately on an approved runtime; the database service does not host them. Verify device-native passkeys and grant revocation. A managed local machine can be an operator fallback; the [Hyper-V handoff](SEL-HYPERV-HANDOFF.md) is not required.
 3. Validate the existing private repository snapshot from its exact
    reviewed commit. Create separate project grants and import the family
    master and Swedish case as distinct project keys via their own
    bridges. Compare full digest, stable IDs, counts, source references,
    schema/validator results and repo round trip. Do not merge the two
    independent case documents implicitly.
-4. Testing of authorized private project work then uses the LAN
+4. Testing of authorized private project work then uses the cloud
    central snapshot as its baseline. Public CI remains synthetic.
    Coordinator fetches metadata once, hands workers key/revision/digest,
-   IDs and a narrow task; workers use read-only service accounts and
-   field/byte limits. Coordinator reconciles findings and creates
+   IDs and a narrow task; confidential workers use explicitly scoped task
+   accounts and field/byte limits (only authorized broad readers use query). Coordinator reconciles findings and creates
    revision-bound validated candidates for explicit owner approval; separate
    review permission is required for server proposal validation. Publish
    accepted central changes and retain validated repository exports.
 5. Measure graph/query/write p50/p95, storage growth, backup time and
-   10x/100x workload limits on the actual SEL host before claiming
+   10x/100x workload limits on the selected Earth instance and actual application runtime before claiming
    performance or production readiness. Current full-document API
    requests are capped at 32 MiB; database HTTP RPC cap is 128 MiB.
    Larger projects require separately measured incremental or bulk
@@ -164,11 +156,15 @@ node --test hosted/server/admin.test.mjs hosted/server/server.test.mjs hosted/se
 LUM_TEST_SURREAL_BINARY=/path/to/surreal-db node --test hosted/server/surreal.live.test.mjs hosted/server/semantic.live.test.mjs
 ```
 
-The live test starts a new temporary loopback SurrealKV datastore with
+The live test starts disposable temporary loopback SurrealKV datastores with
 random synthetic credentials. It verifies schema bootstrap and restart,
 actual signed-token checking using a synthetic JWKS, database-backed
 grant revocation, CAS conflict, immutable checkpoint, graph projection,
-bounded CLI retrieval and HNSW capability. It never uses the real
+bounded CLI retrieval and HNSW capability. It verifies the official
+CLI schema/readiness/export/import and compares revision history, canonical
+snapshots, graph and grant recovery on a separate fresh server. The
+canonical test server denies the built-in HTTP MCP endpoint; the official
+MCP tools are tested separately against disposable synthetic memory. It never uses the real
 Vaultwarden, Keycloak, case database or the owner's data. A ~0.93 MB
 synthetic workload reports observed local write/query latency and
 bounded response size; it is not an SEL or production benchmark.

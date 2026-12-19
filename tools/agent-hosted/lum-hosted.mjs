@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { pathToFileURL } from "node:url";
 
-const KINDS = new Set(["metadata", "search", "record", "neighborhood"]);
+const KINDS = new Set(["metadata", "search", "record", "neighborhood", "task"]);
 const FLAG_OPTIONS = new Set(["--token-stdin"]);
 const OPTIONS = new Set([
   "--project",
@@ -44,6 +44,7 @@ class ClientError extends Error {}
 
 const help = `Lūm hosted agent reader — read-only
 Usage:
+  node tools/agent-hosted/lum-hosted.mjs --project KEY task --revision N
   node tools/agent-hosted/lum-hosted.mjs --project KEY metadata
   node tools/agent-hosted/lum-hosted.mjs --project KEY search --text TEXT [--collection NAME]
   node tools/agent-hosted/lum-hosted.mjs --project KEY record --collection NAME --id ID [--id ID...]
@@ -164,7 +165,10 @@ export function createRequest(argv, env = process.env) {
   const get = (option) => values.get(option);
   const has = (option) => values.has(option);
   const projectKey = identifier(get("--project"), "Project key");
-  const url = new URL(`/v1/projects/${encodeURIComponent(projectKey)}/query`, apiOrigin(env));
+  const url = new URL(
+    `/v1/projects/${encodeURIComponent(projectKey)}/${kind === "task" ? "task" : "query"}`,
+    apiOrigin(env),
+  );
   const limit = boundedInteger(get("--limit") ?? String(DEFAULT_LIMIT), 1, 50, "Limit");
   const maxBytes = boundedInteger(
     get("--max-bytes") ?? String(DEFAULT_MAX_BYTES),
@@ -178,6 +182,33 @@ export function createRequest(argv, env = process.env) {
     120_000,
     "Timeout",
   );
+  if (kind === "task") {
+    if (
+      !has("--revision") ||
+      ids.length ||
+      [...values.keys()].some(
+        (flag) =>
+          !["--project", "--revision", "--max-bytes", "--timeout-ms", "--token-stdin"].includes(
+            flag,
+          ),
+      )
+    )
+      fail("Task views require the pinned revision and do not accept selectors.");
+    const expectedRevision = boundedInteger(
+      get("--revision"),
+      1,
+      Number.MAX_SAFE_INTEGER,
+      "Revision",
+    );
+    return {
+      url,
+      projectKey,
+      body: { kind, limit: 16, expectedRevision },
+      maxBytes,
+      timeoutMs,
+      tokenStdin: has("--token-stdin"),
+    };
+  }
   const body = { kind, limit };
 
   if (has("--collection")) {
@@ -289,6 +320,7 @@ function validateResponse(data, req) {
     !/^[a-f0-9]{64}$/.test(data.digest) ||
     !Array.isArray(data.items) ||
     data.items.length > req.body.limit ||
+    (req.body.kind === "task" && data.nextCursor !== null) ||
     data.items.some((item) => !item || typeof item !== "object" || Array.isArray(item)) ||
     !(
       data.nextCursor === null ||
@@ -316,7 +348,7 @@ export async function queryHostedProject(req, token, fetchImpl = globalThis.fetc
   const timer = setTimeout(() => controller.abort(), req.timeoutMs);
   try {
     const result = await fetchImpl(req.url, {
-      method: "POST",
+      method: req.body.kind === "task" ? "GET" : "POST",
       redirect: "error",
       signal: controller.signal,
       headers: {
@@ -324,7 +356,7 @@ export async function queryHostedProject(req, token, fetchImpl = globalThis.fetc
         "content-type": "application/json",
         accept: "application/json",
       },
-      body: JSON.stringify(req.body),
+      ...(req.body.kind === "task" ? {} : { body: JSON.stringify(req.body) }),
     });
     if (!result.ok) {
       await cancelBody(result.body);
