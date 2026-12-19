@@ -4421,7 +4421,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   color: var(--muted);
 }
 
-.occurrence-reader-sources a,
+.occurrence-reader-sources a:any-link,
 .occurrence-reader-source-file {
   color: var(--ink);
   text-decoration: underline;
