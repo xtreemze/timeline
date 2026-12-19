@@ -15,11 +15,12 @@ import { createEmptyProjectInterchange } from "../../src/application/project-int
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { initialize, setGrant } from "./admin.mjs";
 import { createHandler, documentDigest } from "./service.mjs";
-import { createSurrealSdk } from "./surreal-sdk.mjs";
 import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 const binary = process.env.LUM_TEST_SURREAL_BINARY;
-const runtimeDriver = process.env.LUM_TEST_SURREAL_DRIVER === "sdk" ? createSurrealSdk : createSurrealRpc;
+const runtimeDriver =
+  process.env.LUM_TEST_SURREAL_DRIVER === "sdk" ? createSurrealSdk : createSurrealRpc;
 async function availablePort() {
   const s = net.createServer();
   s.listen(0, "127.0.0.1");

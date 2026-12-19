@@ -6,32 +6,53 @@ const origin = "https://database.example.invalid";
 
 test("SDK fetch is exact-origin, bounded and never follows redirects", async () => {
   let calls = 0;
-  const fetch = boundedSdkFetch(origin, async (url, init) => {
-    calls += 1;
-    assert.equal(url.href, origin + "/rpc");
-    assert.equal(init.redirect, "error");
-    assert.ok(init.signal instanceof AbortSignal);
-    return new Response(new Uint8Array([1, 2, 3]));
-  }, 1000, { request: 3, response: 3 });
+  const fetch = boundedSdkFetch(
+    origin,
+    async (url, init) => {
+      calls += 1;
+      assert.equal(url.href, origin + "/rpc");
+      assert.equal(init.redirect, "error");
+      assert.ok(init.signal instanceof AbortSignal);
+      return new Response(new Uint8Array([1, 2, 3]));
+    },
+    1000,
+    { request: 3, response: 3 },
+  );
   await assert.rejects(() => fetch(origin + "/rpc?override=1"));
   await assert.rejects(() => fetch("https://redirect.example.invalid/rpc"));
   await assert.rejects(() => fetch(origin + "/export"));
   await assert.rejects(() => fetch(origin + "/rpc", { body: new Uint8Array(4) }), { status: 413 });
   assert.equal(calls, 0);
-  assert.deepEqual(new Uint8Array(await (await fetch(origin + "/rpc", {
-    body: new Uint8Array(3),
-  })).arrayBuffer()), new Uint8Array([1, 2, 3]));
+  assert.deepEqual(
+    new Uint8Array(
+      await (
+        await fetch(origin + "/rpc", {
+          body: new Uint8Array(3),
+        })
+      ).arrayBuffer(),
+    ),
+    new Uint8Array([1, 2, 3]),
+  );
   assert.equal(calls, 1);
 });
 
 test("SDK fetch meters actual response bytes, including streamed chunks", async () => {
-  const fetch = boundedSdkFetch(origin, async () => new Response(new ReadableStream({
-    start(controller) {
-      controller.enqueue(new Uint8Array(3));
-      controller.enqueue(new Uint8Array(3));
-      controller.close();
-    },
-  }), { headers: { "content-length": "1" } }), 1000, { response: 4 });
+  const fetch = boundedSdkFetch(
+    origin,
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(3));
+            controller.enqueue(new Uint8Array(3));
+            controller.close();
+          },
+        }),
+        { headers: { "content-length": "1" } },
+      ),
+    1000,
+    { response: 4 },
+  );
   await assert.rejects(async () => (await fetch(origin + "/rpc")).arrayBuffer(), {
     kind: "database_response_too_large",
   });
