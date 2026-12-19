@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { test } from "vite-plus/test";
 import vm from "node:vm";
+import { test } from "vite-plus/test";
 
 const root = new URL("../", import.meta.url);
 
@@ -62,7 +62,10 @@ test("the service worker stores shared project files and redirects into the app"
   vm.runInNewContext(source, context);
 
   const body = new FormData();
-  body.append("project", new File(['{"items":[]}'], "family.lum.json", { type: "application/json" }));
+  body.append(
+    "project",
+    new File(['{"items":[]}'], "family.lum.json", { type: "application/json" }),
+  );
   const request = new Request("https://x.test/lum/share-target", { method: "POST", body });
   let answer;
   listeners.fetch({ request, respondWith: (promise) => (answer = promise) });
@@ -103,4 +106,27 @@ test("the app wires launch, share and shared-inbox entry points", async () => {
   const app = await readFile(new URL("site/app.ts", root), "utf8");
   assert.match(app, /drainSharedProjectFiles/);
   assert.match(app, /searchParams\.get\("shared"\)/);
+});
+
+test("an explicit online project revalidation bypasses the app shell cache", async () => {
+  const { buildServiceWorkerSource } = await import("../scripts/generate-service-worker.mjs");
+  const listeners = new Map();
+  vm.runInNewContext(buildServiceWorkerSource({ cacheName: "t", precache: [] }), {
+    self: {
+      addEventListener: (type, listener) => listeners.set(type, listener),
+      location: { origin: "https://x.test" },
+      registration: { scope: "https://x.test/lum/" },
+    },
+    URL,
+    caches: { open: async () => ({ match: async () => new Response("stale cached project") }) },
+  });
+  let response;
+  listeners.get("fetch")({
+    request: new Request("https://x.test/build/project.lum.json", { cache: "no-cache" }),
+    respondWith: (value) => {
+      response = value;
+    },
+  });
+  // Without respondWith, the browser checks the network using the Request cache mode.
+  assert.equal(response && (await (await response).text()), undefined);
 });
