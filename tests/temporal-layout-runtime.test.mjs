@@ -6,6 +6,7 @@ import {
   clusterMembershipWithHysteresis,
   geometryMeasurementKey,
   planAggregateLanes,
+  planCardCrossOffsets,
   planCommittedTemporalLayout,
   planLaneCrossOffsets,
 } from "../src/layout/temporal-layout.ts";
@@ -47,7 +48,10 @@ test("cross-axis lane offsets use measured extents and preserve nearest-first pa
   assert.ok(offsets[1] < offsets[2]);
 
   const portrait = planLaneCrossOffsets(
-    [{ lane: 0, blockSize: 110 }, { lane: 1, blockSize: 210 }],
+    [
+      { lane: 0, blockSize: 110 },
+      { lane: 1, blockSize: 210 },
+    ],
     { axisOffsetPx: 34, laneGapPx: 8, crossAlignment: "end" },
   );
   assert.deepEqual(portrait, { 0: 34, 1: 152 });
@@ -69,6 +73,25 @@ test("portrait lane spacing clears an outer card's orthogonal connector offset",
     { axisOffsetPx: 34, laneGapPx: 8, crossAlignment: "end" },
   );
   assert.equal(offsets[1] - offsets[0], 140);
+});
+
+test("card packing fills a nearby hole instead of inheriting a distant obstacle", () => {
+  const cards = [
+    { id: "wide", lane: 0, position: 0, inlineSize: 60, blockSize: 200, primaryOffset: 0 },
+    { id: "bridge", lane: 1, position: 50, inlineSize: 60, blockSize: 35, primaryOffset: 0 },
+    { id: "local", lane: 0, position: 85, inlineSize: 60, blockSize: 32, primaryOffset: 0 },
+    { id: "probe", lane: 2, position: 85, inlineSize: 60, blockSize: 44, primaryOffset: 0 },
+  ];
+  for (const [crossAlignment, expected] of [
+    ["end", 74],
+    ["center", 80],
+  ]) {
+    const options = { pixelLength: 200, axisOffsetPx: 34, laneGapPx: 8, crossAlignment };
+    const offsets = planCardCrossOffsets(cards, options);
+    assert.equal(offsets.probe, expected, crossAlignment);
+    assert.ok(offsets.bridge > offsets.probe);
+    assert.deepEqual(planCardCrossOffsets([...cards].reverse(), options), offsets);
+  }
 });
 
 test("cluster aggregates reclaim the nearest legal lane instead of inheriting member distance", () => {
@@ -1051,7 +1074,6 @@ test("horizontal aggregates use the same one-sided footprint as rendered event c
   );
 });
 
-
 test("explicitly expanded cluster members stay on the timeline in separate collision lanes", () => {
   const members = ["a", "b", "c"].map((id) => ({ id, start: 100, group: "group" }));
   const plan = planCommittedTemporalLayout({
@@ -1061,12 +1083,16 @@ test("explicitly expanded cluster members stay on the timeline in separate colli
   });
   assert.equal(plan.clusters.length, 0);
   assert.equal(new Set(plan.placements.map((placement) => placement.lane)).size, members.length);
-  assert.ok(plan.placements.every((placement) => placement.position === plan.placements[0]?.position));
+  assert.ok(
+    plan.placements.every((placement) => placement.position === plan.placements[0]?.position),
+  );
 });
 
 test("oversized explicit expansion retains a reachable cluster rather than overlapping cards", () => {
   const members = Array.from({ length: 40 }, (_, index) => ({
-    id: `dense-${index}`, start: 100 + index, group: "group",
+    id: `dense-${index}`,
+    start: 100 + index,
+    group: "group",
   }));
   const plan = planCommittedTemporalLayout({
     ...authoredBase,
