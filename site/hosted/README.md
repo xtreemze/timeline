@@ -91,7 +91,11 @@ provider/user claims or a visible control as proof that an operation is
 authorized. The API verifies bearer tokens and project grants on each action.
 Reader or agent grants without export authority are deliberately unable to
 download a project using this route; bounded agent tools have a separate
-read-only API.
+read-only API. A human `exporter` grant lets an explicitly approved user
+load and download one project without granting write, review, or management.
+Use the verified immutable subject for that grant, not an email address or a
+role supplied by the browser. Snapshot export provides the entire document, so
+assign it only to people approved to receive the full project.
 
 Vaultwarden is an operator-side secret source for the local stack and
 development credentials. No Vaultwarden credential, server root key, database

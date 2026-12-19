@@ -263,6 +263,7 @@ test("role matrix, explicit service scopes, restricted human grants, and wrong-p
     investigator: ["read", "write", "export"],
     reviewer: ["read", "review"],
     reader: ["read"],
+    exporter: ["read", "export"],
     service: [],
   };
   for (const [role, actions] of Object.entries(capabilities)) {

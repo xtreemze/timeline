@@ -4,7 +4,16 @@ import { databaseConfig, databaseCredentials } from "./config.mjs";
 import { canonicalJson, documentDigest, normalizeTaskScope } from "./service.mjs";
 import { createSurrealRpc, identityText } from "./surreal.mjs";
 
-const ROLES = ["owner", "admin", "investigator", "reviewer", "reader", "service", "task"];
+const ROLES = [
+  "owner",
+  "admin",
+  "investigator",
+  "reviewer",
+  "reader",
+  "exporter",
+  "service",
+  "task",
+];
 const ACTIONS = ["read", "write", "export", "review", "manage"];
 const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;

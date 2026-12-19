@@ -15,6 +15,7 @@ const ROLE_ACTIONS = Object.freeze({
   investigator: Object.freeze(["read", "write", "export"]),
   reviewer: Object.freeze(["read", "review"]),
   reader: Object.freeze(["read"]),
+  exporter: Object.freeze(["read", "export"]),
   service: Object.freeze([]),
   task: Object.freeze(["task-read"]),
 });
