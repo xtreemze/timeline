@@ -37,6 +37,23 @@ test("reviews an edited transcript from the audio evidence deck", async ({ page 
   await expect(dialog).toBeVisible();
   const wav = dialog.locator("audio");
   await expect.poll(() => wav.evaluate((node: HTMLAudioElement) => node.duration)).toBe(4);
+  // Exercise late metadata without nondeterministic decoding or an external server.
+  await wav.evaluate((node) =>
+    Object.defineProperty(node, "duration", { configurable: true, value: Number.NaN }),
+  );
+  await dialog.getByLabel("Import WebVTT").setInputFiles({
+    name: "too-long.vtt",
+    mimeType: "text/vtt",
+    buffer: Buffer.from("WEBVTT\n\n00:01.000 --> 00:09.000\nToo long\n"),
+  });
+  await expect(dialog.getByRole("button", { name: /Too long/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Export WebVTT" })).toBeDisabled();
+  await wav.evaluate((node) => {
+    Reflect.deleteProperty(node, "duration");
+    node.dispatchEvent(new Event("loadedmetadata"));
+  });
+  await expect(dialog.getByRole("status")).toContainText("beyond the audio duration");
+  await expect(dialog.getByRole("button", { name: "Export WebVTT" })).toBeDisabled();
   await dialog.getByLabel("Import WebVTT").setInputFiles({
     name: "synthetic.vtt",
     mimeType: "text/vtt",
@@ -52,6 +69,16 @@ test("reviews an edited transcript from the audio evidence deck", async ({ page 
   await expect(cue).toHaveAttribute("aria-current", "true");
   await expect.poll(() => wav.evaluate((node: HTMLAudioElement) => node.currentTime)).toBe(1);
   expect(await wav.evaluate((node: HTMLAudioElement) => node.paused)).toBe(true);
+  await wav.evaluate((node: HTMLAudioElement) => {
+    node.currentTime = 1.25;
+  });
+  await dialog.getByRole("button", { name: "Set selected cue start to playhead" }).click();
+  await expect(draft).toHaveValue(/00:00:01.250 --> 00:00:02.500/);
+  await wav.evaluate((node: HTMLAudioElement) => {
+    node.currentTime = 2.75;
+  });
+  await dialog.getByRole("button", { name: "Set selected cue end to playhead" }).click();
+  await expect(draft).toHaveValue(/00:00:01.250 --> 00:00:02.750/);
   const downloading = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Export WebVTT" }).click();
   expect((await downloading).suggestedFilename()).toBe("reviewed-transcript.vtt");

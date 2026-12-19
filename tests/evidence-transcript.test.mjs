@@ -20,3 +20,12 @@ test("rejects malformed, unordered, or over-limit drafts atomically", () => {
     expect(() => readWebVtt(draft)).toThrow();
   }
 });
+
+test("round-trips approved entities while rejecting markup and unknown escapes", () => {
+  const cue = "WEBVTT\n\n00:01.000 --> 00:02.000\n";
+  const cues = readWebVtt(cue + "R &amp; D &lt;draft&gt;");
+  expect(cues[0].text).toBe("R & D <draft>");
+  expect(readWebVtt(writeWebVtt(cues))).toEqual(cues);
+  expect(() => readWebVtt(cue + "<v Speaker>Hi")).toThrow();
+  expect(() => readWebVtt(cue + "A &unknown; B")).toThrow();
+});

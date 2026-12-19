@@ -36,11 +36,21 @@ export function readWebVtt(value: string): EvidenceCue[] {
       throw new Error(
         `Cue ${index + 1} needs a timing line and plain text; settings and cue IDs are not supported.`,
       );
+    if (/<|&(?!amp;|lt;|gt;)/.test(text))
+      throw new Error(
+        `Cue ${index + 1} contains unsupported markup or entities. Use &amp;, &lt;, or &gt; for literal characters.`,
+      );
     const startMs = timestamp(timing[1] ?? "");
     const endMs = timestamp(timing[2] ?? "");
     if (endMs <= startMs || startMs < (cues.at(-1)?.startMs ?? 0))
       throw new Error(`Cue ${index + 1} has an invalid or out-of-order time range.`);
-    cues.push({ startMs, endMs, text });
+    cues.push({
+      startMs,
+      endMs,
+      text: text.replace(/&(amp|lt|gt);/g, (entity) =>
+        entity === "&amp;" ? "&" : entity === "&lt;" ? "<" : ">",
+      ),
+    });
   }
   return cues;
 }
@@ -52,7 +62,7 @@ export function evidenceCueTime(ms: number): string {
 }
 
 export function writeWebVtt(cues: readonly EvidenceCue[]): string {
-  return `WEBVTT\n\n${cues.map((cue) => `${evidenceCueTime(cue.startMs)} --> ${evidenceCueTime(cue.endMs)}\n${cue.text}\n`).join("\n")}`;
+  return `WEBVTT\n\n${cues.map((cue) => `${evidenceCueTime(cue.startMs)} --> ${evidenceCueTime(cue.endMs)}\n${cue.text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}\n`).join("\n")}`;
 }
 
 export function activeCueIndexes(cues: readonly EvidenceCue[], timeSeconds: number): number[] {
