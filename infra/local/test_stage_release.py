@@ -26,6 +26,11 @@ class StageReleaseTests(unittest.TestCase):
                 p = repo / name
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_text("reviewed")
+            (repo/"hosted/server/package.json").write_text('{"name":"synthetic","version":"1.0.0"}')
+            (repo/"hosted/server/package-lock.json").write_text(
+                '{"name":"synthetic","version":"1.0.0","lockfileVersion":3,'
+                '"packages":{"":{"name":"synthetic","version":"1.0.0"}}}'
+            )
             self.git(repo, "add", ".")
             self.git(repo, "commit", "-qm", "Synthetic release")
             commit = self.git(repo, "rev-parse", "HEAD")

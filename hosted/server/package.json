@@ -1,0 +1,11 @@
+{
+  "name": "lum-hosted-server",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "surrealdb": "2.2.2"
+  }
+}
