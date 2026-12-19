@@ -43,4 +43,5 @@ DEFINE FIELD IF NOT EXISTS subject ON lum_project_grant TYPE string;
 DEFINE FIELD IF NOT EXISTS role ON lum_project_grant TYPE string;
 DEFINE FIELD IF NOT EXISTS actions ON lum_project_grant TYPE array<string>;
 DEFINE FIELD IF NOT EXISTS task_scope_json ON lum_project_grant TYPE option<string>;
+DEFINE FIELD IF NOT EXISTS export_scope_json ON lum_project_grant TYPE option<string>;
 DEFINE INDEX IF NOT EXISTS project_grant_identity ON lum_project_grant FIELDS project_key,issuer,subject UNIQUE;

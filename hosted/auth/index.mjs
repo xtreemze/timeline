@@ -15,7 +15,7 @@ const ROLE_ACTIONS = Object.freeze({
   investigator: Object.freeze(["read", "write", "export"]),
   reviewer: Object.freeze(["read", "review"]),
   reader: Object.freeze(["read"]),
-  exporter: Object.freeze(["read", "export"]),
+  exporter: Object.freeze(["export"]),
   service: Object.freeze([]),
   task: Object.freeze(["task-read"]),
 });
@@ -70,6 +70,30 @@ function record(value) {
 }
 function numericDate(value) {
   return Number.isSafeInteger(value) && value >= 0;
+}
+const EXPORT_TTL_SECONDS = 24 * 60 * 60;
+
+export function normalizeExportScope(scope, nowSeconds = Date.now() / 1000) {
+  if (
+    !record(scope) ||
+    Object.keys(scope).length !== 4 ||
+    !["revision", "digest", "clientId", "expiresAt"].every((key) => Object.hasOwn(scope, key)) ||
+    !Number.isSafeInteger(scope.revision) ||
+    scope.revision < 1 ||
+    typeof scope.digest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(scope.digest) ||
+    !nonempty(scope.clientId, 128) ||
+    !numericDate(scope.expiresAt) ||
+    scope.expiresAt <= nowSeconds ||
+    scope.expiresAt > nowSeconds + EXPORT_TTL_SECONDS
+  )
+    throw forbidden();
+  return Object.freeze({
+    clientId: scope.clientId,
+    digest: scope.digest,
+    expiresAt: scope.expiresAt,
+    revision: scope.revision,
+  });
 }
 function httpsUrl(value, label) {
   if (!nonempty(value, 2048)) throw new TypeError(`Invalid ${label}`);
@@ -298,7 +322,12 @@ export function createAuthenticator({
     if (!valid) throw unauthorized();
     // Check again after signature verification and any network delay.
     assertClaims(claims, issuer, audience, now() / 1000);
-    const principal = Object.freeze({ issuer, subject: claims.sub, expiresAt: claims.exp });
+    const principal = Object.freeze({
+      issuer,
+      subject: claims.sub,
+      expiresAt: claims.exp,
+      ...(nonempty(claims.azp, 128) ? { clientId: claims.azp } : {}),
+    });
     principals.set(principal, now);
     return principal;
   };
@@ -346,7 +375,11 @@ export async function authorizeProject(principal, projectKey, action, resolveGra
   const scopes = grant.actions ?? (grant.role === "service" ? [] : base);
   const granted = base.filter((item) => scopes.includes(item));
   if (!granted.includes(action)) throw forbidden();
+  const exportScope =
+    grant.role === "exporter" ? normalizeExportScope(grant.exportScope, now() / 1000) : null;
+  if (exportScope && exportScope.clientId !== principal.clientId) throw forbidden();
   return Object.freeze({
+    ...(exportScope ? { exportScope } : {}),
     projectKey,
     role: grant.role,
     actions: Object.freeze(granted),

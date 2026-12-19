@@ -91,11 +91,15 @@ provider/user claims or a visible control as proof that an operation is
 authorized. The API verifies bearer tokens and project grants on each action.
 Reader or agent grants without export authority are deliberately unable to
 download a project using this route; bounded agent tools have a separate
-read-only API. A human `exporter` grant lets an explicitly approved user
-load and download one project without granting write, review, or management.
-Use the verified immutable subject for that grant, not an email address or a
-role supplied by the browser. Snapshot export provides the entire document, so
-assign it only to people approved to receive the full project.
+read-only API. A scoped `exporter` grant can load or download exactly one
+approved current revision, not run the live query API or write, review, or
+manage a project. Use the verified immutable subject and the registered
+browser client; the API compares the signed `azp` to that client. The private
+operator grant takes `--export-scope PRIVATE_JSON` with `revision`, `digest`,
+`clientId`, and `expiresAt` (Unix seconds, no more than 24 hours ahead).
+Publication of a different revision invalidates this scope. Legacy unpinned
+exporter grants must be reissued; do not broaden them automatically.
+Snapshot export provides the entire document at the approved revision.
 
 Vaultwarden is an operator-side secret source for the local stack and
 development credentials. No Vaultwarden credential, server root key, database

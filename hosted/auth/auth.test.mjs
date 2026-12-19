@@ -263,7 +263,7 @@ test("role matrix, explicit service scopes, restricted human grants, and wrong-p
     investigator: ["read", "write", "export"],
     reviewer: ["read", "review"],
     reader: ["read"],
-    exporter: ["read", "export"],
+    exporter: [],
     service: [],
   };
   for (const [role, actions] of Object.entries(capabilities)) {
@@ -383,4 +383,22 @@ test("task grant has only task-read and never exposes broader service permission
     })),
     403,
   );
+});
+
+test("snapshot exporter requires an unexpired revision scope and approved browser client", async () => {
+  const h = harness();
+  const p = await h.authenticate(token({ payload: claims({ azp: "lum-browser" }) }));
+  const other = await h.authenticate(token({ payload: claims({ azp: "other-client" }) }));
+  const scope = {
+    revision: 1,
+    digest: "a".repeat(64),
+    clientId: "lum-browser",
+    expiresAt: initialTime / 1000 + 60,
+  };
+  const grant = async () => ({ role: "exporter", exportScope: scope });
+  assert.deepEqual((await authorizeProject(p, "project-a", "export", grant)).exportScope, scope);
+  await denied(authorizeProject(other, "project-a", "export", grant), 403);
+  await denied(authorizeProject(p, "project-a", "read", grant), 403);
+  h.advance(60_000);
+  await denied(authorizeProject(p, "project-a", "export", grant), 403);
 });

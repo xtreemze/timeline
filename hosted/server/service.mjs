@@ -2,6 +2,12 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { validateProjectInterchange } from "../../src/application/project-interchange.ts";
 import { createProposalService, PROPOSAL_BYTES } from "./proposal.mjs";
 
+function assertScopedExport(grant, head) {
+  if (grant?.role !== "exporter") return;
+  if (grant.exportScope?.revision !== head.revision || grant.exportScope?.digest !== head.digest)
+    throw new HttpError(403, "forbidden");
+}
+
 const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 const LIMIT_BYTES = 32 * 1024 * 1024;
 const QUERY_BYTES = 32 * 1024;
@@ -517,7 +523,7 @@ export function createHandler({
               : null;
       if (!action) throw new HttpError(405, "method_not_allowed");
       const principal = await authenticate(req.headers.authorization);
-      await authorize(principal, key, action);
+      const initialGrant = await authorize(principal, key, action);
       if (action === "read") {
         const body = await jsonBody(req, QUERY_BYTES);
         // The initial grant could expire or be revoked while the request body streams.
@@ -532,6 +538,7 @@ export function createHandler({
       if (action === "export") {
         const head = await repository.loadHead(key);
         if (!head) throw new HttpError(404, "project_not_found");
+        assertScopedExport(initialGrant, head);
         const snapshot = await repository.loadSnapshot(key, head.revision);
         if (
           head.projectKey !== key ||
@@ -540,7 +547,13 @@ export function createHandler({
           documentDigest(snapshot.document) !== head.digest
         )
           throw new HttpError(503, "snapshot_integrity_failure");
-        await authorize(principal, key, action);
+        if (initialGrant?.role === "exporter") {
+          const latest = await repository.loadHead(key);
+          if (latest?.revision !== head.revision || latest?.digest !== head.digest)
+            throw new HttpError(403, "forbidden");
+        }
+        const currentGrant = await authorize(principal, key, action);
+        assertScopedExport(currentGrant, head);
         return send(res, 200, { ...publicHead(head), document: snapshot.document });
       }
       const body = await jsonBody(req, LIMIT_BYTES);
