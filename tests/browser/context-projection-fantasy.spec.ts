@@ -111,11 +111,50 @@ for (const colorScheme of ["light", "dark"] as const) {
         }
         return { overlapping, foreground };
       });
-      // The focused fantasy event has overflowed chronology cards in portrait.
-      if (isMobile && (page.viewportSize()?.width ?? 1000) < 500) {
-        expect(overflow.overlapping).toBeGreaterThan(0);
-      }
       expect(overflow.foreground).toBe(overflow.overlapping);
+      // Natural card/canvas overlap varies with the responsive fixture layout.
+      // Also put a graph hit target directly underneath an actual, visible
+      // timeline card to exercise pointer precedence even without overlap.
+      const forcedHit = await page.evaluate(() => {
+        const lens = document.querySelector<HTMLElement>("#presentation-stage > .graph-lens");
+        if (!lens) throw new Error("Structure lens unavailable");
+        const cards = document.querySelectorAll<HTMLElement>(
+          ".timeline-event:not(.is-buffered) .timeline-event-terminal",
+        );
+        const probe = document.createElement("button");
+        Object.assign(probe.style, {
+          position: "fixed", width: "8px", height: "8px", margin: "0",
+          padding: "0", pointerEvents: "auto",
+        });
+        const overflowStyle = lens.style.getPropertyValue("overflow");
+        const overflowPriority = lens.style.getPropertyPriority("overflow");
+        lens.style.setProperty("overflow", "visible", "important");
+        lens.append(probe);
+        try {
+          for (const card of cards) {
+            const rect = card.getBoundingClientRect();
+            const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+            const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+            if (x < 4 || y < 4 || x >= innerWidth - 4 || y >= innerHeight - 4) continue;
+            // Measure the fixed containing block; responsive transforms can
+            // shift it away from viewport coordinates.
+            probe.style.left = "0px";
+            probe.style.top = "0px";
+            const origin = probe.getBoundingClientRect();
+            probe.style.left = `${x - origin.left - 4}px`;
+            probe.style.top = `${y - origin.top - 4}px`;
+            const stack = document.elementsFromPoint(x, y);
+            if (!stack.includes(probe) || !stack.some((element) => card.contains(element))) continue;
+            return { overlap: true, cardOnTop: card.contains(stack[0]) };
+          }
+          return { overlap: false, cardOnTop: false };
+        } finally {
+          probe.remove();
+          if (overflowStyle) lens.style.setProperty("overflow", overflowStyle, overflowPriority);
+          else lens.style.removeProperty("overflow");
+        }
+      });
+      expect(forcedHit).toEqual({ overlap: true, cardOnTop: true });
       await focus("cinderella-first-return");
       await expect(chart).toBeHidden();
       await expect(toggle).toBeHidden();
