@@ -96,7 +96,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
     name: "lum_timeline",
     title: "List occurrences in time order",
     description:
-      "Occurrences ordered by time, optionally restricted to an ISO 8601 / EDTF span (`2010`, `2010-05/2011-02`, `../2011-12`), an entity, a place, a story or a basis.",
+      "Occurrences ordered by time, optionally restricted to an ISO 8601 / EDTF span (`2010`, `2010-05/2011-02`, `../2011-12`), an entity, a place, a story, a basis, a directly cited source or a WGS84 point radius. Supplied filters all apply together.",
     inputSchema: {
       type: "object",
       additionalProperties: false,
@@ -105,6 +105,17 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
         entityId: { type: "string" },
         placeId: { type: "string" },
         storyId: { type: "string" },
+        sourceId: { type: "string", minLength: 1, maxLength: 512 },
+        radius: {
+          type: "object",
+          additionalProperties: false,
+          required: ["longitude", "latitude", "meters"],
+          properties: {
+            longitude: { type: "number", minimum: -180, maximum: 180 },
+            latitude: { type: "number", minimum: -90, maximum: 90 },
+            meters: { type: "number", exclusiveMinimum: 0, maximum: 1_000_000 },
+          },
+        },
         basis: { type: "string" },
         limit: { type: "integer", minimum: 1, maximum: 1000 },
       },
