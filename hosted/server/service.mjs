@@ -449,6 +449,7 @@ export function createHandler({
   const proposals = createProposalService({ repository, authorize, now });
   return async (req, res) => {
     try {
+      if (req.url === "/livez" && req.method === "GET") return send(res, 200, { status: "ok" });
       if (req.url === "/healthz" && req.method === "GET") {
         await repository.health();
         return send(res, 200, { status: "ok" });
