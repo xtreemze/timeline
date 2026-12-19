@@ -27,6 +27,12 @@ trap '[[ -z "${pending:-}" ]] || rm -rf -- "$pending"' EXIT
 git -C "$repo" archive --format=tar "$commit" -- hosted infra/local site/hosted site/occurrence-composer-model.ts src scripts/lib/lum-agent-proposal.mjs tools/agent-hosted docs |
   tar --no-same-owner --no-same-permissions -xf - -C "$pending"
 [[ -f "$pending/hosted/server/main.mjs" && -f "$pending/infra/local/compose.yaml" ]] || die 'Missing hosted release components'
+# Install exactly the lockfile's server-only dependency tree before marking the
+# release offerable to the read-only container. Do not execute package scripts.
+[[ -f "$pending/hosted/server/package-lock.json" ]] || die 'Missing hosted server dependency lock'
+npm --prefix "$pending/hosted/server" ci --omit=dev --ignore-scripts --no-audit --no-fund \
+  --cache "$pending/.npm-cache" >/dev/null
+rm -rf -- "$pending/.npm-cache"
 printf '%s\n' "$commit" > "$pending/.lum-reviewed-release"
 chmod 400 "$pending/.lum-reviewed-release"
 chmod 700 "$pending"
