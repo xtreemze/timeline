@@ -252,3 +252,47 @@ test("native adapter only parameterized scope filters and cosine, no raw snapsho
   assert.equal(calls[0].params.scopeId, scope.scopeId);
   assert.doesNotMatch(calls[0].sql, /lum_project_revision|document_json|<\|/);
 });
+
+test("vector staging stays bounded and publishes only after all Earth requests succeed", async () => {
+  const scope = makeScope(head, config);
+  const vectors = Array.from({ length: 70 }, (_, i) => ({
+    collection: "entities",
+    recordId: "fixture-" + i,
+    embedding: [1, 0, 0],
+    textHash: digest,
+  }));
+  const queries = [];
+  const store = createSurrealSemanticStore({
+    async query(sql, params) {
+      queries.push({ sql, params });
+    },
+  });
+  await store.publish(scope, vectors, 70);
+  assert.deepEqual(
+    queries.slice(0, -1).map(({ params }) => params.batch.length),
+    [32, 32, 6],
+  );
+  const publication = queries.at(-1);
+  assert.match(publication.sql, /LUM_SEMANTIC_GENERATION_INCOMPLETE/);
+  assert.match(publication.sql, /LUM_REVISION_CONFLICT/);
+  const generation = publication.params.manifest.generation_id;
+  assert.notEqual(generation, scope.scopeId);
+  assert.ok(
+    queries
+      .slice(0, -1)
+      .flatMap(({ params }) => params.batch)
+      .every(({ data }) => data.scope_id === generation),
+  );
+  const failed = [];
+  const failingStore = createSurrealSemanticStore({
+    async query(sql, params) {
+      failed.push({ sql, params });
+      if (failed.length === 2) throw Error("synthetic transport failure");
+    },
+  });
+  await assert.rejects(failingStore.publish(scope, vectors, 70), /synthetic transport failure/);
+  assert.equal(failed.length, 3);
+  assert.match(failed.at(-1).sql, /^DELETE lum_semantic_embedding WHERE scope_id = /);
+  assert.equal(failed.at(-1).params.generationId, failed[0].params.batch[0].data.scope_id);
+  assert.ok(failed.every(({ sql }) => !sql.includes("UPSERT")));
+});
