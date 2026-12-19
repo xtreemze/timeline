@@ -1,12 +1,12 @@
 import { canonicalJson, documentDigest, HttpError } from "./service.mjs";
 
-const MAX_RPC_REQUEST_BYTES = 128 * 1024 * 1024;
-const MAX_RPC_RESPONSE_BYTES = 40 * 1024 * 1024;
-const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
+export const MAX_RPC_REQUEST_BYTES = 128 * 1024 * 1024;
+export const MAX_RPC_RESPONSE_BYTES = 40 * 1024 * 1024;
+export const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 export const identityText = (value) => JSON.stringify(value);
 const identityValue = (value) => JSON.parse(value);
 const decodeRow = (row) => ({ ...row, record_id: identityValue(row.record_id) });
-class DatabaseError extends Error {
+export class DatabaseError extends Error {
   constructor(kind = "database_unavailable") {
     super(kind);
     this.kind = kind;
@@ -208,7 +208,7 @@ export class SurrealRepository {
     const common = {
       project_key: identityText(snapshot.projectKey),
       revision: snapshot.revision,
-      saved_at: snapshot.savedAt,
+      saved_at: this.rpc.datetime?.(snapshot.savedAt) ?? snapshot.savedAt,
       digest: snapshot.digest,
     };
     try {
@@ -245,10 +245,9 @@ export class SurrealRepository {
         })),
       });
     } catch (error) {
-      if (
-        error instanceof DatabaseError &&
-        (error.kind === "conflict" || error.kind === "database_query_failed")
-      ) {
+      if (error instanceof DatabaseError && error.kind === "conflict")
+        throw new HttpError(409, "revision_conflict");
+      if (error instanceof DatabaseError && error.kind === "database_query_failed") {
         const current = await this.loadHead(snapshot.projectKey);
         if ((current?.revision ?? 0) !== expectedRevision)
           throw new HttpError(409, "revision_conflict");
