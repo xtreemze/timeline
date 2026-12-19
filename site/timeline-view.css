@@ -513,7 +513,11 @@
 }
 .timeline-relation-segment[data-rail-kind="precision-window"] {
   border-radius: 1px;
-  --precision-hatch-ink: color-mix(in srgb, var(--relation-event-color, var(--story)) 75%, var(--ink));
+  --precision-hatch-ink: color-mix(
+    in srgb,
+    var(--relation-event-color, var(--story)) 75%,
+    var(--ink)
+  );
   --precision-hatch-gap: transparent;
   outline-style: dashed;
 }

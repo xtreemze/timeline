@@ -1,14 +1,6 @@
 import { expect, test } from "@playwright/test";
 
 const marks = "[data-test-precision]";
-const fixture = `
-  <div class="timeline-view is-landscape" data-test-patterns>
-    <div class="timeline-relation-segment" data-test-precision data-rail-kind="precision-window"></div>
-    <div class="timeline-range-track">
-      <div class="timeline-moment-tick" data-test-precision data-moment-kind="precision-window"></div>
-      <div class="timeline-moment-tick" data-test-interval data-moment-kind="interval"></div>
-    </div>
-  </div>`;
 
 for (const scheme of ["light", "dark"] as const) {
   for (const density of [1, 2]) {
@@ -18,9 +10,33 @@ for (const scheme of ["light", "dark"] as const) {
         page,
       }) => {
         await page.goto("/lum/");
-        await page.evaluate((html) => {
-          document.body.insertAdjacentHTML("beforeend", html);
-        }, fixture);
+        await page.evaluate(() => {
+          const root = document.createElement("div");
+          root.className = "timeline-view is-landscape";
+          root.dataset.testPatterns = "";
+
+          const relation = document.createElement("div");
+          relation.className = "timeline-relation-segment";
+          relation.dataset.testPrecision = "";
+          relation.dataset.railKind = "precision-window";
+
+          const track = document.createElement("div");
+          track.className = "timeline-range-track";
+
+          const moment = document.createElement("div");
+          moment.className = "timeline-moment-tick";
+          moment.dataset.testPrecision = "";
+          moment.dataset.momentKind = "precision-window";
+
+          const interval = document.createElement("div");
+          interval.className = "timeline-moment-tick";
+          interval.dataset.testInterval = "";
+          interval.dataset.momentKind = "interval";
+
+          track.append(moment, interval);
+          root.append(relation, track);
+          document.body.append(root);
+        });
 
         const pattern = page.locator("[data-test-patterns]");
         const precision = pattern.locator(marks);
