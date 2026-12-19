@@ -335,9 +335,11 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     await page.setViewportSize(DESKTOP_LANDSCAPE);
     await page.goto("/lum/");
 
-    await page
-      .getByRole("button", { name: "Arrange relationships", exact: true })
-      .press("ArrowDown");
+    await ensureTimelineOrientation(page, "landscape");
+    const dagButton = page.getByRole("button", { name: "Arrange relationships", exact: true });
+    await expect(dagButton).toHaveAttribute("aria-controls", "world-dag-layout-inspector");
+    await dagButton.focus();
+    await page.keyboard.press("ArrowDown");
     const dagPanel = page.locator("#world-dag-layout-inspector:popover-open");
     const edgeRouting = dagPanel.getByLabel("Edge routing");
     await expect(edgeRouting).toHaveValue("straight");
