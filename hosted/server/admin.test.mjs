@@ -66,3 +66,18 @@ test("task grants require an explicit bounded current-revision record/field mani
   assert.equal(calls[0][1].grant.role, "task");
   assert.deepEqual(JSON.parse(calls[0][1].grant.task_scope_json), taskScope);
 });
+
+test("operator can grant a human snapshot export without write authority", async () => {
+  const calls = [];
+  const root = { query: async (...args) => calls.push(args) };
+  await setGrant(root, {
+    issuer: "https://identity.example/realms/lum",
+    subject: "synthetic-exporter",
+    projectKey: "synthetic-example",
+    role: "exporter",
+    actions: [],
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].grant.role, "exporter");
+  assert.deepEqual(calls[0][1].grant.actions, []);
+});
