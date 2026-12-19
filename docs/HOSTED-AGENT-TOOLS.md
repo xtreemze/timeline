@@ -1,12 +1,12 @@
 # Lūm hosted agent reader
 
-Status: initial **read-only** hosted API adapter. The local project replica and
+Status: initial **read-only** hosted API adapter. The selected central database and
 hosted API must pass the deployment's acceptance gates before use with
 confidential records; synthetic tests alone are not authorization or
 production-readiness certification.
 
 The hosted reader gives Codex agents and other command-line LLM clients
-compact, revision-bound views of the central project on the local server.
+compact, revision-bound views of the central project on the approved hosted deployment. The preferred [cloud-first database workflow](HOSTED-CLOUD.md) uses SurrealDB Earth; this reader operates through the same validated API regardless of database hosting.
 It does not load a full project, require a browser, expose a SurrealDB
 connection, provide arbitrary database queries, or mutate the canonical
 record. The existing [agent proposal contract](LUM-AGENT-PROPOSALS.md),
@@ -40,9 +40,9 @@ permits HTTP, for isolated synthetic tests. Never use that exception for
 remote or confidential projects. Trust the approved local CA through the
 normal OS/Node trust configuration; do not disable certificate validation.
 
-## Vaultwarden-backed local runner
+## Vaultwarden-backed trusted operator runner
 
-On the already approved local Codex runner, configure a dedicated unlocked
+On an approved isolated operator runner with reachable Vaultwarden (a managed Mac or other trusted environment if needed), configure a dedicated unlocked
 Bitwarden CLI session against the existing Vaultwarden as described in
 [LOCAL-STACK.md](LOCAL-STACK.md). The optional `vault-reader.mjs` helper
 checks the configured vault URL, retrieves precisely one development
@@ -77,7 +77,7 @@ TLS, and an explicitly granted short-lived machine account. Lock the
 vault after use; never forward a personal vault/SSH agent to cloud Codex.
 Synthetic helper tests cover server matching, locked vault rejection,
 token exchange and child environment isolation; actual Vaultwarden and
-Keycloak connectivity must be tested on SEL.
+Keycloak connectivity must be tested on the chosen approved runtime; SEL is not required.
 
 ## Typed change proposals
 
@@ -199,8 +199,7 @@ can reveal matches in allowlisted fields. For confidential delegation use
 the revocable [fixed task view](#revision-bound-confidential-task-views)
 with explicit record/field selection. Do not grant ordinary autonomous
 private-project queries without explicit owner approval of project-wide
-visibility and a reviewed disclosure policy. The client cannot secure a misconfigured API. Do not expose the database
-itself to agents. Use explicit service accounts with narrow grants,
+visibility and a reviewed disclosure policy. The client cannot secure a misconfigured API. Do not expose the database itself or native account-wide MCP credentials to delegated case agents. The official hosted SurrealDB MCP and CLI are separate privileged operator/diagnostic paths, not replacements for the revision-bound task API. Use explicit service accounts with narrow grants,
 expiration/revocation, server-side audit, and independent human review.
 
 ## Verification
@@ -216,7 +215,7 @@ authentication headers, local CLI invocation, stale revision, malformed
 envelopes, HTTPS/loopback policy, timeout, and response size rejection.
 They do not require a live identity provider or real case database.
 
-On the authorized LAN deployment, separately verify a read-only service
+On the authorized hosted deployment, separately verify a read-only service
 principal, project isolation (including restricted source/evidence data),
 expiry/revocation, pagination semantics, stable revision/digest and
 concurrent edits, TLS trust, and measured retrieval latency against
