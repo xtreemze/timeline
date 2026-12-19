@@ -513,11 +513,8 @@
 }
 .timeline-relation-segment[data-rail-kind="precision-window"] {
   border-radius: 1px;
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 2px,
-    var(--relation-event-color, var(--story)) 2px 3px
-  );
+  --precision-hatch-ink: color-mix(in srgb, var(--relation-event-color, var(--story)) 75%, var(--ink));
+  --precision-hatch-gap: transparent;
   outline-style: dashed;
 }
 .timeline-relation-segment[data-rail-kind="open-end"] {
@@ -6421,11 +6418,39 @@ luum-occurrence-deck {
   padding-inline-start: 1rem;
 }
 
+/* Both uncertainty marks share one hatch rhythm. Keep a full CSS pixel at
+   low pixel density; only high-density screens get the finer stroke. */
+.timeline-relation-segment[data-rail-kind="precision-window"],
+.timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+  --precision-hatch-stroke: var(--size-precision-hatch-stroke);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--precision-hatch-ink) 0 var(--precision-hatch-stroke),
+    var(--precision-hatch-gap) var(--precision-hatch-stroke) var(--size-precision-hatch-period)
+  );
+}
+
+@media (min-resolution: 2dppx) {
+  .timeline-relation-segment[data-rail-kind="precision-window"],
+  .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+    --precision-hatch-stroke: var(--size-precision-hatch-stroke-hires);
+  }
+}
+
+@media (forced-colors: active) {
+  .timeline-relation-segment[data-rail-kind="precision-window"],
+  .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+    background: none;
+    outline-color: CanvasText;
+  }
+}
+
 /* A precision window is an epistemic band, not the duration of a moment. */
 .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
   width: var(--moment-length);
   transform: translate(0, -50%);
-  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, var(--paper) 1px 3px);
+  --precision-hatch-ink: var(--muted);
+  --precision-hatch-gap: var(--paper);
   outline: 1px dashed var(--ink);
   height: 7px;
 }
