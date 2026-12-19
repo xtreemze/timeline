@@ -18,6 +18,11 @@ test("precision hatches share fine strokes, a readable low-density default, and 
   assert.match(css, /var\(--size-precision-hatch-period\)/);
   assert.match(css, /@media \(forced-colors: active\)\s*\{[^}]*CanvasText/s);
   for (const kind of ["rail", "moment"]) {
-    assert.match(css, new RegExp(`\\[data-${kind}-kind="precision-window"\\][^{]*\\{[^}]*outline(?:-style)?:[^;}]*dashed`));
+    assert.match(
+      css,
+      new RegExp(
+        `\\[data-${kind}-kind="precision-window"\\][^{]*\\{[^}]*outline(?:-style)?:[^;}]*dashed`,
+      ),
+    );
   }
 });

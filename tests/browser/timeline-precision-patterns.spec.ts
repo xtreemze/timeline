@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const marks = '[data-test-precision]';
+const marks = "[data-test-precision]";
 const fixture = `
   <div class="timeline-view is-landscape" data-test-patterns>
     <div class="timeline-relation-segment" data-test-precision data-rail-kind="precision-window"></div>
@@ -34,11 +34,18 @@ for (const scheme of ["light", "dark"] as const) {
             await expect(mark).toHaveCSS("outline-style", "dashed");
             await expect(mark).toHaveCSS(
               "background-image",
-              density === 1 ? / 0px, .+ 1px, .+ 1px, .+ 5px\)$/ : / 0px, .+ 0\.75px, .+ 0\.75px, .+ 5px\)$/,
+              density === 1
+                ? / 0px, .+ 1px, .+ 1px, .+ 5px\)$/
+                : / 0px, .+ 0\.75px, .+ 0\.75px, .+ 5px\)$/,
             );
           }
-          await expect(pattern.locator("[data-test-interval]")).toHaveCSS("background-image", "none");
-          const second = await precision.first().evaluate((el) => getComputedStyle(el).backgroundImage);
+          await expect(pattern.locator("[data-test-interval]")).toHaveCSS(
+            "background-image",
+            "none",
+          );
+          const second = await precision
+            .first()
+            .evaluate((el) => getComputedStyle(el).backgroundImage);
           if (first) expect(second).toBe(first);
           first = second;
         }
