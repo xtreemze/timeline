@@ -1,3 +1,4 @@
+import { createEvidenceTranscriptView } from "./evidence-transcript-view.ts";
 import "./media-explorer.css";
 import { ReusableMediaViewerElement } from "./reusable/media-viewer.ts";
 
@@ -7,7 +8,7 @@ if (!customElements.get("luum-evidence-viewer")) {
 }
 
 export interface MediaExplorerInput {
-  readonly kind: "image" | "pdf";
+  readonly kind: "image" | "pdf" | "audio";
   readonly title: string;
   readonly src?: string;
   readonly blob?: Blob;
@@ -45,13 +46,17 @@ export function openMediaExplorer(input: MediaExplorerInput): void {
   close.addEventListener("click", () => dialog.close());
   header.append(heading, original, close);
 
-  const viewer = document.createElement("luum-evidence-viewer") as EvidenceMediaViewerElement;
-  viewer.setAttribute("fill", "");
-  viewer.kind = input.kind;
-  viewer.src = src;
-  viewer.alt = input.title;
-  viewer.maxZoom = 8;
-  dialog.append(header, viewer);
+  if (input.kind === "audio") {
+    dialog.append(header, createEvidenceTranscriptView(src, input.title));
+  } else {
+    const viewer = document.createElement("luum-evidence-viewer") as EvidenceMediaViewerElement;
+    viewer.setAttribute("fill", "");
+    viewer.kind = input.kind;
+    viewer.src = src;
+    viewer.alt = input.title;
+    viewer.maxZoom = 8;
+    dialog.append(header, viewer);
+  }
   dialog.addEventListener("keydown", (event) => {
     // Let the browser handle Tab and Escape (native modal semantics), but do
     // not let timeline/reader shortcuts also consume keys in the explorer.
