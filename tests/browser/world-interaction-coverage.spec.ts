@@ -1174,7 +1174,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
             edges: [
               createProjectedWorldEdge({
                 id: "meeting",
-                ...(labelled ? { label: "met" } : {}),
+                ...(labelled ? { label: "met at the station", predicate: "met" } : {}),
                 sourceInstanceId: source.id,
                 targetInstanceId: target.id,
                 temporalWeight: 1,
@@ -1222,7 +1222,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       {
         relationshipId: "meeting",
         selected: false,
-        label: "met",
+        label: "met at the station",
         sourceEntityId: "source",
         targetEntityId: "target",
       },
