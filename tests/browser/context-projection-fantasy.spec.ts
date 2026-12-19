@@ -123,8 +123,12 @@ for (const colorScheme of ["light", "dark"] as const) {
         );
         const probe = document.createElement("button");
         Object.assign(probe.style, {
-          position: "fixed", width: "8px", height: "8px", margin: "0",
-          padding: "0", pointerEvents: "auto",
+          position: "fixed",
+          width: "8px",
+          height: "8px",
+          margin: "0",
+          padding: "0",
+          pointerEvents: "auto",
         });
         const overflowStyle = lens.style.getPropertyValue("overflow");
         const overflowPriority = lens.style.getPropertyPriority("overflow");
@@ -144,8 +148,9 @@ for (const colorScheme of ["light", "dark"] as const) {
             probe.style.left = `${x - origin.left - 4}px`;
             probe.style.top = `${y - origin.top - 4}px`;
             const stack = document.elementsFromPoint(x, y);
-            if (!stack.includes(probe) || !stack.some((element) => card.contains(element))) continue;
-            return { overlap: true, cardOnTop: card.contains(stack[0]) };
+            if (!stack.includes(probe) || !stack.some((element) => card.contains(element)))
+              continue;
+            return { overlap: true, cardOnTop: card.contains(stack[0] ?? null) };
           }
           return { overlap: false, cardOnTop: false };
         } finally {
