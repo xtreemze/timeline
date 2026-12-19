@@ -7,12 +7,12 @@
 import { AUDIT_KINDS } from "./project-fact-audit.ts";
 import type { ProjectLike } from "./project-property-graph.ts";
 import { exportProjectAsProvenanceJsonLd } from "./project-provenance-export.ts";
+import { createQueryService } from "./project-query-service.ts";
 import {
   reviewStoryDraft,
   STORY_DRAFT_GUIDANCE,
   type StoryDraftSourceContext,
 } from "./story-draft-review.ts";
-import { createQueryService } from "./project-query-service.ts";
 
 export interface QueryTool {
   readonly name: string;
@@ -219,7 +219,7 @@ export const QUERY_TOOLS: readonly QueryTool[] = Object.freeze([
             required: ["tool"],
           },
         },
-        maxChars: { type: "integer", minimum: 2000, maximum: 200000 },
+        maxChars: { type: "integer", minimum: 2000, maximum: 200_000 },
       },
       required: ["calls"],
     },
