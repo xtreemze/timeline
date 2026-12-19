@@ -110,6 +110,7 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
 }
 
 const READING_CHROME = [
+  "#linked-project-dialog",
   ".timeline-project-heading",
   ".timeline-viewport-dates",
   "#reading-hint",
@@ -147,7 +148,10 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Project actions" }).click();
       await expect(page.getByRole("menu", { name: "Project actions" })).toBeVisible();
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
-      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem", { name: /Project source/ }).click();
+      await expect(page.getByRole("dialog", { name: "Project source" })).toBeVisible();
+      expect(await auditContrast(page, "#linked-project-dialog")).toEqual([]);
+      await page.getByRole("button", { name: "Close", exact: true }).click();
 
       await page.getByRole("button", { name: "Browse timeline", exact: true }).click();
       await expect(page.locator(".app-browser-panel")).toBeVisible();

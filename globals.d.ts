@@ -1,5 +1,8 @@
 // Timeline application globals
 declare global {
+  interface ImportMeta {
+    readonly env: { readonly VITE_LUM_STARTUP_PROJECT?: string };
+  }
   var Timeline: any;
   var TimelineScale: any;
   var TimelineTemporal: any;
