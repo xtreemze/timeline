@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { SERVICE_ACTIONS } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
 import { canonicalJson, documentDigest, normalizeTaskScope } from "./service.mjs";
 import { createSurrealRpc, identityText } from "./surreal.mjs";
 
 const ROLES = ["owner", "admin", "investigator", "reviewer", "reader", "service", "task"];
-const ACTIONS = ["read", "write", "export", "review", "manage"];
 const SAFE_NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const PROJECT_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 function checkedName(value) {
@@ -72,7 +72,7 @@ export async function setGrant(
     if (
       !ROLES.includes(role) ||
       !Array.isArray(actions) ||
-      actions.some((a) => !ACTIONS.includes(a)) ||
+      actions.some((a) => !SERVICE_ACTIONS.includes(a)) ||
       new Set(actions).size !== actions.length ||
       (role === "service" ? actions.length === 0 : actions.length !== 0)
     )

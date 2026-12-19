@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
 import { connectExternalSurreal } from "./external-preflight.mjs";
+import { configureRankedRetrieval } from "./ranked-runtime.mjs";
 import { createHandler } from "./service.mjs";
 import { SurrealRepository } from "./surreal.mjs";
 import { createSurrealSdk } from "./surreal-sdk.mjs";
@@ -21,6 +22,7 @@ try {
   });
   const handler = createHandler({
     repository,
+    ranked: configureRankedRetrieval(process.env, driver, repository),
     authenticate,
     authorize: (principal, key, action) =>
       authorizeProject(principal, key, action, (identity) => repository.resolveGrant(identity)),

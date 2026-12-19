@@ -11,6 +11,11 @@ import {
   validateProjectInterchange,
 } from "../../src/application/project-interchange.ts";
 import {
+  createRankedRetrieval,
+  createSurrealLexicalIndex,
+  RANKED_LEXICAL_SCHEMA,
+} from "./ranked-retrieval.mjs";
+import {
   createSemanticService,
   createSurrealSemanticSource,
   createSurrealSemanticStore,
@@ -68,8 +73,9 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
   const schema = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
   await rpc.query(schema);
   await rpc.query(SEMANTIC_SCHEMA);
+  await rpc.query(RANKED_LEXICAL_SCHEMA);
   const repo = new SurrealRepository(rpc);
-  async function seed(projectKey, revision, names) {
+  async function seed(projectKey, revision, names, sourceId) {
     const document = JSON.parse(
       createEmptyProjectInterchange({ projectKey, savedAt: new Date().toISOString() }),
     );
@@ -78,9 +84,19 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
       name,
       type: "organization",
       alternateNames: [],
-      sourceIds: [],
+      sourceIds: sourceId ? [sourceId] : [],
       attributes: {},
     }));
+    if (sourceId)
+      document.project.sources = [
+        {
+          id: sourceId,
+          kind: "document",
+          title: "Synthetic evidence",
+          note: "Excluded secretword",
+          attributes: {},
+        },
+      ];
     assert.equal(validateProjectInterchange(JSON.stringify(document)).valid, true);
     const digest = documentDigest(document);
     const projection = buildProjection(projectKey, revision, document);
@@ -121,6 +137,58 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
   assert.deepEqual((await svc.query({ ...b, text: "Protección", limit: 10 })).items, [
     { collection: "entities", id: "id-three", score: 1 },
   ]);
+  const scoped = await seed(
+    "synthetic-ranked",
+    1,
+    [
+      ["greater", "Protección"],
+      ["lesser", "Protección protección archive inventory testimony chronological appendix"],
+      ["vector-only", "Skydd"],
+    ],
+    "source-synthetic",
+  );
+  const source = createSurrealSemanticSource(rpc, repo);
+  const vectors = createSemanticService({
+    model,
+    source,
+    store: createSurrealSemanticStore(rpc),
+    enabledProjects: [scoped.projectKey],
+  });
+  const lexical = createSurrealLexicalIndex({ rpc, source });
+  const ranked = createRankedRetrieval({
+    rpc,
+    source,
+    lexical,
+    semantic: vectors,
+    enabledProjects: [scoped.projectKey],
+  });
+  const request = { ...scoped, mode: "fulltext", text: "Protección", limit: 10 };
+  await assert.rejects(ranked.query(request), /ranked_index_unavailable/);
+  await lexical.build(scoped);
+  await lexical.build(scoped);
+  const initial = await ranked.query(request);
+  assert.equal(initial.revision, 1);
+  assert.equal(initial.digest, scoped.digest);
+  assert.equal(initial.items.length, 2);
+  assert.ok(initial.items[0].score >= initial.items[1].score);
+  assert.deepEqual(initial.items[0].evidence, [{ sourceId: "source-synthetic" }]);
+  assert.deepEqual((await ranked.query({ ...request, text: "secretword" })).items, []);
+  const sourceMatch = await ranked.query({ ...request, text: "source-synthetic" });
+  assert.equal(sourceMatch.items[0].id, "source-synthetic");
+  assert.deepEqual(sourceMatch.items[0].evidence, [{ sourceId: "source-synthetic" }]);
+  assert.equal(JSON.stringify(sourceMatch).includes("Excluded"), false);
+  await lexical.build(b);
+  assert.deepEqual(await ranked.query(request), initial);
+  await assert.rejects(ranked.query({ ...request, mode: "hybrid" }), /semantic_index_unavailable/);
+  await vectors.build(scoped);
+  const semantic = await ranked.query({ ...request, text: "Skydd", mode: "semantic" });
+  assert.equal(semantic.items[0].id, "vector-only");
+  assert.deepEqual(semantic.items[0].evidence, [{ sourceId: "source-synthetic" }]);
+  const hybrid = await ranked.query({ ...request, text: "Skydd", mode: "hybrid", limit: 1 });
+  assert.equal(hybrid.items[0].id, "vector-only");
+  assert.equal(hybrid.items.length, 1);
+  await seed(scoped.projectKey, 2, [["new", "Skydd"]]);
+  await assert.rejects(ranked.query(request), /ranked_revision_conflict/);
   const next = await seed(a.projectKey, 2, [["id-new", "Skydd"]]);
   await assert.rejects(
     svc.query({ ...a, text: "Protección", limit: 2 }),
