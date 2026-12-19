@@ -40,10 +40,15 @@ spec fails any text below WCAG AA contrast in either scheme. Take a dark-scheme 
 
 ## Private hosted project work and agent delegation
 
-When working with an authorized private Lūm project in a certified local
+When working with an authorized private Lūm project in a certified hosted
 deployment, the accepted central snapshot is the testing baseline. Follow
-[hosted persistence](docs/HOSTED-LOCAL-PERSISTENCE.md) and
-[agent retrieval](docs/HOSTED-AGENT-TOOLS.md). Obtain compact metadata
+[cloud-first operations](docs/HOSTED-CLOUD.md), [hosted persistence](docs/HOSTED-LOCAL-PERSISTENCE.md)
+and [agent retrieval](docs/HOSTED-AGENT-TOOLS.md). Prefer the existing approved
+SurrealDB Earth instance; an owner-managed local runtime or Hyper-V deployment
+is an optional fallback, not a prerequisite. Use SurrealDB's official hosted
+MCP or Cloud CLI for authorized operator diagnostics; native account-level
+query capabilities never confer the Lūm project/task grant or publication
+review boundary. Do not provide an operator credential to sub-agents. Obtain compact metadata
 first; share the project key, revision, digest and narrowly specified IDs
 with authorized sub-agents rather than duplicating full documents. Use
 bounded API queries with individually scoped credentials; never ask an
@@ -61,5 +66,5 @@ service-visibility acknowledgment is not record/evidence authorization.
 Do not enable semantic retrieval against private data before the
 [local semantic deployment gates](docs/HOSTED-SEMANTIC-RETRIEVAL.md) pass.
 Preserve repo interchange/checkpoints, and do not silently make Git and
-the database independent writable authorities. Until local deployment
-certification is complete, use synthetic fixtures only.
+the database independent writable authorities. Until the chosen deployment passes live acceptance and the owner approves
+the destination and disclosure scope, use synthetic fixtures only.
