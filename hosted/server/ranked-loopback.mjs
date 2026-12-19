@@ -1,11 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:https";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
-import { databaseConfig, databaseCredentials } from "./config.mjs";
+import { connectEarthViewer } from "./earth-viewer.mjs";
 import { configureRankedRetrieval } from "./ranked-runtime.mjs";
 import { createHandler } from "./service.mjs";
 import { SurrealRepository } from "./surreal.mjs";
-import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 function reply(res, status, body) {
   res.writeHead(status, {
@@ -57,31 +56,15 @@ async function start() {
     const env = process.env;
     const project = env.LUM_RANKED_PROJECTS ?? "";
     const port = Number(env.LUM_API_PORT);
-    const db = databaseConfig(env);
     if (
       !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(project) ||
       !Number.isInteger(port) ||
       port < 1024 ||
-      port > 65535 ||
-      env.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
-      !/^https:\/\/[a-z0-9]+\.surrealdb\.earth\/?$/.test(db.url ?? "")
+      port > 65535
     )
       throw new Error("ranked_loopback_settings_invalid");
 
-    const credentials = await databaseCredentials(env);
-    driver = createSurrealSdk({ ...db, ...credentials });
-    const [scope] = await driver.query(
-      "RETURN { ns: session::ns(), db: session::db(), compatibility: (INFO FOR DB).compatibility, role: (INFO FOR DB).users[$identity] };",
-      { identity: credentials.username },
-    );
-    if (
-      scope?.ns !== db.namespace ||
-      scope?.db !== db.database ||
-      scope?.compatibility !== 4 ||
-      !/\bON DATABASE\b.*\bROLES VIEWER(?: DURATION |$)/.test(scope.role ?? "")
-    )
-      throw new Error("ranked_loopback_requires_database_viewer");
-
+    driver = await connectEarthViewer(env);
     const repository = new SurrealRepository(driver);
     const authenticate = createAuthenticator({
       issuer: env.LUM_OIDC_ISSUER,
@@ -120,7 +103,7 @@ async function start() {
       process.once(signal, () => server.close(() => void driver.close().catch(() => undefined)));
   } catch (error) {
     await driver?.close().catch(() => undefined);
-    const code = /^ranked_loopback_[a-z_]+$/.test(error?.message ?? "")
+    const code = /^(?:ranked_loopback|earth_viewer)_[a-z_]+$/.test(error?.message ?? "")
       ? error.message
       : "startup_failed";
     process.stderr.write("Lūm ranked API unavailable: " + code + "\n");

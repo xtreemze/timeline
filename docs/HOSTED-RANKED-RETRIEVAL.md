@@ -43,3 +43,18 @@ Use isolated synthetic projects to certify score and result isolation, source re
 `hosted/server/ranked-loopback.mjs` serves HTTPS on `127.0.0.1` with an explicit project allowlist and separate database-scoped `VIEWER` account. It serves ranked search and ranked head metadata. Use the existing Keycloak token verifier and CA trust in the client process. The Earth database continues to enforce its existing ingress policy. The build operator has a separate short-lived database capability.
 
 Keep Ollama on a separate loopback port with cloud features disabled and a host egress restriction. Pin and verify the model digest before use. Verify cross-language ranking on synthetic inputs and complete the case scope review before building a live generation. Keep the reusable service login in the approved password vault. The API receives short-lived tokens rather than the client secret.
+
+### Check the local SDK connection
+
+Use the approved Earth HTTPS origin and explicitly set `LUM_DB_NAMESPACE`
+and `LUM_DB_DATABASE`. Point `LUM_DB_BACKEND_USER_FILE` and
+`LUM_DB_BACKEND_PASSWORD_FILE` at the private files for the database
+`VIEWER`. The same connector starts the loopback API.
+
+```sh
+npm --prefix hosted/server run check:earth
+```
+
+With a single `LUM_RANKED_PROJECTS` key, the check also reads the current
+hosted revision. Its receipt contains connection status, compatibility,
+role and optional revision. It uses the official JavaScript SDK over HTTPS.
