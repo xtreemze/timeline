@@ -6049,7 +6049,7 @@ luum-occurrence-deck {
 }
 .is-landscape .timeline-span-label {
   inset-inline-start: var(--span-label-offset);
-  inset-block-end: 50%;
+  inset-block-end: calc(50% + 3px);
 }
 .is-portrait .timeline-span-label {
   inset-inline-start: calc(50% + 11px);
