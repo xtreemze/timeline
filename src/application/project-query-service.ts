@@ -69,6 +69,15 @@ function coordinate(value: unknown, limit: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
 }
 
+function isSourceRecordId(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim() || value.length > 512) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return false;
+  }
+  return true;
+}
+
 function readRadius(value: unknown): TimelineRadius | null {
   if (value === undefined) return null;
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -270,13 +279,7 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
     timeline(query) {
       const radius = readRadius(query.radius);
       const sourceId = query.sourceId;
-      if (
-        sourceId !== undefined &&
-        (typeof sourceId !== "string" ||
-          !sourceId.trim() ||
-          sourceId.length > 512 ||
-          /[\u0000-\u001f\u007f]/u.test(sourceId))
-      )
+      if (sourceId !== undefined && !isSourceRecordId(sourceId))
         throw new Error("Timeline sourceId needs a non-empty source record ID.");
       const span = query.span ? parseTemporalSpan(query.span) : null;
       if (query.span && !span)
