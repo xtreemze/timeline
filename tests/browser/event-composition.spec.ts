@@ -392,7 +392,8 @@ test("a span and a moment that start together can both show labels", async ({ pa
       await transition?.finished;
     });
     await setViewport(page, "2026-02-28T18:00:00Z", "2026-03-02T18:00:00Z");
-    const span = view.locator('.timeline-range-segment[data-id="compound"] .timeline-span-label');
+    const range = view.locator('.timeline-range-segment[data-id="compound"]');
+    const span = range.locator(".timeline-span-label");
     const moment = view.locator(
       '.timeline-moment-tick[data-moment-id="m1"] .timeline-moment-label',
     );
@@ -405,9 +406,14 @@ test("a span and a moment that start together can both show labels", async ({ pa
     expect(spanBounds).not.toBeNull();
     expect(momentBounds).not.toBeNull();
     if (spanBounds && momentBounds) {
-      if (orientation === "landscape")
+      if (orientation === "landscape") {
         expect(momentBounds.x + momentBounds.width).toBeLessThanOrEqual(spanBounds.x);
-      else expect(momentBounds.y + momentBounds.height).toBeLessThanOrEqual(spanBounds.y);
+        const trackBounds = await range.locator("..").boundingBox();
+        expect(trackBounds).not.toBeNull();
+        if (trackBounds) {
+          expect(spanBounds.y + spanBounds.height).toBeLessThanOrEqual(trackBounds.y + 0.5);
+        }
+      } else expect(momentBounds.y + momentBounds.height).toBeLessThanOrEqual(spanBounds.y);
     }
   }
 });
