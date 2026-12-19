@@ -153,13 +153,28 @@ FOR $row IN $rows {
   CREATE type::record("lum_index_record", $row.key) CONTENT $row.data RETURN NONE;
 };
 FOR $edge IN $edges {
-  LET $from = type::record("lum_index_record", $edge.from);
-  LET $to = type::record("lum_index_record", $edge.to);
+  IF $edge.data.project_key != $head_data.project_key OR $edge.data.revision != $head_data.revision {
+    THROW "LUM_GRAPH_SCOPE_MISMATCH";
+  };
+  LET $from = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.from)
+    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
+      AND collection = "entities" AND record_id = $edge.data.subject_id;
+  LET $to = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.to)
+    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
+      AND collection = "entities" AND record_id = $edge.data.object_id;
+  IF $from = NONE OR $to = NONE { THROW "LUM_GRAPH_SCOPE_MISMATCH"; };
   RELATE $from->lum_graph_action->$to CONTENT $edge.data RETURN NONE;
 };
 UPSERT $head_id CONTENT $head_data RETURN NONE;
 COMMIT TRANSACTION;
 `;
+
+function savedAtFrom(value) {
+  // Hosted revision timestamps use the same millisecond format across transports.
+  const instant = Date.parse(value);
+  if (!Number.isFinite(instant)) throw new DatabaseError("database_integrity_failure");
+  return new Date(instant).toISOString();
+}
 
 function headFrom(row) {
   if (!row) return null;
@@ -169,7 +184,7 @@ function headFrom(row) {
   return {
     projectKey: identityValue(row.project_key),
     revision,
-    savedAt: row.saved_at,
+    savedAt: savedAtFrom(row.saved_at),
     digest: row.digest,
     counts: JSON.parse(row.counts_json),
   };
@@ -202,7 +217,13 @@ export class SurrealRepository {
       documentDigest(document) !== row.digest
     )
       throw new DatabaseError("database_integrity_failure");
-    return { projectKey: key, revision, savedAt: row.saved_at, digest: row.digest, document };
+    return {
+      projectKey: key,
+      revision,
+      savedAt: savedAtFrom(row.saved_at),
+      digest: row.digest,
+      document,
+    };
   }
   async save(snapshot, expectedRevision, projection, principal = {}) {
     const common = {

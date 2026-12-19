@@ -15,7 +15,7 @@ import { runAcceptance } from "../../infra/local/acceptance.mjs";
 import { createEmptyProjectInterchange } from "../../src/application/project-interchange.ts";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { initialize, setGrant } from "./admin.mjs";
-import { createHandler, documentDigest } from "./service.mjs";
+import { buildProjection, createHandler, documentDigest } from "./service.mjs";
 import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
 import { createSurrealSdk } from "./surreal-sdk.mjs";
 
@@ -270,6 +270,51 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   const first = await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   assert.equal(first.body.digest, documentDigest(doc));
+  const next = {
+    projectKey: key,
+    revision: 2,
+    savedAt: "2026-12-18T12:01:00.400Z",
+    digest: documentDigest(doc),
+    document: doc,
+  };
+  const draft = buildProjection(key, 2, doc);
+  const old = buildProjection(key, 1, doc);
+  const otherKey = "synthetic-other-graph";
+  const otherDoc = { ...doc, projectKey: otherKey };
+  const other = {
+    ...next,
+    projectKey: otherKey,
+    digest: documentDigest(otherDoc),
+    document: otherDoc,
+  };
+  await repository.save({ ...other, revision: 1 }, 0, buildProjection(otherKey, 1, otherDoc));
+  const otherProjection = buildProjection(otherKey, 2, otherDoc);
+  await repository.save(other, 1, otherProjection);
+  assert.equal((await repository.loadHead(otherKey)).savedAt, other.savedAt);
+  assert.equal((await repository.loadSnapshot(otherKey, 2)).savedAt, other.savedAt);
+
+  const edge = draft.edges[0];
+  const unrelated = draft.rows.find(({ data }) => data.collection === "sources");
+  const invalidEdges = [
+    ["other project", { ...edge, to: otherProjection.edges[0].to }],
+    ["earlier revision", { ...edge, to: old.edges[0].to }],
+    ["mismatched canonical ID", { ...edge, data: { ...edge.data, object_id: "first" } }],
+    [
+      "non-entity endpoint",
+      { ...edge, to: unrelated.key, data: { ...edge.data, object_id: unrelated.data.record_id } },
+    ],
+    ["mismatched edge scope", { ...edge, data: { ...edge.data, revision: 1 } }],
+  ];
+  for (const [label, invalidEdge] of invalidEdges) {
+    await assert.rejects(
+      repository.save(next, 1, { ...draft, edges: [invalidEdge] }),
+      { kind: "database_query_failed" },
+      label,
+    );
+    assert.equal((await repository.loadHead(key)).revision, 1, label);
+    assert.equal(await repository.loadSnapshot(key, 2), null, label);
+    assert.deepEqual(await repository.listRows(key, 2, {}, 0, 10), [], label);
+  }
   const taskScope = {
     revision: 1,
     digest: first.body.digest,
