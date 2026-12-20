@@ -69,6 +69,8 @@ on:
       - 'tests/interchange-adapter.test.mjs'
       - 'tests/event-focus-form.test.mjs'
       - 'tests/evidence-store.test.mjs'
+      - 'tests/lum-evidence-range-pilot.node.mjs'
+      - 'scripts/lib/lum-evidence-range-pilot.mjs'
       - 'tests/evidence-inference-runtime.test.mjs'
       - 'src/evidence-extraction-core.js'
       - 'tests/evidence-extraction.test.mjs'
@@ -214,6 +216,7 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm test:architecture
+      - run: pnpm test:evidence-range-pilot
 
   build:
     runs-on: ubuntu-latest
