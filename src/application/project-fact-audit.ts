@@ -67,6 +67,8 @@ export const AUDIT_KINDS = [
   "significance-coverage",
   "source-incomplete",
   "place-spec",
+  "unknown-occurrence-type",
+  "type-roles-missing",
 ] as const;
 
 export type AuditKind = (typeof AUDIT_KINDS)[number];
