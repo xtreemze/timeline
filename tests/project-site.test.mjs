@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "vite-plus/test";
 
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
@@ -135,4 +138,60 @@ test("Lūm subroute keeps Vite inputs root-resolved without rewriting deployed a
   assert.match(lum, /rel=["']icon["'] href=["']\.\.\/icon\.svg["']/);
   assert.match(pwa, /SERVICE_WORKER_URL\s*=\s*["']\.\/sw\.js["']/);
   assert.match(pwa, /SERVICE_WORKER_SCOPE\s*=\s*["']\.\/["']/);
+});
+
+test("Pages serializes certification and never publishes a stale candidate", async () => {
+  const workflow = await read(".github/workflows/pages.yml");
+  const concurrency = workflow.match(/^concurrency:\n([\s\S]*?)^jobs:/m)?.[1] ?? "";
+  assert.match(concurrency, /^  queue: max$/m);
+  assert.match(concurrency, /^  cancel-in-progress: false$/m);
+
+  const deploy = workflow.match(/^  deploy:\n([\s\S]*?)^  deployed-landing:/m)?.[1] ?? "";
+  assert.match(
+    deploy,
+    /steps\.candidate\.outputs\.current == 'true'\n\s+uses: actions\/deploy-pages@v5/,
+  );
+  const guard = deploy.match(/id: candidate[\s\S]*?run: \|\n((?: {10}[^\n]*\n)+)/)?.[1] ?? "";
+  assert.ok(guard, "Freshness must be checked immediately before deployment");
+  for (const job of ["deployed-landing", "deployed-world", "lighthouse"]) {
+    assert.match(
+      workflow,
+      new RegExp(
+        `^  ${job}:\\n    needs: deploy\\n    if: needs\\.deploy\\.outputs\\.page_url != ''$`,
+        "m",
+      ),
+    );
+  }
+  const current = "a".repeat(40);
+  const directory = await mkdtemp(join(tmpdir(), "lum-pages-guard-"));
+  const output = join(directory, "github-output");
+  try {
+    for (const [main, candidate, lookupStatus, expectedStatus, expectedOutput] of [
+      [current, current, 0, 0, "current=true"],
+      [current, "b".repeat(40), 0, 0, "current=false"],
+      ["", current, 0, 1, ""],
+      [current, current, 1, 1, ""],
+    ]) {
+      await writeFile(output, "");
+      const result = spawnSync(
+        "bash",
+        ["-c", `gh() { printf '%s\\n' "$MOCK_MAIN"; return "$MOCK_STATUS"; }\n${guard}`],
+        {
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            CANDIDATE_SHA: candidate,
+            GITHUB_OUTPUT: output,
+            GITHUB_REPOSITORY: "test/lum",
+            MOCK_MAIN: main,
+            MOCK_STATUS: String(lookupStatus),
+          },
+        },
+      );
+      assert.equal(result.status, expectedStatus, result.stderr);
+      assert.equal((await readFile(output, "utf8")).trim(), expectedOutput);
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
