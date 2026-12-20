@@ -27,6 +27,10 @@ export function boundedSdkFetch(origin, fetchImpl, timeoutMs, limits = {}) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const reply = await fetchImpl(target, { ...init, redirect: "error", signal });
+    if (reply.status === 413) {
+      await reply.body?.cancel();
+      throw new HttpError(413, "database_request_too_large");
+    }
     if (!reply.body) return reply;
     let size = 0;
     const limited = reply.body.pipeThrough(

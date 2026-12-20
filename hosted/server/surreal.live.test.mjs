@@ -505,7 +505,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     name: "Fictional entity " + i,
     alternateNames: [],
     sourceIds: [],
-    attributes: {},
+    attributes: { synthetic: "fictional 📚".repeat(2800) },
   }));
   volume.project.relationships = Array.from({ length: 346 }, (_, i) => ({
     id: "action-" + i,
@@ -526,6 +526,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     attributes: {},
   }));
   const size = Buffer.byteLength(JSON.stringify(volume));
+  assert.ok(size > 4 * 1024 * 1024);
   const writeStart = performance.now();
   const written = await req(volumeKey + "/snapshot", "PUT", {
     expectedRevision: 0,
