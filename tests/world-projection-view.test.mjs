@@ -183,7 +183,11 @@ test("timeline category does not override relationship action hue; node semantic
 
   const projection = getProjection();
   const meeting = projection.edges.find((edge) => edge.id === "meeting");
-  assert.equal(meeting.style?.categoryColor, undefined, "category must not recolor a relationship action");
+  assert.equal(
+    meeting.style?.categoryColor,
+    undefined,
+    "category must not recolor a relationship action",
+  );
 
   const expectedBorder = canonicalSemanticHueColor(118);
   for (const entityId of ["alice", "bob"]) {
@@ -455,10 +459,10 @@ test("focused standalone occurrence keeps parent identity while emphasizing chil
     getProjection().edges.map((edge) => edge.id),
     ["meeting"],
   );
-  assert.deepEqual(getProjection().instances.map((instance) => instance.canonicalId), [
-    "alice",
-    "bob",
-  ]);
+  assert.deepEqual(
+    getProjection().instances.map((instance) => instance.canonicalId),
+    ["alice", "bob"],
+  );
   assert.ok(
     getProjection().instances.every((instance) =>
       instance.occurrenceIds?.some((id) => String(id) === "meeting-item"),
@@ -484,12 +488,21 @@ test("an event without edges keeps its recorded place without adding isolated en
   view.setFocus("status");
   assert.deepEqual(getProjection().edges, []);
   assert.deepEqual(getProjection().instances, []);
-  assert.deepEqual(getProjection().placeAnchors.map((anchor) => anchor.placeId), ["stockholm"]);
+  assert.deepEqual(
+    getProjection().placeAnchors.map((anchor) => anchor.placeId),
+    ["stockholm"],
+  );
   assert.deepEqual(calls.at(-1), ["focus:place", "stockholm"]);
 
   view.setFocus(null);
-  assert.deepEqual(getProjection().edges.map((edge) => edge.id), ["meeting", "timeless"]);
-  assert.deepEqual(getProjection().placeAnchors.map((anchor) => anchor.placeId), ["stockholm"]);
+  assert.deepEqual(
+    getProjection().edges.map((edge) => edge.id),
+    ["meeting", "timeless"],
+  );
+  assert.deepEqual(
+    getProjection().placeAnchors.map((anchor) => anchor.placeId),
+    ["stockholm"],
+  );
 });
 
 test("overview nodes inherit the highest authored significance of their active relationships", () => {
@@ -501,9 +514,10 @@ test("overview nodes inherit the highest authored significance of their active r
       { id: "key", relationshipIds: ["timeless"], attributes: { significance: 5 } },
     ],
   });
-  const weights = () => Object.fromEntries(getProjection().instances.map((instance) => [
-    instance.canonicalId, instance.visualWeight,
-  ]));
+  const weights = () =>
+    Object.fromEntries(
+      getProjection().instances.map((instance) => [instance.canonicalId, instance.visualWeight]),
+    );
 
   assert.deepEqual(weights(), { alice: 1, bob: 0.4, charlie: 1 });
   view.setFocus("ordinary");
@@ -572,4 +586,15 @@ test("application presentation names survive into renderer-neutral world records
   assert.equal(alice.kind, "person");
   assert.equal(meeting.label, "met");
   assert.equal(stockholm.label, "Stockholm");
+});
+
+test("model revisions prune retained relationship identities using full canonical membership", () => {
+  const { view, runtime } = harness();
+  const memberships = [];
+  runtime.pruneRelationshipRows = (ids) => memberships.push([...ids].sort());
+  view.setModel(model);
+  assert.deepEqual(memberships.at(-1), ["meeting", "timeless"]);
+  view.setModel({ ...model, relationships: [model.relationships[0]] });
+  assert.deepEqual(memberships.at(-1), ["meeting"]);
+  view.destroy();
 });

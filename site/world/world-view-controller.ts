@@ -405,6 +405,11 @@ export class WorldViewRuntimeController {
     this.#surface.setSelection(selection);
   }
 
+  pruneRelationshipRows(ids: ReadonlySet<RelationshipId>): void {
+    this.#assertAlive();
+    this.#surface.pruneRelationshipRows?.(ids);
+  }
+
   setContextRelationships(ids: readonly RelationshipId[]): void {
     this.#assertAlive();
     this.#surface.setContextRelationships?.(ids);
@@ -629,7 +634,10 @@ export class WorldViewRuntimeController {
     this.#gpuLayoutBridge?.destroy();
     this.#sourceInstances.clear();
     this.#renderOverrides.clear();
+    this.#dagPlaceOverrides.clear();
     this.#renderProjectionDirty = false;
+    this.#sourceProjection = null;
+    this.#renderProjection = null;
     this.#previewProjection = null;
     this.#forceBackend.destroy();
     this.#surface.destroy();

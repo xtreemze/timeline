@@ -90,6 +90,7 @@ test("CI discovers core browser contracts and runs each browser lane fatally", (
     "playwright/mobile-screen.spec.ts",
     "playwright/interaction.spec.ts",
     "playwright/graph-touch.spec.ts",
+    "evidence-media-viewer.spec.ts",
   ]) {
     assert.ok(workflow.includes(spec), `workflow discovery gate is missing ${spec}`);
   }

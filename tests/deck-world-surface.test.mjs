@@ -1736,6 +1736,59 @@ test("temporal relationship joins and disconnects update immediately without ren
   assert.equal(rejoinedLayer.props.getPath(rejoinedLayer.props.data[0]).length, 9);
 });
 
+test("departed relationships release path geometry even while both endpoints stay visible", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18.0686,
+    latitude: 59.3293,
+    zoom: 5,
+    bearing: 0,
+    pitch: 20,
+  });
+  const active = projection();
+  surface.setProjection(active);
+  const joined = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props.data[0];
+  const noEdges = createWorldProjection({ instances: active.instances, edges: [] });
+  surface.setProjection(noEdges);
+  const departed = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props;
+  assert.equal(departed.data.length, 0, "inactive relationships must not consume draw rows");
+  assert.deepEqual(departed.getPath(joined), [], "stale accessors must not retain old paths");
+  assert.equal(departed.getWidth(joined), 0);
+  assert.equal(departed.getColor(joined)[3], 0);
+  surface.setProjection(active);
+  const rejoined = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props;
+  assert.equal(rejoined.data[0], joined, "reactivation preserves the lightweight row identity");
+  assert.ok(rejoined.getPath(joined).length > 0);
+  surface.destroy();
+  assert.deepEqual(rejoined.getPath(joined), [], "destroy releases active path geometry");
+  assert.equal(rejoined.getColor(joined)[3], 0);
+});
+
+test("model replacement prunes only removed temporal row identities", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime, {
+    longitude: 18.0686,
+    latitude: 59.3293,
+    zoom: 5,
+    bearing: 0,
+    pitch: 20,
+  });
+  const active = projection();
+  const inactive = createWorldProjection({ instances: active.instances, edges: [] });
+  const row = () => renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props.data[0];
+  surface.setProjection(active);
+  const original = row();
+  surface.setProjection(inactive);
+  surface.pruneRelationshipRows(new Set(["meeting"]));
+  surface.setProjection(active);
+  assert.equal(row(), original, "canonical but inactive relationship retains identity");
+  surface.setProjection(inactive);
+  surface.pruneRelationshipRows(new Set());
+  surface.setProjection(active);
+  assert.notEqual(row(), original, "removed project relationship cannot retain its old row");
+  surface.destroy();
+});
+
 test("d3-dag route hints guide relationship geometry while preserving live endpoints", () => {
   const { calls, runtime } = harness();
   const surface = new DeckWorldSurface({}, runtime, {
@@ -4132,6 +4185,23 @@ test("world renderer bounds semantic style memoization and releases retained gra
   assert.match(source, /setBoundedCache\(this\.#edgeStyles, key, style, WORLD_STYLE_CACHE_LIMIT\)/);
   assert.match(source, /destroy\(\): void \{[\s\S]*this\.#nodeStyles\.clear\(\)/);
   assert.match(source, /destroy\(\): void \{[\s\S]*this\.#lineClipCache\.clear\(\)/);
+  const teardown = source.slice(
+    source.indexOf("  destroy(): void {"),
+    source.indexOf("  #dragPositionForInstance("),
+  );
+  for (const cache of ["temporalRelationshipSlots", "temporalRelationshipState"]) {
+    assert.ok(teardown.includes(`this.#${cache}.clear()`), `destroy must release ${cache}`);
+  }
+  for (const cache of [
+    "spreadCache",
+    "nearestPlaceCache",
+    "typicalOffsetCache",
+    "clusterEntityFootprintCache",
+    "overviewGroups",
+  ]) {
+    assert.ok(teardown.includes(`this.#${cache} = null`), `destroy must release ${cache}`);
+  }
+
   assert.match(
     source,
     /destroy\(\): void \{[\s\S]*this\.#topologyIndex\.replace\(this\.#projection\)/,
