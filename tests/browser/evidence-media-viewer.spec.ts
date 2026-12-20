@@ -245,3 +245,63 @@ test("the occurrence media deck can open a PDF without navigating away", async (
   await deck.getByRole("button", { name: "Next frame" }).click();
   await expect(deck).toHaveAttribute("data-active-kind", "context");
 });
+
+test("PDF raster buffers are released after copying and after detaching the viewer", async ({
+  page,
+}) => {
+  await page.route("**/viewer-fixture.pdf", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: testPdf() }),
+  );
+  // Retain a diagnostic reference to the scratch canvas passed to the displayed
+  // canvas, so the test observes explicit release rather than GC timing.
+  await page.addInitScript(() => {
+    const drawImage = CanvasRenderingContext2D.prototype.drawImage;
+    CanvasRenderingContext2D.prototype.drawImage = function (
+      this: CanvasRenderingContext2D,
+      ...args: unknown[]
+    ) {
+      if (this.canvas.getAttribute("part") === "page" && args[0] instanceof HTMLCanvasElement) {
+        Reflect.set(this.canvas, "testScratch", args[0]);
+      }
+      Reflect.apply(drawImage, this, args);
+    };
+  });
+  await page.goto("/component-lab.html");
+  const viewer = page.locator("component-lab-media-viewer");
+  await viewer.evaluate((element) => {
+    element.setAttribute("kind", "pdf");
+    element.setAttribute("src", "/viewer-fixture.pdf");
+  });
+  const canvas = viewer.locator("canvas");
+  await expect(canvas).toBeVisible();
+  await expect
+    .poll(() =>
+      canvas.evaluate((el: HTMLCanvasElement) => {
+        const scratch = Reflect.get(el, "testScratch");
+        return scratch ? [scratch.width, scratch.height] : null;
+      }),
+    )
+    .toEqual([0, 0]);
+  const handle = await canvas.elementHandle();
+  if (!handle) throw new Error("Missing PDF canvas");
+  await viewer.evaluate((element) => {
+    Reflect.set(document.body, "detachedViewer", element);
+    element.remove();
+  });
+  expect(
+    await handle.evaluate((el) => {
+      if (!(el instanceof HTMLCanvasElement)) throw new Error("Missing PDF canvas");
+      return [el.width, el.height];
+    }),
+  ).toEqual([0, 0]);
+  await page.evaluate(() => {
+    const detachedViewer = Reflect.get(document.body, "detachedViewer");
+    document.body.append(detachedViewer);
+    Reflect.deleteProperty(document.body, "detachedViewer");
+  });
+  await expect(viewer.locator("canvas")).toBeVisible();
+  await expect
+    .poll(() => viewer.locator("canvas").evaluate((el: HTMLCanvasElement) => el.width))
+    .toBeGreaterThan(0);
+  await handle.dispose();
+});

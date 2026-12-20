@@ -513,11 +513,12 @@
 }
 .timeline-relation-segment[data-rail-kind="precision-window"] {
   border-radius: 1px;
-  background: repeating-linear-gradient(
-    135deg,
-    transparent 0 2px,
-    var(--relation-event-color, var(--story)) 2px 3px
+  --precision-hatch-ink: color-mix(
+    in srgb,
+    var(--relation-event-color, var(--story)) 75%,
+    var(--ink)
   );
+  --precision-hatch-gap: transparent;
   outline-style: dashed;
 }
 .timeline-relation-segment[data-rail-kind="open-end"] {
@@ -1056,6 +1057,21 @@
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.timeline-event-copy .timeline-event-meta {
+  display: flex;
+  gap: 0.3rem;
+}
+.timeline-event-meta > span {
+  margin-top: 0;
+}
+.timeline-event-meta .timeline-event-moment-count {
+  flex: none;
+  color: var(--ink);
+}
+.timeline-event-meta .timeline-event-moment-count[hidden] {
+  display: none;
 }
 
 .timeline-view[data-orientation="portrait"] .story-focus-controls > span {
@@ -6049,7 +6065,7 @@ luum-occurrence-deck {
 }
 .is-landscape .timeline-span-label {
   inset-inline-start: var(--span-label-offset);
-  inset-block-end: 50%;
+  inset-block-end: calc(50% + 3px);
 }
 .is-portrait .timeline-span-label {
   inset-inline-start: calc(50% + 11px);
@@ -6421,11 +6437,39 @@ luum-occurrence-deck {
   padding-inline-start: 1rem;
 }
 
+/* Both uncertainty marks share one hatch rhythm. Keep a full CSS pixel at
+   low pixel density; only high-density screens get the finer stroke. */
+.timeline-relation-segment[data-rail-kind="precision-window"],
+.timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+  --precision-hatch-stroke: var(--size-precision-hatch-stroke);
+  background: repeating-linear-gradient(
+    135deg,
+    var(--precision-hatch-ink) 0 var(--precision-hatch-stroke),
+    var(--precision-hatch-gap) var(--precision-hatch-stroke) var(--size-precision-hatch-period)
+  );
+}
+
+@media (min-resolution: 2dppx) {
+  .timeline-relation-segment[data-rail-kind="precision-window"],
+  .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+    --precision-hatch-stroke: var(--size-precision-hatch-stroke-hires);
+  }
+}
+
+@media (forced-colors: active) {
+  .timeline-relation-segment[data-rail-kind="precision-window"],
+  .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
+    background: none;
+    outline-color: CanvasText;
+  }
+}
+
 /* A precision window is an epistemic band, not the duration of a moment. */
 .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
   width: var(--moment-length);
   transform: translate(0, -50%);
-  background: repeating-linear-gradient(135deg, var(--ink) 0 1px, var(--paper) 1px 3px);
+  --precision-hatch-ink: var(--muted);
+  --precision-hatch-gap: var(--paper);
   outline: 1px dashed var(--ink);
   height: 7px;
 }
@@ -6454,9 +6498,9 @@ luum-occurrence-deck {
   display: none;
 }
 
-/* An inferred relation chart is an interactive lens, not a backdrop for
-   overflowing timeline cards. Keep the chronology rail and title separate
-   and use the remaining pixels for the structure. */
+/* Keep the title clear of an inferred relation chart without changing the
+   shared world stacking layer. Overflowing timeline cards must remain above
+   every map/structure renderer and own their usual pointer targets. */
 #app-shell[data-graph-open="true"]
   #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
   > .graph-lens:not([hidden]) {
@@ -6465,7 +6509,6 @@ luum-occurrence-deck {
     var(--workspace-title-block-size, 42px) +
     0.25rem
   );
-  z-index: 1061;
 }
 .story-chart[data-contextual] {
   padding: 0.25rem 0.25rem 0.5rem;
