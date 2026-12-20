@@ -592,8 +592,15 @@ test("CPU readback and GPU layout bridge cannot both own one frame", () => {
 
 test("destroy is idempotent and shuts down bridge, force, and surface execution", () => {
   const { calls, controller } = harness({ gpuBridge: true });
+  controller.setProjection(projection());
   controller.destroy();
   controller.destroy();
+  assert.equal(
+    controller.getRenderProjection(),
+    null,
+    "destroy releases committed projection snapshots",
+  );
+  assert.equal(controller.state().hasProjection, false);
 
   assert.equal(calls.filter(([name]) => name === "gpu-layout:destroy").length, 1);
   assert.equal(calls.filter(([name]) => name === "force:destroy").length, 1);
