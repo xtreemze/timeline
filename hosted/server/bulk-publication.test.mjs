@@ -44,3 +44,31 @@ test("large graph uses set inserts inside a single guarded publication transacti
   ])
     assert.ok(writes[0].includes(fragment), fragment);
 });
+
+test("SDK binds typed graph rows without evaluating per-row closures in the database", async () => {
+  const projectKey = "fixture";
+  const document = {
+    projectKey,
+    project: {
+      entities: [{ id: "a" }, { id: "b" }],
+      relationships: [{ id: "r", subjectId: "a", objectId: "b", predicate: "links" }],
+    },
+  };
+  const snapshot = { projectKey, revision: 1, digest: documentDigest(document), document };
+  const projection = buildProjection(projectKey, 1, document);
+  let writes = 0;
+  const store = new SurrealRepository({
+    indexId: (key) => ({ key }),
+    query: async (sql, params) => {
+      if (!sql.includes("BEGIN TRANSACTION")) return [[]];
+      writes++;
+      assert.ok(!sql.includes("$rows.map"));
+      assert.deepEqual(params.relations[0].in, params.records[0].id);
+      assert.ok(sql.includes("LUM_REVISION_CONFLICT"));
+    },
+  });
+  await store.save(snapshot, 0, projection);
+  projection.edges[0].to = projection.rows[2].key;
+  await assert.rejects(store.save(snapshot, 0, projection), { kind: "database_query_failed" });
+  assert.equal(writes, 1);
+});

@@ -1,6 +1,14 @@
 // Server-only adapter for the official SurrealDB SDK. Keep app authorization,
 // query templates, canonical serialization and CAS in the existing repository.
-import { BoundQuery, DateTime, QueryError, ServerError, Surreal, ThrownError } from "surrealdb";
+import {
+  BoundQuery,
+  DateTime,
+  QueryError,
+  RecordId,
+  ServerError,
+  Surreal,
+  ThrownError,
+} from "surrealdb";
 import { HttpError } from "./service.mjs";
 import {
   DatabaseError,
@@ -136,6 +144,7 @@ export function createSurrealSdk({
         throw new DatabaseError();
       }
     },
+    indexId: (key) => new RecordId("lum_index_record", key),
     datetime: (value) => new DateTime(value),
     close: () => client.close(),
   };

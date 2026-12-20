@@ -711,6 +711,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   const bulkKey = "synthetic-bulk";
   const bulk = {
     projectKey: bulkKey,
+    extraPayload: "x".repeat(1100000),
     project: {
       entities: Array.from({ length: 600 }, (_, i) => ({ id: "n" + i, name: "person " + i })),
       relationships: Array.from({ length: 500 }, (_, i) => ({
@@ -719,7 +720,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
         objectId: "n" + (i + 1),
         predicate: "links",
       })),
-      sources: [{ id: "bulk-source", note: "x".repeat(1100000) }],
+      sources: [{ id: "bulk-source", note: "synthetic" }],
     },
   };
   const bulkSnapshot = {
