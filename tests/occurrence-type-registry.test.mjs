@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { auditProjectFacts } from "../src/application/project-fact-audit.ts";
 import {
   OCCURRENCE_TYPE_DEFINITIONS,
   occurrenceTypeDefinition,
@@ -8,7 +9,6 @@ import {
   occurrenceTypeLabel,
 } from "../src/domain/occurrence-type.ts";
 import { CORE_SEMANTIC_ICONS } from "../src/presentation/semantic-icons.ts";
-import { auditProjectFacts } from "../src/application/project-fact-audit.ts";
 
 const ids = OCCURRENCE_TYPE_DEFINITIONS.map((definition) => definition.id);
 
