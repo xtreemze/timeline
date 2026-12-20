@@ -55,7 +55,12 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
             ],
           },
         },
-        { id: "replacement", title: "Replacement departure", time: instant(replacement), attributes: {} },
+        {
+          id: "replacement",
+          title: "Replacement departure",
+          time: instant(replacement),
+          attributes: {},
+        },
         { id: "end", title: "Arrival", time: instant(finish), attributes: {} },
         {
           id: "notice",
@@ -89,7 +94,13 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
         {
           id: "flight",
           name: "Replacement flight",
-          geometry: { type: "LineString", coordinates: [[10, 52], [-12, 55]] },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [10, 52],
+              [-12, 55],
+            ],
+          },
           sourceIds: [],
           attributes: { route: { status: "schematic" } },
         },
@@ -99,7 +110,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           { id: "office", name: "Sending office", coordinates: [5, 65] },
           { id: "destination", name: "Destination airport", coordinates: [-12, 55] },
         ].map(({ id, name, coordinates }) => ({
-          id, name, geometry: { type: "Point", coordinates }, sourceIds: [], attributes: {},
+          id,
+          name,
+          geometry: { type: "Point", coordinates },
+          sourceIds: [],
+          attributes: {},
         })),
       ],
       stories: [
@@ -109,17 +124,24 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           occurrenceIds: ["end", "start", "notice", "replacement"],
           placeIds: ["route", "flight", "origin", "airport", "destination"],
           attributes: {
-            playbackLegs: [{
-              routeId: "route", fromPlaceId: "origin", toPlaceId: "airport",
-              travelMode: "road",
-              start: { occurrenceId: "start", momentId: "scheduled" },
-              end: { occurrenceId: "start", momentId: "recorded" },
-            }, {
-              routeId: "flight", fromPlaceId: "airport", toPlaceId: "destination",
-              travelMode: "flight",
-              start: { occurrenceId: "replacement" },
-              end: { occurrenceId: "end" },
-            }],
+            playbackLegs: [
+              {
+                routeId: "route",
+                fromPlaceId: "origin",
+                toPlaceId: "airport",
+                travelMode: "road",
+                start: { occurrenceId: "start", momentId: "scheduled" },
+                end: { occurrenceId: "start", momentId: "recorded" },
+              },
+              {
+                routeId: "flight",
+                fromPlaceId: "airport",
+                toPlaceId: "destination",
+                travelMode: "flight",
+                start: { occurrenceId: "replacement" },
+                end: { occurrenceId: "end" },
+              },
+            ],
             playbackIntervals: [
               {
                 label: "Overnight wait at the airport",
@@ -139,7 +161,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     const flightZooms: number[] = [];
     (globalThis as FlightCameraProbe).testFlightZooms = flightZooms;
     document.addEventListener("worldviewportchange", (event) => {
-      const { camera } = (event as CustomEvent<{camera: {longitude: number; latitude: number; zoom: number}}>).detail;
+      const { camera } = (
+        event as CustomEvent<{ camera: { longitude: number; latitude: number; zoom: number } }>
+      ).detail;
       const step = document.querySelector("#timeline-playback-step > strong")?.textContent;
       const wait = document.querySelector<HTMLElement>("#timeline-playback-interval");
       const dataset = document.documentElement.dataset;
@@ -151,9 +175,16 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           dataset.testMovedDuringWait = "true";
         }
       }
-      if (step === "Scheduled departure" && camera.longitude < 15 && camera.longitude > 10 && camera.latitude > 52.15) {
+      if (
+        step === "Scheduled departure" &&
+        camera.longitude < 15 &&
+        camera.longitude > 10 &&
+        camera.latitude > 52.15
+      ) {
         dataset.testFollowedBend = "true";
-        dataset.testRoadZoom = String(Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom));
+        dataset.testRoadZoom = String(
+          Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom),
+        );
       }
       if (step === "Scheduled departure" && dataset.testWorldCenter === "15,50") {
         dataset.testOriginZoom ??= String(camera.zoom);
@@ -231,7 +262,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     const chrome = await progress.evaluate((panel) => {
       const box = panel.getBoundingClientRect();
       const heading = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
-      const controls = [...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary")];
+      const controls = [
+        ...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary"),
+      ];
       return {
         fits: box.right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth,
         gap: box.top - (heading?.bottom ?? 0),
@@ -286,7 +319,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
       previousZoom = zoom;
     }
     const rampSpan = Math.min(departureZoom, arrivalZoom) - cruiseZoom;
-    expect(maxFrameDelta, "zoom changes gradually across animation frames").toBeLessThan(rampSpan / 4);
+    expect(maxFrameDelta, "zoom changes gradually across animation frames").toBeLessThan(
+      rampSpan / 4,
+    );
   }
   await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
