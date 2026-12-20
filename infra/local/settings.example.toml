@@ -1,0 +1,21 @@
+# Copy to a private file OUTSIDE the checkout. All values below are illustrative.
+# Use an actual fixed private SEL VM IP, LAN DNS names and a trusted certificate
+# with both auth_host and app_host DNS subject alternative names.
+runtime_dir = "/home/operator/.local/share/lum-local"
+lan_bind_ip = "192.168.10.8"
+auth_host = "lum-identity.home.arpa"
+app_host = "lum-app.home.arpa"
+app_origin = "https://lum-app.home.arpa"
+web_redirect_uri = "https://lum-app.home.arpa/hosted/"
+vaultwarden_url = "https://vault.home.arpa"
+tls_cert = "/home/operator/.config/lum-local/tls-fullchain.pem"
+tls_key = "/home/operator/.config/lum-local/tls-key.pem"
+tls_ca = "/home/operator/.config/lum-local/trusted-ca.pem"
+
+# Replace with exact, distinct password item UUIDs from an isolated
+# development account/key collection. No real credentials in this file.
+[vault_items]
+postgres = "00000000-0000-4000-8000-000000000001"
+surreal_root = "00000000-0000-4000-8000-000000000002"
+surreal_backend = "00000000-0000-4000-8000-000000000003"
+keycloak_bootstrap = "00000000-0000-4000-8000-000000000004"

@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "vmName": "lum-test-example",
+  "switchName": "Existing Approved LAN Switch",
+  "switchType": "External",
+  "vmRoot": "D:\\HyperV\\LUM",
+  "isoPath": "D:\\Installers\\signed-linux-example.iso",
+  "isoSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "vcpus": 4,
+  "memoryMinGiB": 4,
+  "memoryStartGiB": 8,
+  "memoryMaxGiB": 16,
+  "diskGiB": 100,
+  "hostReserveMemoryGiB": 4,
+  "hostReserveDiskGiB": 20
+}
