@@ -46,7 +46,8 @@ test("footer view-control groups keep intrinsic width instead of overlapping", a
       const viewRect = element.getBoundingClientRect();
       const groups = [...element.children]
         .filter(
-          (child) => child instanceof HTMLElement &&
+          (child) =>
+            child instanceof HTMLElement &&
             child.classList.contains("view-control-group") &&
             child.getBoundingClientRect().width > 0,
         )
@@ -600,12 +601,13 @@ test("overflowing occurrence cards stay interactive above the world while world 
   await expect(page.locator("#timeline-focus-view:visible")).toHaveCount(0);
 });
 
-test("stale bundled demo storage refreshes the current example stories", async ({ page }) => {
+test("stored demo edits survive reload until an explicit sample refresh", async ({ page }) => {
   const expectedStoryIds = await page.evaluate(() => {
     const sample = structuredClone(globalThis.TimelineSampleCase);
     const storyIds = sample.stories.map((story) => story.id);
     sample.title = "Six classic tales — distributed fictional casebook";
     sample.stories = sample.stories.slice(0, 3);
+    sample.items[0].title = "Keep this local edit";
     localStorage.setItem("timeline:v2", JSON.stringify(sample));
     return storyIds;
   });
@@ -613,6 +615,16 @@ test("stale bundled demo storage refreshes the current example stories", async (
   expect(expectedStoryIds.length).toBeGreaterThan(3);
   await page.reload();
   await expect(page.locator(viewControls)).toBeVisible();
+  const restored = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("timeline:v2") ?? "null"),
+  );
+  expect(restored.items[0].title).toBe("Keep this local edit");
+  expect(restored.stories).toHaveLength(3);
+  await expect(page.locator("#timeline-title")).toHaveValue(restored.title);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#project-menu-toggle").click();
+  await page.locator("#load-sample").click();
+  await expect(page.locator("#timeline-title")).not.toHaveValue(restored.title);
   await page.locator("#timeline-browser-toggle").click();
 
   await expect(page.locator("#browser-story-count")).toHaveText(String(expectedStoryIds.length));

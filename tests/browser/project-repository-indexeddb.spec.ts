@@ -151,3 +151,43 @@ test("IndexedDB ProjectRepository commits atomically and preserves recovery stat
     recoveredRevision: 1,
   });
 });
+
+test("failed editor saves remain visible until the next successful write", async ({ page }) => {
+  await page.goto("/lum/");
+  await expect(page.locator("#timeline-title")).not.toHaveValue("");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key !== "timeline:v2") return write.call(this, key, value);
+      Storage.prototype.setItem = write;
+      throw new DOMException("Full", "QuotaExceededError");
+    };
+  });
+  await page.locator("#load-sample").dispatchEvent("click");
+  await expect(page.locator("#status")).toContainText(/unsaved/i);
+  await page.locator("#load-sample").dispatchEvent("click");
+  await expect(page.locator("#status")).toHaveText("Example timeline loaded.");
+  expect(await page.evaluate(() => localStorage.getItem("timeline:v2"))).toBeTruthy();
+});
+
+test("editor preserves a newer snapshot written by another tab", async ({ page }) => {
+  await page.goto("/lum/");
+  await expect(page.locator("#timeline-title")).not.toHaveValue("");
+  page.on("dialog", (dialog) => dialog.accept());
+  const newer = JSON.stringify({ version: 2, title: "Another tab" });
+  await page.evaluate((value) => localStorage.setItem("timeline:v2", value), newer);
+  await page.locator("#load-sample").dispatchEvent("click");
+  expect(await page.evaluate(() => localStorage.getItem("timeline:v2"))).toBe(newer);
+  await expect(page.locator("#status")).toContainText(/another tab/i);
+});
+
+test("an unreadable snapshot is protected against fallback writes", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("timeline:v2", "{truncated"));
+  await page.goto("/lum/");
+  await expect(page.locator("#timeline-title")).not.toHaveValue("");
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.locator("#load-sample").dispatchEvent("click");
+  expect(await page.evaluate(() => localStorage.getItem("timeline:v2"))).toBe("{truncated");
+  await expect(page.locator("#status")).toContainText(/restore/i);
+});
