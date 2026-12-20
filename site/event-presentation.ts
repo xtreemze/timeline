@@ -4,8 +4,8 @@
  */
 
 import {
-  clampIconStrokeWidth,
   CORE_SEMANTIC_ICONS,
+  clampIconStrokeWidth,
   normalizeSemanticIconName,
   SEMANTIC_ICON_NAMES,
 } from "../src/presentation/semantic-icons.ts";
@@ -63,6 +63,15 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
   ],
   protection: ["M12 3 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6z", "m9 12 2 2 4-4"],
   vehicle: ["M3 17v-6l2-5h14l2 5v6z", "M3 11h18", "M7 17v2", "M17 17v2", "M7 14h.01", "M17 14h.01"],
+  train: [
+    "M6 14V6q0-2 2-2h8q2 0 2 2v8q0 3-3 3H9q-3 0-3-3z",
+    "M6 10h12",
+    "M9 14h.01",
+    "M15 14h.01",
+    "M9 17l-3 4",
+    "M15 17l3 4",
+  ],
+  ship: ["M3 13h18l-4 6H7z", "M7 13V8h9l3 5", "M9 8V5h4v3"],
   clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"],
   question: [
     "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z",

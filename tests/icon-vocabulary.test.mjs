@@ -18,6 +18,8 @@ const NEW_CORE = [
   "statement",
   "detention",
   "flight",
+  "train",
+  "ship",
   "money",
   "message",
   "call",
@@ -57,6 +59,7 @@ test("every new core icon is a registered outline glyph with a label", () => {
     assert.ok(SEMANTIC_ICON_NAMES.includes(name), `${name} registered`);
     const paths = iconPathData(name);
     assert.ok(paths.length > 0, `${name} has path data`);
+    assert.notDeepEqual(paths, iconPathData("note"), `${name} has its own paths`);
     for (const path of paths)
       assert.match(path, /^[MmLlHhVvCcSsQqTtAaZz0-9.,\s-]+$/, `${name}: path data only`);
     assert.ok(semanticIconLabel(name).length > 0);
@@ -83,6 +86,8 @@ test("case and everyday words resolve to core icons, so one set serves every fil
     phone: "call",
     car: "vehicle",
     airplane: "flight",
+    railway: "train",
+    ferry: "ship",
     payment: "money",
     asylum: "protection",
     deadline: "clock",
