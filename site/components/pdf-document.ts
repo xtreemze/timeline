@@ -14,5 +14,10 @@ export function renderPdfToCanvas(page: PDFPageProxy, scale: number) {
   const canvas = document.createElement("canvas");
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  return { canvas, task: page.render({ canvas, viewport }) };
+  try {
+    return { canvas, task: page.render({ canvas, viewport }) };
+  } catch (error) {
+    canvas.width = canvas.height = 0;
+    throw error;
+  }
 }

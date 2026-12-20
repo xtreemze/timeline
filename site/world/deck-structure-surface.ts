@@ -164,6 +164,7 @@ export class DeckStructureSurface implements GraphSurface {
   #destroyed = false;
   #holdTimer: ReturnType<typeof setTimeout> | null = null;
   #commitTimer: ReturnType<typeof setTimeout> | null = null;
+  #cameraRestoreTimer: ReturnType<typeof setTimeout> | null = null;
   #drag: {
     pointerId: number;
     entityId: EntityId;
@@ -864,7 +865,13 @@ export class DeckStructureSurface implements GraphSurface {
     this.#drag = null;
     delete this.#container.dataset.worldTouchDrag;
     // Let the terminal pointer event reach the native recognizer before re-enabling pan.
-    setTimeout(() => this.#restoreCamera(), 0);
+    if (!this.#destroyed) {
+      if (this.#cameraRestoreTimer !== null) clearTimeout(this.#cameraRestoreTimer);
+      this.#cameraRestoreTimer = setTimeout(() => {
+        this.#cameraRestoreTimer = null;
+        this.#restoreCamera();
+      }, 0);
+    }
     try {
       if (capture?.hasPointerCapture(pointerId)) capture.releasePointerCapture(pointerId);
     } catch {
@@ -919,6 +926,8 @@ export class DeckStructureSurface implements GraphSurface {
     if (this.#destroyed) return;
     this.#destroyed = true;
     this.#clearTimers();
+    if (this.#cameraRestoreTimer !== null) clearTimeout(this.#cameraRestoreTimer);
+    this.#cameraRestoreTimer = null;
     this.#arbiter.clear();
     if (this.#drag) this.#finishDrag(this.#drag.pointerId);
     this.#container.removeEventListener("pointerdown", this.#down, true);
@@ -931,7 +940,14 @@ export class DeckStructureSurface implements GraphSurface {
     this.#container.removeEventListener("wheel", this.#wheel, true);
     this.#themeQuery?.removeEventListener("change", this.#themeChanged);
     this.#mutationObserver?.disconnect();
+    this.#mutationObserver = null;
+    this.#themeQuery = null;
     this.#deck.finalize();
+    this.#projection = EMPTY;
+    this.#offsets.clear();
+    this.#resolvedPositions = new Map();
+    this.#markerRadii.clear();
+    this.#selection = this.#hover = this.#localHover = null;
     delete this.#container.dataset.worldSpatialMode;
     delete this.#container.dataset.worldRenderer;
     delete this.#container.dataset.structureCamera;

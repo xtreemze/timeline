@@ -60,6 +60,7 @@ export interface ReaderState {
   readonly evidence?: readonly {
     readonly id: string;
     readonly title: string;
+    readonly type?: string;
     readonly url?: string;
     readonly file?: { readonly blobKey: string } | null;
   }[];
@@ -118,7 +119,10 @@ export interface OccurrenceReaderModel {
   readonly moments: readonly ReaderMoment[];
   readonly facts: readonly ReaderRelationshipFact[];
   readonly sources: readonly string[];
-  readonly sourceLinks: ReadonlyMap<string, { readonly title: string; readonly url: string }>;
+  readonly sourceLinks: ReadonlyMap<
+    string,
+    { readonly title: string; readonly url: string; readonly preview?: true }
+  >;
   readonly localSources: ReadonlyMap<string, string>;
   readonly sourcePages: ReadonlyMap<string, number>;
   /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
@@ -214,7 +218,7 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
   const category = state.categories?.find((candidate) => candidate.id === item.categoryId);
   const sources = [...new Set(item.evidenceIds)];
   const evidenceById = new Map(state.evidence?.map((evidence) => [evidence.id, evidence]));
-  const sourceLinks = new Map<string, { title: string; url: string }>();
+  const sourceLinks = new Map<string, { title: string; url: string; preview?: true }>();
   const localSources = new Map<string, string>();
   const sourcePages = new Map<string, number>();
   for (const citation of item.extensions?.lumProject?.reviewedEvidence ?? []) {
@@ -234,7 +238,13 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
     if (!record) continue;
     if (record.file?.blobKey) localSources.set(sourceId, record.title);
     const url = safeUrl(record.url);
-    if (url) sourceLinks.set(sourceId, { title: record.title, url });
+    if (url) {
+      sourceLinks.set(sourceId, {
+        title: record.title,
+        url,
+        ...(record.type === "pdf" || record.type === "image" ? { preview: true } : {}),
+      });
+    }
   }
   return {
     id,
@@ -488,6 +498,16 @@ export function renderOccurrenceReader(
             );
             citations.append(button);
           } else citations.append(sourceId);
+          continue;
+        }
+        if (actions && source.preview) {
+          const button = element(doc, "button", "occurrence-reader-source-file", source.title);
+          button.type = "button";
+          button.title = sourceId;
+          button.addEventListener("click", () =>
+            actions.openSource(sourceId, model.sourcePages.get(sourceId)),
+          );
+          citations.append(button);
           continue;
         }
         const link = element(doc, "a", undefined, `${sourceId} · ${source.title}`);
