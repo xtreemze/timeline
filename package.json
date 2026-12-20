@@ -108,6 +108,7 @@
     "test:project-import-review-browser": "playwright test --config=playwright.config.ts tests/browser/project-import-review.spec.ts --project=\"Desktop Chrome\" --project=\"Mobile Chrome\" --project=\"Mobile Chrome Landscape\" --project=\"Tablet Touch\" --project=\"Reduced Motion\"",
     "test:example-corpus": "vp test run --config vitest.config.ts tests/example-corpus-manifest.test.mjs",
     "lum": "node scripts/lum.mjs",
+    "test:evidence-range-pilot": "node --test tests/lum-evidence-range-pilot.node.mjs",
     "test:lum-tooling": "vp test run --config vitest.config.ts tests/lum-tooling.test.mjs",
     "test:lum-editors": "vp test run --config vitest.config.ts tests/lum-editor-support.test.mjs",
     "test:project-composition": "vp test run --config vitest.config.ts tests/project-composition-interchange.test.mjs",
