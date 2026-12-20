@@ -360,3 +360,64 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
     },
   });
 }
+
+/** In-memory reading projection. Only display metadata is projected. Never follow URLs or open attachments. */
+export function createReadingView(project) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const index = (items) => new Map(list(items).map((item) => [item?.id, item]));
+  const text = (value, limit, fallback = "") =>
+    typeof value !== "string" || !value
+      ? fallback
+      : value.length > limit
+        ? value.slice(0, limit) + "…"
+        : value;
+  const rank = (story) => {
+    const guide = story?.attributes?.guide;
+    return guide?.walkthrough && Number.isFinite(guide.order) ? guide.order : Infinity;
+  };
+  const stories = list(project.stories).toSorted((a, b) => rank(a) - rank(b));
+  const clock = (point) => {
+    const value = text(point?.value, 80);
+    const certainty = text(point?.certainty, 40);
+    return value && certainty ? value + " (" + certainty + ")" : value;
+  };
+  const entries = list(project.occurrences);
+  const byId = index(entries);
+  const sources = index(project.sources);
+  const size = 5;
+  return {
+    sections: stories.length + 1,
+    page(section, offset) {
+      const all = section === stories.length;
+      const story = stories[section];
+      const records = all ? entries : list(story?.occurrenceIds);
+      return {
+        title: all ? "All entries" : text(story?.title, 240, "Untitled story"),
+        description: text(story?.description, 1200),
+        pages: Math.max(1, Math.ceil(records.length / size)),
+        start: offset * size + 1,
+        entries: records.slice(offset * size, (offset + 1) * size).map((record) => {
+          const entry = all ? record : byId.get(record);
+          const ids = list(entry?.sourceIds);
+          const time = [clock(entry?.time?.start), clock(entry?.time?.end)]
+            .filter(Boolean)
+            .join(" to ");
+          const basis = list(entry?.attributes?.basis)
+            .map((b) => text(b, 64))
+            .filter(Boolean)
+            .join(", ");
+          return {
+            context: [text(entry?.id, 120), time, basis && "Basis: " + text(basis, 240)]
+              .filter(Boolean)
+              .join(" · "),
+            title: text(entry?.title, 400, "Unresolved entry"),
+            sources: ids
+              .slice(0, 3)
+              .map((id) => text(sources.get(id)?.title, 180, "Unresolved source")),
+            remaining: Math.max(0, ids.length - 3),
+          };
+        }),
+      };
+    },
+  };
+}

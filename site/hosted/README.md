@@ -103,6 +103,14 @@ configuration, repository, or browser storage.
 1. Sign in, enter a known project key, and load its current central snapshot.
    The database revision and document's independent interchange revision are
    not interchangeable.
+   After verification, the in-memory read-only preview shows ordered walkthrough stops first, then other stories
+   followed by all entries in file order. It displays five entries per page and
+   record IDs, original clocks, attributed bases and up to three directly referenced source titles per entry. Long text ends in
+   an ellipsis. Use the full project to assess evidence, dates and provenance.
+   Clear preview discards the loaded project and any staged candidate. Logout,
+   a change of key, page exit or a rejected save also clears the preview.
+   This uses the existing export grant. Presentation limits do not restrict
+   which fields reach the browser or replace access controls.
 2. The browser verifies the project identity and SHA-256 of canonical JSON
    (recursively lexicographically sorted object keys, preserved array order)
    before making a download available. The file is the original interchange

@@ -548,6 +548,10 @@ test("walkthrough comparisons retain the stop when exploring and restoring recor
   await guide.getByText("Records", { exact: true }).click();
   await guide.getByRole("button", { name: "Vote record" }).click();
   await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(guide.locator(".step-text")).toContainText("Vote record · 1999-09-14");
+  await expect(
+    page.locator("[aria-live]").filter({ hasText: "Vote record · 1999-09-14" }),
+  ).toHaveCount(1);
   await expect(guide).toHaveAttribute("current-index", "0");
   await expect(guide.getByRole("button", { name: "Vote record" })).toHaveAttribute(
     "aria-pressed",
@@ -702,4 +706,41 @@ test("a hub-focused guide step uses structure, permits map override, and restore
   await expect(guide.getByText("Funding vote")).toBeVisible();
   await expect(chart).toBeHidden();
   await expect(toggle).toBeHidden();
+});
+
+test("a moment never borrows the parent date or another moment's label", async ({ page }) => {
+  await page.goto("/lum/");
+  const guide = page.locator("#guide-panel");
+  await guide.evaluate(async (host) => {
+    await customElements.whenDefined(host.localName);
+    Object.assign(host, {
+      hidden: false,
+      chaptersOpen: false,
+      plan: {
+        path: [{ chapterId: "one", eventId: "a" }],
+        chapters: [
+          {
+            id: "one",
+            axis: { start: 0, end: 1 },
+            from: 0,
+            to: 1,
+            title: "Inquiry",
+            walkthrough: {
+              records: [
+                { eventId: "a", momentId: "first", label: "Dispatch" },
+                { eventId: "a", momentId: "second", label: "Response" },
+              ],
+              explore: [],
+            },
+          },
+        ],
+      },
+      currentIndex: 0,
+      labels: { a: { title: "Letter", when: "2001-01-01" } },
+      activeRecord: { eventId: "a", momentId: "second" },
+    });
+  });
+  await expect(guide.locator(".step-text span")).toHaveText("Response");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(guide.getByText("Summary and records", { exact: true })).toBeVisible();
 });

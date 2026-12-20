@@ -215,3 +215,16 @@ input[type="checkbox"] {
     margin: 0;
   }
 }
+#hosted-reader {
+  overflow-wrap: anywhere;
+}
+#reading-entries {
+  padding-inline-start: 2rem;
+}
+#reading-entries li {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.75rem;
+}
+#reading-entries p {
+  margin: 0.25rem 0 0;
+}

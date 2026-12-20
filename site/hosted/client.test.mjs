@@ -220,3 +220,70 @@ test("nonfinite JSON numbers and over-deep documents cannot change meaning durin
   for (let index = 0; index < 70; index++) tooDeep = { child: tooDeep };
   await assert.rejects(() => documentDigest(tooDeep), /too deep/i);
 });
+
+test("reading pages preserve authored order, expose direct sources and bound output", async () => {
+  const client = await import("./hosted-client.mjs");
+  assert.equal(
+    typeof client.createReadingView,
+    "function",
+    "verified projects need a reading view",
+  );
+  const project = {
+    stories: [
+      {
+        title: "Chapter",
+        description: "Context",
+        occurrenceIds: ["5", "missing", "1", "2", "3", "4"],
+      },
+    ],
+    occurrences: Array.from({ length: 6 }, (_, index) => ({
+      id: String(index),
+      title: "Entry " + index,
+      sourceIds: ["a", "missing", "a", "a"],
+    })),
+    sources: [{ id: "a", title: "Record", url: "https://example.test", note: "Excluded" }],
+  };
+  const view = client.createReadingView(project);
+  const first = view.page(0, 0);
+  assert.equal(first.title, "Chapter");
+  assert.equal(first.description, "Context");
+  assert.equal(first.entries.length, 5);
+  assert.equal(first.entries[0].title, "Entry 5");
+  assert.deepEqual(first.entries[0].sources, ["Record", "Unresolved source", "Record"]);
+  assert.equal(first.entries[0].remaining, 1);
+  assert.equal(first.entries[1].title, "Unresolved entry");
+  assert.equal(view.page(0, 1).entries[0].title, "Entry 4");
+  assert.equal(view.page(1, 0).entries[0].title, "Entry 0");
+  assert.equal(JSON.stringify(first).includes("Excluded"), false);
+  assert.equal(client.createReadingView({}).page(0, 0).entries.length, 0);
+  const long = { occurrences: [{ title: "x".repeat(2000) }] };
+  assert.match(client.createReadingView(long).page(0, 0).entries[0].title, /^x{1,400}…$/);
+});
+
+test("the guided path opens first with stable ids, attributed basis and original clock", async () => {
+  const { createReadingView } = await import("./hosted-client.mjs");
+  const stop = (order) => ({
+    title: "Stop " + order,
+    occurrenceIds: ["a"],
+    attributes: { guide: { order, walkthrough: {} } },
+  });
+  const project = {
+    stories: [{ title: "Structure" }, stop(2), stop(1)],
+    occurrences: [
+      {
+        id: "a",
+        time: { start: { value: "2020-04-04T22:30-05:00", certainty: "approximate" } },
+        attributes: { basis: ["family", "press"] },
+      },
+    ],
+  };
+  const view = createReadingView(project);
+  const first = view.page(0, 0);
+  assert.equal(first.title, "Stop 1");
+  assert.equal(
+    first.entries[0].context,
+    "a · 2020-04-04T22:30-05:00 (approximate) · Basis: family, press",
+  );
+  assert.equal(view.page(2, 0).title, "Structure");
+  assert.equal(project.stories[0].title, "Structure");
+});

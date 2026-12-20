@@ -1,5 +1,6 @@
 import {
   createAuthSession,
+  createReadingView,
   createTransferSession,
   HostedError,
   parseConfig,
@@ -20,7 +21,85 @@ let preview = null;
 let review = null;
 let busy = false;
 
+let reading;
+let section = 0;
+let page = 0;
+
+function showReadingPage() {
+  const part = reading?.page(section, page);
+  el("hosted-reader").hidden = !part;
+  setText("reading-title", part?.title ?? "");
+  setText("reading-description", part?.description ?? "");
+  setText("reading-position", "");
+  const entries = el("reading-entries");
+  entries.replaceChildren();
+  if (!part) return;
+  setText(
+    "reading-position",
+    `Section ${section + 1} of ${reading.sections} · Page ${page + 1} of ${part.pages}`,
+  );
+  entries.start = part.start;
+  for (const entry of part.entries) {
+    const row = document.createElement("li");
+    const title = document.createElement("strong");
+    title.textContent = entry.title;
+    const refs = document.createElement("p");
+    refs.textContent = entry.sources.length
+      ? "Sources · " +
+        entry.sources.join(" · ") +
+        (entry.remaining ? ` · ${entry.remaining} more in file` : "")
+      : "No direct source listed";
+    row.append(title);
+    if (entry.context) {
+      const context = document.createElement("p");
+      context.textContent = entry.context;
+      row.append(context);
+    }
+    row.append(refs);
+    entries.append(row);
+  }
+  el("previous-section").disabled = section === 0;
+  el("next-section").disabled = section + 1 >= reading.sections;
+  el("previous-page").disabled = page === 0;
+  el("next-page").disabled = page + 1 >= part.pages;
+  for (const id of ["previous-page", "next-page"]) el(id).hidden = part.pages === 1;
+  for (const id of ["previous-section", "next-section"]) el(id).hidden = reading.sections === 1;
+}
+
+function openReading() {
+  section = 0;
+  page = 0;
+  reading = createReadingView(preview.document.project);
+  showReadingPage();
+  el("reading-title").focus();
+}
+
+for (const [direction, delta] of [
+  ["previous", -1],
+  ["next", 1],
+]) {
+  for (const unit of ["section", "page"]) {
+    el(direction + "-" + unit).addEventListener("click", () => {
+      if (!reading) return;
+      if (unit === "section") {
+        section += delta;
+        page = 0;
+      } else page += delta;
+      showReadingPage();
+      el("reading-title").focus();
+    });
+  }
+}
+
+el("clear-preview").addEventListener("click", () => {
+  clearTransfer();
+  render();
+  status("Preview cleared.");
+  el("project-key").focus();
+});
+
 function render() {
+  el("clear-preview").disabled = busy;
   const signedIn = auth?.isAuthenticated() === true;
   el("sign-in").hidden = signedIn;
   el("sign-in").disabled = !auth || busy;
@@ -78,6 +157,8 @@ function dropReview() {
 
 function clearTransfer() {
   transfer?.reset();
+  reading = undefined;
+  showReadingPage();
   preview = null;
   review = null;
   el("project-file").value = "";
@@ -136,7 +217,8 @@ el("project-form").addEventListener("submit", (event) => {
     clearTransfer();
     status("Verifying central snapshot…");
     preview = await transfer.load(el("project-key").value);
-    status("Central revision loaded. Download or stage a local candidate.");
+    openReading();
+    status("Central revision loaded. Read the preview or download the full project.");
   });
 });
 el("download").addEventListener("click", () =>
@@ -179,6 +261,7 @@ el("commit").addEventListener("click", () =>
     status("Submitting the reviewed candidate for server validation…");
     try {
       preview = await transfer.commit();
+      openReading();
       status("Central revision saved and digest verified.");
     } catch (error) {
       clearTransfer();
