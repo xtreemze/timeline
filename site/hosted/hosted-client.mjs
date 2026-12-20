@@ -65,6 +65,7 @@ export function parseConfig(raw, pageUrl) {
     authUrl: issuer.origin,
     redirectUri,
     workspacePath,
+    ...(raw.interactive === true ? { interactive: true } : {}),
   });
 }
 
@@ -239,12 +240,16 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   }
 
   async function request(key, method, body) {
-    checkProjectKey(key);
+    if (key !== null) checkProjectKey(key);
+    const path =
+      key === null
+        ? "/v1/default-project"
+        : "/v1/projects/" + encodeURIComponent(key) + "/snapshot";
     const token = await getAccessToken();
     if (typeof token !== "string" || !token || /\s/.test(token))
       throw new HostedError("Sign in again.", 401);
     return parseResponse(
-      await fetchImpl(config.appOrigin + "/v1/projects/" + encodeURIComponent(key) + "/snapshot", {
+      await fetchImpl(config.appOrigin + path, {
         method,
         credentials: "omit",
         cache: "no-store",
@@ -274,6 +279,17 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   }
 
   return Object.freeze({
+    async defaultKey() {
+      const result = await request(null, "GET");
+      checkProjectKey(result?.projectKey);
+      return result.projectKey;
+    },
+    async loadDefault() {
+      const epoch = generation;
+      const key = await this.defaultKey();
+      assertGeneration(epoch);
+      return this.load(key);
+    },
     async load(key) {
       return run(async () => {
         reset();

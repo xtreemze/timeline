@@ -863,6 +863,9 @@ function populateSemanticIconSuggestions() {
 }
 populateSemanticIconSuggestions();
 
+const privateReader = location.pathname === "/hosted/interactive/lum/";
+let hostedPort: MessagePort | undefined;
+let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
 let state = loadState();
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
@@ -2053,6 +2056,7 @@ function blankTimeline(): TimelineState {
 }
 
 function loadState(): TimelineState {
+  if (privateReader) return blankTimeline();
   // A saved example is a user project. Only the explicit Load example action may refresh it.
   const restored = snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
   if (restored) return restored;
@@ -2071,6 +2075,7 @@ function warnBeforeLeaving(event: BeforeUnloadEvent) {
 }
 
 function persist() {
+  if (privateReader) return;
   const previousWarning = snapshot.warning;
   if (!snapshot.save(state)) {
     window.addEventListener("beforeunload", warnBeforeLeaving);
@@ -4826,7 +4831,7 @@ function clearInferenceDraft({ keepAvailability = false } = {}) {
   els.itemInferenceResults?.replaceChildren();
   if (els.itemInferenceClear) els.itemInferenceClear.hidden = true;
   if (els.itemInferenceDetails) delete els.itemInferenceDetails.dataset.stale;
-  if (!keepAvailability) void syncInferenceAvailability();
+  if (!keepAvailability && !privateReader) void syncInferenceAvailability();
 }
 
 function inferenceMeta(parts) {
@@ -8300,6 +8305,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
 let readerItemId: string | null = null;
 
 function safeLocalStorage(): Storage | null {
+  if (privateReader) return null;
   try {
     return window.localStorage;
   } catch {
@@ -8322,6 +8328,7 @@ function applyReadingMode(): void {
 }
 
 function setReadingMode(next: boolean): void {
+  if (privateReader) return;
   readingMode = next;
   setEditingEnabled(safeLocalStorage(), !next);
   applyReadingMode();
@@ -8533,11 +8540,18 @@ async function saveView(copy = false) {
     const hash = await viewFragment(await currentViewKey(), view);
     if (generation !== viewGeneration || restoringView) return;
     history.replaceState(history.state, "", hash);
+    hostedPort?.postMessage(hash);
     lastView = signature;
     waitingForProject = false;
     if (copy) {
       // Share only the app path and bookmark, never login or relay query parameters.
-      const link = location.origin + location.pathname + hash;
+      const link = privateReader
+        ? location.origin +
+          "/hosted/#/interactive/1/" +
+          hostedDigest +
+          "/" +
+          hash.slice(viewPrefix.length)
+        : location.origin + location.pathname + hash;
       try {
         await navigator.clipboard.writeText(link);
         showStatus("View link copied. The recipient needs the same project.");
@@ -9431,7 +9445,7 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  void restoreView();
+  if (!privateReader) void restoreView();
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
@@ -9554,8 +9568,8 @@ const agentApi = Object.freeze({
   },
 });
 
-globalThis.TimelineAgentAPI = agentApi;
-Object.assign(globalThis, { TimelineLocalLLM: createLocalLlmAgent(agentApi) });
+if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
+if (!privateReader) Object.assign(globalThis, { TimelineLocalLLM: createLocalLlmAgent(agentApi) });
 
 const mcpRelayBridge = createMcpRelayBridge();
 
@@ -9587,7 +9601,7 @@ const timelineMcpRelay = Object.freeze({
   },
 });
 
-Object.assign(globalThis, { TimelineMCPRelay: timelineMcpRelay });
+if (!privateReader) Object.assign(globalThis, { TimelineMCPRelay: timelineMcpRelay });
 
 function investigationExternalIds(): string[] {
   return [
@@ -10027,9 +10041,10 @@ els.clear.addEventListener("click", () => {
   showStatus("Timeline cleared.");
 });
 
-registerProjectLaunchConsumer(async (files) => {
-  if (files.length) await importSelectedProjectFiles(files, "Opened");
-});
+if (!privateReader)
+  registerProjectLaunchConsumer(async (files) => {
+    if (files.length) await importSelectedProjectFiles(files, "Opened");
+  });
 
 async function openSharedProjectFiles(): Promise<void> {
   const url = new URL(window.location.href);
@@ -10040,7 +10055,7 @@ async function openSharedProjectFiles(): Promise<void> {
   if (file) await importProjectFile(file, "Opened");
 }
 
-void openSharedProjectFiles().catch(() => undefined);
+if (!privateReader) void openSharedProjectFiles().catch(() => undefined);
 
 function applyInstalledAppShortcut(): void {
   const url = new URL(window.location.href);
@@ -10072,12 +10087,14 @@ renderAll();
 applyInstalledAppShortcut();
 openResourceLinkFromAddress();
 void restoreView();
-void syncInferenceAvailability();
+if (!privateReader) void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";
-const initialMcpRegistration = mcpRelayRequested
-  ? timelineMcpRelay.connect()
-  : registerWebMcpTools();
+const initialMcpRegistration = privateReader
+  ? Promise.resolve()
+  : mcpRelayRequested
+    ? timelineMcpRelay.connect()
+    : registerWebMcpTools();
 
 void initialMcpRegistration.catch((error) => {
   console.warn(
@@ -10095,4 +10112,41 @@ const disposeWebMcpRegistration = (): void => {
 window.addEventListener("pagehide", disposeWebMcpRegistration, { once: true });
 
 // Set global API for backward compatibility
-globalThis.TimelineAgentAPI = agentApi;
+if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
+
+// Only the authenticated same-origin shell can deliver a verified document.
+// The dedicated route neither starts from nor updates the local editor snapshot.
+if (privateReader) {
+  for (const action of document.querySelectorAll<HTMLElement>("#project-menu [role=menuitem]")) {
+    if (action.id !== "copy-view-link") action.hidden = true;
+  }
+  window.addEventListener("message", async (event) => {
+    if (
+      hostedPort ||
+      parent === window ||
+      event.source !== parent ||
+      event.origin !== location.origin ||
+      event.data?.type !== "lum.verified" ||
+      !event.ports[0]
+    )
+      return;
+    hostedPort = event.ports[0];
+    try {
+      const { document: project, digest, token } = event.data;
+      if (
+        !/^[a-f0-9]{64}$/.test(digest) ||
+        (token !== undefined && !/^[A-Za-z0-9_-]{1,8100}$/.test(token))
+      )
+        throw new Error("Invalid bookmark");
+      const converted = interchangeAdapter.lumInterchangeToTimeline(project);
+      hostedDigest = digest;
+      applyImportedTimeline(converted.timeline, "Opened");
+      if (token) history.replaceState(null, "", viewPrefix + token);
+      await restoreView();
+      if (waitingForProject) throw new Error("Wrong project");
+      queueView();
+    } catch {
+      hostedPort.postMessage("failed");
+    }
+  });
+}

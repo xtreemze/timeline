@@ -13,6 +13,7 @@ try {
     audience: process.env.LUM_OIDC_AUDIENCE ?? "lum-api",
   });
   const handler = createHandler({
+    defaultProjectKey: process.env.LUM_DEFAULT_PROJECT_KEY,
     repository,
     authenticate,
     authorize: (principal, key, action) =>

@@ -309,3 +309,22 @@ test("reading links bind the story and page to a verified snapshot without expos
   content.stories[0].id = "other";
   assert.equal(await createReadingView(content, digest).resolve(hash), null);
 });
+
+test("interactive load discovers only the authorized default and verifies its snapshot", async () => {
+  const calls = [];
+  const client = session(async (url, options) => {
+    calls.push(url);
+    assert.equal(options.headers.Authorization, "Bearer synthetic-access-token");
+    assert.equal(options.cache, "no-store");
+    return response(calls.length === 1 ? { projectKey: key } : await snap(1));
+  });
+  assert.equal(typeof client.loadDefault, "function");
+  assert.equal((await client.loadDefault()).projectKey, key);
+  assert.deepEqual(calls, [
+    origin + "/v1/default-project",
+    origin + "/v1/projects/" + key + "/snapshot",
+  ]);
+  const denied = session(async () => response({}, 404));
+  await assert.rejects(denied.loadDefault(), (error) => error.status === 404);
+  assert.equal(denied.snapshot(), null);
+});

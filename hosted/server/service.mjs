@@ -440,11 +440,17 @@ function send(res, status, data, extra = {}) {
 }
 export function createHandler({
   repository,
+  defaultProjectKey = "",
   authenticate,
   authorize,
   now = () => new Date().toISOString(),
   onFailure = () => {},
 }) {
+  if (
+    typeof defaultProjectKey !== "string" ||
+    (defaultProjectKey && !PROJECT_KEY.test(defaultProjectKey))
+  )
+    throw new TypeError("Invalid default project key");
   const cursorSecret = randomBytes(32);
   const proposals = createProposalService({ repository, authorize, now });
   return async (req, res) => {
@@ -452,6 +458,21 @@ export function createHandler({
       if (req.url === "/healthz" && req.method === "GET") {
         await repository.health();
         return send(res, 200, { status: "ok" });
+      }
+      if (req.url === "/v1/default-project") {
+        if (req.method !== "GET") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        if (!defaultProjectKey) throw new HttpError(404, "not_found");
+        try {
+          await authorize(principal, defaultProjectKey, "export");
+        } catch (error) {
+          // A denied default must look the same as an unconfigured one.
+          if (error?.status === 403) throw new HttpError(404, "not_found");
+          throw error;
+        }
+        // No project list, access token or snapshot. The normal snapshot route
+        // independently rechecks the grant when the client requests the file.
+        return send(res, 200, { projectKey: defaultProjectKey });
       }
       const match =
         /^\/v1\/projects\/([^/?]+)\/(snapshot|query|task|proposal\/(?:base|validate|approve))$/.exec(
