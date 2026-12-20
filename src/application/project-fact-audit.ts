@@ -18,12 +18,15 @@
  *  - invalid-assessment, unattributed-finding, unsupported-assessment: see event-assessments.ts;
  *  - name-action, name-ambiguous, predicate-form, date-order, long-span, uncorroborated,
  *    significance-coverage, source-incomplete, place-spec: the case-file standards
- *    (docs/CASE-FILE-STANDARDS.md, src/application/case-file-standards.ts).
+ *    (docs/CASE-FILE-STANDARDS.md, src/application/case-file-standards.ts);
+ *  - identifier-invalid, identifier-duplicate, scalar-biographical-field, representation-collapsed:
+ *    the actor standards (docs/ACTOR-STANDARDS.md).
  */
 
 import { entityId, placeId } from "../domain/ids.ts";
 import { type CanonicalTemporalExtent, relationshipFactKey } from "../domain/relationship.ts";
 import type { ActorParticipationContext } from "../domain/semantics.ts";
+import { auditActorStandards } from "./actor-standards.ts";
 import { auditCaseFileStandards } from "./case-file-standards.ts";
 import { auditEventAssessments } from "./event-assessments.ts";
 import { auditEventComposition, eventSignificance } from "./event-composition.ts";
@@ -69,6 +72,10 @@ export const AUDIT_KINDS = [
   "place-spec",
   "unknown-occurrence-type",
   "type-roles-missing",
+  "identifier-invalid",
+  "identifier-duplicate",
+  "scalar-biographical-field",
+  "representation-collapsed",
 ] as const;
 
 export type AuditKind = (typeof AUDIT_KINDS)[number];
@@ -773,6 +780,7 @@ export function auditProjectFacts(
   }
   findings.push(...auditEventComposition(occurrences));
   findings.push(...auditCaseFileStandards(project as never));
+  findings.push(...auditActorStandards(project as never));
   findings.push(...auditEventAssessments(occurrences, { sourceIds: [...sourceIds] }));
   return findings;
 }
