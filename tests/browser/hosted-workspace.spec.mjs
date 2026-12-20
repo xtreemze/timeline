@@ -249,3 +249,65 @@ for (const colorScheme of ["light", "dark"]) {
     });
   });
 }
+
+test("reader links survive refresh and a sign-in redirect without granting access", async ({
+  page,
+}) => {
+  const content = document("Fixture");
+  content.project.stories = [
+    { id: "first", title: "Opening" },
+    {
+      id: "secret-id",
+      title: "Secret story",
+      occurrenceIds: ["a", "b", "c", "d", "e", "f"],
+    },
+  ];
+  content.project.occurrences = [{ id: "f", title: "Last record" }];
+  const calls = await fixture(page, { content });
+  const signIn = () => page.getByRole("button", { name: "Sign in" }).click();
+  const load = async () => {
+    await page.locator("#project-key").fill(projectKey);
+    await page.locator("#load").click();
+    await expect(page.locator("#hosted-reader")).toBeVisible();
+  };
+  await page.goto(origin + "/hosted/");
+  await signIn();
+  await load();
+  await page.locator("#next-section").click();
+  await page.locator("#next-page").click();
+  await expect(page).toHaveURL(/\/hosted\/#read\/1\/1\/[a-f0-9]{64}$/);
+  const link = page.url();
+  expect(link).not.toContain(projectKey);
+  expect(link).not.toContain("secret-id");
+  await page.reload();
+  await expect(page.locator("#hosted-reader")).toBeHidden();
+  expect(calls).toHaveLength(1);
+  await signIn();
+  await load();
+  await expect(page.locator("#reading-entries")).toContainText("Last record");
+  await page.locator("#sign-out").click();
+  await expect(page).toHaveURL(origin + "/hosted/");
+  const redirect = fakeKeycloak
+    .replace(
+      "return false;",
+      'if (location.hash === "#code=simulation") { this.authenticated = true; this.token = "synthetic-token"; history.replaceState(null, "", "/hosted/"); } return this.authenticated;',
+    )
+    .replace(
+      /async login\(\).*\n/,
+      'async login() { location.replace("/hosted/?callback#code=simulation"); }\n',
+    );
+  await page.route(origin + "/hosted/vendor/keycloak.js", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: redirect }),
+  );
+  await page.goto(link);
+  await page.reload();
+  await signIn();
+  await expect(page.locator("#project-key")).toBeEnabled();
+  expect(calls).toHaveLength(2);
+  await load();
+  await expect(page.locator("#reading-entries")).toContainText("Last record");
+  await expect(page).toHaveURL(link);
+  await page.locator("#clear-preview").click();
+  await expect(page).toHaveURL(origin + "/hosted/");
+  expect(calls.map((entry) => entry.method)).toEqual(["GET", "GET", "GET"]);
+});

@@ -4477,6 +4477,11 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
     );
   }
 }
+/* Reserve room for the section track below the full touch target. */
+:root:has(#app-shell #story-strip:not([hidden])) {
+  --workspace-title-block-size: calc(var(--size-control) + 2px + 5px);
+}
+
 /* Keep the view switcher horizontally scrollable inside the title bar. */
 .story-strip {
   display: flex;
@@ -4492,25 +4497,46 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   display: none;
 }
 
+/* The section track scrolls with the chips even when native scrollbars are hidden. */
 .story-strip-group {
+  --section-color: var(--accent);
   display: flex;
   align-items: center;
   gap: 6px;
   flex: none;
+  padding-block-end: 2px;
+  border-block-end: 3px solid var(--section-color);
+}
+
+.story-strip-group[aria-label="Stories"] {
+  --section-color: var(--story);
+}
+
+.story-strip-group[aria-label="Structures"] {
+  --section-color: var(--focus);
+}
+
+.story-strip-group[aria-label="Journeys"] {
+  --section-color: light-dark(oklch(45% 0.1 170), oklch(78% 0.12 170));
 }
 
 .story-strip-label {
-  color: var(--muted);
+  color: var(--ink);
   font-size: 0.75rem;
+  font-weight: 600;
+  padding-inline: 0.25rem;
 }
 
 .story-strip-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
   flex: none;
   min-height: 36px;
-  padding: 4px 12px;
-  border: 1px solid var(--line);
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--section-color) 45%, var(--line));
   border-radius: var(--radius-button);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--section-color) 10%, var(--panel));
   color: var(--ink);
   font: inherit;
   font-size: 0.8rem;
@@ -4518,9 +4544,18 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   white-space: nowrap;
 }
 
+.story-strip-group .story-strip-chip .semantic-icon {
+  color: var(--section-color);
+}
+
 .story-strip-chip:hover,
 .story-strip-chip:focus-visible {
-  border-color: var(--focus);
+  border-color: var(--section-color);
+}
+
+.story-strip-chip:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -3px;
 }
 
 /* Reading mode keeps the toolbar to what a reader needs. */

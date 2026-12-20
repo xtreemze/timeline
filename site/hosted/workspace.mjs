@@ -3,6 +3,7 @@ import {
   createReadingView,
   createTransferSession,
   HostedError,
+  isReadingLink,
   parseConfig,
 } from "./hosted-client.mjs";
 import Keycloak from "./vendor/keycloak.js";
@@ -24,6 +25,39 @@ let busy = false;
 let reading;
 let section = 0;
 let page = 0;
+
+// Keep only a validated view fragment across the identity provider's fragment callback.
+const returnKey = "lum.hosted.return-view.v1";
+function saveReturnView() {
+  try {
+    if (isReadingLink(location.hash)) sessionStorage.setItem(returnKey, location.hash);
+    else sessionStorage.removeItem(returnKey);
+  } catch {
+    // Storage may be disabled. Sign-in remains available without view restoration.
+  }
+}
+
+function takeReturnView() {
+  try {
+    const hash = sessionStorage.getItem(returnKey);
+    sessionStorage.removeItem(returnKey);
+    return isReadingLink(hash) ? hash : "";
+  } catch {
+    return "";
+  }
+}
+
+function setFragment(hash) {
+  history.replaceState(history.state, "", location.pathname + hash);
+}
+
+async function updateLink() {
+  const view = reading;
+  const start = section;
+  const offset = page;
+  const hash = await view.fragment(start, offset);
+  if (hash && view === reading && section === start && page === offset) setFragment(hash);
+}
 
 function showReadingPage() {
   const part = reading?.page(section, page);
@@ -66,13 +100,36 @@ function showReadingPage() {
   for (const id of ["previous-section", "next-section"]) el(id).hidden = reading.sections === 1;
 }
 
-function openReading() {
-  section = 0;
-  page = 0;
-  reading = createReadingView(preview.document.project);
+async function openReading() {
+  const hash = isReadingLink(location.hash) ? location.hash : "";
+  const view = createReadingView(preview.document.project, preview.digest);
+  reading = view;
+  const target = await view.resolve(hash);
+  if (view !== reading) return false;
+  section = target?.section ?? 0;
+  page = target?.page ?? 0;
   showReadingPage();
   el("reading-title").focus();
+  await updateLink();
+  return !hash || Boolean(target);
 }
+
+globalThis.addEventListener("hashchange", async () => {
+  const view = reading;
+  const hash = location.hash;
+  if (!view || !isReadingLink(hash)) return;
+  const target = await view.resolve(hash);
+  if (view !== reading || hash !== location.hash) return;
+  if (!target) {
+    status("This link does not match the loaded revision.");
+    await updateLink();
+    return;
+  }
+  section = target.section;
+  page = target.page;
+  showReadingPage();
+  el("reading-title").focus();
+});
 
 for (const [direction, delta] of [
   ["previous", -1],
@@ -86,6 +143,7 @@ for (const [direction, delta] of [
         page = 0;
       } else page += delta;
       showReadingPage();
+      void updateLink();
       el("reading-title").focus();
     });
   }
@@ -155,7 +213,11 @@ function dropReview() {
   el("confirm").checked = false;
 }
 
-function clearTransfer() {
+function clearTransfer(keepLink = false) {
+  if (!keepLink) {
+    takeReturnView();
+    if (isReadingLink(location.hash)) setFragment("");
+  }
   transfer?.reset();
   reading = undefined;
   showReadingPage();
@@ -192,8 +254,12 @@ async function action(work) {
 el("sign-in").addEventListener("click", () =>
   action(async () => {
     status("Opening identity provider…");
+    saveReturnView();
     await auth.signIn();
-    if (auth.isAuthenticated()) status("Signed in. Enter a project key.");
+    if (auth.isAuthenticated()) {
+      takeReturnView();
+      status("Signed in. Enter a project key.");
+    }
   }),
 );
 el("sign-out").addEventListener("click", () =>
@@ -207,18 +273,22 @@ el("sign-out").addEventListener("click", () =>
   }),
 );
 el("project-key").addEventListener("input", () => {
-  clearTransfer();
+  clearTransfer(!preview);
   status("Load the selected project.");
   render();
 });
 el("project-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(async () => {
-    clearTransfer();
+    clearTransfer(true);
     status("Verifying central snapshot…");
     preview = await transfer.load(el("project-key").value);
-    openReading();
-    status("Central revision loaded. Read the preview or download the full project.");
+    const matched = await openReading();
+    status(
+      matched
+        ? "Central revision loaded. Read the preview or download the full project."
+        : "This link does not match the loaded revision. Showing the first section.",
+    );
   });
 });
 el("download").addEventListener("click", () =>
@@ -261,7 +331,8 @@ el("commit").addEventListener("click", () =>
     status("Submitting the reviewed candidate for server validation…");
     try {
       preview = await transfer.commit();
-      openReading();
+      setFragment("");
+      await openReading();
       status("Central revision saved and digest verified.");
     } catch (error) {
       clearTransfer();
@@ -273,7 +344,7 @@ el("commit").addEventListener("click", () =>
   }),
 );
 globalThis.addEventListener("pagehide", () => {
-  clearTransfer();
+  clearTransfer(true);
   el("project-key").value = "";
 });
 globalThis.addEventListener("pageshow", (event) => {
@@ -293,7 +364,10 @@ async function initialize() {
     if (!response.ok) throw new HostedError("Hosted workspace is not configured on this origin.");
     const config = parseConfig(await response.json(), globalThis.location.href);
     auth = createAuthSession({ config, KeycloakClass: Keycloak });
+    const incoming = isReadingLink(location.hash) ? location.hash : "";
     const signedIn = await auth.initialize();
+    const pending = takeReturnView();
+    if (incoming || (signedIn && pending)) setFragment(incoming || pending);
     transfer = createTransferSession({ config, getAccessToken: () => auth.getAccessToken() });
     el("manage-account").href = config.issuer + "/account/";
     if (config.workspacePath) {
