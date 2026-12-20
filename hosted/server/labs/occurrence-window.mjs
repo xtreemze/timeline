@@ -30,8 +30,13 @@ function invalid() {
 }
 
 function exactKeys(value, keys) {
-  return value && typeof value === "object" && !Array.isArray(value) &&
-    Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+  return (
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
 }
 
 function utcTime(value) {
@@ -44,32 +49,54 @@ function utcTime(value) {
 /** Query parameterization is deliberate: no caller-supplied SQL, table or projection. */
 export async function occurrenceWindow(query, request) {
   if (!request || typeof request !== "object" || Array.isArray(request)) invalid();
-  if (Object.keys(request).some((key) =>
-    !["projectKey", "revision", "digest", "limit", "range", "radius"].includes(key))) invalid();
+  if (
+    Object.keys(request).some(
+      (key) => !["projectKey", "revision", "digest", "limit", "range", "radius"].includes(key),
+    )
+  )
+    invalid();
   const { projectKey, revision, digest, limit, range, radius } = request;
-  if (typeof projectKey !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(projectKey) ||
-    !Number.isSafeInteger(revision) || revision < 1 ||
-    typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest) ||
-    !Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT ||
-    (range === undefined && radius === undefined)) invalid();
+  if (
+    typeof projectKey !== "string" ||
+    !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(projectKey) ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    typeof digest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(digest) ||
+    !Number.isInteger(limit) ||
+    limit < 1 ||
+    limit > MAX_LIMIT ||
+    (range === undefined && radius === undefined)
+  )
+    invalid();
 
   const filters = ["project_key = $projectKey", "revision = $revision", "digest = $digest"];
   const params = { projectKey, revision, digest, fetchLimit: limit + 1 };
   if (range !== undefined) {
     if (!exactKeys(range, ["start", "end"])) invalid();
-    const start = utcTime(range.start), end = utcTime(range.end);
+    const start = utcTime(range.start),
+      end = utcTime(range.end);
     if (start >= end || end - start > MAX_SPAN_MS) invalid();
     Object.assign(params, range);
     filters.push(
-      "starts_at != NONE", "ends_before != NONE", "starts_at < ends_before",
-      "starts_at < <datetime>$end", "ends_before > <datetime>$start",
+      "starts_at != NONE",
+      "ends_before != NONE",
+      "starts_at < ends_before",
+      "starts_at < <datetime>$end",
+      "ends_before > <datetime>$start",
     );
   }
   if (radius !== undefined) {
     if (!exactKeys(radius, ["longitude", "latitude", "meters"])) invalid();
     const { longitude, latitude, meters } = radius;
-    if (![longitude, latitude, meters].every(Number.isFinite) || Math.abs(longitude) > 180 ||
-      Math.abs(latitude) > 90 || meters <= 0 || meters > MAX_RADIUS_METERS) invalid();
+    if (
+      ![longitude, latitude, meters].every(Number.isFinite) ||
+      Math.abs(longitude) > 180 ||
+      Math.abs(latitude) > 90 ||
+      meters <= 0 ||
+      meters > MAX_RADIUS_METERS
+    )
+      invalid();
     Object.assign(params, { center: [longitude, latitude], meters });
     filters.push("point != NONE", "geo::distance(point, type::point($center)) <= $meters");
   }
@@ -97,9 +124,15 @@ export async function occurrenceWindow(query, request) {
   if (result?.current !== true || !Array.isArray(result.rows) || result.rows.length > limit + 1)
     throw new Error("window_integrity");
   return {
-    projectKey, revision, digest,
-    items: result.rows.slice(0, limit).map(({ id, timeState, timePrecision, locationState }) =>
-      ({ id, timeState, timePrecision, locationState })),
+    projectKey,
+    revision,
+    digest,
+    items: result.rows.slice(0, limit).map(({ id, timeState, timePrecision, locationState }) => ({
+      id,
+      timeState,
+      timePrecision,
+      locationState,
+    })),
     truncated: result.rows.length > limit,
   };
 }
