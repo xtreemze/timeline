@@ -366,6 +366,17 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
   );
   assert.equal((await repository.loadHead(projectKey)).revision, 3);
   assert.deepEqual(await ranked.query(currentQuery), currentResult);
+  const resume = createRankedPublisher({
+    rpc: {
+      query(sql, params) {
+        assert.ok(!sql.includes("DELETE lum_lexical_"), "must reuse matching lexical generation");
+        return editor.query(sql, params);
+      },
+    },
+    repository,
+    enabledProjects: [projectKey],
+  });
+  assert.equal((await resume(abandoned.snapshot, 3, abandoned.projection)).length, 1);
   // Simulate manifests created before inventory tracking. Registration is additive
   // and a repeated migration does not reset a known artifact's retention age.
   await rpc.query(
