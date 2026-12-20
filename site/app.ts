@@ -857,7 +857,7 @@ function populateSemanticIconSuggestions() {
 populateSemanticIconSuggestions();
 
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
-let state = loadState();
+let state = await loadState();
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -2045,9 +2045,9 @@ function blankTimeline(): TimelineState {
   };
 }
 
-function loadState(): TimelineState {
+async function loadState(): Promise<TimelineState> {
   // A saved example is a user project. Only the explicit Load example action may refresh it.
-  const restored = snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
+  const restored = await snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
   if (restored) return restored;
   // A first launch should demonstrate the complete application rather than an empty shell.
   // Persisted current/legacy timelines still take precedence above this sample fallback.
@@ -2063,15 +2063,23 @@ function warnBeforeLeaving(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-function persist() {
-  const previousWarning = snapshot.warning;
-  if (!snapshot.save(state)) {
-    window.addEventListener("beforeunload", warnBeforeLeaving);
+let pendingStatus = "";
+let lastSave = Promise.resolve(!snapshot.warning);
+
+async function persist(reason?: "title") {
+  window.addEventListener("beforeunload", warnBeforeLeaving);
+  lastSave = snapshot.save(state, reason === "title");
+  const saved = await lastSave;
+  if (snapshot.saving) return;
+  const message = pendingStatus;
+  pendingStatus = "";
+  if (!saved) {
     showStatus(snapshot.warning);
     return;
   }
   window.removeEventListener("beforeunload", warnBeforeLeaving);
-  if (previousWarning) showStatus("Changes saved.");
+  if (message || els.status.textContent === "Saving changes…")
+    showStatus(message || "Changes saved.");
   if (!persistentStorageRequested) {
     persistentStorageRequested = true;
     void requestPersistentStorage();
@@ -6528,9 +6536,10 @@ function toMarkdown() {
 
 function showStatus(message) {
   window.clearTimeout(statusTimer);
-  els.status.textContent = snapshot.warning || message;
+  if (snapshot.saving) pendingStatus = message;
+  els.status.textContent = snapshot.saving ? "Saving changes…" : snapshot.warning || message;
   els.status.classList.add("visible");
-  if (snapshot.warning) return;
+  if (snapshot.saving || snapshot.warning) return;
   statusTimer = window.setTimeout(() => els.status.classList.remove("visible"), 2800);
 }
 
@@ -9061,7 +9070,7 @@ els.title.addEventListener("input", () => {
   if (ui.mode !== "edit") return;
   state.title = els.title.value.slice(0, 120);
   els.projectMenuTitle.textContent = state.title.trim() || "Untitled project";
-  persist();
+  persist("title");
 });
 
 els.loadSample.addEventListener("click", () => {
@@ -9306,6 +9315,8 @@ type WebMcpRegistration = {
 let webMcpRegistration: WebMcpRegistration | null = null;
 
 const agentApi = Object.freeze({
+  // Mutations remain synchronous. Await this before navigating away or reporting durability.
+  whenSaved: () => lastSave,
   getProject: () => clone(state),
   getGraphContract: graphContract,
   auditGraph: auditAgentGraph,
