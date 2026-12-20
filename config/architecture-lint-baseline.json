@@ -421,7 +421,7 @@
       "site/timeline-motion-shim.ts": 1
     },
     "directCanonicalMutations": {
-      "site/app.ts": 13,
+      "site/app.ts": 0,
       "site/webmcp.ts": 0,
       "tests/browser/contextual-authoring.spec.ts": 2
     },

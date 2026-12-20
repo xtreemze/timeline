@@ -265,10 +265,23 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   assert.match(pagesWorkflow, /workflow_run:/);
   assert.match(pagesWorkflow, /workflows:\s*\["E2E media showcase"\]/);
   assert.match(pagesWorkflow, /github\.event\.workflow_run\.conclusion == 'success'/);
+  for (const job of ["migrated-types", "build"]) {
+    const gate =
+      pagesWorkflow.match(new RegExp(`^  ${job}:\\n([\\s\\S]*?)^    runs-on:`, "m"))?.[1] ?? "";
+    assert.match(
+      gate,
+      /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/,
+    );
+    assert.match(
+      gate,
+      /github\.event\.workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'/,
+    );
+  }
+  assert.match(pagesWorkflow, /select\(\.event == "push" or \.event == "workflow_dispatch"\)/);
   assert.match(
     pagesWorkflow,
-    /cancel-in-progress:\s*true/,
-    "stale Pages runs must not serialize newer deploys behind obsolete builds",
+    /queue:\s*max\s+cancel-in-progress:\s*false/,
+    "the showcase must queue without interrupting live Pages certification",
   );
   assert.match(
     pagesWorkflow,
