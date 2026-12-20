@@ -4648,6 +4648,11 @@ export class TimelineViewController {
         }
       }
     }
+    node.setCompactMomentCount(
+      this.orientation === "vertical" && visible && !hiddenByCluster && !record.momentTicks.size
+        ? (item.moments?.length ?? 0)
+        : 0,
+    );
   }
 
   createTimelineTick(className: string): HTMLButtonElement {
