@@ -1059,6 +1059,21 @@
   white-space: nowrap;
 }
 
+.timeline-event-copy .timeline-event-meta {
+  display: flex;
+  gap: 0.3rem;
+}
+.timeline-event-meta > span {
+  margin-top: 0;
+}
+.timeline-event-meta .timeline-event-moment-count {
+  flex: none;
+  color: var(--ink);
+}
+.timeline-event-meta .timeline-event-moment-count[hidden] {
+  display: none;
+}
+
 .timeline-view[data-orientation="portrait"] .story-focus-controls > span {
   min-width: 30px;
   padding: 0.16rem 0;
