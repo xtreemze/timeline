@@ -31,7 +31,8 @@ const PROJECT_FILE_TYPES = [
   {
     description: "Lūm project",
     accept: {
-      "application/json": [".lum.json", ".lum", ".luum", ".json"],
+      "application/vnd.lum.project": [".lum"],
+      "application/json": [".lum.json", ".luum", ".json"],
     },
   },
 ];
