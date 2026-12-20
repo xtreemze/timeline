@@ -708,6 +708,34 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
       checkedProjectCount: 3,
     }),
   );
+  const bulkKey = "synthetic-bulk";
+  const bulk = {
+    projectKey: bulkKey,
+    project: {
+      entities: Array.from({ length: 600 }, (_, i) => ({ id: "n" + i, name: "person " + i })),
+      relationships: Array.from({ length: 500 }, (_, i) => ({
+        id: "r" + i,
+        subjectId: "n" + i,
+        objectId: "n" + (i + 1),
+        predicate: "links",
+      })),
+      sources: [{ id: "bulk-source", note: "x".repeat(1100000) }],
+    },
+  };
+  const bulkSnapshot = {
+    ...next,
+    projectKey: bulkKey,
+    revision: 1,
+    document: bulk,
+    digest: documentDigest(bulk),
+  };
+  await repository.save(bulkSnapshot, 0, buildProjection(bulkKey, 1, bulk));
+  assert.equal((await repository.loadSnapshot(bulkKey, 1)).digest, bulkSnapshot.digest);
+  const [bulkEdges] = await restarted.query(
+    "SELECT count() AS total FROM lum_graph_action WHERE project_key=$key GROUP ALL;",
+    { key: JSON.stringify(bulkKey) },
+  );
+  assert.equal(bulkEdges[0].total, 500);
 });
 
 test("native SurrealDB MCP tools work in isolated synthetic in-memory scope", {
