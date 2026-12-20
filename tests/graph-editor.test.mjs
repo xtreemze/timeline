@@ -123,10 +123,24 @@ test("application provides CRUD handlers for entity nodes, places, and structure
   assert.match(source, /subjectId === objectId/);
   assert.match(source, /edge cannot originate from and target the same node/);
   assert.match(source, /connected \$\{edgeCount === 1 \? "edge" : "edges"\} will also be removed/);
-  assert.match(
-    source,
-    /state\.relationships = state\.relationships\.map\(\(relationship\)[\s\S]*itemIds: \(relationship\.itemIds \|\| \[\]\)\.filter\(\(itemId\) => itemId !== id\)/,
-  );
+  for (const [handler, collection] of [
+    ["removeItem", "items"],
+    ["removeStory", "stories"],
+    ["removeCategory", "categories"],
+    ["removeGraphNode", "entities"],
+    ["removeGraphPlace", "places"],
+    ["removeGraphEdge", "relationships"],
+  ]) {
+    const start = source.indexOf(`function ${handler}(id)`);
+    assert.ok(start >= 0);
+    const body = source.slice(start, source.indexOf("\n}", start));
+    assert.ok(
+      body.includes(
+        `applyProjectTransaction(state, [{ op: "delete", collection: "${collection}", id }])`,
+      ),
+      `${handler} must delegate deletion and reference cleanup to the application command`,
+    );
+  }
   assert.match(source, /collectRelationChangeForm/);
   assert.match(source, /buildGraphEdgeTime/);
   assert.match(source, /timelineviewportchange/);

@@ -10,9 +10,12 @@
  *  - uncorroborated: a defining event, or an event resting on accounts only, has fewer than two sources;
  *  - significance-coverage: a large project cannot be ordered from overview to detail;
  *  - source-incomplete: a source lacks the date or the origin needed to identify it;
+ *  - unknown-occurrence-type: an occurrence type is not in the registry (kept as imported, never rejected);
+ *  - type-roles-missing: a registered type's expected participant roles are not among the stated roles;
  *  - place-spec: a place with coordinates states no coordinate reference system or no uncertainty.
  */
 
+import { occurrenceTypeDefinition } from "../domain/occurrence-type.ts";
 import type { AuditFinding } from "./project-fact-audit.ts";
 import { describeTemporalExtent, parseTemporalSpan } from "./temporal-notation.ts";
 
@@ -172,9 +175,43 @@ function auditPredicates(relationships: readonly Rec[], findings: AuditFinding[]
   }
 }
 
+function auditOccurrenceType(occurrence: Rec, findings: AuditFinding[]): void {
+  const id = str(occurrence["id"]);
+  const type = str(occurrence["occurrenceType"]);
+  if (!type) return;
+  const definition = occurrenceTypeDefinition(type);
+  if (!definition) {
+    findings.push({
+      kind: "unknown-occurrence-type",
+      severity: "info",
+      recordKind: "occurrence",
+      id,
+      message: `Occurrence type "${type}" is not in the registry; it is kept as imported. Use a registered type or register this one.`,
+    });
+    return;
+  }
+  const roles = list(occurrence["participantContexts"])
+    .map((context) => str(context["roleType"]).toLowerCase())
+    .filter(Boolean);
+  if (
+    definition.expectedParticipantRoles.length > 0 &&
+    roles.length > 0 &&
+    !roles.some((role) => definition.expectedParticipantRoles.includes(role))
+  ) {
+    findings.push({
+      kind: "type-roles-missing",
+      severity: "info",
+      recordKind: "occurrence",
+      id,
+      message: `A ${definition.label.toLowerCase()} usually names ${definition.expectedParticipantRoles.join(" or ")}; the stated roles are ${roles.join(", ")}. Unusual evidence is allowed.`,
+    });
+  }
+}
+
 function auditOccurrences(occurrences: readonly Rec[], findings: AuditFinding[]): void {
   for (const occurrence of occurrences) {
     const id = str(occurrence["id"]);
+    auditOccurrenceType(occurrence, findings);
     const time = rec(occurrence["time"]);
     const startValue = str(rec(time["start"])["value"]);
     const endValue = str(rec(time["end"])["value"]);

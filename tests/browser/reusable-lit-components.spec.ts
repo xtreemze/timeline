@@ -20,6 +20,27 @@ test("composer supports filtered keyboard and multi-select interaction", async (
   await expect(page.locator("[data-composer-output]")).toContainText("Ada Lovelace");
 });
 
+test("composer announces suggestion counts and selections to screen readers (UI SDK announce)", async ({
+  page,
+}) => {
+  await page.goto("/component-lab.html");
+
+  const composer = page.locator("component-lab-composer");
+  const input = composer.getByRole("combobox");
+  const live = page.locator("[aria-live]").filter({ hasText: /./ });
+
+  await input.fill("Ada");
+  await expect(live.first()).toContainText(/\d+ suggestions? available/);
+
+  await input.press("Space");
+  await expect(
+    page.locator("[aria-live]").filter({ hasText: /Ada Lovelace added, 1 selected/ }),
+  ).toHaveCount(1);
+
+  await input.fill("zzzz-no-match");
+  await expect(page.locator("[aria-live]").filter({ hasText: "No suggestions" })).toHaveCount(1);
+});
+
 test("composer keeps active suggestion visible during navigation", async ({ page }) => {
   await page.goto("/component-lab.html");
 
@@ -336,7 +357,6 @@ test("occurrence media deck uses native non-autoplay audio and video controls", 
   }, audioSource);
   expect(revoked).toBe(true);
 });
-
 
 test("embed projections accept host data, branding tokens, and emit canonical selection ids", async ({
   page,

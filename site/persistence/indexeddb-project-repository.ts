@@ -132,30 +132,29 @@ function normalizedProjectKey(value: string): string {
   return key;
 }
 
-export function createIndexedDbProjectRepository(
-  options: IndexedDbProjectRepositoryOptions = {},
-): ProjectRepository {
+/** Both document codecs commit the head and prior checkpoint in one transaction. */
+export function indexedDbRevisions<T extends { readonly revision: number }>(
+  options: IndexedDbProjectRepositoryOptions,
+  decode: (raw: string) => T,
+) {
   const factory = requireFactory(options.indexedDB ?? globalThis.indexedDB);
   const databaseName = normalizeDatabaseName(options.databaseName);
-  const migrations = options.migrations ?? [];
-
-  return Object.freeze({
-    async load(projectKey: string): Promise<ProjectSnapshot | null> {
+  return {
+    async read(projectKey: string, checkpoint = false): Promise<T | null> {
       const key = normalizedProjectKey(projectKey);
-      const serialized = await readStore(factory, databaseName, LATEST_STORE, key);
-      return serialized ? deserializeProjectSnapshot(serialized, migrations) : null;
+      const raw = await readStore(
+        factory,
+        databaseName,
+        checkpoint ? CHECKPOINT_STORE : LATEST_STORE,
+        key,
+      );
+      return raw === null ? null : decode(raw);
     },
-
-    async save(request: SaveProjectRequest): Promise<ProjectSnapshot> {
-      const key = normalizedProjectKey(request.projectKey);
-      const expected = expectedRevision(request.expectedRevision);
-      const next: ProjectSnapshot = {
-        projectKey: key,
-        revision: expected + 1,
-        savedAt: request.savedAt,
-        project: request.project,
-      };
-      const serializedNext = serializeProjectSnapshot(next);
+    async commit(projectKey: string, revision: number, serializedNext: string): Promise<T> {
+      const key = normalizedProjectKey(projectKey);
+      const expected = expectedRevision(revision);
+      const next = decode(serializedNext);
+      if (next.revision !== expected + 1) throw new Error("Invalid next revision.");
       const database = await openDatabase(factory, databaseName);
 
       return new Promise((resolve, reject) => {
@@ -172,7 +171,7 @@ export function createIndexedDbProjectRepository(
         readCurrent.onsuccess = () => {
           try {
             const currentRaw = rawSnapshot(readCurrent.result, LATEST_STORE);
-            const current = currentRaw ? deserializeProjectSnapshot(currentRaw, migrations) : null;
+            const current = currentRaw !== null ? decode(currentRaw) : null;
             const actual = current?.revision ?? 0;
 
             if (actual !== expected) {
@@ -193,7 +192,7 @@ export function createIndexedDbProjectRepository(
 
         transaction.oncomplete = () => {
           database.close();
-          resolve(deserializeProjectSnapshot(serializedNext, migrations));
+          resolve(next);
         };
         transaction.onabort = () => {
           database.close();
@@ -204,11 +203,28 @@ export function createIndexedDbProjectRepository(
         };
       });
     },
+  };
+}
 
-    async recover(projectKey: string): Promise<ProjectSnapshot | null> {
-      const key = normalizedProjectKey(projectKey);
-      const serialized = await readStore(factory, databaseName, CHECKPOINT_STORE, key);
-      return serialized ? deserializeProjectSnapshot(serialized, migrations) : null;
+export function createIndexedDbProjectRepository(
+  options: IndexedDbProjectRepositoryOptions = {},
+): ProjectRepository {
+  const revisions = indexedDbRevisions(options, (raw) =>
+    deserializeProjectSnapshot(raw, options.migrations ?? []),
+  );
+  return Object.freeze({
+    load: (key: string) => revisions.read(key),
+    recover: (key: string) => revisions.read(key, true),
+    async save(request: SaveProjectRequest): Promise<ProjectSnapshot> {
+      const key = normalizedProjectKey(request.projectKey);
+      const expected = expectedRevision(request.expectedRevision);
+      const serialized = serializeProjectSnapshot({
+        projectKey: key,
+        revision: expected + 1,
+        savedAt: request.savedAt,
+        project: request.project,
+      });
+      return revisions.commit(key, expected, serialized);
     },
   });
 }
