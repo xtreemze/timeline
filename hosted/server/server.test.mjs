@@ -1,0 +1,585 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, request } from "node:http";
+import { test } from "node:test";
+import {
+  createEmptyProjectInterchange,
+  validateProjectInterchange,
+} from "../../src/application/project-interchange.ts";
+import { MemoryRepository } from "./repository.mjs";
+import { createHandler, documentDigest } from "./service.mjs";
+
+const key = "synthetic-project";
+const date = "2026-12-18T12:00:00.000Z";
+function fixture(projectKey = key) {
+  const doc = JSON.parse(createEmptyProjectInterchange({ projectKey, savedAt: date }));
+  doc.project.entities = [
+    {
+      id: "alice",
+      type: "person",
+      name: "Alice",
+      alternateNames: [],
+      sourceIds: [],
+      attributes: { confidential: "not in query" },
+    },
+    { id: "bob", type: "person", name: "Bob", alternateNames: [], sourceIds: [], attributes: {} },
+  ];
+  doc.project.relationships = [
+    {
+      id: "meeting",
+      subjectId: "alice",
+      objectId: "bob",
+      predicate: "meets",
+      itemIds: [],
+      sourceIds: [],
+      confidence: null,
+      time: null,
+      attributes: {},
+    },
+  ];
+  doc.project.sources = [
+    {
+      id: "source-1",
+      kind: "document",
+      title: "Synthetic complaint",
+      note: "The fictional institution received a complaint.",
+      attributes: {},
+    },
+  ];
+  assert.equal(validateProjectInterchange(JSON.stringify(doc)).valid, true);
+  return doc;
+}
+
+async function setup(
+  t,
+  { onAuthorize = () => {}, repository = new MemoryRepository(), taskGrant = () => null } = {},
+) {
+  const server = createServer(
+    createHandler({
+      repository,
+      authenticate: async (authorization) => {
+        if (!authorization?.startsWith("Bearer "))
+          throw Object.assign(new Error("not authenticated"), {
+            status: 401,
+            code: "unauthenticated",
+          });
+        return authorization.slice(7);
+      },
+      authorize: async (identity, projectKey, action) => {
+        if (identity === "task-agent" && projectKey === key && action === "task-read") {
+          return { role: "task", taskScope: taskGrant() };
+        }
+        if (
+          projectKey !== key ||
+          (identity !== "owner" && !(identity === "agent" && action === "read"))
+        ) {
+          throw Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
+        }
+        await onAuthorize(identity, projectKey, action);
+      },
+      now: () => date,
+    }),
+  );
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}/v1/projects/`;
+  async function req(path, method = "GET", data, token = "owner") {
+    const res = await fetch(base + path, {
+      method,
+      headers: {
+        ...(token ? { authorization: "Bearer " + token } : {}),
+        ...(data !== undefined ? { "content-type": "application/json" } : {}),
+      },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+    const raw = await res.text();
+    return {
+      status: res.status,
+      body: JSON.parse(raw),
+      cache: res.headers.get("cache-control"),
+      bytes: Buffer.byteLength(raw),
+    };
+  }
+  return { req, repository, base };
+}
+
+test("canonical digest ignores object order but retains array order", () => {
+  assert.equal(documentDigest({ b: [1, 2], a: "x" }), documentDigest({ a: "x", b: [1, 2] }));
+  assert.notEqual(documentDigest({ b: [1, 2] }), documentDigest({ b: [2, 1] }));
+  assert.match(documentDigest({ a: 1 }), /^[0-9a-f]{64}$/);
+});
+
+test("valid whole document is stored unchanged; stale, wrong-project and invalid writes fail closed", async (t) => {
+  const { req, repository } = await setup(t);
+  const doc = fixture();
+  const missing = await req(key + "/snapshot");
+  assert.equal(missing.status, 404);
+  const first = await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
+  assert.equal(first.status, 200);
+  assert.equal(first.body.revision, 1);
+  assert.equal(first.body.digest, documentDigest(doc));
+  assert.deepEqual(first.body.document, doc);
+  assert.equal(first.cache, "no-store");
+  assert.equal((await req(key + "/snapshot")).body.revision, 1);
+  const stale = await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
+  assert.equal(stale.status, 409);
+  const invalid = structuredClone(doc);
+  invalid.project.relationships[0].objectId = "missing";
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: invalid })).status,
+    422,
+  );
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: fixture("another") }))
+      .status,
+    422,
+  );
+  const updated = structuredClone(doc);
+  updated.project.entities[0].name = "Alice updated";
+  const concurrent = await Promise.all([
+    req(key + "/snapshot", "PUT", { expectedRevision: 1, document: updated }),
+    req(key + "/snapshot", "PUT", { expectedRevision: 1, document: doc }),
+  ]);
+  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
+});
+
+test("agent scope cannot export or write and project isolation applies before metadata", async (t) => {
+  const { req } = await setup(t);
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  assert.equal((await req(key + "/snapshot", "GET", undefined, "")).status, 401);
+  assert.equal((await req(key + "/snapshot", "GET", undefined, "agent")).status, 403);
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: fixture() }, "agent"))
+      .status,
+    403,
+  );
+  assert.equal((await req("another/query", "POST", { kind: "metadata" }, "agent")).status, 403);
+  const meta = await req(key + "/query", "POST", { kind: "metadata" }, "agent");
+  assert.equal(meta.status, 200);
+  assert.equal(meta.body.revision, 1);
+  assert.equal(meta.body.items.find((i) => i.collection === "entities").count, 2);
+  assert.equal(Object.hasOwn(meta.body, "document"), false);
+});
+
+test("bounded queries preserve revision, paginate, find sources and never return arbitrary attributes", async (t) => {
+  const { req } = await setup(t);
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  const base = { kind: "search", collection: "entities", text: "", limit: 1 };
+  assert.equal((await req(key + "/query", "POST", base, "agent")).status, 400);
+  const a = await req(
+    key + "/query",
+    "POST",
+    { kind: "record", collection: "entities", ids: ["alice", "bob"], limit: 1 },
+    "agent",
+  );
+  assert.equal(a.status, 200);
+  assert.equal(a.body.items.length, 1);
+  assert.equal(a.body.items[0].id, "alice");
+  assert.equal(typeof a.body.nextCursor, "string");
+  const b = await req(
+    key + "/query",
+    "POST",
+    {
+      kind: "record",
+      collection: "entities",
+      ids: ["alice", "bob"],
+      limit: 1,
+      cursor: a.body.nextCursor,
+    },
+    "agent",
+  );
+  assert.equal(b.body.items[0].id, "bob");
+  assert.equal(b.body.nextCursor, null);
+  assert.equal(
+    (
+      await req(
+        key + "/query",
+        "POST",
+        { kind: "search", text: "complaint", expectedRevision: 0 },
+        "agent",
+      )
+    ).status,
+    409,
+  );
+  const found = await req(
+    key + "/query",
+    "POST",
+    { kind: "search", text: "complaint", collection: "sources" },
+    "agent",
+  );
+  assert.equal(found.body.items[0].id, "source-1");
+  const restricted = await req(
+    key + "/query",
+    "POST",
+    { kind: "record", collection: "entities", ids: ["alice"], fields: ["id", "name"] },
+    "agent",
+  );
+  assert.deepEqual(restricted.body.items[0].fields, { name: "Alice" });
+  const tampered = JSON.parse(Buffer.from(a.body.nextCursor, "base64url"));
+  tampered.offset = 2;
+  assert.equal(
+    (
+      await req(
+        key + "/query",
+        "POST",
+        {
+          kind: "record",
+          collection: "entities",
+          ids: ["alice", "bob"],
+          limit: 1,
+          cursor: Buffer.from(JSON.stringify(tampered)).toString("base64url"),
+        },
+        "agent",
+      )
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await req(
+        key + "/query",
+        "POST",
+        {
+          kind: "record",
+          collection: "entities",
+          ids: ["alice", "bob"],
+          limit: 1,
+          cursor: a.body.nextCursor,
+        },
+        "owner",
+      )
+    ).status,
+    400,
+  );
+  const metadata = await req(key + "/query", "POST", { kind: "metadata", limit: 1 }, "agent");
+  assert.equal(metadata.body.items.length, 1);
+  assert.ok(metadata.body.nextCursor);
+  const invalid = await req(
+    key + "/query",
+    "POST",
+    { kind: "record", collection: "entities", ids: ["alice"], fields: ["attributes"] },
+    "agent",
+  );
+  assert.equal(invalid.status, 400);
+  assert.equal(JSON.stringify(a.body).includes("not in query"), false);
+  const n = await req(
+    key + "/query",
+    "POST",
+    { kind: "neighborhood", entityId: "alice", depth: 1 },
+    "agent",
+  );
+  assert.equal(n.status, 200);
+  assert.ok(n.body.items.some((i) => i.id === "meeting"));
+  assert.ok(n.body.items.some((i) => i.id === "bob"));
+  assert.equal(n.body.items.length, 3);
+  assert.equal(
+    (
+      await req(
+        key + "/query",
+        "POST",
+        { kind: "record", collection: "entities", ids: ["alice"], cursor: a.body.nextCursor },
+        "agent",
+      )
+    ).status,
+    400,
+  );
+});
+
+function denied() {
+  return Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
+}
+
+test("query authorization is checked after the request body arrives and before reading", async (t) => {
+  let allowed = true;
+  let entered;
+  const firstAuthorized = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const repository = new MemoryRepository();
+  const { req, base } = await setup(t, {
+    repository,
+    onAuthorize(identity, _projectKey, action) {
+      if (identity === "agent" && action === "read") {
+        if (!allowed) throw denied();
+        entered();
+      }
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  let loaded = false;
+  const loadHead = repository.loadHead.bind(repository);
+  repository.loadHead = async (...args) => {
+    loaded = true;
+    return loadHead(...args);
+  };
+  const raw = JSON.stringify({ kind: "metadata" });
+  const incoming = request(base + key + "/query", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer agent",
+      "content-type": "application/json",
+      "content-length": Buffer.byteLength(raw),
+    },
+  });
+  t.after(() => incoming.destroy());
+  const responsePromise = once(incoming, "response");
+  incoming.flushHeaders();
+  await firstAuthorized;
+  allowed = false;
+  incoming.end(raw);
+  const [response] = await responsePromise;
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, 403);
+  assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString("utf8")), { error: "forbidden" });
+  assert.equal(loaded, false);
+});
+
+test("query fails closed when project grant is revoked during an in-flight read", async (t) => {
+  let deniedAction;
+  const repository = new MemoryRepository();
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize(_identity, _projectKey, action) {
+      if (action === deniedAction) throw denied();
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  const listRows = repository.listRows.bind(repository);
+  repository.listRows = async (...args) => {
+    const rows = await listRows(...args);
+    deniedAction = "read";
+    return rows;
+  };
+  const query = await req(
+    key + "/query",
+    "POST",
+    { kind: "search", text: "complaint", collection: "sources" },
+    "agent",
+  );
+  assert.equal(query.status, 403);
+  assert.deepEqual(query.body, { error: "forbidden" });
+});
+
+test("export fails closed when project grant is revoked during an in-flight snapshot read", async (t) => {
+  let deniedAction;
+  const repository = new MemoryRepository();
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize(_identity, _projectKey, action) {
+      if (action === deniedAction) throw denied();
+    },
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: fixture() });
+  const loadSnapshot = repository.loadSnapshot.bind(repository);
+  repository.loadSnapshot = async (...args) => {
+    const snapshot = await loadSnapshot(...args);
+    deniedAction = "export";
+    return snapshot;
+  };
+  const snapshot = await req(key + "/snapshot");
+  assert.equal(snapshot.status, 403);
+  assert.deepEqual(snapshot.body, { error: "forbidden" });
+});
+
+test("serialized query page respects 20 KiB including multibyte IDs, fields, envelope and cursor", async (t) => {
+  const { req } = await setup(t);
+  const doc = fixture();
+  doc.project.relationships = [];
+  doc.project.entities = Array.from({ length: 50 }, (_, i) => ({
+    ...doc.project.entities[0],
+    id: String(i).padStart(3, "0") + "-" + "é".repeat(300),
+    name: "page-marker-" + "\\".repeat(108) + "é".repeat(100),
+  }));
+  assert.equal(validateProjectInterchange(JSON.stringify(doc)).valid, true);
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const query = { kind: "search", collection: "entities", text: "page-marker", limit: 50 };
+  let cursor;
+  const ids = [];
+  let pages = 0;
+  do {
+    const page = await req(
+      key + "/query",
+      "POST",
+      { ...query, ...(cursor ? { cursor } : {}) },
+      "agent",
+    );
+    assert.equal(page.status, 200);
+    assert.ok(page.bytes <= 20 * 1024, `serialized response has ${page.bytes} bytes`);
+    ids.push(...page.body.items.map((row) => row.id));
+    cursor = page.body.nextCursor;
+    assert.ok(++pages <= 50);
+  } while (cursor);
+  assert.ok(pages > 1);
+  assert.deepEqual(
+    ids,
+    doc.project.entities.map((row) => row.id),
+  );
+});
+
+test("validator-legal oversized record ID fails with bounded explicit diagnostic rather than over-cap page", async (t) => {
+  const { req } = await setup(t);
+  const doc = fixture();
+  doc.project.relationships = [];
+  doc.project.entities = [
+    { ...doc.project.entities[0], id: "a-normal", name: "oversized-marker" },
+    { ...doc.project.entities[0], id: "z-" + "x".repeat(23_000), name: "oversized-marker" },
+  ];
+  assert.equal(validateProjectInterchange(JSON.stringify(doc)).valid, true);
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const query = { kind: "search", collection: "entities", text: "oversized-marker", limit: 50 };
+  const page = await req(key + "/query", "POST", query, "agent");
+  assert.equal(page.status, 200);
+  assert.deepEqual(
+    page.body.items.map((i) => i.id),
+    ["a-normal"],
+  );
+  assert.ok(page.body.nextCursor);
+  assert.ok(page.bytes <= 20 * 1024);
+  const oversized = await req(
+    key + "/query",
+    "POST",
+    { ...query, cursor: page.body.nextCursor },
+    "agent",
+  );
+  assert.equal(oversized.status, 422);
+  assert.deepEqual(oversized.body, { error: "query_row_too_large" });
+  assert.ok(oversized.bytes <= 20 * 1024);
+});
+
+test("task reader receives only the explicitly approved revision-bound records and fields", async (t) => {
+  const repository = new MemoryRepository();
+  const doc = fixture();
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: [
+      { collection: "entities", id: "alice", fields: ["name"] },
+      { collection: "sources", id: "source-1", fields: ["title"] },
+    ],
+  };
+  let activeScope = scope;
+  const { req } = await setup(t, {
+    repository,
+    taskGrant: () => activeScope,
+  });
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  const result = await req(key + "/task", "GET", undefined, "task-agent");
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body, {
+    projectKey: key,
+    revision: 1,
+    digest: scope.digest,
+    nextCursor: null,
+    items: [
+      { collection: "entities", id: "alice", fields: { name: "Alice" } },
+      { collection: "sources", id: "source-1", fields: { title: "Synthetic complaint" } },
+    ],
+  });
+  for (const [path, method, data] of [
+    ["snapshot", "GET", undefined],
+    ["query", "POST", { kind: "metadata" }],
+    ["query", "POST", { kind: "search", text: "Bob" }],
+    ["proposal/base", "GET", undefined],
+    ["proposal/validate", "POST", {}],
+    ["snapshot", "PUT", {}],
+  ])
+    assert.equal((await req(key + "/" + path, method, data, "task-agent")).status, 403);
+  assert.equal((await req("other/task", "GET", undefined, "task-agent")).status, 403);
+  assert.equal((await req(key + "/task?record=bob", "GET", undefined, "task-agent")).status, 404);
+  activeScope = {
+    ...scope,
+    records: [{ collection: "entities", id: "alice", fields: ["attributes"] }],
+  };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+  activeScope = { ...scope, expiresAt: "2020-01-01T00:00:00.000Z" };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+  activeScope = scope;
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: doc })).status,
+    200,
+  );
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
+});
+
+test("task scope replacement during retrieval fails closed, without returning partial results", async (t) => {
+  class ChangingRepository extends MemoryRepository {
+    async listRows(...args) {
+      const result = await super.listRows(...args);
+      changed = true;
+      return result;
+    }
+  }
+  let changed = false;
+  const doc = fixture();
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: [{ collection: "entities", id: "alice", fields: ["name"] }],
+  };
+  const { req } = await setup(t, {
+    repository: new ChangingRepository(),
+    taskGrant: () =>
+      changed
+        ? { ...scope, records: [{ collection: "entities", id: "bob", fields: ["name"] }] }
+        : scope,
+  });
+  await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
+  const result = await req(key + "/task", "GET", undefined, "task-agent");
+  assert.equal(result.status, 403);
+  assert.deepEqual(result.body, { error: "task_scope_changed" });
+});
+
+test("task manifests reject invalid identity, missing records, mismatched digest and excessive output", async (t) => {
+  const doc = fixture();
+  doc.project.entities = Array.from({ length: 16 }, (_, i) => ({
+    ...doc.project.entities[0],
+    id: "p" + i,
+    name: "x".repeat(900),
+    alternateNames: ["y".repeat(900)],
+  }));
+  doc.project.relationships = [];
+  const scope = {
+    revision: 1,
+    digest: documentDigest(doc),
+    expiresAt: "2026-12-19T12:00:00.000Z",
+    records: doc.project.entities.map((entity) => ({
+      collection: "entities",
+      id: entity.id,
+      fields: ["name", "alternateNames"],
+    })),
+  };
+  let activeScope = scope;
+  const { req } = await setup(t, { taskGrant: () => activeScope });
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.deepEqual((await req(key + "/task", "GET", undefined, "task-agent")).body, {
+    error: "task_view_too_large",
+  });
+  activeScope = {
+    ...scope,
+    records: [{ collection: "entities", id: "unknown", fields: ["name"] }],
+  };
+  assert.deepEqual((await req(key + "/task", "GET", undefined, "task-agent")).body, {
+    error: "task_record_unavailable",
+  });
+  activeScope = { ...scope, digest: "a".repeat(64), records: [scope.records[0]] };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
+  activeScope = { ...scope, records: [scope.records[0], scope.records[0]] };
+  assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+});

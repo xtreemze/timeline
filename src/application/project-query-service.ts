@@ -55,12 +55,79 @@ export interface QueryService {
   subgraph(occurrenceIds: readonly string[]): Record<string, unknown>;
 }
 
+export interface TimelineRadius {
+  readonly longitude: number;
+  readonly latitude: number;
+  readonly meters: number;
+}
+
+const MAX_RADIUS_METERS = 1_000_000;
+const EARTH_RADIUS_METERS = 6_371_008.8;
+const radians = (degrees: number): number => (degrees * Math.PI) / 180;
+
+function coordinate(value: unknown, limit: number): value is number {
+  return typeof value === "number" && Number.isFinite(value) && Math.abs(value) <= limit;
+}
+
+function isSourceRecordId(value: unknown): value is string {
+  if (typeof value !== "string" || !value.trim() || value.length > 512) return false;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code === 127) return false;
+  }
+  return true;
+}
+
+function readRadius(value: unknown): TimelineRadius | null {
+  if (value === undefined) return null;
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const radius = value as Rec;
+    const longitude = radius["longitude"];
+    const latitude = radius["latitude"];
+    const meters = radius["meters"];
+    if (
+      Object.keys(radius).length === 3 &&
+      ["longitude", "latitude", "meters"].every((key) => Object.hasOwn(radius, key)) &&
+      coordinate(longitude, 180) &&
+      coordinate(latitude, 90) &&
+      typeof meters === "number" &&
+      Number.isFinite(meters) &&
+      meters > 0 &&
+      meters <= MAX_RADIUS_METERS
+    )
+      return { longitude, latitude, meters };
+  }
+  throw new Error(
+    "Timeline radius needs WGS84 longitude, latitude and positive meters (up to 1000000).",
+  );
+}
+
+function pointInRadius(place: Rec | undefined, radius: TimelineRadius): boolean {
+  if (place?.["geometryType"] !== "Point") return false;
+  const longitude = place["longitude"];
+  const latitude = place["latitude"];
+  if (!coordinate(longitude, 180) || !coordinate(latitude, 90)) return false;
+  const deltaLatitude = radians(latitude - radius.latitude);
+  const deltaLongitude = radians(longitude - radius.longitude);
+  const haversine =
+    Math.sin(deltaLatitude / 2) ** 2 +
+    Math.cos(radians(latitude)) *
+      Math.cos(radians(radius.latitude)) *
+      Math.sin(deltaLongitude / 2) ** 2;
+  const distance = 2 * EARTH_RADIUS_METERS * Math.asin(Math.sqrt(Math.min(1, haversine)));
+  return distance <= radius.meters;
+}
+
 export interface TimelineQuery {
   /** ISO 8601 / EDTF span: `2010`, `2010-05/2011-02`, `../2011-12`. */
   readonly span?: string;
   readonly entityId?: string;
   readonly placeId?: string;
   readonly storyId?: string;
+  /** Exact source ID directly cited by the occurrence, not by a related record. */
+  readonly sourceId?: string;
+  /** Point-geometry anchors only; this does not assert an exact occurrence location. */
+  readonly radius?: TimelineRadius;
   readonly basis?: string;
   readonly limit?: number;
 }
@@ -212,6 +279,10 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
     },
 
     timeline(query) {
+      const radius = readRadius(query.radius);
+      const sourceId = query.sourceId;
+      if (sourceId !== undefined && !isSourceRecordId(sourceId))
+        throw new Error("Timeline sourceId needs a non-empty source record ID.");
       const span = query.span ? parseTemporalSpan(query.span) : null;
       if (query.span && !span)
         throw new Error(
@@ -232,6 +303,8 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
               .flatMap((relationship) => (relationship["itemIds"] as string[]) ?? []),
           )
         : null;
+      if (sourceId !== undefined && !graph.nodes.has(`source:${sourceId}`)) return [];
+      const radiusMatches = radius ? new Map<string, boolean>() : null;
       const rows = graph.nodes.values();
       const out: Record<string, unknown>[] = [];
       for (const node of rows) {
@@ -245,6 +318,20 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
           if (!participants.some((context) => context["entityId"] === query.entityId)) continue;
         }
         if (query.placeId && node.props["placeId"] !== query.placeId) continue;
+        if (
+          sourceId !== undefined &&
+          !(node.props["sourceIds"] as readonly string[]).includes(sourceId)
+        )
+          continue;
+        if (radius && radiusMatches) {
+          const key = str(node.props["placeId"]);
+          let inside = radiusMatches.get(key);
+          if (inside === undefined) {
+            inside = pointInRadius(graph.nodes.get(`place:${key}`)?.props, radius);
+            radiusMatches.set(key, inside);
+          }
+          if (!inside) continue;
+        }
         if (query.basis && !((node.props["basis"] as string[]) ?? []).includes(query.basis))
           continue;
         if (span) {
@@ -270,7 +357,13 @@ export function createQueryService(project: ProjectLike, meta: Rec = {}): QueryS
           dateNote: node.props["dateNote"],
         });
       }
-      out.sort((a, b) => str(a["edtf"]).localeCompare(str(b["edtf"])));
+      out.sort((a, b) => {
+        const dateOrder = str(a["edtf"]).localeCompare(str(b["edtf"]));
+        if (dateOrder) return dateOrder;
+        const left = str(a["id"]);
+        const right = str(b["id"]);
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
       return out.slice(0, limit);
     },
 

@@ -127,6 +127,12 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import {
+  assertPortableSourceChecksum,
+  createPortableProjectFile,
+  PORTABLE_PROJECT_MIME,
+  readPortableProjectFile,
+} from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
@@ -8391,8 +8397,8 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderTitle.textContent = model.title;
   renderOccurrenceReader(els.occurrenceReaderBody, model, {
     sourceTitle: (sourceId) => state.evidence.find((record) => record.id === sourceId)?.title,
-    openSource: (sourceId) => {
-      void openEvidenceRecord(sourceId);
+    openSource: (sourceId, page) => {
+      void openEvidenceRecord(sourceId, page);
     },
   });
   els.occurrenceReaderBody.scrollTop = 0;
@@ -9068,7 +9074,7 @@ els.occurrenceComposer.addEventListener("focusout", () => {
   requestAnimationFrame(syncComposerVisualViewport);
 });
 
-async function openEvidenceRecord(id: string) {
+async function openEvidenceRecord(id: string, page?: number) {
   const record = state.evidence.find((candidate) => candidate.id === id);
   if (!record) {
     showStatus(`Evidence ${id} is not available in this project.`);
@@ -9086,11 +9092,18 @@ async function openEvidenceRecord(id: string) {
         name: record.file.name,
       });
       if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({ kind, blob, title: record.title, fileName: record.file.name });
+        openMediaExplorer({
+          kind,
+          blob,
+          title: record.title,
+          fileName: record.file.name,
+          ...(page ? { initialPage: page } : {}),
+        });
         return;
       }
       const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener,noreferrer");
+      const locator = page && record.file.mimeType === "application/pdf" ? `#page=${page}` : "";
+      window.open(url + locator, "_blank", "noopener,noreferrer");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       return;
     } catch (error) {
@@ -9597,10 +9610,12 @@ function hasTimelineRecords(value: unknown): boolean {
 
 async function importProjectFile(file: File, statusPrefix = "Imported"): Promise<boolean> {
   try {
-    if (file.size > 5_000_000) throw new Error("Import is limited to 5 MB.");
-    const raw = JSON.parse(await file.text());
+    const portable = await readPortableProjectFile(file);
+    if (!portable && file.size > 5_000_000) throw new Error("JSON import is limited to 5 MB.");
+    const raw = portable?.project ?? JSON.parse(await file.text());
     const staged = stageVerificationRequiredProjectImport(raw);
     if (staged) {
+      if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
       renderProjectImportReview(review);
@@ -9630,6 +9645,60 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       !window.confirm("Replace the current timeline with the imported file?")
     ) {
       return false;
+    }
+    if (portable) {
+      const records = new Map(
+        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
+      );
+      const blobs = new Map<string, Blob>();
+      for (const asset of portable.assets) {
+        const blobKey = `evidence:sha256:${asset.sha256}`;
+        blobs.set(blobKey, asset.blob);
+        const file = {
+          blobKey,
+          name: asset.name,
+          size: asset.blob.size,
+          mimeType: asset.blob.type,
+          sha256: asset.sha256,
+        };
+        if (!asset.sourceIds.length) {
+          const id = `portable-${asset.sha256}`;
+          if (records.has(id))
+            throw new Error("A portable evidence file conflicts with a project source ID.");
+          const type = file.mimeType.startsWith("image/")
+            ? "image"
+            : file.mimeType === "application/pdf"
+              ? "pdf"
+              : "document";
+          const record = evidenceStore.normalizeRecord({
+            id,
+            title: asset.name || asset.sha256,
+            type,
+            file,
+          });
+          if (record) records.set(id, record);
+        }
+        for (const id of asset.sourceIds) {
+          const record = records.get(id);
+          if (!record)
+            throw new Error(`The portable project references an unknown evidence source (${id}).`);
+          assertPortableSourceChecksum(record, asset.sha256);
+          records.set(id, { ...record, file });
+        }
+      }
+      // Validate the graph before writing any package files, then commit the files together.
+      const candidate = normalizeTimeline(
+        { ...imported, evidence: [...records.values()] },
+        { strictGraph: true },
+      );
+      await evidenceStore.putBlobs(blobs);
+      timelineView?.closeFocus();
+      applyImportedTimeline(
+        candidate,
+        `${statusPrefix} portable project`,
+        converted?.warnings?.length ?? 0,
+      );
+      return true;
     }
     timelineView?.closeFocus();
     applyImportedTimeline(
@@ -9694,10 +9763,44 @@ function canonicalProjectFilename(): string {
   return `${slug(state.title)}.lum.json`;
 }
 
+async function portableProjectDownload(): Promise<File | null> {
+  const project = state;
+  const entries = new Map<string, { blob: Blob; name: string; sourceIds: string[] }>();
+  for (const { id, file } of project.evidence) {
+    if (!file?.blobKey) continue;
+    const existing = entries.get(file.blobKey);
+    if (existing) {
+      existing.sourceIds.push(id);
+      continue;
+    }
+    const blob = await evidenceStore.getBlob(file.blobKey);
+    if (!blob) throw new Error(`The evidence file for ${id} is missing from this browser.`);
+    entries.set(file.blobKey, { blob, name: file.name || id, sourceIds: [id] });
+  }
+  if (!entries.size) return null;
+  const bytes = await createPortableProjectFile(project, [...entries.values()]);
+  return new File([bytes], `${slug(project.title)}.lum`, { type: PORTABLE_PROJECT_MIME });
+}
+
 els.exportJson.addEventListener("click", async () => {
   const content = canonicalProjectJson();
   const filename = canonicalProjectFilename();
   try {
+    if (
+      state.evidence.some(({ file }) => file?.blobKey) &&
+      !window.confirm(
+        "Save a portable project containing original evidence files? Cancel to save nothing.",
+      )
+    ) {
+      showStatus("Portable save cancelled.");
+      return;
+    }
+    const portable = await portableProjectDownload();
+    if (portable) {
+      download(portable, portable.name, portable.type);
+      showStatus("Portable project with evidence downloaded.");
+      return;
+    }
     const result = await saveNativeProjectFile(content, filename);
     if (result === "unsupported") {
       download(content, filename, "application/json;charset=utf-8");

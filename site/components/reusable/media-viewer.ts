@@ -76,6 +76,7 @@ export class ReusableMediaViewerElement extends LitElement {
   declare src: string;
   declare kind: "image" | "pdf";
   declare page: number;
+  initialPage = 1;
   declare pageCount: number;
   declare status: string;
   declare alt: string;
@@ -418,6 +419,9 @@ export class ReusableMediaViewerElement extends LitElement {
       if (version !== this.documentVersion || !this.isConnected) return;
       this.pdf = pdf;
       this.pageCount = pdf.numPages;
+      this.page = Number.isSafeInteger(this.initialPage)
+        ? clamp(this.initialPage, 1, this.pageCount)
+        : 1;
       await this.renderPdfPage();
     } catch {
       if (version === this.documentVersion)
