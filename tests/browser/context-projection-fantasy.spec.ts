@@ -39,6 +39,17 @@ for (const colorScheme of ["light", "dark"] as const) {
       await expect(canvas).toHaveAttribute("data-world-renderer", "webgl", { timeout: 15_000 });
       await expect(canvas).toHaveAttribute("data-structure-camera", /zoom/);
       await expect(toggle).toHaveAttribute("aria-label", "Show map view");
+      const projectionStack = () =>
+        page.evaluate(() => {
+          const lens = document.querySelector("#presentation-stage > .graph-lens");
+          const timeline = document.querySelector("#timeline-view");
+          if (!lens || !timeline) throw new Error("Presentation layers unavailable");
+          return {
+            graph: Number(getComputedStyle(lens).zIndex),
+            timeline: Number(getComputedStyle(timeline).zIndex),
+          };
+        });
+      const structureStack = await projectionStack();
       await chart.evaluate((root) =>
         root.addEventListener("worldselectionchange", (event) =>
           root.setAttribute(
@@ -68,9 +79,87 @@ for (const colorScheme of ["light", "dark"] as const) {
         "webgl",
       );
       await expect(toggle).toHaveAttribute("aria-label", "Show structure view");
+      const mapStack = await projectionStack();
+      // A replacement renderer must never change which sibling stacking context
+      // owns the world; the timeline remains the foreground in either mode.
+      expect(structureStack).toEqual(mapStack);
+      expect(structureStack.timeline).toBeGreaterThan(structureStack.graph);
       await page.screenshot({ path: testInfo.outputPath("fantasy-map.png") });
       await toggle.click();
       await expect(canvas).toHaveAttribute("data-world-renderer", "webgl");
+      const overflow = await page.evaluate(() => {
+        const graph = document.querySelector("#story-chart .story-chart-canvas");
+        if (!graph) throw new Error("Structure canvas unavailable");
+        const bounds = graph.getBoundingClientRect();
+        let overlapping = 0;
+        let foreground = 0;
+        for (const card of document.querySelectorAll<HTMLElement>(
+          ".timeline-event:not(.is-buffered) .timeline-event-terminal",
+        )) {
+          if (card.offsetParent === null) continue;
+          const rect = card.getBoundingClientRect();
+          const left = Math.max(bounds.left, rect.left, 0);
+          const right = Math.min(bounds.right, rect.right, innerWidth);
+          const top = Math.max(bounds.top, rect.top, 0);
+          const bottom = Math.min(bounds.bottom, rect.bottom, innerHeight);
+          if (right - left < 6 || bottom - top < 6) continue;
+          const x = (left + right) / 2;
+          const y = (top + bottom) / 2;
+          if (!document.elementsFromPoint(x, y).includes(card)) continue;
+          overlapping++;
+          if (document.elementFromPoint(x, y)?.closest(".timeline-event-terminal")) foreground++;
+        }
+        return { overlapping, foreground };
+      });
+      expect(overflow.foreground).toBe(overflow.overlapping);
+      // Natural card/canvas overlap varies with the responsive fixture layout.
+      // Also put a graph hit target directly underneath an actual, visible
+      // timeline card to exercise pointer precedence even without overlap.
+      const forcedHit = await page.evaluate(() => {
+        const lens = document.querySelector<HTMLElement>("#presentation-stage > .graph-lens");
+        if (!lens) throw new Error("Structure lens unavailable");
+        const cards = document.querySelectorAll<HTMLElement>(
+          ".timeline-event:not(.is-buffered) .timeline-event-terminal",
+        );
+        const probe = document.createElement("button");
+        Object.assign(probe.style, {
+          position: "fixed",
+          width: "8px",
+          height: "8px",
+          margin: "0",
+          padding: "0",
+          pointerEvents: "auto",
+        });
+        const overflowStyle = lens.style.getPropertyValue("overflow");
+        const overflowPriority = lens.style.getPropertyPriority("overflow");
+        lens.style.setProperty("overflow", "visible", "important");
+        lens.append(probe);
+        try {
+          for (const card of cards) {
+            const rect = card.getBoundingClientRect();
+            const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2;
+            const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2;
+            if (x < 4 || y < 4 || x >= innerWidth - 4 || y >= innerHeight - 4) continue;
+            // Measure the fixed containing block; responsive transforms can
+            // shift it away from viewport coordinates.
+            probe.style.left = "0px";
+            probe.style.top = "0px";
+            const origin = probe.getBoundingClientRect();
+            probe.style.left = `${x - origin.left - 4}px`;
+            probe.style.top = `${y - origin.top - 4}px`;
+            const stack = document.elementsFromPoint(x, y);
+            if (!stack.includes(probe) || !stack.some((element) => card.contains(element)))
+              continue;
+            return { overlap: true, cardOnTop: card.contains(stack[0] ?? null) };
+          }
+          return { overlap: false, cardOnTop: false };
+        } finally {
+          probe.remove();
+          if (overflowStyle) lens.style.setProperty("overflow", overflowStyle, overflowPriority);
+          else lens.style.removeProperty("overflow");
+        }
+      });
+      expect(forcedHit).toEqual({ overlap: true, cardOnTop: true });
       await focus("cinderella-first-return");
       await expect(chart).toBeHidden();
       await expect(toggle).toBeHidden();
