@@ -867,7 +867,7 @@ const privateReader = location.pathname === "/hosted/interactive/lum/";
 let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
-let state = loadState();
+let state = await loadState();
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -2055,10 +2055,10 @@ function blankTimeline(): TimelineState {
   };
 }
 
-function loadState(): TimelineState {
+async function loadState(): Promise<TimelineState> {
   if (privateReader) return blankTimeline();
   // A saved example is a user project. Only the explicit Load example action may refresh it.
-  const restored = snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
+  const restored = await snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
   if (restored) return restored;
   // A first launch should demonstrate the complete application rather than an empty shell.
   // Persisted current/legacy timelines still take precedence above this sample fallback.
@@ -2074,16 +2074,29 @@ function warnBeforeLeaving(event: BeforeUnloadEvent) {
   event.returnValue = true;
 }
 
-function persist() {
+let pendingStatus = "";
+let lastSave = Promise.resolve(!snapshot.warning);
+
+async function persist(reason?: "title") {
   if (privateReader) return;
-  const previousWarning = snapshot.warning;
-  if (!snapshot.save(state)) {
-    window.addEventListener("beforeunload", warnBeforeLeaving);
+  // The editor can mutate the inventory in place. Discard its old bookmark
+  // key and any in-flight encoding before publishing the updated view.
+  bookmarkKey = undefined;
+  lastView = "";
+  queueView();
+  window.addEventListener("beforeunload", warnBeforeLeaving);
+  lastSave = snapshot.save(state, reason === "title");
+  const saved = await lastSave;
+  if (snapshot.saving) return;
+  const message = pendingStatus;
+  pendingStatus = "";
+  if (!saved) {
     showStatus(snapshot.warning);
     return;
   }
   window.removeEventListener("beforeunload", warnBeforeLeaving);
-  if (previousWarning) showStatus("Changes saved.");
+  if (message || els.status.textContent === "Saving changes…")
+    showStatus(message || "Changes saved.");
   if (!persistentStorageRequested) {
     persistentStorageRequested = true;
     void requestPersistentStorage();
@@ -6574,9 +6587,10 @@ function toMarkdown() {
 
 function showStatus(message) {
   window.clearTimeout(statusTimer);
-  els.status.textContent = snapshot.warning || message;
+  if (snapshot.saving) pendingStatus = message;
+  els.status.textContent = snapshot.saving ? "Saving changes…" : snapshot.warning || message;
   els.status.classList.add("visible");
-  if (snapshot.warning) return;
+  if (snapshot.saving || snapshot.warning) return;
   statusTimer = window.setTimeout(() => els.status.classList.remove("visible"), 2800);
 }
 
@@ -7308,8 +7322,16 @@ els.relatedFit.addEventListener("click", () => {
   }
 });
 
+let surfaceParentUrl = "";
+let consumedSurfaceUrl = "";
 surfaceHistory = createSurfaceHistory({
-  history: window.history,
+  history: {
+    pushState(data, unused) {
+      surfaceParentUrl = location.href;
+      history.pushState(data, unused);
+    },
+    back: () => history.back(),
+  },
   isAnySurfaceOpen: () =>
     !ui.importReviewOpen &&
     Boolean(
@@ -7329,7 +7351,17 @@ surfaceHistory = createSurfaceHistory({
     else if (timelineView?.hasFocusedItem?.()) timelineView.closeFocus();
   },
 });
-window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
+window.addEventListener("popstate", () => {
+  // A surface pushes a duplicate URL. Its bookmark can change while open.
+  // Popping that entry must not replay the older view underneath it.
+  const returning = location.href === surfaceParentUrl;
+  consumedSurfaceUrl = "";
+  if (surfaceHistory?.handlePopState() && returning) {
+    consumedSurfaceUrl = location.href;
+    lastView = "";
+    queueView();
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   if (
@@ -8537,8 +8569,9 @@ async function saveView(copy = false) {
   const signature = JSON.stringify(view);
   if (!copy && signature === lastView) return;
   try {
-    const hash = await viewFragment(await currentViewKey(), view);
-    if (generation !== viewGeneration || restoringView) return;
+    const key = currentViewKey();
+    const hash = await viewFragment(await key, view);
+    if (generation !== viewGeneration || restoringView || key !== bookmarkKey) return;
     history.replaceState(history.state, "", hash);
     hostedPort?.postMessage(hash);
     lastView = signature;
@@ -8657,7 +8690,10 @@ async function restoreView() {
   }
 }
 document.querySelector("#copy-view-link")?.addEventListener("click", () => void saveView(true));
-window.addEventListener("hashchange", () => void restoreView());
+window.addEventListener("hashchange", (event) => {
+  if (event.newURL !== consumedSurfaceUrl) void restoreView();
+  consumedSurfaceUrl = "";
+});
 els.timelineViewRoot.addEventListener("timelineviewportchange", queueView);
 els.timelineViewRoot.addEventListener("timelinefocuschange", queueView);
 els.graphViewRoot.addEventListener("worldviewportchange", queueView);
@@ -9291,7 +9327,7 @@ els.title.addEventListener("input", () => {
   if (ui.mode !== "edit") return;
   state.title = els.title.value.slice(0, 120);
   els.projectMenuTitle.textContent = state.title.trim() || "Untitled project";
-  persist();
+  persist("title");
 });
 
 els.loadSample.addEventListener("click", () => {
@@ -9548,6 +9584,8 @@ type WebMcpRegistration = {
 let webMcpRegistration: WebMcpRegistration | null = null;
 
 const agentApi = Object.freeze({
+  // Mutations remain synchronous. Await this before navigating away or reporting durability.
+  whenSaved: () => lastSave,
   getProject: () => clone(state),
   getGraphContract: graphContract,
   auditGraph: auditAgentGraph,

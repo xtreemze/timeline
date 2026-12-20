@@ -104,3 +104,30 @@ test("story position and timeline viewport survive a refresh", async ({ page }) 
   await expect(page.locator("#story-focus-position")).toContainText("2 / 2");
   await expect.poll(viewport).toEqual(before);
 });
+
+test("links copied after renaming an open project use the saved inventory", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("lum:editing", "on"));
+  await page.goto("/lum/");
+  await loadProject(page);
+  await page.locator('[data-structure-id="sa"]').click();
+  await expect(page).toHaveURL(/#\/view\/1\//);
+  await page.locator("#editor-toggle").dispatchEvent("click");
+  await page.locator("#timeline-title").evaluate((input: HTMLInputElement) => {
+    input.value = "Revised title";
+    input.dispatchEvent(new Event("input"));
+  });
+  expect(await page.evaluate(() => Reflect.get(globalThis, "TimelineAgentAPI").whenSaved())).toBe(
+    true,
+  );
+  await page.locator("#editor-toggle").dispatchEvent("click");
+  await page.locator('[data-structure-id="sb"]').click();
+  const selected = '[data-structure-id][aria-pressed="true"]';
+  await expect(page.locator(selected)).toHaveCount(2);
+  const previous = page.url();
+  await page.locator("#project-menu-toggle").click();
+  await page.locator("#copy-view-link").click();
+  await expect(page).not.toHaveURL(previous);
+  await page.reload();
+  await expect(page.locator("#timeline-title")).toHaveValue("Revised title");
+  await expect(page.locator(selected)).toHaveCount(2);
+});

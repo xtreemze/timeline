@@ -72,6 +72,16 @@ It must additionally provide:
 
 Import-as-new, replace, and merge remain separate application commands. The repository must not silently reinterpret one as another.
 
+## Editor working copy
+
+The editor keeps one working document per browser origin in the `lum-editor` IndexedDB database under `timeline:v2`. Its envelope preserves the editor document format, including reasoning, extensions and evidence metadata. It shares the atomic revision and checkpoint implementation with the canonical repository. The canonical `lum-projects` database, hosted revisions and evidence blobs remain separate.
+
+On first use the editor reads `timeline:v2` or, if absent, `timeline:v1` from localStorage. Migration leaves both keys untouched. After the first commit the IndexedDB head is authoritative. Export current edits before switching back to a build that only reads localStorage.
+
+Queued title input can share one pending write. An explicit command starts a separate write. Browser integrations can call `await TimelineAgentAPI.whenSaved()` immediately after a mutation to check whether the write succeeded before navigating away. A false result means the caller should keep the page open and export the working copy.
+
+A stale tab cannot replace a newer revision. Export unsaved changes before reloading that tab. If the head is unreadable, a valid previous checkpoint opens with automatic saving disabled. Export it for review. The editor leaves the damaged head and checkpoint in place. These two records provide local recovery only. Keep independent project backups.
+
 ## Relationship to command history
 
 Persistence revisions and undo/redo history are separate concepts.

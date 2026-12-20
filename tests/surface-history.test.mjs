@@ -56,3 +56,17 @@ test("Back with no surface open is left to the browser", () => {
   controller.handlePopState();
   assert.deepEqual(calls, []);
 });
+
+test("only pops owned by the surface consume the associated bookmark traversal", () => {
+  const { open, controller } = harness();
+  assert.equal(controller.handlePopState(), false);
+  open.push("focus");
+  controller.sync();
+  assert.equal(controller.handlePopState(), true);
+  open.push("composer");
+  controller.sync();
+  open.pop();
+  controller.sync();
+  assert.equal(controller.handlePopState(), true);
+  assert.equal(controller.handlePopState(), false);
+});
