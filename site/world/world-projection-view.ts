@@ -15,6 +15,7 @@ import type {
   CanonicalRelationship,
   CanonicalTemporalExtent,
 } from "../../src/domain/relationship.ts";
+import type { WorldFocusFraming } from "../../src/layout/world-surface.ts";
 import {
   addSemanticStyleConsensus,
   mergeOccurrenceNodeSemanticStyle,
@@ -38,12 +39,12 @@ import {
   projectCanonicalWorldOccurrences,
   type WorldEntityPresentation,
 } from "../../src/projection/world-occurrence-projection.ts";
-import type { WorldFocusFraming } from "../../src/layout/world-surface.ts";
 import type { WorldProjection } from "../../src/projection/world-projection.ts";
 import { TimelineTemporal } from "../temporal-standards.ts";
 
 export interface WorldProjectionRuntime {
   setProjection(projection: WorldProjection): void;
+  pruneRelationshipRows?(ids: ReadonlySet<RelationshipId>): void;
   previewProjection?(projection: WorldProjection): void;
   setTemporalWindow(window: WorldViewViewport): void;
   setContextRelationships?(ids: readonly RelationshipId[]): void;
@@ -351,7 +352,12 @@ function canonicalOccurrences(
       .map(relationshipId);
 
     const rawPlaceId = text(raw.placeId);
-    if (!renderablePlaceIds.has(rawPlaceId) && participantContexts.length === 0 && linkedRelationshipIds.length === 0) continue;
+    if (
+      !renderablePlaceIds.has(rawPlaceId) &&
+      participantContexts.length === 0 &&
+      linkedRelationshipIds.length === 0
+    )
+      continue;
     const attributes = isRecord(raw.attributes)
       ? Object.freeze({ ...raw.attributes })
       : Object.freeze({});
@@ -435,12 +441,11 @@ export class WorldProjectionView {
     this.#placeIds = new Set(places.map((place) => String(place.id)));
     this.#itemIds = new Set((model.items ?? []).map((item) => text(item.id)).filter(Boolean));
 
-    const { nodeSemanticStyleByRelationshipId } =
-      relationshipOccurrenceSemanticStyles(
-        Array.isArray(model.categories) ? model.categories : [],
-        Array.isArray(model.items) ? model.items : [],
-        Array.isArray(model.relationships) ? model.relationships : [],
-      );
+    const { nodeSemanticStyleByRelationshipId } = relationshipOccurrenceSemanticStyles(
+      Array.isArray(model.categories) ? model.categories : [],
+      Array.isArray(model.items) ? model.items : [],
+      Array.isArray(model.relationships) ? model.relationships : [],
+    );
     this.#nodeSemanticStyleByRelationshipId = nodeSemanticStyleByRelationshipId;
 
     const relationshipIdsByItem = new Map<string, RelationshipId[]>();
@@ -476,6 +481,7 @@ export class WorldProjectionView {
     this.#relationshipById = new Map(
       this.#relationships.map((relationship) => [relationship.id, relationship] as const),
     );
+    this.#runtime.pruneRelationshipRows?.(new Set(this.#relationshipById.keys()));
     this.#occurrences = canonicalOccurrences(
       Array.isArray(model.occurrences) ? model.occurrences : [],
       this.#entityIds,
@@ -485,9 +491,13 @@ export class WorldProjectionView {
     this.#occurrenceByStringId = new Map(
       this.#occurrences.map((occurrence) => [String(occurrence.id), occurrence] as const),
     );
-    this.#pickedIds = Object.freeze(this.#pickedIds.filter((id) =>
-      this.#occurrenceByStringId.has(String(id)) || this.#relationshipById.has(relationshipId(String(id))),
-    ));
+    this.#pickedIds = Object.freeze(
+      this.#pickedIds.filter(
+        (id) =>
+          this.#occurrenceByStringId.has(String(id)) ||
+          this.#relationshipById.has(relationshipId(String(id))),
+      ),
+    );
     this.#spatialAnchors = new SpatialAnchorIndex(places, this.#relationships, this.#occurrences);
 
     const projected = projectCanonicalOccurrences(
@@ -627,7 +637,8 @@ export class WorldProjectionView {
       .filter((id): id is CanonicalOccurrenceId => id !== null);
     const next = Object.freeze([...new Set(known)].sort());
     const same =
-      next.length === this.#pickedIds.length && next.every((id, index) => id === this.#pickedIds[index]);
+      next.length === this.#pickedIds.length &&
+      next.every((id, index) => id === this.#pickedIds[index]);
     if (same) return;
     this.#pickedIds = next;
     this.#render();
@@ -694,12 +705,11 @@ export class WorldProjectionView {
       ? this.#pickedIds
       : contextualOccurrence
         ? Object.freeze([contextualOccurrence.id])
-        : contextualIds ?? base.activeIds;
+        : (contextualIds ?? base.activeIds);
     const isolated = picked || contextualIds !== undefined;
-    const weights =
-      isolated
-        ? new Map(activeIds.map((id) => [id, base.weights.get(id) ?? 1] as const))
-        : base.weights;
+    const weights = isolated
+      ? new Map(activeIds.map((id) => [id, base.weights.get(id) ?? 1] as const))
+      : base.weights;
     const pickedRelationshipIds = picked
       ? Object.freeze(
           [
@@ -713,15 +723,21 @@ export class WorldProjectionView {
         )
       : undefined;
 
-    const visualWeights = isolated ? undefined : new Map(activeIds.map((id) => {
-      const attributes = this.#occurrenceByStringId.get(String(id))?.attributes ??
-        this.#relationshipById.get(id as RelationshipId)?.attributes;
-      const significance = attributes?.["significance"];
-      const weight = typeof significance === "number" && Number.isFinite(significance)
-        ? Math.min(5, Math.max(1, significance)) / 5
-        : 0.6;
-      return [id, weight] as const;
-    }));
+    const visualWeights = isolated
+      ? undefined
+      : new Map(
+          activeIds.map((id) => {
+            const attributes =
+              this.#occurrenceByStringId.get(String(id))?.attributes ??
+              this.#relationshipById.get(id as RelationshipId)?.attributes;
+            const significance = attributes?.["significance"];
+            const weight =
+              typeof significance === "number" && Number.isFinite(significance)
+                ? Math.min(5, Math.max(1, significance)) / 5
+                : 0.6;
+            return [id, weight] as const;
+          }),
+        );
 
     return Object.freeze({
       projection: projectCanonicalWorldOccurrences(

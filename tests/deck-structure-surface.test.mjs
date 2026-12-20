@@ -420,3 +420,38 @@ test("a structure hold reschedules if the timer fires before the wall-clock thre
     vi.unstubAllGlobals();
   }
 });
+
+test("destroying a held structure cancels deferred camera restoration", () => {
+  vi.useFakeTimers();
+  vi.stubGlobal("Element", class {});
+  const { surface, container, camera } = structureHarness();
+  try {
+    surface.setProjection({
+      nodes: [{ id: "alice", label: "Alice", kind: "person" }],
+      edges: [],
+      positions: new Map([["alice", { x: 0, y: 0 }]]),
+    });
+    const { target, zoom } = camera();
+    container.dispatchEvent(
+      Object.assign(new Event("pointerdown"), {
+        button: 0,
+        pointerId: 1,
+        clientX: 250 - target[0] * 2 ** zoom,
+        clientY: 200 - target[1] * 2 ** zoom,
+      }),
+    );
+    vi.advanceTimersByTime(450);
+    assert.equal(container.dataset.worldTouchDrag, "active");
+    surface.destroy();
+    assert.equal(container.dataset.worldTouchDrag, undefined);
+    assert.equal(
+      vi.getTimerCount(),
+      0,
+      "a destroyed surface must not retain a deferred camera callback",
+    );
+  } finally {
+    surface.destroy();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

@@ -1059,6 +1059,21 @@
   white-space: nowrap;
 }
 
+.timeline-event-copy .timeline-event-meta {
+  display: flex;
+  gap: 0.3rem;
+}
+.timeline-event-meta > span {
+  margin-top: 0;
+}
+.timeline-event-meta .timeline-event-moment-count {
+  flex: none;
+  color: var(--ink);
+}
+.timeline-event-meta .timeline-event-moment-count[hidden] {
+  display: none;
+}
+
 .timeline-view[data-orientation="portrait"] .story-focus-controls > span {
   min-width: 30px;
   padding: 0.16rem 0;
@@ -6050,7 +6065,7 @@ luum-occurrence-deck {
 }
 .is-landscape .timeline-span-label {
   inset-inline-start: var(--span-label-offset);
-  inset-block-end: 50%;
+  inset-block-end: calc(50% + 3px);
 }
 .is-portrait .timeline-span-label {
   inset-inline-start: calc(50% + 11px);
@@ -6483,9 +6498,9 @@ luum-occurrence-deck {
   display: none;
 }
 
-/* An inferred relation chart is an interactive lens, not a backdrop for
-   overflowing timeline cards. Keep the chronology rail and title separate
-   and use the remaining pixels for the structure. */
+/* Keep the title clear of an inferred relation chart without changing the
+   shared world stacking layer. Overflowing timeline cards must remain above
+   every map/structure renderer and own their usual pointer targets. */
 #app-shell[data-graph-open="true"]
   #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
   > .graph-lens:not([hidden]) {
@@ -6494,7 +6509,6 @@ luum-occurrence-deck {
     var(--workspace-title-block-size, 42px) +
     0.25rem
   );
-  z-index: 1061;
 }
 .story-chart[data-contextual] {
   padding: 0.25rem 0.25rem 0.5rem;

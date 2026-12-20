@@ -16,8 +16,10 @@ export async function combineSelectedProjectFiles(files: readonly File[]): Promi
   if (!first) throw new Error("No file selected.");
   const manifestFile = files.find((file) => file.name.endsWith(LUM_BUNDLE_MANIFEST_FILE_EXTENSION));
   if (manifestFile) return openBundle(manifestFile, files);
-  const texts = await Promise.all(files.map((file) => file.text()));
-  const modules = texts.filter((text) => text.slice(0, 600).includes(MODULE_FORMAT));
+  const prefixes = await Promise.all(files.map((file) => file.slice(0, 2400).text()));
+  const modules = files.filter((_, index) =>
+    prefixes[index]?.slice(0, 600).includes(MODULE_FORMAT),
+  );
   if (modules.length === 0) {
     if (files.length > 1) throw new Error("Select one project file, or a set of module files.");
     return first;
@@ -25,7 +27,8 @@ export async function combineSelectedProjectFiles(files: readonly File[]): Promi
   if (modules.length !== files.length) {
     throw new Error("Select either one project file or module files, not both.");
   }
-  const assembled = assembleProjectModules(modules, { savedAt: new Date().toISOString() });
+  const texts = await Promise.all(modules.map((file) => file.text()));
+  const assembled = assembleProjectModules(texts, { savedAt: new Date().toISOString() });
   return new File([assembled.serialized], `${assembled.snapshot.projectKey}.lum.json`, {
     type: "application/json",
   });
