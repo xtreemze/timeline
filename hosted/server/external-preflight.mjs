@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { databaseCredentials } from "./config.mjs";
-import { createSurrealRpc } from "./surreal.mjs";
+import { EARTH_ORIGIN } from "./earth-viewer.mjs";
+import { assertSchema } from "./schema-metadata.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 const VERSION = /^4\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
@@ -21,7 +23,7 @@ export function externalSettings(env) {
   } = env;
   if (
     env.LUM_DB_MODE !== "surreal-cloud" ||
-    !CLOUD_ORIGIN.test(url ?? "") ||
+    !(CLOUD_ORIGIN.test(url ?? "") || EARTH_ORIGIN.test(url ?? "")) ||
     !NAME.test(namespace ?? "") ||
     !NAME.test(database ?? "") ||
     !VERSION.test(expectedVersion ?? "") ||
@@ -72,7 +74,7 @@ async function smallText(url, fetchImpl, limit) {
 
 export async function connectExternalSurreal(
   env = process.env,
-  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealRpc } = {},
+  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealSdk } = {},
 ) {
   const { url, namespace, database, issuer, expectedVersion } = externalSettings(env);
   if (
@@ -99,46 +101,23 @@ export async function connectExternalSurreal(
   const account = await credentials(env);
   if (!NAME.test(account.username ?? "") || account.username.toLowerCase() === "root")
     throw new Error("external_backend_required");
-  const rpc = createSurrealRpc({
-    url,
-    namespace,
-    database,
-    ...account,
-    fetchImpl,
-    timeoutMs: 10000,
-  });
-  const [info] = await rpc.query("INFO FOR DB;");
-  const role = info?.users?.[account.username];
-  if (
-    info?.compatibility !== 4 ||
-    typeof role !== "string" ||
-    !/\bON DATABASE\b.*\bROLES EDITOR(?: DURATION |$)/.test(role)
-  ) {
-    throw new Error("external_schema_or_backend_mismatch");
-  }
-
-  const ddl = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
-  const names = [...ddl.matchAll(/^DEFINE TABLE IF NOT EXISTS (\w+) /gm)].map((match) => match[1]);
-  if (!names.length) throw new Error("external_schema_mismatch");
-  for (const table of names) {
-    const type =
-      table === "lum_graph_action" ? /\bTYPE RELATION\b.*\bENFORCED\b/ : /\bTYPE NORMAL\b/;
-    const definition = info?.tables?.[table];
+  const rpc = connect({ url, namespace, database, ...account, fetchImpl });
+  try {
+    const [info] = await rpc.query("INFO FOR DB;");
+    const role = info?.users?.[account.username];
     if (
-      typeof definition !== "string" ||
-      !type.test(definition) ||
-      !/\bSCHEMAFULL\b/.test(definition) ||
-      !/\bPERMISSIONS NONE\b/.test(definition)
+      info?.compatibility !== 4 ||
+      typeof role !== "string" ||
+      !/\bON DATABASE\b.*\bROLES EDITOR(?: DURATION |$)/.test(role)
     ) {
-      throw new Error("external_schema_mismatch");
+      throw new Error("external_schema_or_backend_mismatch");
     }
-    const [details] = await rpc.query(`INFO FOR TABLE ${table};`);
-    for (const [, kind, name] of ddl.matchAll(
-      new RegExp(`^DEFINE (FIELD|INDEX) IF NOT EXISTS (\\w+) ON ${table} `, "gm"),
-    )) {
-      if (!Object.hasOwn(details?.[kind === "FIELD" ? "fields" : "indexes"] ?? {}, name))
-        throw new Error("external_schema_mismatch");
-    }
+
+    const ddl = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
+    await assertSchema(rpc, ddl, "external_schema_mismatch", info);
+    return rpc;
+  } catch (error) {
+    await rpc.close?.().catch(() => undefined);
+    throw error;
   }
-  return connect({ url, namespace, database, ...account, fetchImpl });
 }
