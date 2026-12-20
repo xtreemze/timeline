@@ -744,3 +744,39 @@ test("a moment never borrows the parent date or another moment's label", async (
   await page.setViewportSize({ width: 844, height: 390 });
   await expect(guide.getByText("Summary and records", { exact: true })).toBeVisible();
 });
+
+test("the address restores the guide waypoint and map coordinates", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    document.addEventListener("worldviewportchange", (event) => {
+      const c = (event as CustomEvent).detail.camera;
+      if (c)
+        document.documentElement.dataset.savedCamera = JSON.stringify([
+          c.longitude,
+          c.latitude,
+          c.zoom,
+        ]);
+    });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => "TimelineAgentAPI" in window);
+  await page.locator("#import-json").setInputFiles({
+    name: "regional.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: /Decline/ }).click();
+  const camera = () => page.locator("html").getAttribute("data-saved-camera");
+  await expect
+    .poll(async () => Math.abs(JSON.parse((await camera()) || "[0]")[0] - 18.0686))
+    .toBeLessThan(1);
+  await page.locator("#project-menu-toggle").click();
+  await page.locator("#copy-view-link").click();
+  await expect(page).toHaveURL(/#\/view\/1\//);
+  const saved = await camera();
+  await page.reload();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect.poll(camera).toBe(saved);
+});

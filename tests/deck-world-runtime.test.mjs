@@ -507,3 +507,21 @@ test("shared deck runtime creates an orthographic view through the same bindings
     props: { id: "structure", flipY: true },
   });
 });
+
+test("a restored world camera survives the first scheduled frame and rejects invalid input", () => {
+  const harness = compositionHarness();
+  const view = createWorldViewFactory({
+    bindings: harness.bindings,
+    scheduler: harness.scheduler,
+    createForceBackend: () => harness.forceBackend,
+  }).create(harness.root);
+  view.setModel({ entities: [], relationships: [] });
+  const point = { longitude: 12, latitude: 38, zoom: 3 };
+  const expected = { ...view.getCamera(), ...point };
+  view.restoreCamera?.(point);
+  harness.runNextFrame();
+  assert.deepEqual(view.getCamera(), expected);
+  view.restoreCamera?.({ ...point, zoom: NaN });
+  assert.deepEqual(view.getCamera(), expected);
+  view.destroy();
+});

@@ -107,6 +107,15 @@ configuration, repository, or browser storage.
    followed by all entries in file order. It displays five entries per page and
    record IDs, original clocks, attributed bases and up to three directly referenced source titles per entry. Long text ends in
    an ellipsis. Use the full project to assess evidence, dates and provenance.
+   Copy the browser address to share the current section and page. The fragment
+   contains only section and page offsets and a SHA-256 selector bound to the
+   verified document digest and story ID. Treat it as sensitive navigation
+   metadata. It grants no permissions and contains no project key or tokens.
+   On refresh or another device, sign in and enter the known project key.
+   The reader restores the position only after a fresh authorized snapshot
+   load and digest verification. A mismatch opens the first section with
+   a warning. A sign-in redirect carries only the validated fragment in
+   tab session storage. If storage is disabled, reopen the link after login.
    Clear preview discards the loaded project and any staged candidate. Logout,
    a change of key, page exit or a rejected save also clears the preview.
    This uses the existing export grant. Presentation limits do not restrict

@@ -10,7 +10,7 @@ A resource link names a project, a kind of record and the record's canonical id.
 | Protocol | `web+lum://project/<project>/occurrence/<id>` | The form a browser can register a handler for |
 | HTTPS | `https://<app-url>#/r/<project>/occurrence/<id>` | Works with no protocol registration and no server routing: the hash never leaves the browser |
 
-`<project>` is the project key kept on open (`extensions.lumProject.projectKey`), else a slug of the title. Segments are percent-encoded. Kinds: `project` (no id), `entity`, `occurrence`, `relationship`, `place`, `source`, `story`. Saved lenses are not yet addressable.
+`<project>` is the project key persisted on the project (`extensions.lumProject.projectKey` or `projectKey`). Segments are percent-encoded. Kinds: `project` (no id), `entity`, `occurrence`, `relationship`, `place`, `source`, `story`. Saved lenses are not yet addressable.
 
 ## Behaviour in the app
 
@@ -29,4 +29,14 @@ Registering the `web+lum` protocol handler and a saved-lens kind; switching proj
 
 A link names the project by its **persisted** key (`extensions.lumProject.projectKey` or `projectKey`), never by a slug of its title: same-title projects cannot resolve each other's links and renaming keeps links valid. A project with no persisted key resolves to `no-project-identity`, and the app says so. The first time such a project makes a link, the app mints and saves a key (explicit migration, `project-<uuid>`); links minted before that point do not exist.
 
-Opening: occurrence, entity, place and relationship open. Source and story links resolve (so a stale one is reported) but opening them is explicitly refused with a message until a navigation target exists. Occurrence ids are workspace item ids for legacy items and canonical ids for imported canonical projects; a shared navigation or embed host contract is not built yet.
+Occurrence, entity, place, relationship and story links open. A story reference can still open a curated comparison omitted from the chip strip. Source links resolve and report stale IDs, but have no navigation target. Occurrence ids are workspace item ids for legacy items and canonical ids for imported canonical projects; a shared navigation or embed host contract is not built yet.
+
+## Returning to a view
+
+Choose a story, step through the Guide or select several individual structure chips. Set the time window and map position, then use **Project actions → Copy view link**. On a secure origin, the address also updates after navigation settles. Refresh reopens the view with the locally saved project. A recipient who opens the address with a different project should open the matching file in that tab. The reader retains the pending link and checks it again after import.
+
+The fragment `#/view/1/…` contains a bounded bookmark. It records the story or structure IDs, story cursor, Guide edition and waypoint, focused event and moment, periods toggle, visible time window and geographic center and zoom. It excludes free-text searches, unsaved edits, evidence, credentials, playback and manual graph layout. Copying omits the query string. A record link stays stable while navigating until a reader explicitly copies a view.
+
+The local reader uses Web Crypto with a key derived from project identity and the inventory of events and stories. This keeps raw names, coordinates and dates out of the address and rejects mismatched inventories. Anyone who can reproduce that inventory can decode or create a bookmark. This mechanism provides no access control or proof of authorship. Treat links and browser history as sensitive. The local reader never retrieves the private file from a bookmark. The [authenticated hosted reader](../site/hosted/README.md) separately supports section and page links after authorized loading of a verified revision.
+
+A project may set `attributes.comparisonPreset` to true on a combined structure story. The strip omits that shortcut while preserving its underlying story. Individual charts remain selectable in any combination. A comparison assembled from chips takes the union of the selected charts and can differ from a curated subset.

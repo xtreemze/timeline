@@ -361,8 +361,15 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   });
 }
 
+// This fragment is a view request, never a project selector or access grant.
+const READING_LINK = /^#read\/(0|[1-9]\d{0,7})\/(0|[1-9]\d{0,7})\/[a-f0-9]{64}$/;
+
+export function isReadingLink(hash) {
+  return typeof hash === "string" && READING_LINK.test(hash);
+}
+
 /** In-memory reading projection. Only display metadata is projected. Never follow URLs or open attachments. */
-export function createReadingView(project) {
+export function createReadingView(project, digest) {
   const list = (value) => (Array.isArray(value) ? value : []);
   const index = (items) => new Map(list(items).map((item) => [item?.id, item]));
   const text = (value, limit, fallback = "") =>
@@ -385,7 +392,23 @@ export function createReadingView(project) {
   const byId = index(entries);
   const sources = index(project.sources);
   const size = 5;
+  async function fragment(section, page) {
+    if (!HEX_DIGEST.test(digest) || section < 0 || section > stories.length) return null;
+    const story = stories[section];
+    const records = section === stories.length ? entries : list(story?.occurrenceIds);
+    if (page < 0 || page >= Math.max(1, Math.ceil(records.length / size))) return null;
+    const proof = await documentDigest(["reading-v1", digest, story?.id ?? null, section, page]);
+    return "#read/" + section + "/" + page + "/" + proof;
+  }
   return {
+    fragment,
+    async resolve(hash) {
+      if (!isReadingLink(hash)) return null;
+      const [, rawSection, rawPage] = READING_LINK.exec(hash);
+      const section = Number(rawSection);
+      const page = Number(rawPage);
+      return (await fragment(section, page)) === hash ? { section, page } : null;
+    },
     sections: stories.length + 1,
     page(section, offset) {
       const all = section === stories.length;

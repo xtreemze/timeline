@@ -287,3 +287,25 @@ test("the guided path opens first with stable ids, attributed basis and original
   assert.equal(view.page(2, 0).title, "Structure");
   assert.equal(project.stories[0].title, "Structure");
 });
+
+test("reading links bind the story and page to a verified snapshot without exposing IDs", async () => {
+  const { createReadingView } = await import("./hosted-client.mjs");
+  const content = {
+    stories: [{ id: "distinct-story", occurrenceIds: ["a", "b", "c", "d", "e", "f"] }],
+  };
+  const digest = await documentDigest(content);
+  const reader = createReadingView(content, digest);
+  assert.equal(typeof reader.fragment, "function", "reading views need portable links");
+  const hash = await reader.fragment(0, 1);
+  assert.match(hash, /^#read\/0\/1\/[a-f0-9]{64}$/);
+  assert.ok(!hash.includes(digest));
+  assert.deepEqual(await reader.resolve(hash), { section: 0, page: 1 });
+  assert.deepEqual(await reader.resolve(await reader.fragment(1, 0)), { section: 1, page: 0 });
+  assert.equal(await reader.resolve(hash.replace("/1/", "/0/")), null);
+  assert.equal(await reader.resolve(hash.replace("/1/", "/2/")), null);
+  assert.equal(await reader.resolve(hash.replace("/0/", "/99999999/")), null);
+  assert.equal(await reader.resolve(hash + "&code=bad"), null);
+  assert.equal(await createReadingView(content, "f".repeat(64)).resolve(hash), null);
+  content.stories[0].id = "other";
+  assert.equal(await createReadingView(content, digest).resolve(hash), null);
+});
