@@ -390,3 +390,34 @@ test("showcase pacing is re-measured on shared CI runners without weakening the 
   assert.match(highlightSpec, /MAX_PACED_INTERVAL_SECONDS\s*=\s*0\.022/);
   assert.match(highlightSpec, /MIN_PACED_INTERVAL_SECONDS\s*=\s*0\.012/);
 });
+
+test("costly Timeline certifications run only after the existing fast checks pass", () => {
+  const jobs = /\njobs:\n([\s\S]*)/.exec(workflow)?.[1];
+  assert.ok(jobs);
+  const gates = "    needs: [syntax, test-accompaniment, types, architecture-types]";
+  const gatedIds = new Set();
+  for (const match of jobs.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)) {
+    const [, id, body] = match;
+    if (body.split("\n").includes(gates)) gatedIds.add(id);
+  }
+  assert.deepEqual([...gatedIds].sort(), [
+    "application-shell-browser",
+    "contextual-authoring-browser",
+    "dense-world-force-performance",
+    "graph-touch-browser",
+    "guided-overview-browser",
+    "interaction-browser",
+    "pages-runtime-browser",
+    "production-d3-performance",
+    "project-import-review-browser",
+    "project-persistence-browser",
+    "retained-performance-browser",
+    "reusable-components-browser",
+    "structural-composition-browser",
+    "timeline-continuity-browser",
+    "viewport-date-browser",
+    "world-dag-performance",
+    "world-force-performance",
+    "world-surface-certification-browser",
+  ]);
+});
