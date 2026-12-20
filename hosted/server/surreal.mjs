@@ -170,21 +170,27 @@ FOR $artifact IN $artifacts {
 `;
 const WRITE = `
 CREATE type::record("lum_project_revision", $revision_key) CONTENT $revision_data RETURN NONE;
-FOR $row IN $rows {
-  CREATE type::record("lum_index_record", $row.key) CONTENT $row.data RETURN NONE;
+-- Bind endpoints to entity rows of this exact project and revision before bulk insertion.
+LET $entities = object::from_entries($rows.filter(|$r|
+  $r.data.collection = "entities" AND $r.data.project_key = $head_data.project_key
+    AND $r.data.revision = $head_data.revision
+).map(|$r| [$r.key, $r.data.record_id]));
+IF !$edges.all(|$e| $e.data.project_key = $head_data.project_key
+    AND $e.data.revision = $head_data.revision
+    AND $entities[$e.from] = $e.data.subject_id
+    AND $entities[$e.to] = $e.data.object_id) {
+  THROW "LUM_GRAPH_SCOPE_MISMATCH";
 };
-FOR $edge IN $edges {
-  IF $edge.data.project_key != $head_data.project_key OR $edge.data.revision != $head_data.revision {
-    THROW "LUM_GRAPH_SCOPE_MISMATCH";
-  };
-  LET $from = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.from)
-    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
-      AND collection = "entities" AND record_id = $edge.data.subject_id;
-  LET $to = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.to)
-    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
-      AND collection = "entities" AND record_id = $edge.data.object_id;
-  IF $from = NONE OR $to = NONE { THROW "LUM_GRAPH_SCOPE_MISMATCH"; };
-  RELATE $from->lum_graph_action->$to CONTENT $edge.data RETURN NONE;
+IF array::len($rows) > 0 {
+  LET $records = $rows.map(|$r| object::extend($r.data, { id: type::record("lum_index_record", $r.key) }));
+  INSERT INTO lum_index_record $records RETURN NONE;
+};
+IF array::len($edges) > 0 {
+  LET $relations = $edges.map(|$e| object::extend($e.data, {
+    in: type::record("lum_index_record", $e.from),
+    out: type::record("lum_index_record", $e.to)
+  }));
+  INSERT RELATION INTO lum_graph_action $relations RETURN NONE;
 };
 IF array::len($artifacts) > 0 AND $current > 0 {
   UPDATE lum_ranked_artifact SET superseded_at = time::now()
