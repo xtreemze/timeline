@@ -1,5 +1,5 @@
 import { LOAD_PUBLICATION_PAYLOAD, withStagedPayload } from "./publication-staging.mjs";
-import { canonicalJson, documentDigest, HttpError } from "./service.mjs";
+import { canonicalJson, documentDigest, HttpError, recordKey } from "./service.mjs";
 
 export const MAX_RPC_REQUEST_BYTES = 4 * 1024 * 1024;
 export const MAX_RPC_RESPONSE_BYTES = 40 * 1024 * 1024;
@@ -168,24 +168,34 @@ FOR $artifact IN $artifacts {
   UPDATE $tracked.id SET published_at = time::now() RETURN NONE;
 };
 `;
-const WRITE = `
+const CREATE_REVISION = `
 CREATE type::record("lum_project_revision", $revision_key) CONTENT $revision_data RETURN NONE;
-FOR $row IN $rows {
-  CREATE type::record("lum_index_record", $row.key) CONTENT $row.data RETURN NONE;
+`;
+const WRITE_ROWS = `
+-- Bind endpoints to entity rows of this exact project and revision before bulk insertion.
+LET $entities = object::from_entries($rows.filter(|$r|
+  $r.data.collection = "entities" AND $r.data.project_key = $head_data.project_key
+    AND $r.data.revision = $head_data.revision
+).map(|$r| [$r.key, $r.data.record_id]));
+IF !$edges.all(|$e| $e.data.project_key = $head_data.project_key
+    AND $e.data.revision = $head_data.revision
+    AND $entities[$e.from] = $e.data.subject_id
+    AND $entities[$e.to] = $e.data.object_id) {
+  THROW "LUM_GRAPH_SCOPE_MISMATCH";
 };
-FOR $edge IN $edges {
-  IF $edge.data.project_key != $head_data.project_key OR $edge.data.revision != $head_data.revision {
-    THROW "LUM_GRAPH_SCOPE_MISMATCH";
-  };
-  LET $from = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.from)
-    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
-      AND collection = "entities" AND record_id = $edge.data.subject_id;
-  LET $to = SELECT VALUE id FROM ONLY type::record("lum_index_record", $edge.to)
-    WHERE project_key = $head_data.project_key AND revision = $head_data.revision
-      AND collection = "entities" AND record_id = $edge.data.object_id;
-  IF $from = NONE OR $to = NONE { THROW "LUM_GRAPH_SCOPE_MISMATCH"; };
-  RELATE $from->lum_graph_action->$to CONTENT $edge.data RETURN NONE;
+IF array::len($rows) > 0 {
+  LET $records = $rows.map(|$r| object::extend($r.data, { id: type::record("lum_index_record", $r.key) }));
+  INSERT INTO lum_index_record $records RETURN NONE;
 };
+IF array::len($edges) > 0 {
+  LET $relations = $edges.map(|$e| object::extend($e.data, {
+    in: type::record("lum_index_record", $e.from),
+    out: type::record("lum_index_record", $e.to)
+  }));
+  INSERT RELATION INTO lum_graph_action $relations RETURN NONE;
+};
+`;
+const ADVANCE = `
 IF array::len($artifacts) > 0 AND $current > 0 {
   UPDATE lum_ranked_artifact SET superseded_at = time::now()
     WHERE project_key = $head_data.project_key AND revision = $current AND superseded_at = NONE
@@ -194,6 +204,25 @@ IF array::len($artifacts) > 0 AND $current > 0 {
 UPSERT $head_id CONTENT $head_data RETURN NONE;
 `;
 const COMMIT = "COMMIT TRANSACTION;";
+const WRITE = CREATE_REVISION + WRITE_ROWS + ADVANCE;
+const SDK_INSERTS = `
+IF array::len($records) > 0 { INSERT INTO lum_index_record $records RETURN NONE; };
+IF array::len($relations) > 0 { INSERT RELATION INTO lum_graph_action $relations RETURN NONE; };
+`;
+const SDK_WRITE = BEGIN_WRITE + CREATE_REVISION + SDK_INSERTS + ADVANCE + COMMIT;
+const SDK_STAGED_WRITE =
+  BEGIN_WRITE +
+  LOAD_PUBLICATION_PAYLOAD +
+  `
+LET $revision_data = object::extend($revision_meta, { document_json: $payload.document_json });
+` +
+  CREATE_REVISION +
+  SDK_INSERTS +
+  ADVANCE +
+  `
+DELETE lum_publication_batch WHERE attempt = $attempt RETURN NONE;
+` +
+  COMMIT;
 const DIRECT_WRITE = BEGIN_WRITE + WRITE + COMMIT;
 const STAGED_WRITE =
   BEGIN_WRITE +
@@ -306,6 +335,64 @@ export class SurrealRepository {
     };
     const serialized = JSON.stringify({ document_json, rows, edges });
     try {
+      // For bounded SDK requests, bind native record IDs directly. Avoid retaining
+      // the entire projection inside each server-side iterator on small instances.
+      if (this.rpc.indexId && Buffer.byteLength(JSON.stringify({ rows, edges })) <= 900 * 1024) {
+        const { projectKey, revision } = snapshot;
+        const entities = new Map();
+        const records = rows.map(({ key, data }) => {
+          if (
+            data.project_key !== common.project_key ||
+            data.revision !== revision ||
+            key !== recordKey(projectKey, revision, data.collection, identityValue(data.record_id))
+          )
+            throw new DatabaseError("database_query_failed");
+          const id = this.rpc.indexId(key);
+          if (data.collection === "entities") entities.set(key, { id, canonical: data.record_id });
+          return { ...data, id };
+        });
+        const relations = edges.map(({ from, to, data }) => {
+          const left = entities.get(from),
+            right = entities.get(to);
+          if (
+            data.project_key !== common.project_key ||
+            data.revision !== revision ||
+            !left ||
+            !right ||
+            left.canonical !== data.subject_id ||
+            right.canonical !== data.object_id
+          )
+            throw new DatabaseError("database_query_failed");
+          return { ...data, in: left.id, out: right.id };
+        });
+        const typed = { ...params, records, relations };
+        if (Buffer.byteLength(serialized) <= 1024 * 1024) {
+          const artifacts = (await beforeCommit?.()) ?? [];
+          await this.rpc.query(SDK_WRITE, {
+            ...typed,
+            revision_data: { ...revision_meta, document_json },
+            artifacts,
+          });
+        } else {
+          if (((await this.loadHead(projectKey))?.revision ?? 0) !== expectedRevision)
+            throw new HttpError(409, "revision_conflict");
+          await withStagedPayload(
+            this.rpc,
+            projectKey,
+            JSON.stringify({ document_json }),
+            async (batch) => {
+              const artifacts = (await beforeCommit?.()) ?? [];
+              await this.rpc.query(SDK_STAGED_WRITE, {
+                ...typed,
+                revision_meta,
+                artifacts,
+                ...batch,
+              });
+            },
+          );
+        }
+        return;
+      }
       if (Buffer.byteLength(serialized) <= 1024 * 1024) {
         const artifacts = (await beforeCommit?.()) ?? [];
         await this.rpc.query(DIRECT_WRITE, {
