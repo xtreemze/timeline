@@ -17,8 +17,11 @@ import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { initialize, setGrant } from "./admin.mjs";
 import { createHandler, documentDigest } from "./service.mjs";
 import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 const binary = process.env.LUM_TEST_SURREAL_BINARY;
+const runtimeDriver =
+  process.env.LUM_TEST_SURREAL_DRIVER === "sdk" ? createSurrealSdk : createSurrealRpc;
 async function availablePort() {
   const s = net.createServer();
   s.listen(0, "127.0.0.1");
@@ -111,7 +114,8 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   await mcp.body?.cancel();
   const cfg = { url, namespace: "lum", database: "projects" };
   const root = createSurrealRpc({ ...cfg, username: "root", password, root: true });
-  const backend = createSurrealRpc({ ...cfg, username: "lum_backend", password: backendPassword });
+  const backend = runtimeDriver({ ...cfg, username: "lum_backend", password: backendPassword });
+  t.after(() => backend.close?.());
   await initialize({
     root,
     backend,
@@ -519,9 +523,9 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   assert.ok(resultBytes < size / 10);
   await stop();
   await start();
-  repository = new SurrealRepository(
-    createSurrealRpc({ ...cfg, username: "lum_backend", password: backendPassword }),
-  );
+  const restarted = runtimeDriver({ ...cfg, username: "lum_backend", password: backendPassword });
+  t.after(() => restarted.close?.());
+  repository = new SurrealRepository(restarted);
   assert.equal((await repository.loadHead(key)).revision, 3);
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);

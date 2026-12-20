@@ -1,13 +1,20 @@
 import { createServer } from "node:http";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
+import { connectExternalSurreal } from "./external-preflight.mjs";
 import { createHandler } from "./service.mjs";
-import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
+import { SurrealRepository } from "./surreal.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
+let driver;
 try {
-  const repository = new SurrealRepository(
-    createSurrealRpc({ ...databaseConfig(), ...(await databaseCredentials()) }),
-  );
+  const mode = process.env.LUM_DB_MODE ?? "bundled";
+  if (!["bundled", "surreal-cloud"].includes(mode)) throw new Error("Invalid database mode");
+  driver =
+    mode === "surreal-cloud"
+      ? await connectExternalSurreal(process.env, { connect: createSurrealSdk })
+      : createSurrealSdk({ ...databaseConfig(), ...(await databaseCredentials()) });
+  const repository = new SurrealRepository(driver);
   const authenticate = createAuthenticator({
     issuer: process.env.LUM_OIDC_ISSUER,
     audience: process.env.LUM_OIDC_AUDIENCE ?? "lum-api",
@@ -31,8 +38,10 @@ try {
     process.stderr.write("Lūm API listen failed.\n");
     process.exitCode = 1;
   });
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => server.close());
+  for (const signal of ["SIGINT", "SIGTERM"])
+    process.once(signal, () => server.close(() => void driver.close().catch(() => undefined)));
 } catch {
+  await driver?.close().catch(() => undefined);
   process.stderr.write(
     "Lūm hosted API failed to start. Check mounted configuration, schema and connectivity.\n",
   );
