@@ -8,13 +8,14 @@ import {
   createWorldNodeDragController,
   type WorldNodeDragPosition,
 } from "../../src/interaction/world-node-drag-controller.ts";
-import type {
-  WorldDagCoordinateStrategy,
-  WorldDagEdgeStyle,
-  WorldDagLayoutAlgorithm,
-  WorldDagLayoutOrientation,
-  WorldDagLayoutPlaceOverride,
-  WorldDagLayoutStrategy,
+import {
+  DEFAULT_WORLD_DAG_EDGE_STYLE,
+  type WorldDagCoordinateStrategy,
+  type WorldDagEdgeStyle,
+  type WorldDagLayoutAlgorithm,
+  type WorldDagLayoutOrientation,
+  type WorldDagLayoutPlaceOverride,
+  type WorldDagLayoutStrategy,
 } from "../../src/layout/world-dag-layout.ts";
 import {
   applyWorldForceLayoutUpdate,
@@ -121,7 +122,7 @@ export class WorldViewRuntimeController {
   #globalDagAlgorithm: WorldDagLayoutAlgorithm | undefined;
   #globalDagStrategy: WorldDagLayoutStrategy = "longest-auto-greedy";
   #globalDagCoordinate: WorldDagCoordinateStrategy = "greedy";
-  #globalDagEdgeStyle: WorldDagEdgeStyle = "routed";
+  #globalDagEdgeStyle: WorldDagEdgeStyle = DEFAULT_WORLD_DAG_EDGE_STYLE;
   #dagPlaceOverrides = new Map<PlaceId, WorldDagLayoutPlaceOverride>();
   #sinceLayoutPush = Number.POSITIVE_INFINITY;
   #cameraInteractionActive = false;

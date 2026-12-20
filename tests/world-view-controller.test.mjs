@@ -633,9 +633,39 @@ test("subsequent projection revisions use WorldSurface delta updates when suppor
 
 test("manual DAG reorganization rebuilds targets and routes while retaining geographic anchors", () => {
   const { calls, controller } = harness();
-  controller.setProjection(projection());
+  const initialProjection = projection();
+  const [alice, bob] = initialProjection.instances;
+  const carol = createProjectedWorldInstance({
+    ...alice,
+    id: worldInstanceId("carol", "meeting"),
+    canonicalId: "carol",
+  });
+  controller.setProjection(
+    createWorldProjection({
+      instances: [alice, bob, carol],
+      edges: [
+        ...initialProjection.edges,
+        createProjectedWorldEdge({
+          ...initialProjection.edges[0],
+          id: "bob-carol",
+          sourceInstanceId: bob.id,
+          targetInstanceId: carol.id,
+        }),
+        createProjectedWorldEdge({
+          ...initialProjection.edges[0],
+          id: "alice-carol",
+          sourceInstanceId: alice.id,
+          targetInstanceId: carol.id,
+        }),
+      ],
+    }),
+  );
   const initialScene = calls.find(([name]) => name === "force:scene")?.[1];
   assert.ok(initialScene);
+  assert.deepEqual(
+    initialScene.relationshipRoutes.map((route) => route.points.length),
+    [2, 2, 2],
+  );
 
   calls.length = 0;
   assert.equal(controller.reorganizeDag(), true);
@@ -647,6 +677,10 @@ test("manual DAG reorganization rebuilds targets and routes while retaining geog
   assert.ok(sceneCall);
   assert.ok(routeCall);
   assert.ok(applyCall);
+  assert.deepEqual(
+    routeCall[1].map((route) => route.points.length),
+    [2, 2, 2],
+  );
   assert.deepEqual(sceneCall[1].anchors, initialScene.anchors);
   assert.equal(applyCall[1].reason, "topology");
   assert.equal(applyCall[1].reheat, true);
