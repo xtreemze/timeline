@@ -110,6 +110,7 @@ function auditContrast(page: Page, rootSelector: string): Promise<Finding[]> {
 }
 
 const READING_CHROME = [
+  "#hosted-reader",
   ".timeline-project-heading",
   ".timeline-viewport-dates",
   "#reading-hint",

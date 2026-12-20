@@ -30,9 +30,12 @@ export default class {
 `;
 const root = new URL("../../site/hosted/", import.meta.url);
 
-async function fixture(page, { conflict = false } = {}) {
+async function fixture(
+  page,
+  { conflict = false, content = document("Original public fixture") } = {},
+) {
   const calls = [];
-  let central = await snapshot(12, document("Original public fixture"));
+  let central = await snapshot(12, content);
   await page.route(origin + "/**", async (route) => {
     const { pathname } = new URL(route.request().url());
     if (pathname === "/hosted/") {
@@ -134,8 +137,46 @@ for (const colorScheme of ["light", "dark"]) {
       expect(calls[1].body).toEqual({ expectedRevision: 12, document: candidate });
       await page.getByRole("button", { name: "Sign out" }).click();
       await expect(page.locator("#central")).toBeHidden();
+      await expect(page.locator("#hosted-reader")).toBeHidden();
+      await expect(page.locator("#reading-entries")).toBeEmpty();
       await expect(page.locator("#central-key")).toBeEmpty();
       await expect(page.getByRole("textbox", { name: "Project key" })).toBeDisabled();
+    });
+
+    test("read verified stories in memory and discard the rendered text", async ({
+      page,
+      isMobile,
+    }, testInfo) => {
+      const content = document("Fixture");
+      content.project.stories = [
+        { title: "First story", description: "<img src=x>", occurrenceIds: ["a"] },
+      ];
+      content.project.occurrences = [{ id: "a", title: "A statement", sourceIds: ["s"] }];
+      content.project.sources = [{ id: "s", title: "Public record" }];
+      const calls = await fixture(page, { content });
+      await page.goto(origin + "/hosted/");
+      await page.getByRole("button", { name: "Sign in" }).click();
+      await page.getByRole("textbox", { name: "Project key" }).fill(projectKey);
+      await page.getByRole("button", { name: "Load revision" }).click();
+      const reader = page.locator("#hosted-reader");
+      await expect(reader).toContainText("First story");
+      await expect(reader).toContainText("<img src=x>");
+      await expect(reader.locator("img")).toHaveCount(0);
+      await expect(reader).toContainText("Public record");
+      if (isMobile && colorScheme === "dark") {
+        await reader.screenshot({ path: testInfo.outputPath("reader-dark-mobile.png") });
+      }
+      await page.getByRole("button", { name: "Next section" }).click();
+      await expect(reader).toContainText("All entries");
+      await expect(reader).not.toContainText("First story");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.getByRole("button", { name: "Clear preview" }).click();
+      await expect(reader).toBeHidden();
+      await expect(page.locator("body")).not.toContainText("A statement");
+      await expect(page.locator("#project-key")).toBeFocused();
+      expect(calls.map((entry) => entry.method)).toEqual(["GET"]);
     });
 
     test("responsive facts, logical status border and visible text contrast", async ({ page }) => {
@@ -201,6 +242,8 @@ for (const colorScheme of ["light", "dark"]) {
       await page.getByRole("button", { name: "Publish reviewed revision" }).click();
       await expect(page.getByRole("status")).toContainText("Revision conflict");
       await expect(page.locator("#central")).toBeHidden();
+      await expect(page.locator("#hosted-reader")).toBeHidden();
+      await expect(page.locator("#reading-entries")).toBeEmpty();
       expect(calls).toHaveLength(2);
       await expect(page.getByRole("button", { name: "Load revision" })).toBeEnabled();
     });
