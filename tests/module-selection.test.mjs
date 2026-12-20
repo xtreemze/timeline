@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-
-import { createProjectModule } from "../src/application/project-module.ts";
 import { combineSelectedProjectFiles } from "../site/module-selection.ts";
+import { createProjectModule } from "../src/application/project-module.ts";
 
 const base = { projectKey: "pick", storyId: "story-pick" };
 const entity = {
@@ -20,8 +19,14 @@ function file(name, text) {
 
 test("several module files open as one assembled project", async () => {
   const combined = await combineSelectedProjectFiles([
-    file("entities.module.lum.json", createProjectModule({ ...base, collection: "entities", records: [entity] })),
-    file("relationships.module.lum.json", createProjectModule({ ...base, collection: "relationships", records: [] })),
+    file(
+      "entities.module.lum.json",
+      createProjectModule({ ...base, collection: "entities", records: [entity] }),
+    ),
+    file(
+      "relationships.module.lum.json",
+      createProjectModule({ ...base, collection: "relationships", records: [] }),
+    ),
   ]);
   assert.equal(combined.name, "pick.lum.json");
   const project = JSON.parse(await combined.text());
@@ -56,7 +61,8 @@ test("a manifest selected with its parts and media opens as one project", async 
   const source = { title: "Legacy", items: [{ id: "a", media: [{ src: png }] }] };
   const bundle = await bundleProject(JSON.stringify(source), "family");
   const selection = [...bundle.files].map(
-    ([name, bytes]) => new File([bytes], name.split("/").pop(), { type: "application/octet-stream" }),
+    ([name, bytes]) =>
+      new File([bytes], name.split("/").pop(), { type: "application/octet-stream" }),
   );
   const combined = await combineSelectedProjectFiles(selection);
   assert.deepEqual(JSON.parse(await combined.text()), source);
@@ -71,4 +77,12 @@ test("a manifest without its media files says which are missing", async () => {
     .filter(([name]) => !name.startsWith("media/"))
     .map(([name, bytes]) => new File([bytes], name));
   await assert.rejects(combineSelectedProjectFiles(onlyText), /missing/i);
+});
+
+test("single-file selection does not decode a portable project's binary parts as text", async () => {
+  const project = file("project.lum", "LUMPACK1");
+  project.text = async () => {
+    throw new Error("must not read the entire file");
+  };
+  assert.equal(await combineSelectedProjectFiles([project]), project);
 });

@@ -12,6 +12,7 @@ export interface MediaExplorerInput {
   readonly src?: string;
   readonly blob?: Blob;
   readonly fileName?: string;
+  readonly initialPage?: number;
 }
 
 /** One native top-layer dialog owns the expanded media interaction. */
@@ -48,6 +49,7 @@ export function openMediaExplorer(input: MediaExplorerInput): void {
   const viewer = document.createElement("luum-evidence-viewer") as EvidenceMediaViewerElement;
   viewer.setAttribute("fill", "");
   viewer.kind = input.kind;
+  viewer.initialPage = input.initialPage ?? 1;
   viewer.src = src;
   viewer.alt = input.title;
   viewer.maxZoom = 8;
