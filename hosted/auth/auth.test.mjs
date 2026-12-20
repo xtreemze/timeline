@@ -255,6 +255,24 @@ test("resolver receives verified issuer/subject and exact requested key; members
   assert.equal(calls.length, 2);
 });
 
+test("ranked retrieval requires an explicit service action", async () => {
+  const principal = await harness().authenticate(token());
+  for (const grant of [
+    { role: "owner" },
+    { role: "service", actions: ["read"] },
+    { role: "task" },
+  ]) {
+    await denied(
+      authorizeProject(principal, "project-a", "ranked-read", async () => grant),
+      403,
+    );
+  }
+  await authorizeProject(principal, "project-a", "ranked-read", async () => ({
+    role: "service",
+    actions: ["read", "ranked-read"],
+  }));
+});
+
 test("role matrix, explicit service scopes, restricted human grants, and wrong-project grants", async () => {
   const p = await harness().authenticate(token());
   const capabilities = {

@@ -443,6 +443,8 @@ export function createHandler({
   defaultProjectKey = "",
   authenticate,
   authorize,
+  ranked,
+  preparePublication,
   now = () => new Date().toISOString(),
   onFailure = () => {},
 }) {
@@ -452,7 +454,16 @@ export function createHandler({
   )
     throw new TypeError("Invalid default project key");
   const cursorSecret = randomBytes(32);
-  const proposals = createProposalService({ repository, authorize, now });
+  const publish = (next, expected, projection, principal, verifyGrant) =>
+    repository.save(next, expected, projection, principal, {
+      beforeCommit: async () => {
+        if (preparePublication) await verifyGrant();
+        const artifacts = await preparePublication?.(next, expected, projection);
+        await verifyGrant();
+        return artifacts ?? [];
+      },
+    });
+  const proposals = createProposalService({ repository, authorize, now, publish });
   return async (req, res) => {
     try {
       if (req.url === "/healthz" && req.method === "GET") {
@@ -475,7 +486,7 @@ export function createHandler({
         return send(res, 200, { projectKey: defaultProjectKey });
       }
       const match =
-        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|task|proposal\/(?:base|validate|approve))$/.exec(
+        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|ranked|task|proposal\/(?:base|validate|approve))$/.exec(
           req.url ?? "",
         );
       if (!match) throw new HttpError(404, "not_found");
@@ -488,6 +499,24 @@ export function createHandler({
       if (!PROJECT_KEY.test(key)) invalid("invalid_project_key");
       const route = match[2],
         method = req.method;
+      if (route === "ranked") {
+        if (!ranked) throw new HttpError(404, "not_found");
+        if (method !== "POST") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        const checkAccess = async () => {
+          await authorize(principal, key, "read");
+          await authorize(principal, key, "ranked-read");
+        };
+        await checkAccess();
+        const body = await jsonBody(req, 4096);
+        assertKeys(body, ["mode", "expectedRevision", "digest", "text", "limit"]);
+        await checkAccess();
+        const result = await ranked.query({ ...body, projectKey: key });
+        if (Buffer.byteLength(JSON.stringify(result)) > MAX_PAGE_BYTES)
+          throw new HttpError(422, "query_page_too_large");
+        await checkAccess();
+        return send(res, 200, result);
+      }
       if (route === "task") {
         if (method !== "GET") throw new HttpError(405, "method_not_allowed");
         const principal = await authenticate(req.headers.authorization);
@@ -587,7 +616,9 @@ export function createHandler({
       };
       const projection = buildProjection(key, revision, body.document);
       await authorize(principal, key, action);
-      await repository.save(snapshot, body.expectedRevision, projection, principal);
+      await publish(snapshot, body.expectedRevision, projection, principal, () =>
+        authorize(principal, key, action),
+      );
       return send(res, 200, snapshot);
     } catch (error) {
       const status =
