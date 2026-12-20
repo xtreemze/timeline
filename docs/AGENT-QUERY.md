@@ -54,6 +54,16 @@ In the browser the same tools are `timeline.query_*`; inside `timeline.query_bat
 
 The in-browser WebMCP surface (`timeline.*`) remains the editing and validation interface. The same read-only tools are also registered there under `timeline.query_` (`timeline.query_describe`, `timeline.query_cypher`, `timeline.query_overview`, `timeline.query_batch`, and so on); they read the project open in the page (workspace `items` and `evidence` are mapped onto occurrences and sources without adding anything). Both surfaces share `src/application/project-query-tools.ts`.
 
+## Combine local time, place, and sources
+
+In the open Lūm workspace, one `timeline.query_timeline` call can filter the existing chronology by date window, exact source record ID, and distance to a recorded place point. For example, on a synthetic workspace:
+
+```json
+{"span":"2026-03-10","sourceId":"source-a","radius":{"longitude":179.99,"latitude":0,"meters":4000},"limit":10}
+```
+
+All supplied filters apply together, including existing entity, place, story and basis filters. The source must exist in the active project and be specifically cited by the occurrence; citations belonging only to a related action, person or place do not substitute. Radius is horizontal WGS84 point proximity in meters (maximum 1,000 km), checked once per relevant place for this call. Unknown places and non-point geometries do not match a radius filter; no centroid, unrelated point or precise occurrence location is inferred. A radius-only search can still return an occurrence with an unknown date. The result keeps existing occurrence/source IDs and precision, not raw coordinates, and resolves equal chronology keys by stable ID. This is the same `lum_timeline` tool in shared local MCP/batch execution. It does not open another workspace or contact a remote database.
+
 ## Graph view
 
 The project is projected into a labelled property graph. Nothing is inferred.
