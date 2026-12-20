@@ -70,6 +70,9 @@ on:
       - 'tests/event-focus-form.test.mjs'
       - 'tests/evidence-store.test.mjs'
       - 'tests/evidence-inference-runtime.test.mjs'
+      - 'src/evidence-extraction-core.js'
+      - 'tests/evidence-extraction.test.mjs'
+      - 'tests/browser/evidence-media-viewer.spec.ts'
       - 'tests/case-reasoning.test.mjs'
       - 'tests/sample-case.test.mjs'
       - 'schemas/interchange-v1.schema.json'
@@ -502,6 +505,8 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Certify reusable Lit component lab
         run: pnpm test:reusable-components-browser
+      - name: Certify evidence PDF navigation and raster lifecycle
+        run: pnpm exec playwright test --config=playwright.config.ts tests/browser/evidence-media-viewer.spec.ts --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape" --project="Tablet Touch"
 
   interaction-browser:
     runs-on: ubuntu-latest

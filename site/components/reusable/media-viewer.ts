@@ -399,11 +399,16 @@ export class ReusableMediaViewerElement extends LitElement {
     this.documentVersion++;
     this.renderVersion++;
     window.clearTimeout(this.renderTimer);
+    this.renderTimer = 0;
     this.pdfRender?.cancel();
     this.pdfRender = null;
     void this.pdfLoading?.destroy().catch(() => undefined);
     this.pdfLoading = null;
     this.pdf = null;
+    // The canvas can remain reachable from an embedded viewer after detaching.
+    // Release its backing store rather than waiting for the element to be GC'd.
+    const canvas = this.renderRoot.querySelector<HTMLCanvasElement>("canvas");
+    if (canvas) canvas.width = canvas.height = 0;
   }
 
   private async openPdf(): Promise<void> {
@@ -424,8 +429,10 @@ export class ReusableMediaViewerElement extends LitElement {
         : 1;
       await this.renderPdfPage();
     } catch {
-      if (version === this.documentVersion)
+      if (version === this.documentVersion) {
+        this.disposePdf();
         this.status = "Unable to display this PDF. Open or download the original file.";
+      }
     }
   }
 
@@ -434,6 +441,7 @@ export class ReusableMediaViewerElement extends LitElement {
     window.clearTimeout(this.renderTimer);
     // Keep gestures immediate; sharpen the visible page after the zoom settles.
     this.renderTimer = window.setTimeout(() => {
+      this.renderTimer = 0;
       void this.renderPdfPage();
     }, 180);
   }
@@ -444,6 +452,8 @@ export class ReusableMediaViewerElement extends LitElement {
     const version = ++this.renderVersion;
     this.pdfRender?.cancel();
     this.pdfRender = null;
+    let scratch: HTMLCanvasElement | null = null;
+    let task: RenderTask | null = null;
     try {
       const page = await pdf.getPage(this.page);
       const { renderPdfToCanvas } = await import("../pdf-document.ts");
@@ -459,9 +469,11 @@ export class ReusableMediaViewerElement extends LitElement {
         4096 / Math.max(base.width, base.height),
         Math.sqrt(12_000_000 / (base.width * base.height)),
       );
-      const { canvas: scratch, task } = renderPdfToCanvas(page, scale);
+      const rendered = renderPdfToCanvas(page, scale);
+      scratch = rendered.canvas;
+      task = rendered.task;
       this.pdfRender = task;
-      await this.pdfRender.promise;
+      await task.promise;
       if (version !== this.renderVersion || !this.isConnected) return;
       canvas.width = scratch.width;
       canvas.height = scratch.height;
@@ -472,6 +484,11 @@ export class ReusableMediaViewerElement extends LitElement {
     } catch {
       if (version === this.renderVersion)
         this.status = "Unable to render this page. Open or download the original file.";
+    } finally {
+      // Only clear our own task: a new page or zoom can supersede this render.
+      // PDF.js has finished (or acknowledged cancellation) before releasing the raster.
+      if (this.pdfRender === task) this.pdfRender = null;
+      if (scratch) scratch.width = scratch.height = 0;
     }
   }
 
@@ -494,12 +511,16 @@ export class ReusableMediaViewerElement extends LitElement {
   override disconnectedCallback(): void {
     this.disposePdf();
     this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
     this.observedViewport = null;
     this.pointers.clear();
     super.disconnectedCallback();
   }
 
   protected override updated(changed: Map<PropertyKey, unknown>): void {
+    // Lit can finish a queued update after an already-connected host is removed.
+    // Reconnect requests a fresh source update; do not observe a detached node.
+    if (!this.isConnected) return;
     if (changed.has("src") || changed.has("kind")) {
       this.disposePdf();
       this.resetView();
