@@ -10,11 +10,16 @@ import {
   createEmptyProjectInterchange,
   validateProjectInterchange,
 } from "../../src/application/project-interchange.ts";
+import { initialize } from "./admin.mjs";
+import { connectExternalSurreal } from "./external-preflight.mjs";
+import { collectRankedArtifacts, registerExistingArtifacts } from "./ranked-artifacts.mjs";
 import {
   createRankedRetrieval,
   createSurrealLexicalIndex,
   RANKED_LEXICAL_SCHEMA,
 } from "./ranked-retrieval.mjs";
+import { createRankedPublisher } from "./ranked-runtime.mjs";
+import { assertSchema } from "./schema-metadata.mjs";
 import {
   createSemanticService,
   createSurrealSemanticSource,
@@ -23,6 +28,7 @@ import {
 } from "./semantic.mjs";
 import { buildProjection, documentDigest } from "./service.mjs";
 import { createSurrealRpc, SurrealRepository } from "./surreal.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
 
 const binary = process.env.LUM_TEST_SURREAL_BINARY;
 test("isolated live Surreal scoped exact-vector retrieval, atomic generations and revision isolation", {
@@ -72,10 +78,11 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
   await rpc.query("DEFINE DATABASE IF NOT EXISTS projects; ", {}, "namespace");
   const schema = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
   await rpc.query(schema);
+  await assertSchema(rpc, schema, "synthetic_schema_mismatch");
   await rpc.query(SEMANTIC_SCHEMA);
   await rpc.query(RANKED_LEXICAL_SCHEMA);
   const repo = new SurrealRepository(rpc);
-  async function seed(projectKey, revision, names, sourceId) {
+  function fixture(projectKey, revision, names, sourceId) {
     const document = JSON.parse(
       createEmptyProjectInterchange({ projectKey, savedAt: new Date().toISOString() }),
     );
@@ -100,13 +107,18 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
     assert.equal(validateProjectInterchange(JSON.stringify(document)).valid, true);
     const digest = documentDigest(document);
     const projection = buildProjection(projectKey, revision, document);
-    await repo.save(
-      { projectKey, revision, digest, document, savedAt: new Date().toISOString() },
-      revision - 1,
+    return {
+      snapshot: { projectKey, revision, digest, document, savedAt: new Date().toISOString() },
       projection,
-      { issuer: "https://synthetic.invalid/realms/lum", subject: "synthetic-owner" },
-    );
-    return { projectKey, expectedRevision: revision, digest };
+    };
+  }
+  async function seed(projectKey, revision, names, sourceId) {
+    const { snapshot, projection } = fixture(projectKey, revision, names, sourceId);
+    await repo.save(snapshot, revision - 1, projection, {
+      issuer: "https://synthetic.invalid/realms/lum",
+      subject: "synthetic-owner",
+    });
+    return { projectKey, expectedRevision: revision, digest: snapshot.digest };
   }
   const a = await seed("synthetic-one", 1, [
     ["id-one", "Protección"],
@@ -202,4 +214,209 @@ test("isolated live Surreal scoped exact-vector retrieval, atomic generations an
   assert.deepEqual((await svc.query({ ...next, text: "Skydd", limit: 2 })).items, [
     { collection: "entities", id: "id-new", score: 1 },
   ]);
+  // The actual hosted SDK writer prepares both indexes before advancing the head.
+  const backendUsername = "ranked_editor";
+  const backendPassword = randomBytes(24).toString("hex");
+  const cfg = { url, namespace: "lum", database: "projects" };
+  const editor = createSurrealSdk({ ...cfg, username: backendUsername, password: backendPassword });
+  t.after(() => editor.close());
+  await initialize({ root: rpc, backend: editor, ...cfg, backendUsername, backendPassword });
+  // Exercise the real SDK's sign-in and schema probes against native SurrealDB
+  // through an in-process synthetic HTTPS destination and OIDC discovery fixture.
+  const earthOrigin = "https://synthetic.surrealdb.earth";
+  const authOrigin = "https://identity.synthetic.invalid";
+  const issuer = authOrigin + "/realms/lum";
+  const protocol = issuer + "/protocol/openid-connect";
+  const external = await connectExternalSurreal(
+    {
+      LUM_DB_MODE: "surreal-cloud",
+      LUM_DB_URL: earthOrigin,
+      LUM_DB_NAMESPACE: cfg.namespace,
+      LUM_DB_DATABASE: cfg.database,
+      LUM_DB_EXPECTED_VERSION: (await (await fetch(url + "/version")).text())
+        .trim()
+        .replace(/^surrealdb-/, ""),
+      LUM_OIDC_ISSUER: issuer,
+      LUM_AUTH_HOST: new URL(authOrigin).host,
+      LUM_APP_ORIGIN: "https://app.synthetic.invalid",
+      LUM_OIDC_AUDIENCE: "lum-api",
+      LUM_DB_BACKEND_USER_FILE: "/synthetic/user",
+      LUM_DB_BACKEND_PASSWORD_FILE: "/synthetic/password",
+    },
+    {
+      credentials: async () => ({ username: backendUsername, password: backendPassword }),
+      fetchImpl: (target, options) => {
+        const endpoint = new URL(target);
+        if (endpoint.origin === authOrigin)
+          return Response.json({
+            issuer,
+            authorization_endpoint: protocol + "/auth",
+            token_endpoint: protocol + "/token",
+            jwks_uri: protocol + "/certs",
+            code_challenge_methods_supported: ["S256"],
+          });
+        assert.equal(endpoint.origin, earthOrigin);
+        return fetch(new URL(endpoint.pathname, url), options);
+      },
+    },
+  );
+  t.after(() => external.close());
+  const limited = createSurrealSdk({
+    ...cfg,
+    username: backendUsername,
+    password: backendPassword,
+    fetchImpl: (target, options) =>
+      options.body?.byteLength > 2048
+        ? new Response("synthetic transport limit", { status: 413 })
+        : fetch(target, options),
+  });
+  t.after(() => limited.close());
+  await limited.query("RETURN 1;");
+  await assert.rejects(() => limited.query("RETURN $value;", { value: "x".repeat(4096) }), {
+    status: 413,
+    code: "database_request_too_large",
+  });
+  const repository = new SurrealRepository(external);
+  const projectKey = scoped.projectKey;
+  const previous = await repository.loadHead(projectKey);
+  const candidate = fixture(
+    projectKey,
+    3,
+    Array.from({ length: 2101 }, (_, i) => [
+      "indexed-" + i,
+      i === 0 ? "Skydd" : "Fictional archival title " + "catalogue ".repeat(65),
+    ]),
+    "candidate-source",
+  );
+  const prepare = createRankedPublisher({
+    rpc: editor,
+    repository,
+    enabledProjects: [projectKey],
+    model,
+  });
+  const tooSmall = createRankedPublisher({
+    rpc: editor,
+    repository,
+    enabledProjects: [projectKey],
+    model,
+    maxRecords: 2,
+  });
+  await assert.rejects(tooSmall(candidate.snapshot, 2, candidate.projection), {
+    status: 413,
+    code: "ranked_corpus_too_large",
+  });
+  assert.equal((await repository.loadHead(projectKey)).revision, 2);
+
+  const oldReady = await lexical.build({
+    projectKey,
+    expectedRevision: 2,
+    digest: previous.digest,
+  });
+  const oldQuery = {
+    projectKey,
+    expectedRevision: 2,
+    digest: previous.digest,
+    mode: "fulltext",
+    text: "Skydd",
+    limit: 1,
+  };
+  await repository.save(
+    candidate.snapshot,
+    2,
+    candidate.projection,
+    {},
+    {
+      beforeCommit: async () => {
+        const artifacts = await prepare(candidate.snapshot, 2, candidate.projection);
+        assert.equal(artifacts.length, 2);
+        assert.equal((await repository.loadHead(projectKey)).revision, 2);
+        assert.equal((await ranked.query(oldQuery)).items[0].id, "new");
+        return artifacts;
+      },
+    },
+  );
+  const currentQuery = {
+    ...oldQuery,
+    expectedRevision: 3,
+    digest: candidate.snapshot.digest,
+    mode: "hybrid",
+  };
+  const currentResult = await ranked.query(currentQuery);
+  assert.equal(currentResult.items[0].id, "indexed-0");
+  assert.deepEqual(currentResult.items[0].evidence, [{ sourceId: "candidate-source" }]);
+  await assert.rejects(ranked.query(oldQuery), /ranked_revision_conflict/);
+
+  // Interrupted candidate builds leave the old head published. Prepared but abandoned
+  // artifacts live only in their candidate scope until the retention window elapses.
+  const abandoned = fixture(projectKey, 4, [["abandoned", "archival"]]);
+  await assert.rejects(
+    repository.save(
+      abandoned.snapshot,
+      3,
+      abandoned.projection,
+      {},
+      {
+        beforeCommit: async () => {
+          await prepare(abandoned.snapshot, 3, abandoned.projection);
+          throw new Error("synthetic authorization revoked");
+        },
+      },
+    ),
+    /synthetic authorization revoked/,
+  );
+  assert.equal((await repository.loadHead(projectKey)).revision, 3);
+  assert.deepEqual(await ranked.query(currentQuery), currentResult);
+  // Simulate manifests created before inventory tracking. Registration is additive
+  // and a repeated migration does not reset a known artifact's retention age.
+  await rpc.query(
+    `
+    DELETE type::record("lum_ranked_artifact", $oldLexical) RETURN NONE;
+    DELETE lum_ranked_artifact WHERE project_key = $key AND revision = 3 AND kind = "semantic" RETURN NONE;
+  `,
+    { oldLexical: oldReady.artifact, key: JSON.stringify(projectKey) },
+  );
+  assert.equal(await registerExistingArtifacts(external, projectKey), 2);
+  assert.equal(await registerExistingArtifacts(external, projectKey), 0);
+  const [unaged] = await rpc.query(
+    "SELECT VALUE artifact_id FROM lum_ranked_artifact WHERE project_key = $key;",
+    { key: JSON.stringify(projectKey) },
+  );
+  assert.ok(unaged.length >= 5);
+  assert.deepEqual(await collectRankedArtifacts(external, projectKey), {
+    eligible: 0,
+    removed: 0,
+    abandonedBatches: 0,
+  });
+  await rpc.query(
+    `
+    UPDATE lum_ranked_artifact SET started_at = time::now() - 3d, published_at = time::now() - 3d
+      WHERE project_key = $key RETURN NONE;
+    UPDATE lum_ranked_artifact SET superseded_at = time::now() - 3d
+      WHERE project_key = $key AND superseded_at != NONE RETURN NONE;
+    UPDATE lum_project_revision SET saved_at = time::now() - 3d WHERE project_key = $key RETURN NONE;
+    UPDATE type::record("lum_project_head", $head) SET saved_at = time::now() - 3d RETURN NONE;
+    CREATE lum_publication_batch:abandoned CONTENT {
+      attempt: "abandoned", ordinal: 0, text: "fictional abandoned data", project_key: $key,
+      created_at: time::now() - 3d
+    } RETURN NONE;
+  `,
+    { key: JSON.stringify(projectKey), head: documentDigest(projectKey) },
+  );
+  const preview = await collectRankedArtifacts(external, projectKey);
+  assert.ok(preview.eligible >= 5);
+  assert.equal(preview.removed, 0);
+  assert.equal(preview.abandonedBatches, 1);
+  assert.deepEqual(await collectRankedArtifacts(external, projectKey, { apply: true }), {
+    ...preview,
+    removed: preview.eligible,
+  });
+  assert.deepEqual(await collectRankedArtifacts(external, projectKey), {
+    eligible: 0,
+    removed: 0,
+    abandonedBatches: 0,
+  });
+  const [db] = await rpc.query("INFO FOR DB;");
+  assert.equal(db.tables[oldReady.artifact], undefined);
+  assert.deepEqual(await ranked.query(currentQuery), currentResult);
+  assert.equal((await repository.loadSnapshot(projectKey, 2)).digest, previous.digest);
 });

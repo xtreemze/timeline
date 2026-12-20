@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { authorizeProject, createAuthenticator } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
 import { connectExternalSurreal } from "./external-preflight.mjs";
-import { configureRankedRetrieval } from "./ranked-runtime.mjs";
+import { createRankedRetrieval } from "./ranked-retrieval.mjs";
+import { configureRankedComponents, createRankedPublisher } from "./ranked-runtime.mjs";
 import { createHandler } from "./service.mjs";
 import { SurrealRepository } from "./surreal.mjs";
 import { createSurrealSdk } from "./surreal-sdk.mjs";
@@ -13,16 +14,18 @@ try {
   if (!["bundled", "surreal-cloud"].includes(mode)) throw new Error("Invalid database mode");
   driver =
     mode === "surreal-cloud"
-      ? await connectExternalSurreal(process.env, { connect: createSurrealSdk })
+      ? await connectExternalSurreal()
       : createSurrealSdk({ ...databaseConfig(), ...(await databaseCredentials()) });
   const repository = new SurrealRepository(driver);
   const authenticate = createAuthenticator({
     issuer: process.env.LUM_OIDC_ISSUER,
     audience: process.env.LUM_OIDC_AUDIENCE ?? "lum-api",
   });
+  const components = configureRankedComponents(process.env, driver, repository);
   const handler = createHandler({
     repository,
-    ranked: configureRankedRetrieval(process.env, driver, repository),
+    ranked: components && createRankedRetrieval(components),
+    preparePublication: components && createRankedPublisher({ ...components, repository }),
     authenticate,
     authorize: (principal, key, action) =>
       authorizeProject(principal, key, action, (identity) => repository.resolveGrant(identity)),

@@ -443,11 +443,21 @@ export function createHandler({
   authenticate,
   authorize,
   ranked,
+  preparePublication,
   now = () => new Date().toISOString(),
   onFailure = () => {},
 }) {
   const cursorSecret = randomBytes(32);
-  const proposals = createProposalService({ repository, authorize, now });
+  const publish = (next, expected, projection, principal, verifyGrant) =>
+    repository.save(next, expected, projection, principal, {
+      beforeCommit: async () => {
+        if (preparePublication) await verifyGrant();
+        const artifacts = await preparePublication?.(next, expected, projection);
+        await verifyGrant();
+        return artifacts ?? [];
+      },
+    });
+  const proposals = createProposalService({ repository, authorize, now, publish });
   return async (req, res) => {
     try {
       if (req.url === "/healthz" && req.method === "GET") {
@@ -585,7 +595,9 @@ export function createHandler({
       };
       const projection = buildProjection(key, revision, body.document);
       await authorize(principal, key, action);
-      await repository.save(snapshot, body.expectedRevision, projection, principal);
+      await publish(snapshot, body.expectedRevision, projection, principal, () =>
+        authorize(principal, key, action),
+      );
       return send(res, 200, snapshot);
     } catch (error) {
       const status =

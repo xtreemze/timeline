@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { SERVICE_ACTIONS } from "../auth/index.mjs";
 import { databaseConfig, databaseCredentials } from "./config.mjs";
+import { RANKED_LEXICAL_SCHEMA } from "./ranked-retrieval.mjs";
+import { SEMANTIC_SCHEMA } from "./semantic.mjs";
 import { canonicalJson, documentDigest, normalizeTaskScope } from "./service.mjs";
 import { createSurrealRpc, identityText } from "./surreal.mjs";
 
@@ -23,7 +25,7 @@ export async function initialize({
   await root.query("DEFINE NAMESPACE IF NOT EXISTS " + checkedName(namespace) + ";", {}, "root");
   await root.query("DEFINE DATABASE IF NOT EXISTS " + checkedName(database) + ";", {}, "namespace");
   const schema = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
-  await root.query(schema);
+  await root.query(schema + RANKED_LEXICAL_SCHEMA + SEMANTIC_SCHEMA);
   const [hash] = await root.query("RETURN crypto::argon2::generate($password);", {
     password: backendPassword,
   });
