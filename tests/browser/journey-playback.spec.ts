@@ -534,6 +534,8 @@ test("a guided chapter links moment ticks and map edges through journey playback
       });
     });
   });
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
   await expect(progress).toContainText("1 / 3");
@@ -541,6 +543,7 @@ test("a guided chapter links moment ticks and map edges through journey playback
   const currentMoment = page.locator('.timeline-moment-tick[aria-current="time"]');
   await expect(currentMoment).toHaveAttribute("data-moment-id", "scheduled");
   await expect(currentMoment).toHaveCSS("outline-style", "solid");
+  await page.clock.fastForward(2050);
   await expect(progress).toContainText("Aircraft departure");
   await expect(currentMoment).toHaveAttribute("data-moment-id", "recorded");
   const overlayFits = await progress.evaluate((element) => {
@@ -562,8 +565,13 @@ test("a guided chapter links moment ticks and map edges through journey playback
     await toggle.click();
     await expect(page.locator("#timeline-auto-toggle")).toHaveAttribute("aria-pressed", "true");
   }
+  // Sample the travel segment at fixed virtual times, independent of host RAF cadence.
+  for (let frame = 0; frame < 8; frame++) {
+    await page.clock.fastForward(250);
+  }
   await expect(progress).toContainText("3 / 3");
   await expect(progress).toContainText("Arrival");
+  await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
   {
     const activeLead = page.locator(".timeline-guide-lead-tick.is-current");
