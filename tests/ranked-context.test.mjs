@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test } from "vite-plus/test";
 import { documentDigest } from "../hosted/server/service.mjs";
 import { rankedContext } from "../scripts/lib/ranked-context.mjs";
 
