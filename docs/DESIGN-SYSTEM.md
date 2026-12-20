@@ -41,3 +41,11 @@ Before handing UI work over:
 3. Look at the changed stories or screens in dark and light at 390px width.
 4. For timeline and graph changes, test dense-event dragging on a phone viewport, and check contrast and overlap.
 5. New panels are added to `READING_CHROME` in `tests/browser/colour-scheme-contrast.spec.ts`.
+
+## UI SDK (behaviour layer)
+
+Decision (Carlos, 14 Dec 2026, issue #1232): the headless [UI SDK](https://ui-sdk.dev) (`@ui-sdk/core`, Apache-2.0, beta, pinned exactly) is the preferred behaviour layer for interaction primitives, adopted where it reduces complexity. It supplies behaviour (focus, keys, popups, announcements); styling stays with the tokens and Tailwind above, and domain state, command dispatch and the timeline/globe gestures stay in Lūm.
+
+- **Pilot (composer):** `announce` from `@ui-sdk/core` now tells screen readers how many suggestions match and what was added or removed. The wording is pure and unit-tested in `composer-announcements.ts`; the live region is covered by `tests/browser/reusable-lit-components.spec.ts`.
+- **Next candidates:** roving focus and popup behaviour for menus and popovers, only after parity evidence on touch, IME and focus restore.
+- Use `@ui-sdk/core` behaviours through thin Lit adapters; do not adopt the light-DOM `@ui-sdk/web` elements inside shadow DOM components without a parity test.

@@ -259,11 +259,19 @@ export function createEvidenceExtraction({
     const canvas = root.document.createElement("canvas");
     canvas.width = Math.max(1, Math.ceil(viewport.width));
     canvas.height = Math.max(1, Math.ceil(viewport.height));
-    const context = canvas.getContext("2d", { alpha: false });
-    if (!context) return null;
-    await page.render({ canvasContext: context, viewport }).promise;
-    abortIfNeeded(options.signal);
-    return canvas;
+    try {
+      const context = canvas.getContext("2d", { alpha: false });
+      if (context) {
+        await page.render({ canvasContext: context, viewport }).promise;
+        abortIfNeeded(options.signal);
+        return canvas;
+      }
+    } catch (error) {
+      canvas.width = canvas.height = 0;
+      throw error;
+    }
+    canvas.width = canvas.height = 0;
+    return null;
   }
 
   async function extractPdf(blob, options = {}) {
@@ -271,65 +279,75 @@ export function createEvidenceExtraction({
     const bytes = new Uint8Array(await blob.arrayBuffer());
     abortIfNeeded(options.signal);
     const loadingTask = pdfjs.getDocument({ data: bytes });
-    const document = await loadingTask.promise;
-    const pageCount = Math.min(Number(document.numPages) || 0, options.maxPages || MAX_PDF_PAGES);
     const segments = [];
     const unresolved = [];
+    let teardownFailure = null;
 
     try {
+      const document = await loadingTask.promise;
+      const pageCount = Math.min(Number(document.numPages) || 0, options.maxPages || MAX_PDF_PAGES);
       for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
         abortIfNeeded(options.signal);
         options.onProgress?.({ phase: "pdf-page", page: pageNumber, total: pageCount });
         const page = await document.getPage(pageNumber);
-        const textContent = await page.getTextContent();
-        const nativeText = pdfTextFromItems(textContent?.items);
-        if (nativeText.length >= MIN_NATIVE_PDF_TEXT) {
-          segments.push({
-            id: `page-${pageNumber}`,
-            locator: { kind: "page", page: pageNumber },
-            method: "pdf-text",
-            text: nativeText,
-            confidence: 1,
-          });
-          page.cleanup?.();
-          continue;
-        }
+        let canvas = null;
+        try {
+          const textContent = await page.getTextContent();
+          const nativeText = pdfTextFromItems(textContent?.items);
+          if (nativeText.length >= MIN_NATIVE_PDF_TEXT) {
+            segments.push({
+              id: `page-${pageNumber}`,
+              locator: { kind: "page", page: pageNumber },
+              method: "pdf-text",
+              text: nativeText,
+              confidence: 1,
+            });
+            continue;
+          }
 
-        const canvas = await renderPdfPage(page, options);
-        const ocr = canvas ? await ocrImage(canvas, { ...options, root }) : null;
-        if (ocr?.text) {
-          segments.push({
-            id: `page-${pageNumber}`,
-            locator: { kind: "page", page: pageNumber },
-            method: ocr.method,
-            text: ocr.text,
-            confidence: ocr.confidence,
-          });
-        } else if (nativeText) {
-          segments.push({
-            id: `page-${pageNumber}`,
-            locator: { kind: "page", page: pageNumber },
-            method: "pdf-text",
-            text: nativeText,
-            confidence: 1,
-          });
-        } else {
-          unresolved.push({
-            locator: { kind: "page", page: pageNumber },
-            reason:
-              "No embedded text was found and OCR was unavailable or returned no legible text.",
-          });
+          canvas = await renderPdfPage(page, options);
+          const ocr = canvas ? await ocrImage(canvas, { ...options, root }) : null;
+          if (ocr?.text) {
+            segments.push({
+              id: `page-${pageNumber}`,
+              locator: { kind: "page", page: pageNumber },
+              method: ocr.method,
+              text: ocr.text,
+              confidence: ocr.confidence,
+            });
+          } else if (nativeText) {
+            segments.push({
+              id: `page-${pageNumber}`,
+              locator: { kind: "page", page: pageNumber },
+              method: "pdf-text",
+              text: nativeText,
+              confidence: 1,
+            });
+          } else {
+            unresolved.push({
+              locator: { kind: "page", page: pageNumber },
+              reason:
+                "No embedded text was found and OCR was unavailable or returned no legible text.",
+            });
+          }
+        } finally {
+          if (canvas) canvas.width = canvas.height = 0;
+          page.cleanup?.();
         }
-        if (canvas) {
-          canvas.width = 1;
-          canvas.height = 1;
-        }
-        page.cleanup?.();
       }
     } finally {
-      await document.destroy?.();
-      loadingTask.destroy?.();
+      // The loading task owns the document transport and worker, including
+      // resources acquired before the document promise resolves.
+      try {
+        await loadingTask.destroy?.();
+      } catch (error) {
+        // A failed worker setup can also reject destruction. Preserve the
+        // original extraction error rather than replacing it with cleanup noise.
+        teardownFailure = { error };
+      }
     }
+    // This executes only if extraction itself succeeded.
+    if (teardownFailure) throw teardownFailure.error;
 
     return normalizeExtraction({
       status: unresolved.length ? (segments.length ? "partial" : "empty") : "complete",
