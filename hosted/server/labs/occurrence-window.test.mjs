@@ -22,10 +22,12 @@ test("invalid or unbounded input never reaches SurrealDB", async () => {
     { radius: { ...radius, latitude: 91 } },
     { radius: { ...radius, meters: 1000001 } },
     { radius: { ...radius, meters: 0 } },
-  ]) await assert.rejects(occurrenceWindow(never, { ...scope, limit: 3, ...find }), /invalid_window/);
-  await assert.rejects(
-    occurrenceWindow(never, { ...scope, range, limit: 1000 }), /invalid_window/,
-  );
+  ])
+    await assert.rejects(
+      occurrenceWindow(never, { ...scope, limit: 3, ...find }),
+      /invalid_window/,
+    );
+  await assert.rejects(occurrenceWindow(never, { ...scope, range, limit: 1000 }), /invalid_window/);
 });
 
 const binary = process.env.LUM_TEST_SURREAL_BINARY;
@@ -39,7 +41,12 @@ test("native occurrence windows retain scope, unknowns, precision and boundary s
   await new Promise((resolve) => probe.close(resolve));
   const password = randomBytes(24).toString("hex");
   const child = spawn(binary, ["start", "--bind", "127.0.0.1:" + port, "memory"], {
-    env: { PATH: process.env.PATH, SURREAL_USER: "root", SURREAL_PASS: password, SURREAL_LOG: "error" },
+    env: {
+      PATH: process.env.PATH,
+      SURREAL_USER: "root",
+      SURREAL_PASS: password,
+      SURREAL_LOG: "error",
+    },
     stdio: "ignore",
   });
   t.after(async () => {
@@ -50,8 +57,12 @@ test("native occurrence windows retain scope, unknowns, precision and boundary s
   });
   const url = "http://127.0.0.1:" + port;
   for (let i = 0; i < 80; i++) {
-    if (await fetch(url + "/health", { signal: AbortSignal.timeout(1000) })
-      .then((r) => r.ok).catch(() => false)) break;
+    if (
+      await fetch(url + "/health", { signal: AbortSignal.timeout(1000) })
+        .then((r) => r.ok)
+        .catch(() => false)
+    )
+      break;
     if (i === 79 || child.exitCode !== null) assert.fail("lab database did not start");
     await sleep(50);
   }
@@ -110,9 +121,20 @@ test("native occurrence windows retain scope, unknowns, precision and boundary s
   await seed("other-digest", date("09"), date("14"), near, { digest: "b".repeat(64) });
 
   const both = await occurrenceWindow(query, { ...scope, range, radius, limit: 10 });
-  assert.deepEqual(both.items.map((row) => row.id), ["spans-window", "instant-start", "inside-window"]);
-  assert.deepEqual(both.items.map((row) => row.timePrecision), ["day", "millisecond", "day"]);
-  assert.deepEqual(Object.keys(both.items[0]).sort(), ["id", "locationState", "timePrecision", "timeState"]);
+  assert.deepEqual(
+    both.items.map((row) => row.id),
+    ["spans-window", "instant-start", "inside-window"],
+  );
+  assert.deepEqual(
+    both.items.map((row) => row.timePrecision),
+    ["day", "millisecond", "day"],
+  );
+  assert.deepEqual(Object.keys(both.items[0]).sort(), [
+    "id",
+    "locationState",
+    "timePrecision",
+    "timeState",
+  ]);
   assert.equal(both.truncated, false);
   assert.deepEqual(
     (await occurrenceWindow(query, { ...scope, range, radius, limit: 1 })).items.map((r) => r.id),
@@ -122,9 +144,15 @@ test("native occurrence windows retain scope, unknowns, precision and boundary s
   const onlyTime = await occurrenceWindow(query, { ...scope, range, limit: 10 });
   assert.equal(onlyTime.items.find((row) => row.id === "unknown-place")?.locationState, "unknown");
   const onlyPlace = await occurrenceWindow(query, { ...scope, radius, limit: 10 });
-  assert.deepEqual(onlyPlace.items.find((row) => row.id === "unknown-time"), {
-    id: "unknown-time", timeState: "unknown", timePrecision: null, locationState: "point",
-  });
+  assert.deepEqual(
+    onlyPlace.items.find((row) => row.id === "unknown-time"),
+    {
+      id: "unknown-time",
+      timeState: "unknown",
+      timePrecision: null,
+      locationState: "point",
+    },
+  );
 
   await query("UPDATE occurrence_window_head SET revision=2, digest=$digest;", {
     digest: "c".repeat(64),
