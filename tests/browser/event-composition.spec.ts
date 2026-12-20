@@ -171,26 +171,28 @@ test("coincident moments share an inline mark and remain individually named", as
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
-test("portrait cards disclose moments when the rail cannot fit their marks", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
-  await open(page, envelope([compound, occurrence("after", "After", day("2026-03-19"))]));
-  const view = page.locator("#timeline-view");
-  if ((await view.getAttribute("data-orientation")) !== "portrait") {
-    await page.locator("#timeline-orientation-toggle").click();
-  }
-  await expect(view).toHaveAttribute("data-orientation", "portrait");
-  await setViewport(page, "2026-02-20T00:00:00Z", "2026-03-25T00:00:00Z");
-  const card = page.locator('.timeline-event-terminal[data-id="compound"]');
-  await expect(card).toBeVisible();
-  await expect(view.locator(".timeline-moment-tick")).toHaveCount(0);
-  await expect(card.getByText("4 moments", { exact: true })).toBeVisible();
-  await expect(card).toHaveAccessibleDescription("4 moments");
-  await card.click();
-  const moments = page.getByRole("list", { name: "Moments" });
-  await expect(moments.getByRole("listitem")).toHaveCount(4);
-  await expect(moments.getByText("Telephone call", { exact: true })).toBeVisible();
-});
+for (const axis of ["landscape", "portrait"]) {
+  test(`phone cards disclose hidden marks with the ${axis} rail`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+    await open(page, envelope([compound, occurrence("after", "After", day("2026-03-19"))]));
+    const view = page.locator("#timeline-view");
+    if ((await view.getAttribute("data-orientation")) !== axis) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", axis);
+    await setViewport(page, "2026-02-20T00:00:00Z", "2026-03-25T00:00:00Z");
+    const card = page.locator('.timeline-event-terminal[data-id="compound"]');
+    await expect(card).toBeVisible();
+    await expect(view.locator(".timeline-moment-tick")).toHaveCount(0);
+    await expect(card.getByText("4 moments", { exact: true })).toBeVisible();
+    await expect(card).toHaveAccessibleDescription("4 moments");
+    await card.click();
+    const moments = page.getByRole("list", { name: "Moments" });
+    await expect(moments.getByRole("listitem")).toHaveCount(4);
+    await expect(moments.getByText("Telephone call", { exact: true })).toBeVisible();
+  });
+}
 
 test("moment circles stay at the recorded start in both orientations", async ({ page }) => {
   await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
