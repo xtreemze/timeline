@@ -57,12 +57,16 @@ async function setup(
     repository = new MemoryRepository(),
     taskGrant = () => null,
     defaultProjectKey,
+    ranked,
+    preparePublication,
   } = {},
 ) {
   const server = createServer(
     createHandler({
       repository,
       defaultProjectKey,
+      ranked,
+      preparePublication,
       authenticate: async (authorization) => {
         if (!authorization?.startsWith("Bearer "))
           throw Object.assign(new Error("not authenticated"), {
@@ -143,6 +147,70 @@ test("the optional default project is disclosed only with a fresh export grant",
 
 test("reject malformed default project settings at startup", () => {
   assert.throws(() => createHandler({ defaultProjectKey: "bad/key" }), /invalid default project/i);
+});
+
+test("ranked route is opt-in, requires both grants and rechecks revocation before disclosure", async (t) => {
+  const inactive = await setup(t);
+  assert.equal((await inactive.req(key + "/ranked", "POST", {})).status, 404);
+  const calls = [];
+  let revoke = false;
+  const { req } = await setup(t, {
+    onAuthorize: async (_identity, _project, action) => {
+      if (revoke && action === "ranked-read") {
+        throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+      }
+    },
+    ranked: {
+      async query(body) {
+        calls.push(body);
+        revoke = body.text === "revoked";
+        return { items: [{ id: "synthetic", evidence: [{ sourceId: "source-1" }] }] };
+      },
+    },
+  });
+  const body = {
+    mode: "hybrid",
+    text: "test",
+    expectedRevision: 1,
+    digest: "a".repeat(64),
+    limit: 5,
+  };
+  assert.equal((await req(key + "/ranked", "POST", body, "agent")).status, 403);
+  assert.equal((await req(key + "/ranked", "POST", { ...body, projectKey: "other" })).status, 400);
+  assert.equal(calls.length, 0);
+  assert.equal((await req(key + "/ranked", "POST", body)).status, 200);
+  assert.deepEqual(calls, [{ ...body, projectKey: key }]);
+  assert.deepEqual((await req(key + "/ranked", "POST", { ...body, text: "revoked" })).body, {
+    error: "forbidden",
+  });
+});
+
+test("the snapshot route prepares the candidate and rechecks the grant before promotion", async (t) => {
+  const repository = new MemoryRepository();
+  let revoke = false;
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize: (_subject, _key, action) => {
+      if (revoke && action === "write")
+        throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+    preparePublication: async (candidate, previous) => {
+      assert.equal((await repository.loadHead(key))?.revision ?? 0, previous);
+      assert.equal(candidate.revision, previous + 1);
+      revoke = candidate.revision === 2;
+      return [];
+    },
+  });
+  const doc = fixture();
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: doc })).status,
+    403,
+  );
+  assert.equal((await repository.loadHead(key)).revision, 1);
 });
 
 test("canonical digest ignores object order but retains array order", () => {

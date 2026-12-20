@@ -29,7 +29,7 @@ No case data is bundled or copied into the Lūm code checkout. Case import/expor
 
 Use the [guarded SEL Hyper-V handoff](SEL-HYPERV-HANDOFF.md) to plan, preflight and explicitly provision a new isolated generation-2 Linux guest on Hyper-V, with a pre-existing, approved virtual switch and a fixed DHCP reservation (or locally managed static private IP). The native PowerShell checks must execute on SEL before provisioning. A reasonable initial **test** allocation is 4 vCPU, 8–16 GiB RAM and an expandable 80–100 GiB VHDX; measure graph/vector indexes, Keycloak and Postgres before sizing production. Linux containers run **inside the VM**, not as Linux images on a Windows container host.
 
-Install a maintained Linux distribution, Docker Engine, Docker Compose **2.30+**, Python **3.11+**, OpenSSL, Git, Bitwarden Password Manager CLI, and `age` for encrypted backups. Docker administration is privileged; tightly control VM users/docker group membership and use full guest-volume encryption. This recipe targets ordinary Linux Docker with local bind-mount permissions. Rootless/user-namespaced Docker deployments require independent permissions checks.
+Install a maintained Linux distribution, Docker Engine, Docker Compose **2.30+**, Python **3.11+**, Node.js **24** with npm, OpenSSL, Git, Bitwarden Password Manager CLI, and `age` for encrypted backups. Docker administration is privileged; tightly control VM users/docker group membership and use full guest-volume encryption. This recipe targets ordinary Linux Docker with local bind-mount permissions. Rootless/user-namespaced Docker deployments require independent permissions checks.
 
 Keep the VM and host firewall restricted to the private LAN or approved WireGuard peers; never configure WAN port forwards, public tunnels, database ports (8000/5432), Keycloak direct/management ports (8080/9000) or an unrestricted Docker socket. Docker-published addresses require actual network/firewall verification; do not rely on a guest GUI firewall alone. Provide an authenticated operator SSH route only after owner authorization. No remote-access password, key or Vaultwarden token is needed in this repository.
 
@@ -395,3 +395,93 @@ Live SEL certification, before confidential import:
 - [SurrealDB installation/current stable version](https://surrealdb.com/docs/running/installation), [official v4.1.1 OCI image](https://hub.docker.com/layers/surrealdb/surrealdb/v4.1.1/images/sha256-24819d69f486a414cd6ac5c71a87a47ce55a584bd791afb67a7a4422a76513fa), [Docker Compose](https://surrealdb.com/docs/running/docker/compose), [CLI export](https://surrealdb.com/docs/reference/cli/db/commands/export).
 - [Keycloak 26.8.3 release](https://www.keycloak.org/2026/12/keycloak-2683-released), [container](https://www.keycloak.org/server/containers), [reverse proxy](https://www.keycloak.org/server/reverseproxy.html), [Postgres compatibility](https://www.keycloak.org/server/db), [passkeys and administration](https://www.keycloak.org/docs/latest/server_admin/).
 - [Bitwarden CLI](https://bitwarden.com/help/cli/), [vault biometric unlock](https://bitwarden.com/help/biometrics/), [Caddy reverse proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
+
+## Optional: managed Surreal Cloud, private Keycloak
+
+Use the default bundled, digest-pinned SurrealDB unless remote persistence is
+explicitly desired. The opt-in overlay connects the API to an already
+provisioned Surreal Cloud instance (including Earth Free when it passes
+the same gates). The app and Keycloak remain behind the existing private Caddy
+listener; do not broaden ingress to accommodate the database. The overlay
+does not provision, seed, migrate, copy, back up, or open access to a remote
+database. Do not run `admin init` against it.
+
+1. In a separate, operator-owned runtime directory made with the usual private
+   Vaultwarden procedure, put **only a database-scoped EDITOR** username and
+   password into the API's backend credential files. They must be distinct
+   from the local deployment's credentials. Provision the scope and reviewed
+   `hosted/server/schema.surql` separately using operator access. Do not put
+   operator credentials into the API, use account-wide credentials, or reuse
+   the bundled graph store and live project as a test fixture.
+2. In a private Compose interpolation environment, set
+   `LUM_EXTERNAL_DB_URL` to the exact instance **HTTPS origin** (use the host
+   from the [Cloud endpoint](https://surrealdb.com/docs/reference/cli/cloud/commands/instance),
+   without credentials, path, or query); explicitly set
+   `LUM_EXTERNAL_DB_NAMESPACE` and `LUM_EXTERNAL_DB_DATABASE` to the intended
+   disposable scope. Set `LUM_EXTERNAL_DB_VERSION` to the exact stable 4.x
+   server version confirmed by [GET /version](https://surrealdb.com/docs/reference/protocols/http-protocol#GET-version),
+   not a dashboard or Studio version. If labels disagree, or an upgrade
+   changes the server response, leave the API stopped until the runtime build
+   and synthetic acceptance are verified. No wildcards or automatic bump.
+3. Restrict the Cloud allowlist to the VM's verified public egress address
+   where available and ensure the VM/container egress rules restrict DNS and
+   outbound HTTPS to the needed destinations. Compose's outbound bridge does
+   **not** implement a destination allowlist. Check that internal Keycloak DNS
+   resolves from the API container and keep normal TLS certificate validation.
+4. From the staged release, use a separate Compose project and only start
+   the named services. Choose distinct private LAN listener/IP for an isolated
+   rehearsal or leave other stacks stopped; don't run two writers against the
+   same project.
+
+   ```bash
+   compose=(docker compose --project-name lum-cloud-rehearsal --env-file "$RUNTIME/compose.env" \
+      -f infra/local/compose.yaml -f infra/local/compose.surreal-cloud.yaml --profile external)
+   "${compose[@]}" config --quiet
+   "${compose[@]}" up -d identity-db keycloak caddy
+   "${compose[@]}" run --rm --no-deps api node hosted/server/external-check.mjs
+   # Only after preflight and operator review, for synthetic testing:
+   "${compose[@]}" up -d api
+   "${compose[@]}" up -d --force-recreate caddy
+   ```
+
+The check validates the exact server version, configured Keycloak discovery
+issuer/endpoints and PKCE S256 metadata, database-scoped login and EDITOR role,
+compatibility level, and the expected schema objects. It issues metadata-only
+queries and never prints credentials, endpoints, or response bodies. The same
+check runs before the external API listens. It does not certify Cloud IP rules,
+all schema semantics, editorial writes, passkeys, quotas, recoverability, or
+release compatibility. Run the existing smoke check and synthetic hosted
+browser/API acceptance from the private LAN: signed-in read/write/reopen,
+anonymous/other-project denial, concurrency, restart/read, FTS/graph as
+applicable, and encrypted backup/restore to an isolated scope. Verify real
+passkeys and API recovery separately before any sensitive import. Keep Earth
+plan limits, sleep, and version changes in the availability plan. The
+bundled backup script is not a Cloud backup. Stop only the rehearsal API if
+any gate fails; do not import private data or change the bundled stack.
+
+### Hosted database runtime SDK
+
+The hosted API uses the official [SurrealDB JavaScript SDK](https://surrealdb.com/docs/sdk/javascript)
+from the server-only `hosted/server` package and its exact npm lockfile. Neither
+the browser nor agent tools import it. The operator's release-staging step
+installs the locked production dependencies into that release before it is
+mounted read-only, with npm lifecycle scripts disabled. The staged release
+keeps dependencies separate from runtime secrets; CI uses the same lock.
+For a source-tree development run, install with
+`npm --prefix hosted/server ci --omit=dev --ignore-scripts --no-audit --no-fund`.
+
+The application retains its existing schema, bounded query shapes, canonical
+digest, transactional expected-revision checks, and Keycloak-based permissions.
+The official SDK uses database-scoped HTTP authentication and typed timestamp
+bindings. Its per-instance transport restricts the configured origin and
+protocol paths, denies redirects, and applies request/response byte caps and
+deadlines. Do not enable automatic transaction replay; a confirmed transaction
+conflict surfaces as HTTP 409, whereas an ambiguous timeout does not. Local
+bootstrap and Cloud compatibility verification retain the separate, bounded
+JSON RPC transport; operator credentials never pass through the hosted API.
+
+To qualify the SDK against a disposable local 4.x executable, run
+`LUM_TEST_SURREAL_DRIVER=sdk LUM_TEST_SURREAL_BINARY=/trusted/path/to/surreal node --test hosted/server/surreal.live.test.mjs`.
+The harness starts and destroys its own localhost-only database with synthetic
+data. This is not a replacement for the private Cloud acceptance,
+the real Keycloak deployment or passkey and recovery tests.

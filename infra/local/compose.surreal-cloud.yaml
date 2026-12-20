@@ -1,0 +1,20 @@
+# Opt-in overlay for a pre-provisioned Surreal Cloud database only.
+# App and Keycloak remain on the existing private Caddy ingress.
+services:
+  api:
+    profiles: !override [external]
+    depends_on: !reset {}
+    environment:
+      LUM_DB_MODE: surreal-cloud
+      LUM_DB_URL: "${LUM_EXTERNAL_DB_URL:?set exact Surreal Cloud HTTPS origin}"
+      LUM_DB_NAMESPACE: "${LUM_EXTERNAL_DB_NAMESPACE:?set explicit namespace}"
+      LUM_DB_DATABASE: "${LUM_EXTERNAL_DB_DATABASE:?set explicit database}"
+      LUM_DB_EXPECTED_VERSION: "${LUM_EXTERNAL_DB_VERSION:?set exact verified remote server version}"
+      LUM_AUTH_HOST: "${LUM_AUTH_HOST:?set DNS hostname}"
+      LUM_DB_USER_FILE: !reset null
+      LUM_DB_PASSWORD_FILE: !reset null
+      LUM_DB_BACKEND_USER_FILE: /run/secrets/backend-user
+      LUM_DB_BACKEND_PASSWORD_FILE: /run/secrets/backend-password
+    networks: !override [api-proxy, cloud-egress]
+networks:
+  cloud-egress: {}
