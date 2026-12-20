@@ -2,6 +2,7 @@ const SERVICE_WORKER_URL = "./sw.js";
 const SERVICE_WORKER_SCOPE = "./";
 
 function registerServiceWorker(): void {
+  if (location.pathname.startsWith("/hosted/")) return;
   if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
 
   void navigator.serviceWorker

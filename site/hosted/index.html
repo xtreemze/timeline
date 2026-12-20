@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' %AUTH_ORIGIN%; form-action %AUTH_ORIGIN%; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' %AUTH_ORIGIN%; frame-src 'self'; form-action %AUTH_ORIGIN%; base-uri 'none'; object-src 'none'">
   <title>Private workspace · Lūm</title>
   <link rel="stylesheet" href="./workspace.css">
 </head>
@@ -14,11 +14,13 @@
   <header class="site-header">
     <strong class="brand">Lūm</strong>
     <div class="session-controls" aria-label="Account">
+      <button id="back-workspace" type="button" hidden>Workspace</button>
       <button id="sign-in" type="button" disabled>Sign in</button>
       <a id="manage-account" hidden target="_blank" rel="noopener noreferrer">Manage account</a>
       <button id="sign-out" type="button" hidden>Sign out</button>
     </div>
   </header>
+  <div id="interactive-stage" hidden></div>
   <main id="workspace">
     <section aria-labelledby="workspace-title">
       <h1 id="workspace-title">Private workspace</h1>
