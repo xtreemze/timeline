@@ -17,11 +17,17 @@ permissions:
 
 concurrency:
   group: pages-${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'deploy' }}
-  cancel-in-progress: true
+  # The showcase may finish while the same commit is still being certified.
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   migrated-types:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -36,7 +42,11 @@ jobs:
       - run: pnpm types:migrated
 
   build:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -113,9 +123,9 @@ jobs:
               --workflow e2e-media.yml \
               --branch main \
               --status success \
-              --limit 1 \
-              --json databaseId \
-              --jq '.[0].databaseId // empty')"
+              --limit 15 \
+              --json databaseId,event \
+              --jq 'map(select(.event == "push" or .event == "workflow_dispatch")) | .[0].databaseId // empty')"
           fi
 
           if [ -z "$run_id" ]; then
@@ -218,12 +228,32 @@ jobs:
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Verify the artifact still targets current main
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ ! "$main_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Could not verify the current main revision." >&2
+            exit 1
+          fi
+          if [[ "$CANDIDATE_SHA" == "$main_sha" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping superseded Pages candidate $CANDIDATE_SHA; main is $main_sha."
+            echo "current=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Deploy to GitHub Pages
         id: deployment
+        if: steps.candidate.outputs.current == 'true'
         uses: actions/deploy-pages@v5
 
   deployed-landing:
     needs: deploy
+    if: needs.deploy.outputs.page_url != ''
     runs-on: ubuntu-latest
     steps:
       - name: Certify deployed landing page
@@ -243,6 +273,7 @@ jobs:
   # certification, even if uploading the Pages artifact itself succeeded.
   deployed-world:
     needs: deploy
+    if: needs.deploy.outputs.page_url != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -269,6 +300,7 @@ jobs:
 
   lighthouse:
     needs: deploy
+    if: needs.deploy.outputs.page_url != ''
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
