@@ -134,6 +134,48 @@ DEFINE INDEX IF NOT EXISTS lexical_text ON ${s.table} FIELDS text FULLTEXT ANALY
       await rpc.query(TRACK_ARTIFACT, params);
       await rpc.query(schema);
       await assertSchema(rpc, schema, "ranked_schema_mismatch");
+      // A previous attempt can finish the immutable candidate index before
+      // the canonical transaction fails. Avoid deleting and rebuilding the
+      // same scoped full-text index if every indexed field still matches.
+      if (previousRevision !== undefined) {
+        const [manifest, tracked] = await rpc.query(
+          'SELECT record_count FROM type::record("lum_lexical_manifest", $scopeId); SELECT published_at FROM type::record("lum_ranked_artifact", $artifact);',
+          { scopeId: s.scopeId, artifact: s.table },
+        );
+        if (manifest[0]?.record_count === count && tracked[0]?.published_at) {
+          const remaining = new Map(
+            rows.map((row) => [
+              identity({ collection: row.collection, id: row.record_id }),
+              row.text,
+            ]),
+          );
+          for (let offset = 0; offset <= count; offset += PAGE) {
+            const page = requireRows(
+              await rpc.query(
+                `SELECT collection,record_id,text FROM ${s.table} ORDER BY collection,record_id LIMIT $limit START $offset;`,
+                { limit: PAGE, offset },
+              ),
+            );
+            if (page.length !== Math.min(PAGE, count - offset))
+              throw failure("ranked_index_integrity");
+            for (const row of page) {
+              const key = identity({ collection: row.collection, id: row.record_id });
+              if (!remaining.has(key) || remaining.get(key) !== row.text)
+                throw failure("ranked_index_integrity");
+              remaining.delete(key);
+            }
+          }
+          if (remaining.size) throw failure("ranked_index_integrity");
+          await currentHead(source, s);
+          return {
+            projectKey: s.projectKey,
+            revision: s.revision,
+            digest: s.digest,
+            recordCount: count,
+            artifact: s.table,
+          };
+        }
+      }
       const serialized = JSON.stringify(rows);
       const publish = (batch) =>
         rpc.query(
