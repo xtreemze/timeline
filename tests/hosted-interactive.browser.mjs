@@ -125,7 +125,7 @@ try {
     });
     page.setDefaultTimeout(15000);
     let requests = 0;
-    let deny = false;
+    let deniedStatus = 0;
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
@@ -133,7 +133,7 @@ try {
       if (p.startsWith("/v1/")) {
         requests++;
         expect(route.request().headers().authorization).toBe("Bearer fixture-token");
-        if (deny) return route.fulfill({ status: 404, json: {} });
+        if (deniedStatus) return route.fulfill({ status: deniedStatus, json: {} });
         if (p === "/v1/default-project")
           return route.fulfill({ json: { projectKey: doc.projectKey } });
         expect(p).toBe("/v1/projects/" + doc.projectKey + "/snapshot");
@@ -161,6 +161,18 @@ try {
         .catch(() => route.abort());
     });
     page.on("pageerror", (e) => console.error(e.message));
+    await page.addInitScript(() => {
+      const interval = window.setInterval;
+      window.setInterval = (callback, delay, ...args) => {
+        if (window === window.top && delay === 60000) window.checkAccess = callback;
+        return interval(callback, delay, ...args);
+      };
+      const open = IDBFactory.prototype.open;
+      IDBFactory.prototype.open = function (name, ...args) {
+        if (name === "lum-editor") window.editorAccessed = true;
+        return open.call(this, name, ...args);
+      };
+    });
     await page.goto(origin + "/hosted/");
     expect(requests).toBe(0);
     await page.locator("#sign-in").click();
@@ -180,14 +192,34 @@ try {
     await page.locator("#sign-in").click();
     await expect(frame.locator("#story-focus-position")).toHaveText("2 / 2");
     expect(await page.evaluate(() => localStorage.getItem("timeline:v2"))).toBeNull();
+    expect(await frame.locator("body").evaluate(() => Boolean(window.editorAccessed))).toBe(false);
     await page.locator("#sign-out").click();
     await expect(page.locator("#interactive-reader")).toHaveCount(0);
+    for (const code of [401, 404]) {
+      await page.goto(link);
+      await page.locator("#sign-in").click();
+      await expect(frame.locator("#story-focus-position")).toHaveText("2 / 2");
+      deniedStatus = code;
+      await page.evaluate(() => window.checkAccess());
+      await expect(page.locator("#interactive-reader")).toHaveCount(0);
+      await expect(page.locator("#project-key")).toHaveValue("");
+      await expect(page.locator("#central-key")).toBeEmpty();
+      expect(new URL(page.url()).hash).toBe("");
+      if (code === 401) {
+        await expect(page.locator("#sign-in")).toBeVisible();
+        await expect(page.locator("#sign-in")).toBeEnabled();
+      } else {
+        await expect(page.locator("#sign-out")).toBeVisible();
+        await page.locator("#sign-out").click();
+      }
+      deniedStatus = 0;
+    }
     await page.goto(link.replace(snap.digest, "0".repeat(64)));
     await page.locator("#sign-in").click();
     await expect(page.getByRole("status")).toContainText("does not match");
     await expect(page.locator("#interactive-reader")).toHaveCount(0);
     await page.locator("#sign-out").click();
-    deny = true;
+    deniedStatus = 404;
     await page.goto(link);
     await page.locator("#sign-in").click();
     await expect(page.getByRole("status")).toContainText(

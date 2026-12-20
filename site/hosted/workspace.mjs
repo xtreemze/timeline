@@ -80,11 +80,17 @@ function startInteractive(snapshot, token) {
   monitor = setInterval(async () => {
     try {
       if ((await transfer.defaultKey()) !== snapshot.projectKey) throw new Error("Access changed");
-    } catch {
+    } catch (error) {
       if (frame !== active) return;
       clearTransfer();
+      el("project-key").value = "";
+      if (error instanceof HostedError && error.status === 401) await auth.clearSession();
       render();
-      status("Project access could not be verified. Sign in again.");
+      status(
+        auth.isAuthenticated()
+          ? "Project access could not be verified. Check your access before retrying."
+          : "Session expired. Sign in again.",
+      );
     }
   }, 60000);
 }
@@ -331,6 +337,7 @@ async function action(work) {
     if (error instanceof HostedError && error.status === 401) {
       await auth?.clearSession();
       clearTransfer();
+      el("project-key").value = "";
     }
     preview = transfer?.snapshot() || null;
     status(

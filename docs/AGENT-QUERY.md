@@ -109,3 +109,22 @@ It uses the same vocabulary as the in-app precision audit (`src/domain/precision
 ## Reviewing a drafted story
 
 `lum-query draft-review <project> draft.json` (or `lum_review_story_draft`) checks an LLM-drafted story against its source fragments and the project, and returns a change proposal for the supported claims. See [STORY-DRAFTS.md](STORY-DRAFTS.md).
+
+## Resolve ranked results against an authorized local snapshot
+
+Use Node 24 and the original portable envelope, before converting to the browser model.
+Pass the unmodified ranked responses from the same authorized read scope to
+`rankedContext(document, batches, limit)` in `scripts/lib/ranked-context.mjs`.
+The function checks the project key, canonical digest and common outer revision.
+The caller must verify the live head and grant through the service. An offline
+match alone says nothing about current authorization or freshness.
+
+The result lists direct occurrence IDs per run and a deduplicated event list.
+Each `via` entry contains a zero-based batch index, one-based hit rank and hit
+collection. Use those indices to look up the original hit. Only explicit event,
+relationship and source links expand. Broad entity matches do not pull in every
+neighbor. Direct matches come first in input order. Check `truncated` and narrow
+the batch if needed (default 20 events, maximum 100). Follow selected IDs with
+`lum_get` or `lum_subgraph` on the same snapshot. Treat related records as leads,
+and check the original document before using them as evidence. Never compare raw
+scores across modes or count repeated rankings as corroboration.

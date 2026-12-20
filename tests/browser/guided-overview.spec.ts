@@ -340,6 +340,29 @@ test.describe("returning to the project overview", () => {
     await expect(page.locator("#guide-panel")).toBeVisible();
   });
 
+  test("closing a bookmarked chapter keeps the Guide closed across history cleanup and reload", async ({
+    page,
+  }) => {
+    const guide = page.locator("#guide-panel");
+    await expect(page).toHaveURL(/#\/view\/1\//);
+    const overview = page.url();
+    await guide.getByRole("button", { name: /Decline/ }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+    await expect(page).not.toHaveURL(overview);
+    await page.evaluate(() => {
+      window.addEventListener("popstate", () => (document.body.dataset.popped = "yes"), {
+        once: true,
+      });
+    });
+    await guide.getByRole("button", { name: "Close guide" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-popped", "yes");
+    await expect(page).not.toHaveURL(overview);
+    await expect(guide).toBeHidden();
+    await page.reload();
+    await expect(page.locator("#guide-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(guide).toBeHidden();
+  });
+
   test("closing a guide from inside a chapter restores the full timeline and World", async ({
     page,
   }) => {
