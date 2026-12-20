@@ -50,3 +50,24 @@ Only after live synthetic acceptance and reviewed destination/data approval, see
 Use native MCP/CLI for control-plane operations and authorized operator database diagnostics, and existing [Lūm bounded query and task-view tools](HOSTED-AGENT-TOOLS.md) for delegated confidential case work. Coordinator obtains revision/digest once, hands workers precise IDs, permitted fields and a token/byte budget. A native account-wide query capability is not a substitute for revision-bound project grant enforcement. Reviewers submit typed, validated proposals; approved writes use CAS. Never expose private evidence in prompts or logs outside its reviewed scope.
 
 **Acceptance status:** this runbook records the target workflow, not a live Cloud certification. Record actual authentication, configuration and synthetic test outcomes privately before importing real records. No cloud configuration change is implicit in this documentation.
+
+### Optional dedicated Cloud metadata preflight
+
+The operator may invoke `node hosted/server/external-check.mjs` explicitly
+from the repository root. This diagnostic is not called by startup and does
+not change the bundled RPC driver, application routing, identity configuration,
+or any cloud resource. It checks read-only metadata; it never creates schema
+or assigns a grant. The pilot supports vendor HTTPS origins under
+`surreal.cloud`; Earth launch and write certification are separate.
+
+Set `LUM_DB_MODE=surreal-cloud`, `LUM_DB_URL`, `LUM_DB_NAMESPACE`,
+`LUM_DB_DATABASE`, and the exact `LUM_DB_EXPECTED_VERSION` (4.x.y). Supply the
+private Keycloak settings `LUM_AUTH_HOST`, `LUM_APP_ORIGIN`,
+`LUM_OIDC_ISSUER`, and `LUM_OIDC_AUDIENCE=lum-api`. Supply the database-level
+Editor through distinct mounted backend user and password files
+(`LUM_DB_BACKEND_USER_FILE` and `LUM_DB_BACKEND_PASSWORD_FILE`); do not use
+root credentials, inline secrets, or disabled certificate validation.
+
+The check verifies discovery, reported compatibility, table constraints, and
+required field/index names. A pass is not a full schema parity certificate,
+OIDC authorization proof, or permission to publish case data.
