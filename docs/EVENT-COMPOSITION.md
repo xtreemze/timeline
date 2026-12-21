@@ -44,6 +44,8 @@ Rules, enforced as `invalid-moment` errors:
 - A moment may specify an `icon` from the [shared semantic vocabulary](ICON-RULES.md). Choose a glyph for the action or record, with labels and dates carrying provenance and precision. Missing or unknown icon names render as plain ticks.
 - Moments do not nest. One level only.
 
+Authoring review: keep ticks to short phrases (about five words, including any tick description). Review longer entries and entries with attached media as candidates for separate events so their evidence has room. A source citation by itself is not a media attachment. The read-only audit flags candidates; it does not rewrite a project, detach legacy media, or move dates.
+
 ## Significance
 
 `attributes.significance` is an integer from 1 (minor) to 5 (defining). When it is absent Lūm derives a weight: 1, plus one for every two sources (up to two), plus one when the event has moments. Authors set it explicitly for the events that anchor the story; those lead dense clusters without hiding lower-rated events.
@@ -90,6 +92,7 @@ Where the file declares nothing, automatic clustering by distance applies, led b
 | `same-day-cluster` | warning | Cards on one day sharing a place or person: probably one event. |
 | `nested-event` | warning | A dated card inside a short event at its place or with its people: make it a moment. |
 | `invalid-moment` | error | A moment is unnamed, undated, duplicated or outside its parent. |
+| `moment-event-review` | warning | Review a long or media-backed moment for its own event. |
 | `invalid-structure` | error | `partOf` or `cluster` names a missing parent, nests too deep, or breaks the group rules. |
 | `crowded-region` | info | Many unrated, unstructured events in one week; carries a `suggestion` for an agent. |
 

@@ -119,31 +119,6 @@ test("reader preserves intraday chronology and recorded fractional precision", (
   );
 });
 
-test("reader model names precision weaknesses so a reader can see them", async () => {
-  const clean = occurrenceReaderModel(item, state);
-  assert.equal(clean.precisionNote, "");
-  const weak = occurrenceReaderModel(
-    {
-      ...item,
-      time: {
-        type: "instant",
-        start: { value: "2011-08", precision: "month", certainty: "approximate" },
-        end: null,
-      },
-      evidenceIds: [],
-    },
-    state,
-  );
-  assert.equal(
-    weak.precisionNote,
-    "Date coarser than a day; Approximate date; No event source attached",
-  );
-  const { readFile } = await import("node:fs/promises");
-  const source = await readFile(new URL("../site/occurrence-reader.ts", import.meta.url), "utf8");
-  assert.match(source, /occurrence-reader-precision/);
-  assert.match(source, /createIcon\("search"/);
-});
-
 test("facts stay in the main body; assessments become labelled sections below", () => {
   const model = occurrenceReaderModel(
     {
@@ -295,10 +270,6 @@ test("reader retains relationship-scoped provenance without promoting it to even
     { relationshipId: "r-c", text: "Bob contacts Alice", sourceIds: [] },
   ]);
   assert.deepEqual(model.sources, ["event-source"]);
-  assert.equal(
-    occurrenceReaderModel({ ...occurrence, evidenceIds: [] }, graph).precisionNote,
-    "No event source attached",
-  );
   assert.deepEqual(graph, before);
 
   const { renderOccurrenceReader } = await import("../site/occurrence-reader.ts");
@@ -334,8 +305,9 @@ test("reader retains relationship-scoped provenance without promoting it to even
     ],
   );
   assert.equal(
-    body.children.find((node) => node.className === "occurrence-reader-sources").textContent,
-    "Event sources: event-source",
+    body.children.find((node) => node.className === "occurrence-reader-sources").children[1]
+      .children[0].children[0].textContent,
+    "event-source",
   );
 });
 

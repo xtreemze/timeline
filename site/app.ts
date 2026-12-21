@@ -7885,8 +7885,10 @@ els.itemForm.addEventListener("submit", async (event) => {
     evidenceIds: evidenceRecords.map((record) => record.id),
   };
   if (media.length) item.media = media;
-  if (tags.length) item.tags = tags;
   const existingItem = state.items.find((candidate) => candidate.id === item.id);
+  // This form edits a fixed set of slots; do not erase additional imported tags.
+  const retainedTags = existingItem?.tags?.slice(els.itemTagRows.length) ?? [];
+  if (tags.length || retainedTags.length) item.tags = [...tags, ...retainedTags];
   const retainedSecondaryCategoryIds = (existingItem?.categoryIds ?? []).filter(
     (categoryId) =>
       categoryId !== existingItem?.categoryId &&
@@ -8888,6 +8890,7 @@ window.addEventListener(
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.defaultPrevented || event.isComposing || surfaceKeyboardTargetIsEditable(event))
       return;
+    if (event.target instanceof Element && event.target.closest(".occurrence-reader-chips")) return;
     event.preventDefault();
     event.stopPropagation();
     stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
@@ -8898,6 +8901,10 @@ window.addEventListener(
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;
 els.occurrenceReaderBody.addEventListener("pointerdown", (event) => {
+  if (event.target instanceof Element && event.target.closest(".occurrence-reader-chips")) {
+    readerSwipe = null;
+    return;
+  }
   readerSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
 });
 els.occurrenceReaderBody.addEventListener("pointercancel", () => {
@@ -9302,7 +9309,18 @@ async function openEvidenceRecord(id: string, page?: number) {
         ? record.type
         : evidenceFileKind({ name: new URL(record.url).pathname });
     if (kind === "pdf" || kind === "image") {
-      openMediaExplorer({ kind, src: record.url, title: record.title });
+      const fragmentPage = Number(
+        new URLSearchParams(new URL(record.url).hash.slice(1)).get("page"),
+      );
+      const initialPage = page ?? fragmentPage;
+      openMediaExplorer({
+        kind,
+        src: record.url,
+        title: record.title,
+        ...(kind === "pdf" && Number.isSafeInteger(initialPage) && initialPage > 0
+          ? { initialPage }
+          : {}),
+      });
       return;
     }
     window.open(record.url, "_blank", "noopener,noreferrer");

@@ -3039,9 +3039,6 @@ body {
   width: 22px;
   height: 22px;
 }
-.occurrence-reader-precision .semantic-icon {
-  flex: none;
-}
 .project-menu-action:has(> small) .semantic-icon {
   grid-row: 1 / span 2;
 }
@@ -4313,14 +4310,26 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 
 .occurrence-reader-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  touch-action: manipulation;
+  scrollbar-width: thin;
   gap: 0.25rem;
   margin: 0 0 0.5rem;
-  padding: 0;
+  padding: 0 0 0.25rem;
   list-style: none;
 }
 
+.occurrence-reader-chips:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .occurrence-reader-chip {
+  flex: none;
+  white-space: nowrap;
   padding: 0.125rem 0.375rem;
   border-radius: var(--radius-button);
   border: 1px solid var(--line);
@@ -4400,41 +4409,64 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   color: var(--muted);
 }
 
-.occurrence-reader-precision {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.occurrence-reader-sources {
+  min-inline-size: 0;
+  font-size: 0.78rem;
+}
+
+.occurrence-reader-source-heading {
+  margin: 0 0 0.25rem;
+  color: var(--muted);
+  font-size: inherit;
+}
+
+.occurrence-reader-source-list {
+  display: grid;
+  gap: 0.25rem;
   margin: 0;
-  padding: 4px 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.occurrence-reader-source-list > li {
+  min-inline-size: 0;
+}
+
+.occurrence-reader-source-row {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 1.75rem;
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0.25rem 0.5rem;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--panel);
   color: var(--ink);
-  font-size: 0.74rem;
-  font-weight: 650;
-  line-height: 1.25;
+  font: inherit;
+  line-height: 1.25rem;
+  text-align: start;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.occurrence-reader-sources {
-  margin: 0;
-  font-size: 0.78rem;
+.occurrence-reader-source-row:is(a, button) {
+  cursor: pointer;
+}
+
+.occurrence-reader-source-row:is(span) {
   color: var(--muted);
 }
 
-.occurrence-reader-sources a:any-link,
-.occurrence-reader-source-file {
-  color: var(--ink);
-  text-decoration: underline;
-  overflow-wrap: anywhere;
+.occurrence-reader-source-row:is(a, button):hover,
+.occurrence-reader-source-row:is(a, button):focus-visible {
+  border-color: var(--line-strong);
 }
 
-.occurrence-reader-source-file {
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
+.occurrence-reader-source-row:is(a, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .occurrence-reader-footer {
