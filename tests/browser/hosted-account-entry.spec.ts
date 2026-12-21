@@ -50,13 +50,15 @@ test("public Account launches only an explicitly chosen private workspace", asyn
 test("the public account launcher stays hidden when Lūm is embedded", async ({ page }) => {
   await page.route("**/account-iframe-parent", (route) =>
     route.fulfill({
-      contentType: "text/html",
+      contentType: "text/html; charset=utf-8",
       body: '<iframe title="Embedded Lūm" src="/lum/"></iframe>',
     }),
   );
   await page.goto("/account-iframe-parent");
   const frame = page.frameLocator('iframe[title="Embedded Lūm"]');
-  await frame.getByRole("button", { name: "Project actions" }).click();
-  await expect(frame.getByRole("menuitem", { name: "Load example" })).toBeVisible();
-  await expect(frame.getByRole("menuitem", { name: "Account" })).toHaveCount(0);
+  await expect
+    .poll(() => frame.locator("body").evaluate(() => "TimelineAgentAPI" in globalThis))
+    .toBe(true);
+  await expect(frame.locator("#hosted-account-group")).toHaveAttribute("hidden", "");
+  await expect(frame.locator("#hosted-account-dialog")).not.toHaveAttribute("open", "");
 });
