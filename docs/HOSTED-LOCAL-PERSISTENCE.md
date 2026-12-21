@@ -62,6 +62,19 @@ revision-bound record/field allowlist with no broader access; see the
 This does not implement generalized evidence-label or binary ACLs. An
 identity with an export grant can download the complete project.
 
+## Installed app settings and offline files
+
+View preferences such as timeline orientation stay in this browser profile's
+site storage. Reopening the installed app on that profile restores them without
+an account preference store; profiles and devices do not sync them.
+
+The public service worker precaches only build-listed app files. It does not
+save runtime account responses, hosted revisions or hosted evidence for offline
+use. The hosted route and API must independently retain `Cache-Control: no-store`.
+An explicit operating-system share into Lūm still uses a separate temporary
+inbox drained on startup; explicit local imports and exports remain local
+copies and are not revoked by an account sign-out.
+
 ## API contract
 
 All application traffic goes through the trusted HTTPS application origin. Bearer tokens must be Keycloak access tokens for the exact
