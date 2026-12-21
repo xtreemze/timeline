@@ -91,6 +91,23 @@ function canonicalEnvelopeFixture() {
 }
 const origin = "https://app.example.test";
 const doc = canonicalEnvelopeFixture();
+const meeting = doc.project.occurrences[0];
+doc.project.occurrences.push({
+  ...meeting,
+  id: "occ-review",
+  title: "Record reviewed",
+  time: { type: "instant", start: { value: "2026-03-08", precision: "day" }, end: null },
+});
+const notice = doc.project.relationships[0];
+doc.project.relationships.push(
+  { ...notice, id: "rel-documents", predicate: "documents", itemIds: ["occ-meeting"] },
+  {
+    ...notice,
+    id: "rel-corroborates",
+    predicate: "corroborates",
+    itemIds: ["occ-meeting", "occ-review"],
+  },
+);
 const snap = {
   projectKey: doc.projectKey,
   revision: 1,
@@ -178,6 +195,30 @@ try {
     await page.locator("#sign-in").click();
     const frame = page.frameLocator("#interactive-reader");
     await expect(frame.locator("#story-strip")).toBeVisible();
+    const browse = frame.getByRole("button", { name: "Browse timeline", exact: true });
+    await expect(frame.locator("#app-shell")).toHaveAttribute("data-reading", "true");
+    await browse.click();
+    const search = frame.getByRole("searchbox", { name: "Search nodes and edges" });
+    const readOnly = frame.locator("#app-shell");
+    const openEvent = frame.locator("#viewer-graph-open-event");
+    const beforeSearchRequests = requests;
+    await search.fill("agnecy");
+    await expect(frame.getByRole("button", { name: /^Agency.*Node/ })).toBeVisible();
+    await search.fill("corrobroates");
+    const ambiguous = frame.getByRole("button", { name: /Agency corroborates Ana.*Edge/ });
+    await ambiguous.click();
+    await expect(ambiguous).toHaveAttribute("aria-current", "true");
+    await expect(openEvent).toBeHidden();
+    await search.fill("docuemnts");
+    await frame.getByRole("button", { name: /Agency documents Ana.*Edge/ }).click();
+    await expect(readOnly).toHaveAttribute("data-composer-open", "false");
+    await expect(frame.locator("#control-panel")).toBeHidden();
+    await expect(openEvent).toHaveText("View Meeting held");
+    await openEvent.click();
+    await expect(frame.locator("#occurrence-reader-title")).toHaveText("Meeting held");
+    await expect(frame.locator("#occurrence-reader-edit")).toBeHidden();
+    await frame.locator("#occurrence-reader-close").click();
+    expect(requests).toBe(beforeSearchRequests);
     await frame.getByRole("button", { name: "Fixture case", exact: true }).click();
     await frame.locator("#story-next").click();
     await expect(frame.locator("#story-focus-position")).toHaveText("2 / 2");
@@ -199,6 +240,10 @@ try {
       await page.goto(link);
       await page.locator("#sign-in").click();
       await expect(frame.locator("#story-focus-position")).toHaveText("2 / 2");
+      await browse.click();
+      await expect(search).toHaveValue("");
+      await expect(frame.locator("#viewer-graph-results li")).toHaveCount(0);
+      await frame.locator("#timeline-browser-close").click();
       deniedStatus = code;
       await page.evaluate(() => window.checkAccess());
       await expect(page.locator("#interactive-reader")).toHaveCount(0);

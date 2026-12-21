@@ -8240,7 +8240,7 @@ function renderViewerGraphSearch(): void {
       openEvent.onclick = () => {
         // Keep one overlay in history throughout the handoff so closing the reader
         // does not traverse past this workspace.
-        openOccurrenceReader(item.id);
+        openOccurrenceReader(item.id, { readOnly: true });
         setBrowserSurfaceOpen(false);
         els.occurrenceReaderClose.focus({ preventScroll: true });
       };
@@ -8441,6 +8441,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
 });
 
 let readerItemId: string | null = null;
+let readerReadOnly = false;
 
 function safeLocalStorage(): Storage | null {
   if (privateReader) return null;
@@ -8476,10 +8477,12 @@ function readerSequence(): TimelineItemRecord[] {
   return getVisibleItems();
 }
 
-function openOccurrenceReader(id: string): void {
+function openOccurrenceReader(id: string, options: { readOnly?: boolean } = {}): void {
   const item = getItem(id);
   if (!item) return;
   readerItemId = id;
+  readerReadOnly = privateReader || Boolean(options.readOnly);
+  els.occurrenceReaderEdit.hidden = readerReadOnly;
   const recordedRange =
     item.kind === "range"
       ? [
@@ -8542,7 +8545,7 @@ function stepOccurrenceReader(delta: number): void {
   const next = sequence[index + delta];
   if (!next) return;
   timelineView?.focusItem?.(next.id, { direction: delta < 0 ? -1 : 1 });
-  openOccurrenceReader(next.id);
+  openOccurrenceReader(next.id, { readOnly: readerReadOnly });
 }
 
 els.occurrenceReaderClose.addEventListener("click", () => closeOccurrenceReader());
@@ -8813,6 +8816,7 @@ function openResourceLinkFromAddress(): void {
 window.addEventListener("hashchange", openResourceLinkFromAddress);
 
 els.occurrenceReaderEdit.addEventListener("click", () => {
+  if (readerReadOnly || privateReader) return;
   const id = readerItemId;
   if (!id || !getItem(id)) return;
   closeOccurrenceReader();

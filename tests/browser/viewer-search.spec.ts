@@ -65,6 +65,7 @@ test("Browse finds local nodes and edges without opening the editor", async ({ p
   await page.getByRole("button", { name: "View Harbor arrival", exact: true }).click();
   await expect(page.getByRole("complementary", { name: "Event details" })).toBeVisible();
   await expect(page.locator("#occurrence-reader-title")).toHaveText("Harbor arrival");
+  await expect(page.locator("#occurrence-reader-edit")).toBeHidden();
   await expect(shell).toHaveAttribute("data-composer-open", "false");
 
   await page.locator("#occurrence-reader-close").click();
