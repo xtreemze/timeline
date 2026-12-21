@@ -171,6 +171,12 @@ interface DeckRuntimeViewState {
   readonly maxZoom?: number;
 }
 
+interface WorldScreenPlacement {
+  readonly anchorPosition: WorldRenderPosition;
+  readonly longitude: number;
+  readonly latitude: number;
+}
+
 interface DeckRuntimeInteractionState {
   readonly inTransition?: boolean;
   readonly isDragging?: boolean;
@@ -6063,7 +6069,7 @@ export class DeckWorldSurface implements WorldSurface {
   #spreadCache: {
     readonly key: string;
     readonly projection: WorldProjection;
-    readonly offsets: ReadonlyMap<WorldInstanceId, readonly [number, number]>;
+    readonly offsets: ReadonlyMap<WorldInstanceId, WorldScreenPlacement>;
   } | null = null;
 
   /**
@@ -6076,11 +6082,20 @@ export class DeckWorldSurface implements WorldSurface {
     instance: ProjectedWorldInstance,
     position: WorldRenderPosition,
   ) => WorldRenderPosition {
-    const offsets = this.#screenSpreadOffsets();
-    if (offsets.size === 0) return (_instance, position) => position;
+    const holdPlacement = this.#cameraInteractionActive || this.#transitionStartPending;
+    const offsets = holdPlacement ? this.#spreadCache?.offsets : this.#screenSpreadOffsets();
+    if (!offsets?.size) return (_instance, position) => position;
     return (instance, position) => {
-      const shifted = offsets.get(instance.id);
-      return shifted ? Object.freeze([shifted[0], shifted[1], position[2]]) : position;
+      const placement = offsets.get(instance.id);
+      if (!placement) return position;
+      // A concurrent projection can remove or replace a marker under the same
+      // canonical ID. Never drag a changed geographic position back to its old
+      // screen-spread location while the camera owns the viewport.
+      if (holdPlacement) {
+        const base = anchorPosition(instance);
+        if (!base || !positionEquals(placement.anchorPosition, base)) return position;
+      }
+      return Object.freeze([placement.longitude, placement.latitude, position[2]]);
     };
   }
 
@@ -6109,10 +6124,10 @@ export class DeckWorldSurface implements WorldSurface {
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
    * band, orientation band, selection, drag, projection or roughly half a
-   * screen of panning changes, so ordinary pan/zoom frames cost nothing and
-   * markers never swim during interaction.
+   * screen of panning changes. Camera gestures and inertia reuse the settled
+   * placement instead of solving against a moving or one-frame-old viewport.
    */
-  #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
+  #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, WorldScreenPlacement> {
     const projection = this.#projection;
     if (projection.instances.length < 2) return new Map();
     const viewport = this.#deck.getViewports()[0] as
@@ -6232,7 +6247,7 @@ export class DeckWorldSurface implements WorldSurface {
         pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
       },
     );
-    const offsets = new Map<WorldInstanceId, readonly [number, number]>();
+    const offsets = new Map<WorldInstanceId, WorldScreenPlacement>();
     for (const [id, moved] of result.offsets) {
       const candidate = byId.get(id);
       if (!candidate) continue;
@@ -6243,7 +6258,13 @@ export class DeckWorldSurface implements WorldSurface {
       const lat = ground[1];
       if (typeof lng !== "number" || typeof lat !== "number") continue;
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-      offsets.set(candidate.instance.id, [lng, lat]);
+      const geographicBase = anchorPosition(candidate.instance);
+      if (geographicBase)
+        offsets.set(candidate.instance.id, {
+          anchorPosition: geographicBase,
+          longitude: lng,
+          latitude: lat,
+        });
     }
     this.#placementDiagnostics = Object.freeze({
       participants: candidates.length,
