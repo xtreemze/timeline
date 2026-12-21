@@ -71,6 +71,11 @@ Never weaken the current instance network policy to prove the client works.
 A browser connecting directly from another network must satisfy that policy;
 confirm live connectivity deliberately from approved routes.
 
+The opt-in `hosted/server/earth-record-auth.pilot.mjs` test starts its own
+blank, loopback-only SurrealDB 4.0.2 process. It exercises HTTP and the official
+JavaScript SDK over WebSocket with two synthetic accounts and no hosted
+credentials. It is not a test of live Earth or browser-origin policy.
+
 Keep browser tokens in memory in the first read-only pilot. The SDK can restore
 a connection that still has its in-memory authentication, but that is not a
 durable browser login across a cold launch. Persistent session UX needs a

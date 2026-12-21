@@ -8,6 +8,11 @@ workspace, or automatically publish local changes.
 
 ## Saved projects and interactive reading
 
+From the public Lūm client, **Project actions → Account** opens a private
+workspace URL provided by the reader or their administrator. The public app
+does not send credentials, load private data, or embed a default case URL.
+Readers can explicitly remember or forget that URL on their device.
+
 Install or bookmark the **private** `/hosted/` workspace, not the public example app. Its manifest launches that same HTTPS URL. Each fresh launch or reload checks Keycloak for an existing browser session, then requests the account's accessible hosted projects and opens the last explicitly chosen one (or the only available project). If there are multiple projects and no previous choice, choose one from **Saved projects**. An expired session still requires sign-in. No JSON import is needed.
 
 The server owns the last-opened preference, keyed by the authenticated issuer and subject. It exposes only accepted projects with a current export grant. Apply the documented additive account-catalog schema on existing databases before rolling out the matching backend and browser build. `LUM_DEFAULT_PROJECT_KEY` remains a compatibility fallback for older API deployments; no preference provisions a project, assigns access, or overwrites a revision.
