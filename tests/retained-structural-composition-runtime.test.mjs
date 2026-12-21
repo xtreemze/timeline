@@ -139,3 +139,24 @@ test("clearing focus goes through the retained transaction, with explicit animat
   closeFocus.call(controller);
   assert.deepEqual(calls, []);
 });
+
+test("restoring a time window commits the saved bounds without losing focus", () => {
+  const controller = Object.assign(Object.create(TimelineViewController.prototype), {
+    items: [{ id: "a" }],
+    focusedId: "a",
+    viewport: { start: 0, end: 100 },
+    zoomedOutSinceCommit: true,
+    commitInteraction: vi.fn(),
+  });
+  const saved = { start: -30, end: 40 };
+  assert.equal(controller.restoreViewport?.(saved), true);
+  assert.deepEqual(controller.getViewport(), saved);
+  assert.equal(controller.viewportInitialized, true);
+  assert.equal(controller.zoomedOutSinceCommit, false);
+  assert.equal(controller.focusedItemId(), "a");
+  for (const end of [NaN, Infinity, -31, -30]) {
+    assert.equal(controller.restoreViewport({ start: -30, end }), false);
+  }
+  assert.deepEqual(controller.getViewport(), saved);
+  assert.equal(controller.commitInteraction.mock.calls.length, 1);
+});

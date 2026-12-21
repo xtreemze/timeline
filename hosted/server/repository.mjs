@@ -25,7 +25,8 @@ export class MemoryRepository {
     const found = this.#revisions.get(key)?.find((x) => x.snapshot.revision === revision);
     return found ? structuredClone(found.snapshot) : null;
   }
-  async save(snapshot, expectedRevision, projection) {
+  async save(snapshot, expectedRevision, projection, _principal, { beforeCommit } = {}) {
+    await beforeCommit?.();
     let list = this.#revisions.get(snapshot.projectKey);
     if ((list?.at(-1)?.snapshot.revision ?? 0) !== expectedRevision)
       throw new HttpError(409, "revision_conflict");

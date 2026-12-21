@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { editorRecord } from "./editor-record.ts";
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -14,7 +15,7 @@ async function installReasoningFixture(page) {
   await page.waitForFunction(
     () => typeof Reflect.get(globalThis, "TimelineAgentAPI")?.getProject === "function",
   );
-  await page.evaluate(() => {
+  const saved = await page.evaluate(() => {
     const api = Reflect.get(globalThis, "TimelineAgentAPI");
     const state = api.getProject();
     const assertions = Array.from({ length: 29 }, (_, index) => ({
@@ -173,7 +174,9 @@ async function installReasoningFixture(page) {
       },
     };
     api.replaceProject(newState);
+    return api.whenSaved();
   });
+  expect(saved).toBe(true);
   await page.reload();
 }
 
@@ -271,9 +274,15 @@ test("line-of-enquiry editor enforces rationale and persists through the app com
     .fill("The camera export is unavailable under the current preservation order.");
   await form.getByRole("button", { name: "Add enquiry" }).click();
 
-  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
-    .filter({ hasText: "Review the independent station camera." })).toBeVisible();
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("timeline:v2") || "{}"));
+  await expect(
+    page
+      .locator(".investigation-panel:not([hidden]) .investigation-card")
+      .filter({ hasText: "Review the independent station camera." }),
+  ).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(editorRecord, "latest"))
+    .toContain("Review the independent station camera.");
+  const stored = JSON.parse((await page.evaluate(editorRecord, "latest")) ?? "{}").project;
   expect(
     stored.reasoning.linesOfEnquiry.some(
       (record) =>
@@ -297,8 +306,11 @@ test("quality and indicator records are editable and remain qualitative", async 
     .locator('textarea[placeholder*="limitations"]')
     .fill("Clock offset remains unresolved.");
   await qualityForm.getByRole("button", { name: "Add quality review" }).click();
-  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
-    .filter({ hasText: "Track source conflicts with witness timing." })).toBeVisible();
+  await expect(
+    page
+      .locator(".investigation-panel:not([hidden]) .investigation-card")
+      .filter({ hasText: "Track source conflicts with witness timing." }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Open GNSS track source" })).toBeVisible();
 
   await page.getByRole("tab", { name: "Indicators" }).click();
@@ -308,10 +320,16 @@ test("quality and indicator records are editable and remain qualitative", async 
   await indicatorForm.locator('input[placeholder="observation IDs"]').fill("obs-track");
   await indicatorForm.locator('input[placeholder="hypothesis IDs"]').fill("hyp-carol");
   await indicatorForm.getByRole("button", { name: "Add indicator" }).click();
-  await expect(page.locator(".investigation-panel:not([hidden]) .investigation-card")
-    .filter({ hasText: "A matching track reaches the west exit." })).toBeVisible();
+  await expect(
+    page
+      .locator(".investigation-panel:not([hidden]) .investigation-card")
+      .filter({ hasText: "A matching track reaches the west exit." }),
+  ).toBeVisible();
 
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem("timeline:v2") || "{}"));
+  await expect
+    .poll(() => page.evaluate(editorRecord, "latest"))
+    .toContain("A matching track reaches the west exit.");
+  const stored = JSON.parse((await page.evaluate(editorRecord, "latest")) ?? "{}").project;
   const quality = stored.reasoning.informationReviews.find(
     (record) => record.text === "Track source conflicts with witness timing.",
   );

@@ -332,7 +332,6 @@ interface DeckWorldTemporalRelationshipDatum {
 
 interface DeckWorldTemporalRelationshipState {
   readonly edge: DeckWorldRelationshipDatum;
-  readonly temporalActive: boolean;
 }
 
 interface DeckWorldTether {
@@ -4779,6 +4778,14 @@ export class DeckWorldSurface implements WorldSurface {
     return zoom;
   }
 
+  pruneRelationshipRows(ids: ReadonlySet<RelationshipId>): void {
+    this.#assertAlive();
+    for (const id of this.#temporalRelationshipSlots.keys()) {
+      if (!ids.has(id)) this.#temporalRelationshipSlots.delete(id);
+    }
+    if (!this.#temporalRelationshipSlots.size) this.#nextTemporalRelationshipSlot = 0;
+  }
+
   setProjection(projection: WorldProjection): void {
     this.#assertAlive();
     this.#temporalPreviewActive = false;
@@ -5400,6 +5407,20 @@ export class DeckWorldSurface implements WorldSurface {
     this.#placeDatumCache = new Map();
     this.#entityDatumCache = new Map();
     this.#relationshipDatumCache = new Map();
+    this.#temporalRelationshipSlots.clear();
+    this.#temporalRelationshipState.clear();
+    this.#directionDatumCache = new Map();
+    this.#labelDatumCache = new Map();
+    this.#storyRoutes = [];
+    this.#playbackStopFrames = new WeakMap();
+    this.#overviewGroups = null;
+    this.#spreadCache = null;
+    this.#nearestPlaceCache = null;
+    this.#typicalOffsetCache = null;
+    this.#clusterEntityFootprintCache = null;
+    this.#tetherCache = new WeakMap();
+    this.#clusterPlaceIds = [];
+    this.#revealedClusterPlaceIds = new Set();
     this.#projection = Object.freeze({
       instances: Object.freeze([]),
       edges: Object.freeze([]),
@@ -6296,31 +6317,41 @@ export class DeckWorldSurface implements WorldSurface {
     activeRelationships: readonly DeckWorldRelationshipDatum[],
   ): readonly DeckWorldTemporalRelationshipDatum[] {
     const activeIds = new Set<RelationshipId>();
+    const activeRows: {
+      readonly slot: number;
+      readonly datum: DeckWorldTemporalRelationshipDatum;
+    }[] = [];
     let temporalChanged = false;
     let pathChanged = false;
     let styleChanged = false;
 
     for (const relationship of activeRelationships) {
-      activeIds.add(relationship.relationshipId);
+      const id = relationship.relationshipId;
+      activeIds.add(id);
 
-      if (!this.#temporalRelationshipSlots.has(relationship.relationshipId)) {
-        this.#temporalRelationshipSlots.set(
-          relationship.relationshipId,
-          Object.freeze({
-            slot: this.#nextTemporalRelationshipSlot++,
-            datum: Object.freeze({
-              kind: "relationship" as const,
-              relationshipId: relationship.relationshipId,
-              selected: relationship.selected,
-              emphasized: relationship.emphasized,
-            }),
+      // Keep lightweight row identity and relative order across temporal travel,
+      // but never put inactive rows or their path geometry in the draw list.
+      let record = this.#temporalRelationshipSlots.get(id);
+      if (
+        !record ||
+        record.datum.selected !== relationship.selected ||
+        record.datum.emphasized !== relationship.emphasized
+      ) {
+        record = Object.freeze({
+          slot: record?.slot ?? this.#nextTemporalRelationshipSlot++,
+          datum: Object.freeze({
+            kind: "relationship" as const,
+            relationshipId: id,
+            selected: relationship.selected,
+            emphasized: relationship.emphasized,
           }),
-        );
-        temporalChanged = true;
+        });
+        this.#temporalRelationshipSlots.set(id, record);
       }
+      activeRows.push(record);
 
-      const previous = this.#temporalRelationshipState.get(relationship.relationshipId);
-      if (!previous?.temporalActive) temporalChanged = true;
+      const previous = this.#temporalRelationshipState.get(id);
+      if (!previous) temporalChanged = true;
       if (!previous || !worldPathEquals(previous.edge.path, relationship.path)) {
         pathChanged = true;
       }
@@ -6335,42 +6366,17 @@ export class DeckWorldSurface implements WorldSurface {
         styleChanged = true;
       }
 
-      if (
-        previous &&
-        (previous.edge.selected !== relationship.selected ||
-          previous.edge.emphasized !== relationship.emphasized)
-      ) {
-        const slot = this.#temporalRelationshipSlots.get(relationship.relationshipId);
-        if (slot) {
-          this.#temporalRelationshipSlots.set(
-            relationship.relationshipId,
-            Object.freeze({
-              slot: slot.slot,
-              datum: Object.freeze({
-                kind: "relationship" as const,
-                relationshipId: relationship.relationshipId,
-                selected: relationship.selected,
-                emphasized: relationship.emphasized,
-              }),
-            }),
-          );
-        }
+      if (previous?.edge !== relationship) {
+        this.#temporalRelationshipState.set(id, Object.freeze({ edge: relationship }));
       }
-
-      this.#temporalRelationshipState.set(
-        relationship.relationshipId,
-        Object.freeze({ edge: relationship, temporalActive: true }),
-      );
     }
 
-    for (const [relationshipId, state] of this.#temporalRelationshipState) {
-      if (activeIds.has(relationshipId) || !state.temporalActive) continue;
-      this.#temporalRelationshipState.set(
-        relationshipId,
-        Object.freeze({ edge: state.edge, temporalActive: false }),
-      );
+    // Only the previous active scene is scanned. Historical paths can be
+    // collected immediately, and old GPU accessor calls safely return zero.
+    for (const id of this.#temporalRelationshipState.keys()) {
+      if (activeIds.has(id)) continue;
+      this.#temporalRelationshipState.delete(id);
       temporalChanged = true;
-      if (state.edge.selected || state.edge.emphasized) styleChanged = true;
     }
 
     if (temporalChanged) this.#temporalRelationshipRevision += 1;
@@ -6378,9 +6384,7 @@ export class DeckWorldSurface implements WorldSurface {
     if (styleChanged) this.#relationshipStyleRevision += 1;
 
     return Object.freeze(
-      [...this.#temporalRelationshipSlots.values()]
-        .sort((left, right) => left.slot - right.slot)
-        .map((record) => record.datum),
+      activeRows.sort((left, right) => left.slot - right.slot).map((record) => record.datum),
     );
   }
 
@@ -6392,18 +6396,6 @@ export class DeckWorldSurface implements WorldSurface {
       throw new Error(`Missing temporal relationship state for ${datum.relationshipId}`);
     }
     return state;
-  }
-
-  #temporalEdgeStyle(datum: DeckWorldTemporalRelationshipDatum): WorldEdgeStyle {
-    const state = this.#temporalRelationshipStateFor(datum);
-    return this.#edgeStyle({
-      relationshipId: datum.relationshipId,
-      ...(state.edge.label === undefined ? {} : { label: state.edge.label }),
-      ...(state.edge.predicate === undefined ? {} : { predicate: state.edge.predicate }),
-      ...(state.edge.style === undefined ? {} : { style: state.edge.style }),
-      selected: state.temporalActive && state.edge.selected,
-      emphasized: state.temporalActive && state.edge.emphasized,
-    });
   }
 
   clearFocus(): void {
@@ -6972,22 +6964,21 @@ export class DeckWorldSurface implements WorldSurface {
         pickable: true,
         widthUnits: "pixels",
         getPath: (datum: DeckWorldTemporalRelationshipDatum) =>
-          this.#temporalRelationshipStateFor(datum).edge.path,
+          this.#temporalRelationshipState.get(datum.relationshipId)?.edge.path ?? [],
         // Colour/width by relationship type unless the
         // relationship carries its own style. Temporal membership is only
         // presentation state here; WorldProjection already contains truth.
         getWidth: (datum: DeckWorldTemporalRelationshipDatum) => {
-          const state = this.#temporalRelationshipStateFor(datum);
-          const width = this.#temporalEdgeStyle(datum).width;
-          return (state.temporalActive ? width : 0) * edgeExpansion(state.edge);
+          const state = this.#temporalRelationshipState.get(datum.relationshipId);
+          if (!state) return 0;
+          return this.#edgeStyle(state.edge).width * edgeExpansion(state.edge);
         },
         getColor: (datum: DeckWorldTemporalRelationshipDatum) => {
-          const state = this.#temporalRelationshipStateFor(datum);
+          const state = this.#temporalRelationshipState.get(datum.relationshipId);
+          if (!state) return [0, 0, 0, 0];
           return worldColorBytes(
-            this.#temporalEdgeStyle(datum).color,
-            state.temporalActive
-              ? Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge))
-              : 0,
+            this.#edgeStyle(state.edge).color,
+            Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge)),
           );
         },
         updateTriggers: {

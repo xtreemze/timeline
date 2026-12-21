@@ -361,3 +361,26 @@ test("reader resolves safe links only for evidence cited in the occurrence", () 
   );
   assert.deepEqual(model.sources, ["pdf-a", "image-b", "unsafe", "missing"]);
 });
+
+test("explicit PDF and image evidence can use the media viewer without changing ordinary citation links", () => {
+  const model = occurrenceReaderModel(
+    {
+      id: "event",
+      title: "Document received",
+      start: "2020-01-01",
+      evidenceIds: ["pdf", "image", "website", "unsafe"],
+    },
+    {
+      evidence: [
+        { id: "pdf", type: "pdf", title: "Document", url: "https://example.test/record.pdf" },
+        { id: "image", type: "image", title: "Image", url: "https://example.test/image.png" },
+        { id: "website", type: "website", title: "Website", url: "https://example.test/" },
+        { id: "unsafe", type: "pdf", title: "Unsafe", url: "javascript:alert(1)" },
+      ],
+    },
+  );
+  assert.equal(model.sourceLinks.get("pdf").preview, true);
+  assert.equal(model.sourceLinks.get("image").preview, true);
+  assert.equal(model.sourceLinks.get("website").preview, undefined);
+  assert.equal(model.sourceLinks.has("unsafe"), false);
+});

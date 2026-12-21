@@ -1,4 +1,7 @@
+import { announce } from "@ui-sdk/core";
 import { css, html, LitElement, nothing } from "lit";
+
+import { describeSelection, describeSuggestions } from "./composer-announcements.ts";
 
 export interface ComposerOption {
   readonly id: string;
@@ -145,6 +148,13 @@ export class ReusableComposerElement extends LitElement {
     );
     this.value = this.multiple ? "" : option.label;
     this.activeIndex = 0;
+    announce(
+      describeSelection(option, {
+        multiple: this.multiple,
+        selectedCount: this.selected.length,
+        removed: exists,
+      }),
+    );
     this.dispatchEvent(
       new CustomEvent("composer-selection-change", {
         bubbles: true,
@@ -159,6 +169,7 @@ export class ReusableComposerElement extends LitElement {
     if (!(input instanceof HTMLInputElement)) return;
     this.value = input.value;
     this.activeIndex = 0;
+    announce(describeSuggestions(this.options.length));
     this.dispatchEvent(
       new CustomEvent("composer-input", {
         bubbles: true,

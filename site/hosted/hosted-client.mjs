@@ -65,6 +65,7 @@ export function parseConfig(raw, pageUrl) {
     authUrl: issuer.origin,
     redirectUri,
     workspacePath,
+    ...(raw.interactive === true ? { interactive: true } : {}),
   });
 }
 
@@ -239,12 +240,16 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   }
 
   async function request(key, method, body) {
-    checkProjectKey(key);
+    if (key !== null) checkProjectKey(key);
+    const path =
+      key === null
+        ? "/v1/default-project"
+        : "/v1/projects/" + encodeURIComponent(key) + "/snapshot";
     const token = await getAccessToken();
     if (typeof token !== "string" || !token || /\s/.test(token))
       throw new HostedError("Sign in again.", 401);
     return parseResponse(
-      await fetchImpl(config.appOrigin + "/v1/projects/" + encodeURIComponent(key) + "/snapshot", {
+      await fetchImpl(config.appOrigin + path, {
         method,
         credentials: "omit",
         cache: "no-store",
@@ -274,6 +279,17 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   }
 
   return Object.freeze({
+    async defaultKey() {
+      const result = await request(null, "GET");
+      checkProjectKey(result?.projectKey);
+      return result.projectKey;
+    },
+    async loadDefault() {
+      const epoch = generation;
+      const key = await this.defaultKey();
+      assertGeneration(epoch);
+      return this.load(key);
+    },
     async load(key) {
       return run(async () => {
         reset();
@@ -359,4 +375,88 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
       staged = null;
     },
   });
+}
+
+// This fragment is a view request, never a project selector or access grant.
+const READING_LINK = /^#read\/(0|[1-9]\d{0,7})\/(0|[1-9]\d{0,7})\/[a-f0-9]{64}$/;
+
+export function isReadingLink(hash) {
+  return typeof hash === "string" && READING_LINK.test(hash);
+}
+
+/** In-memory reading projection. Only display metadata is projected. Never follow URLs or open attachments. */
+export function createReadingView(project, digest) {
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const index = (items) => new Map(list(items).map((item) => [item?.id, item]));
+  const text = (value, limit, fallback = "") =>
+    typeof value !== "string" || !value
+      ? fallback
+      : value.length > limit
+        ? value.slice(0, limit) + "…"
+        : value;
+  const rank = (story) => {
+    const guide = story?.attributes?.guide;
+    return guide?.walkthrough && Number.isFinite(guide.order) ? guide.order : Infinity;
+  };
+  const stories = list(project.stories).toSorted((a, b) => rank(a) - rank(b));
+  const clock = (point) => {
+    const value = text(point?.value, 80);
+    const certainty = text(point?.certainty, 40);
+    return value && certainty ? value + " (" + certainty + ")" : value;
+  };
+  const entries = list(project.occurrences);
+  const byId = index(entries);
+  const sources = index(project.sources);
+  const size = 5;
+  async function fragment(section, page) {
+    if (!HEX_DIGEST.test(digest) || section < 0 || section > stories.length) return null;
+    const story = stories[section];
+    const records = section === stories.length ? entries : list(story?.occurrenceIds);
+    if (page < 0 || page >= Math.max(1, Math.ceil(records.length / size))) return null;
+    const proof = await documentDigest(["reading-v1", digest, story?.id ?? null, section, page]);
+    return "#read/" + section + "/" + page + "/" + proof;
+  }
+  return {
+    fragment,
+    async resolve(hash) {
+      if (!isReadingLink(hash)) return null;
+      const [, rawSection, rawPage] = READING_LINK.exec(hash);
+      const section = Number(rawSection);
+      const page = Number(rawPage);
+      return (await fragment(section, page)) === hash ? { section, page } : null;
+    },
+    sections: stories.length + 1,
+    page(section, offset) {
+      const all = section === stories.length;
+      const story = stories[section];
+      const records = all ? entries : list(story?.occurrenceIds);
+      return {
+        title: all ? "All entries" : text(story?.title, 240, "Untitled story"),
+        description: text(story?.description, 1200),
+        pages: Math.max(1, Math.ceil(records.length / size)),
+        start: offset * size + 1,
+        entries: records.slice(offset * size, (offset + 1) * size).map((record) => {
+          const entry = all ? record : byId.get(record);
+          const ids = list(entry?.sourceIds);
+          const time = [clock(entry?.time?.start), clock(entry?.time?.end)]
+            .filter(Boolean)
+            .join(" to ");
+          const basis = list(entry?.attributes?.basis)
+            .map((b) => text(b, 64))
+            .filter(Boolean)
+            .join(", ");
+          return {
+            context: [text(entry?.id, 120), time, basis && "Basis: " + text(basis, 240)]
+              .filter(Boolean)
+              .join(" · "),
+            title: text(entry?.title, 400, "Unresolved entry"),
+            sources: ids
+              .slice(0, 3)
+              .map((id) => text(sources.get(id)?.title, 180, "Unresolved source")),
+            remaining: Math.max(0, ids.length - 3),
+          };
+        }),
+      };
+    },
+  };
 }

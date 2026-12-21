@@ -90,6 +90,7 @@ test("CI discovers core browser contracts and runs each browser lane fatally", (
     "playwright/mobile-screen.spec.ts",
     "playwright/interaction.spec.ts",
     "playwright/graph-touch.spec.ts",
+    "evidence-media-viewer.spec.ts",
   ]) {
     assert.ok(workflow.includes(spec), `workflow discovery gate is missing ${spec}`);
   }
@@ -264,10 +265,23 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
   assert.match(pagesWorkflow, /workflow_run:/);
   assert.match(pagesWorkflow, /workflows:\s*\["E2E media showcase"\]/);
   assert.match(pagesWorkflow, /github\.event\.workflow_run\.conclusion == 'success'/);
+  for (const job of ["migrated-types", "build"]) {
+    const gate =
+      pagesWorkflow.match(new RegExp(`^  ${job}:\\n([\\s\\S]*?)^    runs-on:`, "m"))?.[1] ?? "";
+    assert.match(
+      gate,
+      /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/,
+    );
+    assert.match(
+      gate,
+      /github\.event\.workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'/,
+    );
+  }
+  assert.match(pagesWorkflow, /select\(\.event == "push" or \.event == "workflow_dispatch"\)/);
   assert.match(
     pagesWorkflow,
-    /cancel-in-progress:\s*true/,
-    "stale Pages runs must not serialize newer deploys behind obsolete builds",
+    /queue:\s*max\s+cancel-in-progress:\s*false/,
+    "the showcase must queue without interrupting live Pages certification",
   );
   assert.match(
     pagesWorkflow,
@@ -375,4 +389,35 @@ test("showcase pacing is re-measured on shared CI runners without weakening the 
   assert.match(highlightSpec, /MIN_PACED_INTERVAL_RATIO\s*=\s*0\.95/);
   assert.match(highlightSpec, /MAX_PACED_INTERVAL_SECONDS\s*=\s*0\.022/);
   assert.match(highlightSpec, /MIN_PACED_INTERVAL_SECONDS\s*=\s*0\.012/);
+});
+
+test("costly Timeline certifications run only after the existing fast checks pass", () => {
+  const jobs = /\njobs:\n([\s\S]*)/.exec(workflow)?.[1];
+  assert.ok(jobs);
+  const gates = "    needs: [syntax, test-accompaniment, types, architecture-types]";
+  const gatedIds = new Set();
+  for (const match of jobs.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)) {
+    const [, id, body] = match;
+    if (body.split("\n").includes(gates)) gatedIds.add(id);
+  }
+  assert.deepEqual([...gatedIds].sort(), [
+    "application-shell-browser",
+    "contextual-authoring-browser",
+    "dense-world-force-performance",
+    "graph-touch-browser",
+    "guided-overview-browser",
+    "interaction-browser",
+    "pages-runtime-browser",
+    "production-d3-performance",
+    "project-import-review-browser",
+    "project-persistence-browser",
+    "retained-performance-browser",
+    "reusable-components-browser",
+    "structural-composition-browser",
+    "timeline-continuity-browser",
+    "viewport-date-browser",
+    "world-dag-performance",
+    "world-force-performance",
+    "world-surface-certification-browser",
+  ]);
 });

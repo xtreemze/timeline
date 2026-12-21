@@ -1,0 +1,123 @@
+import { readFile } from "node:fs/promises";
+import { databaseCredentials } from "./config.mjs";
+import { EARTH_ORIGIN } from "./earth-viewer.mjs";
+import { assertSchema } from "./schema-metadata.mjs";
+import { createSurrealSdk } from "./surreal-sdk.mjs";
+
+const VERSION = /^4\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
+const NAME = /^[A-Za-z][A-Za-z0-9_]{0,62}$/;
+const CLOUD_ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+surreal\.cloud\/?$/;
+const HTTPS_ORIGIN =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+
+export function externalSettings(env) {
+  const {
+    LUM_DB_URL: url,
+    LUM_DB_NAMESPACE: namespace,
+    LUM_DB_DATABASE: database,
+    LUM_DB_EXPECTED_VERSION: expectedVersion,
+    LUM_OIDC_ISSUER: issuer,
+    LUM_OIDC_AUDIENCE: audience,
+    LUM_APP_ORIGIN: appOrigin,
+    LUM_AUTH_HOST: authHost,
+  } = env;
+  if (
+    env.LUM_DB_MODE !== "surreal-cloud" ||
+    !(CLOUD_ORIGIN.test(url ?? "") || EARTH_ORIGIN.test(url ?? "")) ||
+    !NAME.test(namespace ?? "") ||
+    !NAME.test(database ?? "") ||
+    !VERSION.test(expectedVersion ?? "") ||
+    audience !== "lum-api" ||
+    !HTTPS_ORIGIN.test(appOrigin ?? "") ||
+    !HTTPS_ORIGIN.test(`https://${authHost ?? ""}`) ||
+    appOrigin === `https://${authHost}` ||
+    issuer !== `https://${authHost}/realms/lum` ||
+    env.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
+    [
+      "LUM_DB_ROOT_USER_FILE",
+      "LUM_DB_ROOT_PASSWORD_FILE",
+      "LUM_DB_USER_FILE",
+      "LUM_DB_PASSWORD_FILE",
+      "LUM_DB_USER",
+      "LUM_DB_PASSWORD",
+      "LUM_DB_TOKEN",
+    ].some((key) => env[key] !== undefined) ||
+    !env.LUM_DB_BACKEND_USER_FILE?.startsWith("/") ||
+    !env.LUM_DB_BACKEND_PASSWORD_FILE?.startsWith("/") ||
+    env.LUM_DB_BACKEND_USER_FILE === env.LUM_DB_BACKEND_PASSWORD_FILE
+  ) {
+    throw new Error("external_settings_invalid");
+  }
+  return { url, namespace, database, issuer, expectedVersion };
+}
+
+async function smallText(url, fetchImpl, limit) {
+  const response = await fetchImpl(url, {
+    redirect: "error",
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok || !response.body) throw new Error("external_request_failed");
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString("utf8");
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      throw new Error("external_response_too_large");
+    }
+    chunks.push(value);
+  }
+}
+
+export async function connectExternalSurreal(
+  env = process.env,
+  { fetchImpl = fetch, credentials = databaseCredentials, connect = createSurrealSdk } = {},
+) {
+  const { url, namespace, database, issuer, expectedVersion } = externalSettings(env);
+  if (
+    (await smallText(new URL("/version", url), fetchImpl, 128)).trim() !==
+    `surrealdb-${expectedVersion}`
+  )
+    throw new Error("external_version_mismatch");
+
+  const metadata = JSON.parse(
+    await smallText(new URL(`${issuer}/.well-known/openid-configuration`), fetchImpl, 65536),
+  );
+  const protocol = `${issuer}/protocol/openid-connect`;
+  if (
+    metadata.issuer !== issuer ||
+    metadata.authorization_endpoint !== `${protocol}/auth` ||
+    metadata.token_endpoint !== `${protocol}/token` ||
+    metadata.jwks_uri !== `${protocol}/certs` ||
+    !Array.isArray(metadata.code_challenge_methods_supported) ||
+    !metadata.code_challenge_methods_supported.includes("S256")
+  ) {
+    throw new Error("external_identity_mismatch");
+  }
+
+  const account = await credentials(env);
+  if (!NAME.test(account.username ?? "") || account.username.toLowerCase() === "root")
+    throw new Error("external_backend_required");
+  const rpc = connect({ url, namespace, database, ...account, fetchImpl });
+  try {
+    const [info] = await rpc.query("INFO FOR DB;");
+    const role = info?.users?.[account.username];
+    if (
+      info?.compatibility !== 4 ||
+      typeof role !== "string" ||
+      !/\bON DATABASE\b.*\bROLES EDITOR(?: DURATION |$)/.test(role)
+    ) {
+      throw new Error("external_schema_or_backend_mismatch");
+    }
+
+    const ddl = await readFile(new URL("./schema.surql", import.meta.url), "utf8");
+    await assertSchema(rpc, ddl, "external_schema_mismatch", info);
+    return rpc;
+  } catch (error) {
+    await rpc.close?.().catch(() => undefined);
+    throw error;
+  }
+}

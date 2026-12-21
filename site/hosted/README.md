@@ -6,6 +6,18 @@ authority inside the existing local-first renderer or a GitHub Pages feature.
 It does not register a service worker, hydrate IndexedDB, change the open
 workspace, or automatically publish local changes.
 
+## Interactive default project
+
+Set `LUM_DEFAULT_PROJECT_KEY` in the API environment to an existing, approved project. A signed-in principal must have the export grant for that project. An unset default and a denied grant both return 404 from `GET /v1/default-project`. The client checks the snapshot digest and the reader validates the interchange before displaying it. The default does not provision a project, assign permissions or replace an accepted revision.
+
+For an interactive deployment, build the trusted renderer at the same commit with `pnpm build` in the repository root. Set `LUM_INTERACTIVE_DIST` to the absolute path of that build's `dist` directory for the prepare command below. Only the renderer entry and its manifest dependencies are staged. Without this option the original transfer and text reader remain available.
+
+Open `/hosted/`, sign in, then use **Project actions → Copy view link**. Share that private hosted URL with an authorized reader. The callback restores a digest-bound view after a fresh authorized load. A changed document requires a new link. **Workspace** returns to the transfer and text reader. The interactive frame does not save to the local editor snapshot, register a service worker, enable authoring or register agent tools. The session rechecks the default grant every minute while the frame is active. Browsers can delay background timers. A failed check, logout or leaving the page removes the frame.
+
+The trusted reader and shell share an origin. Only deploy reviewed assets on this host. The shell sends a verified document and bookmark through a dedicated same-origin frame handshake. No bearer token is passed to the renderer. The URL can reveal that two links concern the same document. Treat it as sensitive and distribute it privately.
+
+To exercise the packaged reader, run `node tests/hosted-interactive.browser.mjs` from the repository root after the production build, Chromium installation and hosted client dependency installation. It intercepts requests with synthetic authentication and data. A real device and identity deployment still require live checks.
+
 ## Deployment
 
 The operator deploys the exact HTTPS origin and Keycloak realm configured for
@@ -59,13 +71,13 @@ Serve the prepared output at `/hosted/` (including its exact trailing slash)
 on the private HTTPS app host. Forward same-origin `/v1/*` unchanged to
 the hosted API. Serve `.mjs` as JavaScript and `config.json` as JSON.
 The generated `config.json` contains only the non-secret app origin, issuer and
-optional workspace path. There is no browser-configurable API URL, database
+optional workspace path and interactive mode flag. There is no browser-configurable API URL, database
 host, client secret, or arbitrary query endpoint. The adapter is served
 locally, with no third-party runtime script/CDN.
 
 Configure the reverse proxy to provide `Cache-Control: no-store` for the
 hosted route and API responses and a response header containing
-`Content-Security-Policy: frame-ancestors 'none'` to prevent framing. The
+`Content-Security-Policy: frame-ancestors 'none'` to prevent framing outside the renderer. Only the private renderer subtree permits same-origin framing. Use the policy in `infra/local/Caddyfile` for that subtree. The
 prepared index has a restrictive additional meta CSP limited to same-origin
 scripts/styles/API and the exact TLS identity origin. Avoid service workers
 with broad scope on this origin that could intercept the hosted route/API.
@@ -103,6 +115,23 @@ configuration, repository, or browser storage.
 1. Sign in, enter a known project key, and load its current central snapshot.
    The database revision and document's independent interchange revision are
    not interchangeable.
+   After verification, the in-memory read-only preview shows ordered walkthrough stops first, then other stories
+   followed by all entries in file order. It displays five entries per page and
+   record IDs, original clocks, attributed bases and up to three directly referenced source titles per entry. Long text ends in
+   an ellipsis. Use the full project to assess evidence, dates and provenance.
+   Copy the browser address to share the current section and page. The fragment
+   contains only section and page offsets and a SHA-256 selector bound to the
+   verified document digest and story ID. Treat it as sensitive navigation
+   metadata. It grants no permissions and contains no project key or tokens.
+   On refresh or another device, sign in and enter the known project key.
+   The reader restores the position only after a fresh authorized snapshot
+   load and digest verification. A mismatch opens the first section with
+   a warning. A sign-in redirect carries only the validated fragment in
+   tab session storage. If storage is disabled, reopen the link after login.
+   Clear preview discards the loaded project and any staged candidate. Logout,
+   a change of key, page exit or a rejected save also clears the preview.
+   This uses the existing export grant. Presentation limits do not restrict
+   which fields reach the browser or replace access controls.
 2. The browser verifies the project identity and SHA-256 of canonical JSON
    (recursively lexicographically sorted object keys, preserved array order)
    before making a download available. The file is the original interchange
