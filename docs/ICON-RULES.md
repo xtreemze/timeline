@@ -11,7 +11,7 @@ The whole application, every case file and every example use this one icon set. 
 The general set (`CORE_SEMANTIC_ICONS`).
 
 - Things and people: `person`, `group`, `child`, `parent`, `organization`, `authority`, `court`, `object`, `vehicle`, `train`, `ship`, `home`.
-- Evidence and records: `evidence`, `note`, `media`, `statement`, `message`, `call`, `search`, `view`, `question`, `flag`, `decision`, `milestone`, `relation`.
+- Evidence and records: `evidence`, `note`, `newspaper`, `media`, `statement`, `message`, `call`, `search`, `view`, `question`, `flag`, `decision`, `milestone`, `relation`.
 - Events: `danger`, `coffin`, `detention`, `disguise`, `protection`, `flight`, `money`, `clock`, `road`, `gate`.
 - Places: `place`, `room`, `kitchen`, `forest`, `meadow`, `garden`, `field`, `tower`, `well`, `market`, `castle`.
 
@@ -74,3 +74,9 @@ Before adding or changing an icon:
 - In case authoring, choose from this shared set and match what the record actually describes. Use a generic route glyph or text if the mode is unspecified. An icon never supplies missing facts or distinguishes alleged, corroborated and adjudicated claims; the record's text and evidence-status treatment do that. Request any reusable additions here rather than drawing a case-only variant.
 
 Further reading: [Apple Human Interface Guidelines: Icons](https://developer.apple.com/design/human-interface-guidelines/icons) on recognizability and optical centering; [IBM Design Language: UI icons](https://www.ibm.com/design/language/iconography/ui-icons/usage/) on small sizes and alignment.
+
+## Preserve Lūm’s drawing style
+
+Use the existing neighbors as the reference rather than importing another pack. The flat page of `note`, the clipped corner of `evidence`, the envelope flap of `message`, and the tail of `statement` give each outline a structural cue. Repeat that vocabulary of simple shapes, short interior marks and generous clear space. For `newspaper`, the turned side is part of the sheet’s outline, not a second object or status badge; two short rules suggest print. Use it for an explicitly identified newspaper or clipping, not for every article, photo or report. The label still carries attribution and evidentiary status.
+
+Compare with neighboring shapes at their actual surface size. Compact timeline moments can render at 12 CSS px, so test there as well as at the 16 px baseline; if the distinction fails, retain the text instead of adding finer marks.

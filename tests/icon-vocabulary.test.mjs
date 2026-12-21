@@ -14,6 +14,7 @@ import {
 const NEW_CORE = [
   "organization",
   "authority",
+  "newspaper",
   "court",
   "statement",
   "detention",
@@ -136,4 +137,12 @@ test("authoring pickers offer only the core vocabulary while the full registry s
   }
   assert.deepEqual([...offered].sort(), [...CORE_SEMANTIC_ICONS].sort());
   assert.deepEqual([...AUTHORING_ICON_NAMES].sort(), [...CORE_SEMANTIC_ICONS].sort());
+});
+
+test("newspaper identifies a medium without changing generic article or evidence icons", () => {
+  assert.equal(normalizeSemanticIconName("newsprint"), "newspaper");
+  assert.equal(normalizeSemanticIconName("article"), "evidence");
+  assert.equal(normalizeSemanticIconName("media"), "media");
+  for (const neighbor of ["note", "evidence", "statement", "media", "message"])
+    assert.notDeepEqual(iconPathData("newspaper"), iconPathData(neighbor));
 });
