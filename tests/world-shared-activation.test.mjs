@@ -376,7 +376,20 @@ test("refreshing the model removes deleted picked events and resumes window acti
 
 test("focusing a standalone occurrence without relationships replaces the active window", () => {
   const { view, getProjection } = harness();
-  view.setModel({ ...model, occurrences: [{ id: "solo", title: "Solo", time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } }, participantContexts: [{ entityId: "alice" }], relationshipIds: [], confidence: 1, attributes: {} }] });
+  view.setModel({
+    ...model,
+    occurrences: [
+      {
+        id: "solo",
+        title: "Solo",
+        time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } },
+        participantContexts: [{ entityId: "alice" }],
+        relationshipIds: [],
+        confidence: 1,
+        attributes: {},
+      },
+    ],
+  });
   view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
   view.setFocus("solo");
   assert.deepEqual(edgeIds(getProjection()), []);
