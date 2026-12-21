@@ -12,7 +12,7 @@ An event is one thing that happened, described once. Several cards for one thing
 
 1. **Same day, same place or same person: one event until shown otherwise.** Two or more cards on one calendar day that share a place or a participant are flagged `same-day-cluster`. Merge them into one card (keeping every source and note), or keep one as the parent and make the others its moments (below).
 2. **One card per distinct fact, not per source.** Reports of one incident from several sources become one card with several sources.
-3. **A card inside a short compound event is a moment.** A dated card that lies within the dates of another card of at most 60 days, and shares its place or a person, is flagged `nested-event`. Longer spans are phases or periods: they give context and nothing is nested into them.
+3. **A card inside a short compound event may be a moment.** A dated card that lies within the dates of another card of at most 60 days, and shares its place or a person, is flagged `nested-event`. Longer spans are phases or periods: they give context and nothing is nested into them.
 4. **Different places or different people on one day are different events.** The audit does not flag them.
 5. Use a range only when no specific date exists. A compound event may be a range because its moments carry the exact dates.
 
@@ -90,7 +90,7 @@ Where the file declares nothing, automatic clustering by distance applies, led b
 | Finding | Severity | Meaning |
 | --- | --- | --- |
 | `same-day-cluster` | warning | Cards on one day sharing a place or person: probably one event. |
-| `nested-event` | warning | A dated card inside a short event at its place or with its people: make it a moment. |
+| `nested-event` | warning | A dated card inside a short event at its place or with its people: review whether it is a tick or a separate event. |
 | `invalid-moment` | error | A moment is unnamed, undated, duplicated or outside its parent. |
 | `moment-event-review` | warning | Review a long or media-backed moment for its own event. |
 | `invalid-structure` | error | `partOf` or `cluster` names a missing parent, nests too deep, or breaks the group rules. |
