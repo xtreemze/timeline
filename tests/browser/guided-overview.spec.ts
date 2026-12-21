@@ -842,3 +842,31 @@ test("Guide visibility preserves the World canvas and the heading reserves the t
   expect(title).not.toBeNull();
   if (title) expect(opened.y).toBeGreaterThanOrEqual(title.y + title.height);
 });
+
+test("dismissing the Guide before choosing a step preserves the reader's world zoom", async ({
+  page,
+}) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  await expect(guide).toBeVisible();
+  const zoom = page.getByRole("slider", { name: "World zoom level" });
+  const readerZoom = "8";
+  await zoom.fill(readerZoom);
+  await expect(zoom).toHaveValue(readerZoom);
+  await guide.getByRole("button", { name: "Close guide" }).click();
+  await expect(guide).toBeHidden();
+  await expect(zoom).toHaveValue(readerZoom);
+  await page.locator("#guide-toggle").click();
+  await expect(guide).toBeVisible();
+  await expect(zoom).toHaveValue(readerZoom);
+});
