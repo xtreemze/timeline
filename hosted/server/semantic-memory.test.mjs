@@ -1,7 +1,9 @@
-import { createSurrealSemanticStore } from "./semantic.mjs";
-const memoryStore = (rpc) => createSurrealSemanticStore(rpc, { memory: true });
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createSurrealSemanticStore } from "./semantic.mjs";
+
+const memoryStore = (rpc) => createSurrealSemanticStore(rpc, { memory: true });
+
 const scope = {
   scopeId: "s_" + "a".repeat(64),
   projectKey: "demo",

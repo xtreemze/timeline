@@ -1,6 +1,7 @@
 // Synthetic CPU comparison. No database or credentials required.
 import assert from "node:assert/strict";
 import { createSurrealSemanticStore } from "./semantic.mjs";
+
 const id = "g_" + "1".repeat(64),
   dimensions = 256;
 const scope = {
