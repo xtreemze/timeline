@@ -23,6 +23,7 @@ try {
   });
   const components = configureRankedComponents(process.env, driver, repository);
   const handler = createHandler({
+    defaultProjectKey: process.env.LUM_DEFAULT_PROJECT_KEY,
     repository,
     ranked: components && createRankedRetrieval(components),
     preparePublication: components && createRankedPublisher({ ...components, repository }),

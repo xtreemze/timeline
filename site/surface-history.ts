@@ -15,8 +15,8 @@ export interface SurfaceHistoryHost {
 export interface SurfaceHistoryController {
   /** Call after any surface opens or closes. */
   sync(): void;
-  /** Call from the window `popstate` listener. */
-  handlePopState(): void;
+  /** True when this traversal closed a surface or removed its entry. */
+  handlePopState(): boolean;
   readonly hasEntry: boolean;
 }
 
@@ -44,9 +44,9 @@ export function createSurfaceHistory(host: SurfaceHistoryHost): SurfaceHistoryCo
   const handlePopState = () => {
     if (swallowNextPop) {
       swallowNextPop = false;
-      return;
+      return true;
     }
-    if (!hasEntry) return;
+    if (!hasEntry) return false;
     hasEntry = false;
     closing = true;
     try {
@@ -55,6 +55,7 @@ export function createSurfaceHistory(host: SurfaceHistoryHost): SurfaceHistoryCo
       closing = false;
     }
     sync();
+    return true;
   };
 
   return {

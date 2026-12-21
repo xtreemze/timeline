@@ -1,7 +1,9 @@
 import type { ApplicationSelection } from "../src/application/selection.ts";
+import type { WorldCameraState, WorldFocusFraming } from "../src/layout/world-surface.ts";
 import type { StoryPlaybackCamera } from "../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../src/projection/story-routes.ts";
-import type { WorldCameraState, WorldFocusFraming } from "../src/layout/world-surface.ts";
+
+type RestoredCamera = Pick<WorldCameraState, "longitude" | "latitude" | "zoom">;
 
 export interface DeferredSpatialView {
   setModel(model: unknown): void;
@@ -9,6 +11,7 @@ export interface DeferredSpatialView {
   fitStoryRoutes?(): void;
   setStoryPlaybackPosition?(position: StoryPlaybackCamera | null): void;
   getCamera?(): WorldCameraState | undefined;
+  restoreCamera?(camera: RestoredCamera): void;
   setWindow(viewport: unknown): void;
   previewWindow?(viewport: unknown): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -80,6 +83,7 @@ export function createDeferredSpatialViewFactory(
       let presentationMode = false;
       let refreshPending = false;
       let fitPending = false;
+      let pendingCamera: RestoredCamera | undefined;
 
       function attach(next: DeferredSpatialView | null): void {
         if (!next) return;
@@ -100,6 +104,9 @@ export function createDeferredSpatialViewFactory(
         if (refreshPending) delegate.refreshLayout?.();
         if (fitPending) delegate.fitToContent?.();
         if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
+        // Initial model, focus and layout can all move the camera. Restore last.
+        if (pendingCamera) delegate.restoreCamera?.(pendingCamera);
+        pendingCamera = undefined;
       }
 
       void loadFactory()
@@ -136,6 +143,10 @@ export function createDeferredSpatialViewFactory(
           playbackPosition = position;
           delegate?.setStoryPlaybackPosition?.(position);
         },
+        restoreCamera(camera: RestoredCamera): void {
+          if (delegate) delegate.restoreCamera?.(camera);
+          else pendingCamera = { ...camera };
+        },
         getCamera(): WorldCameraState | undefined {
           return delegate?.getCamera?.();
         },
@@ -151,7 +162,10 @@ export function createDeferredSpatialViewFactory(
           hasFocus = true;
           focus = next;
           focusFraming = framing;
-          if (next !== null) fitPending = false;
+          if (next !== null) {
+            fitPending = false;
+            pendingCamera = undefined;
+          }
           delegate?.setFocus(next, framing);
         },
         setSelection(next: ApplicationSelection | null): void {
@@ -176,7 +190,10 @@ export function createDeferredSpatialViewFactory(
         },
         fitToContent(): void {
           if (delegate) delegate.fitToContent?.();
-          else fitPending = true;
+          else {
+            fitPending = true;
+            pendingCamera = undefined;
+          }
         },
         fitContext(): boolean {
           return delegate?.fitContext?.() ?? false;

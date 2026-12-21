@@ -139,7 +139,6 @@ test("production entrypoints keep PDF and deck/luma behind dynamic imports", asy
   );
   assert.match(worldBindings, /import\(["']@luma\.gl\/webgpu["']\)/);
   assert.match(app, /import\(["']\.\/temporal-graph-view\.ts["']\)/);
-
 });
 
 test("Vite keeps the 500 kB warning meaningful instead of raising its threshold", async () => {
@@ -171,8 +170,31 @@ test("deck.gl is the sole shipped graph renderer", async () => {
   assert.doesNotMatch(config, /legacy-graph|memgraph/);
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
   assert.doesNotMatch(app, /globalThis\.TemporalGraphView/);
-  const controller = await readFile(new URL("../site/temporal-graph-view.ts", import.meta.url), "utf8");
+  const controller = await readFile(
+    new URL("../site/temporal-graph-view.ts", import.meta.url),
+    "utf8",
+  );
   assert.doesNotMatch(controller, /orb-graph|OrbFactory/);
   const shim = await readFile(new URL("../site/world-view-shim.ts", import.meta.url), "utf8");
   assert.doesNotMatch(shim, /legacySpatialFactory|fallback:/);
+});
+
+test("deferred spatial view applies only the latest camera after startup focus and layout", async () => {
+  const calls = [];
+  const view = createDeferredSpatialViewFactory(async () => ({
+    create: () => ({
+      setFocus: (id) => calls.push(id),
+      refreshLayout: () => calls.push("layout"),
+      restoreCamera: (camera) => calls.push(camera),
+    }),
+  })).create({});
+  const camera = { longitude: 8, latitude: -9, zoom: 4 };
+  view.setFocus("item");
+  view.refreshLayout();
+  view.restoreCamera?.({ ...camera, zoom: 3 });
+  view.restoreCamera?.(camera);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(calls, ["item", "layout", camera]);
+  view.restoreCamera?.({ ...camera, zoom: 5 });
+  assert.equal(calls.at(-1).zoom, 5);
 });
