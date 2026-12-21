@@ -5618,12 +5618,7 @@ luum-occurrence-deck {
     0.25rem
   );
   --guide-available-inline: calc(100% - var(--guide-gutter) - 0.5rem);
-  --guide-available-block: calc(
-    100% -
-    var(--workspace-title-clearance) -
-    var(--workspace-footer-block-size) -
-    0.5rem
-  );
+  --guide-available-block: calc(100% - var(--workspace-footer-block-size) - 0.5rem);
 }
 #app-shell #presentation-stage:has(> #timeline-view[data-orientation="portrait"]) {
   --guide-available-inline: calc(
@@ -5637,7 +5632,6 @@ luum-occurrence-deck {
 #app-shell #presentation-stage:has(> #timeline-view[data-orientation="landscape"]) {
   --guide-available-block: calc(
     100% -
-    var(--workspace-title-clearance) -
     var(--workspace-footer-block-size) -
     var(--relations-block-rail, var(--mobile-relations-block-rail, 0px)) -
     0.5rem
@@ -5651,7 +5645,10 @@ luum-occurrence-deck {
   inset-block-start: var(--workspace-title-clearance);
 }
 @media (orientation: landscape) and (max-height: 500px) {
-  #presentation-stage > .guide-panel {
+  .workspace-world-overlays:has(> .guide-panel:not([hidden])) {
+    flex-direction: row;
+  }
+  .workspace-world-overlays > .guide-panel {
     inline-size: min(32%, var(--guide-available-inline));
     max-block-size: var(--guide-available-block);
   }
@@ -6387,23 +6384,28 @@ luum-occurrence-deck {
 }
 
 .journey-playback-overlay {
-  position: absolute;
-  z-index: 1061;
-  inset-block-start: calc(
-    max(0.5rem, env(safe-area-inset-top)) +
-    var(--workspace-title-block-size) +
-    0.25rem
-  );
-  inset-inline: max(0.5rem, env(safe-area-inset-left)) max(0.5rem, env(safe-area-inset-right));
+  align-self: stretch;
+  min-inline-size: 0;
+  margin-inline: var(--guide-gutter) max(0.5rem, env(safe-area-inset-right));
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  pointer-events: none;
 }
 
-#presentation-stage[data-display-mode="stories"] > .journey-playback-overlay {
-  max-inline-size: var(--workspace-story-chrome-max-inline-size);
+#presentation-stage[data-display-mode="stories"] .journey-playback-overlay {
+  inline-size: min(var(--workspace-story-chrome-max-inline-size), calc(100% - 1rem));
   margin-inline: auto;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #presentation-stage
+    .workspace-world-overlays:has(> .guide-panel:not([hidden]))
+    > .journey-playback-overlay {
+    flex: 1 1 0;
+    align-self: flex-start;
+    inline-size: auto;
+    margin-inline: 0 max(0.5rem, env(safe-area-inset-right));
+  }
 }
 
 #presentation-stage[data-display-mode="stories"] #timeline-playback-progress {

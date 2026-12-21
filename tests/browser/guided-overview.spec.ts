@@ -870,3 +870,34 @@ test("dismissing the Guide before choosing a step preserves the reader's world z
   await expect(guide).toBeVisible();
   await expect(zoom).toHaveValue(readerZoom);
 });
+
+test("Guide controls leave guided playback progress visible", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: "Start" }).click();
+  await page.locator("#timeline-auto-toggle").click();
+  const progress = page.locator("#timeline-playback-progress");
+  await expect(progress).toBeVisible();
+  const guideBox = await guide.boundingBox();
+  const playbackBox = await progress.boundingBox();
+  expect(guideBox).not.toBeNull();
+  expect(playbackBox).not.toBeNull();
+  if (guideBox && playbackBox) {
+    const overlaps =
+      guideBox.x < playbackBox.x + playbackBox.width &&
+      playbackBox.x < guideBox.x + guideBox.width &&
+      guideBox.y < playbackBox.y + playbackBox.height &&
+      playbackBox.y < guideBox.y + guideBox.height;
+    expect(overlaps, "Guide controls must not cover playback progress").toBe(false);
+  }
+});

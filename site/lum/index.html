@@ -1360,16 +1360,18 @@
 
       <section class="timeline-panel" aria-label="Timeline presentation">
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
-          <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
-          <div class="journey-playback-overlay">
-            <div id="timeline-playback-progress" hidden>
-              <div id="timeline-playback-step" aria-live="polite" aria-atomic="true"></div>
-              <div class="playback-clocks">
-                <span id="timeline-playback-clock" aria-hidden="true"></span>
-                <span id="timeline-playback-source-clock" aria-hidden="true"></span>
-                <span id="timeline-playback-map" hidden></span>
+          <div class="workspace-world-overlays">
+            <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
+            <div class="journey-playback-overlay">
+              <div id="timeline-playback-progress" hidden>
+                <div id="timeline-playback-step" aria-live="polite" aria-atomic="true"></div>
+                <div class="playback-clocks">
+                  <span id="timeline-playback-clock" aria-hidden="true"></span>
+                  <span id="timeline-playback-source-clock" aria-hidden="true"></span>
+                  <span id="timeline-playback-map" hidden></span>
+                </div>
+                <div id="timeline-playback-interval" aria-live="polite" hidden></div>
               </div>
-              <div id="timeline-playback-interval" aria-live="polite" hidden></div>
             </div>
           </div>
           <luum-timeline id="timeline-view" class="timeline-view" aria-label="Interactive timeline">

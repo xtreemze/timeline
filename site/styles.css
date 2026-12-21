@@ -4669,19 +4669,29 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   min-height: 0;
 }
 
-/* Guide chrome overlays the World instead of reflowing the presentation stage.
-   Its bounds reserve the same title, chronology, and footer edges as the World. */
-#presentation-stage > .guide-panel {
+/* Guide and journey chrome share an overlay layer, not a row of the stage.
+   The transparent space stays available to the World and the timeline. */
+.workspace-world-overlays {
   position: absolute;
   z-index: 1062;
-  inset-block-start: var(--workspace-title-clearance);
-  inset-inline-start: var(--guide-gutter);
+  inset-block: var(--workspace-title-clearance) 0;
+  inset-inline: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  pointer-events: none;
+}
+.workspace-world-overlays > .guide-panel {
   box-sizing: border-box;
   inline-size: min(25rem, var(--guide-available-inline));
   min-inline-size: 0;
   max-block-size: min(36dvh, 24rem, var(--guide-available-block));
+  margin-inline-start: var(--guide-gutter);
   overflow: auto;
   overscroll-behavior: contain;
+  pointer-events: auto;
 }
 .guide-panel[hidden] {
   display: none;
