@@ -79,6 +79,9 @@ export interface WorldSurfaceCapabilities {
 
 export interface WorldSurface {
   setProjection(projection: WorldProjection): void;
+  /** Release presentation rows for relationships removed from the canonical model.
+   * Inactive-but-still-authored relationships retain their stable row identities. */
+  pruneRelationshipRows?(ids: ReadonlySet<RelationshipId>): void;
   /**
    * Presentation-only transient projection used while the timeline viewport is moving.
    * It must not become canonical/force ownership or trigger automatic reframing.

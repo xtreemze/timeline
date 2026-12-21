@@ -33,7 +33,9 @@ transaction checks the expected head revision, writes a new checkpoint,
 materializes revision-scoped query rows and native enforced graph
 relationships, and updates the head. SurrealKV offers snapshot isolation;
 competing updates write the same head and unique revision, so conflicting
-writes abort rather than overwrite. No duplicate authoritative database.
+writes abort. Larger requests are transported in bounded private batches.
+The final transaction verifies the staged payload, materializes the records
+and removes the batches when it advances the head.
 The graph is a **rebuildable projection**; original occurrence/time/place
 records are preserved losslessly in the canonical document. Audit actor
 identity is recorded on each committed revision outside the portable

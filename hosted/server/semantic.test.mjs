@@ -7,6 +7,7 @@ import {
   embeddingText,
   makeScope,
   normalizeVector,
+  SEMANTIC_SCHEMA,
 } from "./semantic.mjs";
 
 const digest = "a".repeat(64),
@@ -251,4 +252,71 @@ test("native adapter only parameterized scope filters and cosine, no raw snapsho
   assert.match(calls[0].sql, /WHERE scope_id = \$scopeId/);
   assert.equal(calls[0].params.scopeId, scope.scopeId);
   assert.doesNotMatch(calls[0].sql, /lum_project_revision|document_json|<\|/);
+});
+
+test("vector staging stays bounded and publishes only after all Earth requests succeed", async () => {
+  const scope = makeScope(head, config);
+  const vectors = Array.from({ length: 70 }, (_, i) => ({
+    collection: "entities",
+    recordId: "fixture-" + i,
+    embedding: [1, 0, 0],
+    textHash: digest,
+  }));
+  const tables = {
+    lum_semantic_manifest:
+      "DEFINE TABLE lum_semantic_manifest TYPE NORMAL SCHEMAFULL PERMISSIONS NONE",
+    lum_semantic_embedding:
+      "DEFINE TABLE lum_semantic_embedding TYPE NORMAL SCHEMAFULL PERMISSIONS NONE",
+  };
+  function fakeDatabase(queries, failSecondBatch = false) {
+    return {
+      async query(sql, params) {
+        if (sql === "INFO FOR DB;") return [{ tables }];
+        const table = /^INFO FOR TABLE (\w+);$/.exec(sql)?.[1];
+        if (table) {
+          const fields = {},
+            indexes = {};
+          for (const [definition, kind, name] of SEMANTIC_SCHEMA.matchAll(
+            new RegExp(`^DEFINE (FIELD|INDEX) IF NOT EXISTS (\\S+) ON ${table} .+;$`, "gm"),
+          )) {
+            (kind === "FIELD" ? fields : indexes)[name] = definition;
+          }
+          return [{ fields, indexes }];
+        }
+        queries.push({ sql, params });
+        if (
+          failSecondBatch &&
+          queries.filter((call) => call.params.batch).length === 2 &&
+          params.batch
+        )
+          throw Error("synthetic transport failure");
+      },
+    };
+  }
+  const queries = [];
+  const store = createSurrealSemanticStore(fakeDatabase(queries));
+  await store.publish(scope, vectors, 70);
+  const batches = queries.filter(({ params }) => params.batch);
+  assert.deepEqual(
+    batches.map(({ params }) => params.batch.length),
+    [32, 32, 6],
+  );
+  const publication = queries.at(-1);
+  assert.match(publication.sql, /LUM_SEMANTIC_GENERATION_INCOMPLETE/);
+  assert.match(publication.sql, /LUM_REVISION_CONFLICT/);
+  const generation = publication.params.manifest.generation_id;
+  assert.notEqual(generation, scope.scopeId);
+  assert.ok(
+    batches.flatMap(({ params }) => params.batch).every(({ data }) => data.scope_id === generation),
+  );
+
+  const failed = [];
+  const failingStore = createSurrealSemanticStore(fakeDatabase(failed, true));
+  await assert.rejects(failingStore.publish(scope, vectors, 70), /synthetic transport failure/);
+  assert.equal(failed.filter(({ params }) => params.batch).length, 2);
+  assert.match(failed.at(-1).sql, /DELETE lum_semantic_embedding WHERE scope_id = /);
+  assert.equal(failed.at(-1).params.generationId, failed[0].params.artifact);
+  assert.ok(
+    failed.every(({ sql }) => !sql.includes('UPSERT type::record("lum_semantic_manifest"')),
+  );
 });

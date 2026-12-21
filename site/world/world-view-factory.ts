@@ -1,5 +1,3 @@
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import { entityId, type PlaceId, placeId, relationshipId } from "../../src/domain/ids.ts";
 import { D3WorldForceSimulation } from "../../src/layout/d3-world-force-simulation.ts";
@@ -10,6 +8,8 @@ import type {
   WorldForceTuning,
 } from "../../src/layout/world-force-simulation.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import { LuumWorldSurfaceElement } from "../components/world-surface-element.ts";
 import { createDeckWorldRuntime, type DeckWorldBindings } from "./deck-world-runtime.ts";
 import { DeckWorldSurface } from "./deck-world-surface.ts";
@@ -52,6 +52,7 @@ export interface WorldApplicationView {
   setForceTuning(tuning: WorldForceTuning, placeId?: PlaceId): boolean;
   relaxForce(): boolean;
   getCamera(): WorldCameraState;
+  restoreCamera(camera: Pick<WorldCameraState, "longitude" | "latitude" | "zoom">): void;
   destroy(): void;
 }
 
@@ -165,8 +166,6 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#view.previewWindow(viewport);
   }
 
-
-
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void {
     this.#assertAlive();
     if (!this.#view.setFocus(id, framing)) return;
@@ -275,6 +274,13 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
   getCamera(): WorldCameraState {
     this.#assertAlive();
     return this.#surface.getCamera();
+  }
+
+  restoreCamera(camera: Pick<WorldCameraState, "longitude" | "latitude" | "zoom">): void {
+    this.#assertAlive();
+    const { longitude, latitude, zoom } = camera;
+    if (![longitude, latitude, zoom].every(Number.isFinite)) return;
+    this.#surface.setCamera({ ...this.#surface.getCamera(), longitude, latitude, zoom });
   }
 
   wake(): void {

@@ -2749,6 +2749,23 @@ export class TimelineViewController {
     }
   }
 
+  /** Commit the linked interval without interpreting it as a manual zoom-out. */
+  restoreViewport({ start, end }: TemporalWindow): boolean {
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      Math.abs(start) > 8.64e15 ||
+      Math.abs(end) > 8.64e15 ||
+      end - start < MIN_SPAN_MS
+    )
+      return false;
+    this.zoomedOutSinceCommit = false;
+    this.viewport = { start, end };
+    this.viewportInitialized = true;
+    this.commitInteraction();
+    return true;
+  }
+
   resetViewport(): boolean {
     if (!this.items.length) return false;
     this.cancelInertia();

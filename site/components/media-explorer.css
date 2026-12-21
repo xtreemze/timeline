@@ -96,3 +96,29 @@
 luum-occurrence-deck[data-active-kind="image"] .timeline-occurrence-deck-caption {
   max-inline-size: calc(100% - 6.5rem);
 }
+
+.evidence-transcript-view {
+  display: grid;
+  align-content: start;
+  gap: 0.65rem;
+  padding: 1rem;
+  overflow: auto;
+  min-height: 0;
+  overflow-wrap: anywhere;
+}
+.evidence-transcript-view audio,
+.evidence-transcript-view textarea {
+  display: block;
+  width: 100%;
+}
+.evidence-transcript-view textarea {
+  box-sizing: border-box;
+}
+.evidence-transcript-view button {
+  text-align: start;
+  white-space: pre-wrap;
+}
+.evidence-transcript-view [aria-current="true"] {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}

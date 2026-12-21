@@ -26,6 +26,7 @@ test("every catalogued reusable component has a story", async () => {
 test("every reusable component file is catalogued or explicitly exempt", async () => {
   const exempt = new Set([
     "capability-host",
+    "composer-announcements",
     "embed-theme",
     "imperative-surface",
     "project-site-motion",

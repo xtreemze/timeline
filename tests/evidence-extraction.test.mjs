@@ -234,3 +234,97 @@ test("normalization preserves derived extraction locators without promoting unre
   assert.equal(normalized.segments[0].locator.page, 2);
   assert.equal(normalized.unresolved[0].locator.page, 3);
 });
+
+test("failed PDF loading still awaits destruction of its loading task", async () => {
+  const failure = new Error("invalid PDF");
+  let destroyed = false;
+  const extraction = createEvidenceExtraction({
+    pdfjs: {
+      getDocument: () => ({
+        promise: Promise.reject(failure),
+        async destroy() {
+          await Promise.resolve();
+          destroyed = true;
+        },
+      }),
+    },
+    root: {},
+  });
+  await assert.rejects(
+    extraction.extract(new Blob(["bad"], { type: "application/pdf" })),
+    (error) => error === failure,
+  );
+  assert.equal(destroyed, true);
+});
+
+test("aborted PDF rendering releases its raster, page and loading task", async () => {
+  const controller = new AbortController();
+  const canvases = [];
+  let pageCleanups = 0;
+  let taskDestroyCount = 0;
+  let documentDestroyCount = 0;
+  const root = fakeCanvasRoot();
+  const createElement = root.document.createElement;
+  root.document.createElement = (tag) => {
+    const canvas = createElement(tag);
+    canvases.push(canvas);
+    return canvas;
+  };
+  const page = {
+    ...scannedPage(),
+    render() {
+      controller.abort();
+      return { promise: Promise.resolve() };
+    },
+    cleanup() {
+      pageCleanups++;
+    },
+  };
+  const extraction = createEvidenceExtraction({
+    root,
+    pdfjs: {
+      getDocument: () => ({
+        promise: Promise.resolve({
+          numPages: 1,
+          getPage: async () => page,
+          destroy: async () => {
+            documentDestroyCount++;
+          },
+        }),
+        destroy: async () => {
+          taskDestroyCount++;
+        },
+      }),
+    },
+  });
+  await assert.rejects(
+    extraction.extract(new Blob(["scan"], { type: "application/pdf" }), {
+      signal: controller.signal,
+    }),
+    { name: "AbortError" },
+  );
+  assert.equal(canvases.length, 1);
+  assert.deepEqual([canvases[0].width, canvases[0].height], [0, 0]);
+  assert.equal(pageCleanups, 1);
+  assert.equal(taskDestroyCount, 1);
+  assert.equal(documentDestroyCount, 0, "the loading task is the sole resource owner");
+});
+
+test("failed worker teardown does not hide the original PDF loading error", async () => {
+  const failure = new Error("invalid PDF");
+  const extraction = createEvidenceExtraction({
+    pdfjs: {
+      getDocument: () => ({
+        promise: Promise.reject(failure),
+        destroy: async () => {
+          throw new Error("worker setup failed");
+        },
+      }),
+    },
+    root: {},
+  });
+  await assert.rejects(
+    extraction.extract(new Blob(["bad"], { type: "application/pdf" })),
+    (error) => error === failure,
+  );
+});
