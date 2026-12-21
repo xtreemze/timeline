@@ -188,6 +188,7 @@ test("assessments render as labelled, text-only sections", async () => {
       setAttribute(k, v) {
         this.attrs[k] = v;
       },
+      addEventListener() {},
       style: { setProperty() {} },
     };
     return node;
