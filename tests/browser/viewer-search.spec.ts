@@ -76,6 +76,7 @@ test("Browse finds local nodes and edges without opening the editor", async ({ p
     ),
   });
   await expect(page.locator("#timeline-title")).toHaveValue("Second project");
+  await expect(page.locator("#viewer-graph-results li")).toHaveCount(0);
   await page.getByRole("button", { name: "Browse timeline", exact: true }).click();
   await expect(search).toHaveValue("");
   await search.fill("alvaro");

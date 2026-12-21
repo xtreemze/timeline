@@ -6474,8 +6474,8 @@ function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
   viewerGraphSearch = undefined;
-  if (ui.browserOpen) renderViewerGraphSearch();
-  else els.viewerSearchQuery.value = "";
+  els.viewerSearchQuery.value = "";
+  renderViewerGraphSearch();
   renderProjectMeta();
   syncOccurrenceComposerData();
   renderCategoryOptions();
@@ -8204,6 +8204,7 @@ function renderViewerGraphSearch(): void {
   status.hidden = !query;
   openEvent.hidden = true;
   openEvent.onclick = null;
+  openEvent.textContent = "";
   if (!query) {
     status.textContent = "";
     return;
@@ -8237,8 +8238,10 @@ function renderViewerGraphSearch(): void {
     if (item) {
       openEvent.textContent = `View ${item.title}`;
       openEvent.onclick = () => {
-        setBrowserSurfaceOpen(false);
+        // Keep one overlay in history throughout the handoff so closing the reader
+        // does not traverse past this workspace.
         openOccurrenceReader(item.id);
+        setBrowserSurfaceOpen(false);
         els.occurrenceReaderClose.focus({ preventScroll: true });
       };
     }
