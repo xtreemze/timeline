@@ -56,6 +56,7 @@ async function setup(
     onAuthorize = () => {},
     repository = new MemoryRepository(),
     taskGrant = () => null,
+    defaultProjectKey,
     ranked,
     preparePublication,
   } = {},
@@ -63,6 +64,7 @@ async function setup(
   const server = createServer(
     createHandler({
       repository,
+      defaultProjectKey,
       ranked,
       preparePublication,
       authenticate: async (authorization) => {
@@ -111,6 +113,41 @@ async function setup(
   }
   return { req, repository, base };
 }
+
+test("the optional default project is disclosed only with a fresh export grant", async (t) => {
+  const calls = [];
+  let revoked = false;
+  const { req } = await setup(t, {
+    defaultProjectKey: key,
+    onAuthorize(...args) {
+      calls.push(args);
+      if (revoked) throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+  });
+  const path = "../default-project";
+  assert.equal((await req(path, "GET", undefined, "")).status, 401);
+  assert.equal((await req(path, "POST")).status, 405);
+  assert.equal((await req(path + "?project=other")).status, 404);
+  const unavailable = await (await setup(t)).req(path);
+  assert.equal(unavailable.status, 404);
+  assert.deepEqual(unavailable.body, { error: "not_found" });
+  for (const token of ["agent", "task-agent", "stranger"]) {
+    assert.deepEqual(await req(path, "GET", undefined, token), unavailable);
+  }
+  assert.deepEqual(calls, []);
+  const available = await req(path);
+  assert.equal(available.status, 200);
+  assert.equal(available.cache, "no-store");
+  assert.deepEqual(available.body, { projectKey: key });
+  assert.deepEqual(calls, [["owner", key, "export"]]);
+  revoked = true;
+  assert.deepEqual(await req(path), unavailable);
+  assert.equal(calls.length, 2);
+});
+
+test("reject malformed default project settings at startup", () => {
+  assert.throws(() => createHandler({ defaultProjectKey: "bad/key" }), /invalid default project/i);
+});
 
 test("ranked route is opt-in, requires both grants and rechecks revocation before disclosure", async (t) => {
   const inactive = await setup(t);
