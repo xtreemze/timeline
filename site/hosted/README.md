@@ -6,17 +6,19 @@ authority inside the existing local-first renderer or a GitHub Pages feature.
 It does not register a service worker, hydrate IndexedDB, change the open
 workspace, or automatically publish local changes.
 
-## Interactive default project
+## Saved projects and interactive reading
 
-Set `LUM_DEFAULT_PROJECT_KEY` in the API environment to an existing, approved project. A signed-in principal must have the export grant for that project. An unset default and a denied grant both return 404 from `GET /v1/default-project`. The client checks the snapshot digest and the reader validates the interchange before displaying it. The default does not provision a project, assign permissions or replace an accepted revision.
+Install or bookmark the **private** `/hosted/` workspace, not the public example app. Its manifest launches that same HTTPS URL. Each fresh launch or reload checks Keycloak for an existing browser session, then requests the account's accessible hosted projects and opens the last explicitly chosen one (or the only available project). If there are multiple projects and no previous choice, choose one from **Saved projects**. An expired session still requires sign-in. No JSON import is needed.
 
-For an interactive deployment, build the trusted renderer at the same commit with `pnpm build` in the repository root. Set `LUM_INTERACTIVE_DIST` to the absolute path of that build's `dist` directory for the prepare command below. Only the renderer entry and its manifest dependencies are staged. Without this option the original transfer and text reader remain available.
+The server owns the last-opened preference, keyed by the authenticated issuer and subject. It exposes only accepted projects with a current export grant. Apply the documented additive account-catalog schema on existing databases before rolling out the matching backend and browser build. `LUM_DEFAULT_PROJECT_KEY` remains a compatibility fallback for older API deployments; no preference provisions a project, assigns access, or overwrites a revision.
 
-Open `/hosted/`, sign in, then use **Project actions → Copy view link**. Share that private hosted URL with an authorized reader. The callback restores a digest-bound view after a fresh authorized load. A changed document requires a new link. **Workspace** returns to the transfer and text reader. The interactive frame does not save to the local editor snapshot, register a service worker, enable authoring or register agent tools. The session rechecks the default grant every minute while the frame is active. Browsers can delay background timers. A failed check, logout or leaving the page removes the frame.
+For interactive deployments build the trusted renderer at the same commit with `pnpm build`, then pass its `dist` directory as `LUM_INTERACTIVE_DIST` to the prepare command below. Private snapshots are fetched online and verified before rendering. Foregrounding an active interactive window checks its authorized revision; the visible window also rechecks once per minute. A newer revision opens only after its full digest is verified. An unchanged revision does not download the document again. A failed authorization check, logout or leaving the page removes the frame.
 
-The trusted reader and shell share an origin. Only deploy reviewed assets on this host. The shell sends a verified document and bookmark through a dedicated same-origin frame handshake. No bearer token is passed to the renderer. The URL can reveal that two links concern the same document. Treat it as sensitive and distribute it privately.
+**Project actions → Copy view link** creates an explicitly digest-bound view: a copied link never silently opens a different revision. Reloading a view navigated within the same tab can open the latest accepted revision and drop the stale position. If a link was intended for another saved project, select that project at the picker. **Workspace** returns to the project picker and transfer controls.
 
-To exercise the packaged reader, run `node tests/hosted-interactive.browser.mjs` from the repository root after the production build, Chromium installation and hosted client dependency installation. It intercepts requests with synthetic authentication and data. A real device and identity deployment still require live checks.
+The PWA manifest contains no private data and the private workspace registers no service worker, persists no case snapshots, keeps no browser-local account project preferences, and provides no offline case reading. The trusted renderer does not use the local editor database, authoring, or agent tools and receives no bearer token. Only deploy reviewed assets on this host. Physical device install and the actual identity/database deployment still need live checks.
+
+To exercise the packaged reader, run `node tests/hosted-interactive.browser.mjs` after the production build, Chromium installation and hosted client dependency installation. It uses synthetic authentication and data.
 
 ## Deployment
 
@@ -112,7 +114,7 @@ configuration, repository, or browser storage.
 
 ## Explicit transfer workflow
 
-1. Sign in, enter a known project key, and load its current central snapshot.
+1. Sign in and open a saved project (or enter a project key on a legacy deployment).
    The database revision and document's independent interchange revision are
    not interchangeable.
    After verification, the in-memory read-only preview shows ordered walkthrough stops first, then other stories
@@ -123,7 +125,7 @@ configuration, repository, or browser storage.
    contains only section and page offsets and a SHA-256 selector bound to the
    verified document digest and story ID. Treat it as sensitive navigation
    metadata. It grants no permissions and contains no project key or tokens.
-   On refresh or another device, sign in and enter the known project key.
+   On refresh or another device, sign in and choose from the authorized project list when prompted.
    The reader restores the position only after a fresh authorized snapshot
    load and digest verification. A mismatch opens the first section with
    a warning. A sign-in redirect carries only the validated fragment in

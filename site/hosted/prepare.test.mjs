@@ -31,6 +31,14 @@ test("initial build accepts the empty runtime web directory precreated by provis
   const config = JSON.parse(await readFile(join(target, "config.json"), "utf8"));
   assert.equal(config.interactive, undefined);
   assert.equal(config.appOrigin, "https://app.synthetic.test");
+  const manifest = JSON.parse(await readFile(join(target, "manifest.webmanifest"), "utf8"));
+  assert.equal(manifest.start_url, "/hosted/");
+  assert.equal(manifest.scope, "/hosted/");
+  assert.equal(manifest.display, "standalone");
+  assert.doesNotMatch(JSON.stringify(manifest), /token|case|\.json\?/i);
+  for (const icon of manifest.icons)
+    assert.ok((await readFile(join(target, icon.src))).byteLength > 0);
+  assert.ok(!(await readdir(target)).includes("sw.js"));
   assert.ok((await readdir(target)).includes("index.html"));
   assert.ok((await readdir(join(target, "vendor"))).some((name) => name.endsWith(".js")));
   assert.deepEqual(await readdir(root), ["web"]);
