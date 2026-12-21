@@ -383,3 +383,28 @@ test("focusing a standalone occurrence without relationships replaces the active
   view.setFocus(null);
   assert.deepEqual(edgeIds(getProjection()), ["meeting"]);
 });
+
+test("world previews rebuild prepared lookups on a canonical model refresh, not on viewport changes", () => {
+  const { view, getProjection, getCommittedProjection } = harness();
+  view.setModel(model);
+  const viewport = { ...window, activeOccurrenceIds: ["meeting"] };
+  view.setWindow(viewport);
+  assert.equal(getProjection().edges[0].label, "met");
+
+  view.setModel({
+    ...model,
+    relationships: model.relationships.map((relation) =>
+      relation.id === "meeting"
+        ? { ...relation, predicate: "consulted", objectId: "charlie" }
+        : relation,
+    ),
+  });
+  const committed = getCommittedProjection();
+  view.previewWindow(viewport);
+  assert.equal(getProjection().edges[0].label, "consulted");
+  assert.deepEqual(
+    getProjection().instances.map((instance) => instance.canonicalId),
+    ["alice", "charlie"],
+  );
+  assert.equal(getCommittedProjection(), committed);
+});
