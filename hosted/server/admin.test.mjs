@@ -66,3 +66,28 @@ test("task grants require an explicit bounded current-revision record/field mani
   assert.equal(calls[0][1].grant.role, "task");
   assert.deepEqual(JSON.parse(calls[0][1].grant.task_scope_json), taskScope);
 });
+
+test("operator must pin a browser export to one revision and an expiry", async () => {
+  const calls = [];
+  const root = { query: async (...args) => calls.push(args) };
+  const membership = {
+    issuer: "https://identity.example/realms/lum",
+    subject: "synthetic-exporter",
+    projectKey: "synthetic-example",
+    role: "exporter",
+    actions: [],
+  };
+  await assert.rejects(setGrant(root, membership));
+  assert.equal(calls.length, 0);
+  const scope = {
+    revision: 1,
+    digest: "a".repeat(64),
+    clientId: "lum-browser",
+    expiresAt: Math.floor(Date.now() / 1000) + 60,
+  };
+  await setGrant(root, { ...membership, exportScope: scope });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][1].grant.role, "exporter");
+  assert.deepEqual(JSON.parse(calls[0][1].grant.export_scope_json), scope);
+  assert.deepEqual(calls[0][1].grant.actions, []);
+});

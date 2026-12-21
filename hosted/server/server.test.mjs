@@ -75,7 +75,7 @@ async function setup(
         ) {
           throw Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
         }
-        await onAuthorize(identity, projectKey, action);
+        return onAuthorize(identity, projectKey, action);
       },
       now: () => date,
     }),
@@ -605,4 +605,38 @@ test("process liveness does not wake the database and deep health still checks i
   assert.equal((await fetch(new URL("/healthz", base))).ok, false);
   assert.equal((await fetch(new URL("/livez", base))).status, 200);
   assert.equal(checks, 2);
+});
+
+test("revision-bound export stops if the current snapshot differs or the grant changes", async (t) => {
+  let exported = false;
+  let scope;
+  const repository = new MemoryRepository();
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize(_identity, _projectKey, action) {
+      if (exported && action === "export") return { role: "exporter", exportScope: scope };
+    },
+  });
+  const doc = fixture();
+  const first = await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc });
+  assert.equal(first.status, 200);
+  scope = { revision: 1, digest: "0".repeat(64) };
+  exported = true;
+  assert.equal((await req(key + "/snapshot")).status, 403);
+  scope = { revision: 1, digest: first.body.digest };
+  assert.equal((await req(key + "/snapshot")).status, 200);
+  const read = repository.loadSnapshot.bind(repository);
+  repository.loadSnapshot = async (...args) => {
+    const value = await read(...args);
+    scope = { revision: 2, digest: first.body.digest };
+    return value;
+  };
+  assert.equal((await req(key + "/snapshot")).status, 403);
+  repository.loadSnapshot = read;
+  scope = { revision: 1, digest: first.body.digest };
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: fixture() })).status,
+    200,
+  );
+  assert.equal((await req(key + "/snapshot")).status, 403);
 });
