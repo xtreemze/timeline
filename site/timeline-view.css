@@ -5608,6 +5608,55 @@ luum-occurrence-deck {
   inset-block-end: var(--workspace-footer-block-size, 64px);
 }
 
+/* The header reserves physical space in both world modes; Guide open/close only
+   affects overlay contents, never the canvas bounds or its backing buffer. */
+#app-shell #presentation-stage {
+  --guide-gutter: max(0.5rem, env(safe-area-inset-left));
+  --workspace-title-clearance: calc(
+    max(0.5rem, env(safe-area-inset-top)) +
+    var(--workspace-title-block-size, 42px) +
+    0.25rem
+  );
+  --guide-available-inline: calc(100% - var(--guide-gutter) - 0.5rem);
+  --guide-available-block: calc(
+    100% -
+    var(--workspace-title-clearance) -
+    var(--workspace-footer-block-size) -
+    0.5rem
+  );
+}
+#app-shell #presentation-stage:has(> #timeline-view[data-orientation="portrait"]) {
+  --guide-available-inline: calc(
+    100% -
+    var(--guide-gutter) -
+    var(--relations-inline-rail, var(--mobile-relations-inline-rail, 0px)) -
+    max(0.55rem, env(safe-area-inset-right)) -
+    0.5rem
+  );
+}
+#app-shell #presentation-stage:has(> #timeline-view[data-orientation="landscape"]) {
+  --guide-available-block: calc(
+    100% -
+    var(--workspace-title-clearance) -
+    var(--workspace-footer-block-size) -
+    var(--relations-block-rail, var(--mobile-relations-block-rail, 0px)) -
+    0.5rem
+  );
+}
+#app-shell[data-graph-open="true"]
+  #presentation-stage:has(
+    > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
+  )
+  > .graph-lens:not([hidden]) {
+  inset-block-start: var(--workspace-title-clearance);
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  #presentation-stage > .guide-panel {
+    inline-size: min(32%, var(--guide-available-inline));
+    max-block-size: var(--guide-available-block);
+  }
+}
+
 /* Focused occurrence card-extension interactions. Small visual controls retain coarse-pointer hit areas. */
 .timeline-focus-hero-image {
   pointer-events: none;
@@ -6500,33 +6549,8 @@ luum-occurrence-deck {
   display: none;
 }
 
-/* Keep the title clear of an inferred relation chart without changing the
-   shared world stacking layer. Overflowing timeline cards must remain above
-   every map/structure renderer and own their usual pointer targets. */
-#app-shell[data-graph-open="true"]
-  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
-  > .graph-lens:not([hidden]) {
-  inset-block-start: calc(
-    max(0.5rem, env(safe-area-inset-top)) +
-    var(--workspace-title-block-size, 42px) +
-    0.25rem
-  );
-}
 .story-chart[data-contextual] {
   padding: 0.25rem 0.25rem 0.5rem;
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  #app-shell
-    > .timeline-panel:has(> .guide-panel:not([hidden])):has(
-      .story-chart[data-contextual]:not([hidden])
-    ) {
-    grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
-  }
-  .timeline-panel:has(.story-chart[data-contextual]:not([hidden])) > .guide-panel:not([hidden]) {
-    align-self: start;
-    max-block-size: calc(100dvh - var(--workspace-footer-block-size) - 0.5rem);
-    margin-inline-end: 0;
-  }
 }
 
 /* The reading onboarding remains available in the map view, but must not

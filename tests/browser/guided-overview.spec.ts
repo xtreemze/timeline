@@ -803,3 +803,42 @@ test("the address restores the guide waypoint and map coordinates", async ({ pag
   await expect(guide).toHaveAttribute("current-index", "0");
   await expect.poll(camera).toBe(saved);
 });
+
+test("Guide visibility preserves the World canvas and the heading reserves the top edge", async ({
+  page,
+}) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  const heading = page.locator(".timeline-project-heading");
+  const world = page.locator(".temporal-graph-canvas canvas");
+  await expect(guide).toBeVisible();
+  await expect(world).toBeVisible();
+  const geometry = () =>
+    world.evaluate((canvas: HTMLCanvasElement) => {
+      const { x, y, width, height } = canvas.getBoundingClientRect();
+      return { x, y, width, height, bufferWidth: canvas.width, bufferHeight: canvas.height };
+    });
+  await expect.poll(async () => (await geometry()).bufferWidth).toBeGreaterThan(0);
+  const opened = await geometry();
+
+  await guide.getByRole("button", { name: "Close guide" }).click();
+  await expect(guide).toBeHidden();
+  await expect.poll(geometry).toEqual(opened);
+
+  await page.locator("#guide-toggle").click();
+  await expect(guide).toBeVisible();
+  await expect.poll(geometry).toEqual(opened);
+  const title = await heading.boundingBox();
+  expect(title).not.toBeNull();
+  if (title) expect(opened.y).toBeGreaterThanOrEqual(title.y + title.height);
+});
