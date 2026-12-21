@@ -9502,7 +9502,9 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  if (!privateReader) void restoreView();
+  // Restoring clears pending bookmark writes. Queue the imported view explicitly,
+  // rather than depending on a subsequent camera resize to trigger its first save.
+  if (!privateReader) void restoreView().then(queueView);
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
