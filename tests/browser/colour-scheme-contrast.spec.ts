@@ -119,6 +119,7 @@ const READING_CHROME = [
   ".media-explorer",
   ".app-tool-dock",
   "#project-menu",
+  "#hosted-account-dialog",
   ".app-browser-panel",
   "#guide-panel",
   "#timeline-playback-progress",
@@ -148,7 +149,11 @@ for (const colorScheme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Project actions" }).click();
       await expect(page.getByRole("menu", { name: "Project actions" })).toBeVisible();
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
-      await page.keyboard.press("Escape");
+      await page.getByRole("menuitem", { name: "Account" }).click();
+      const account = page.getByRole("dialog", { name: "Account" });
+      await expect(account).toBeVisible();
+      expect(await auditContrast(page, READING_CHROME)).toEqual([]);
+      await account.getByRole("button", { name: "Close" }).click();
 
       await page.getByRole("button", { name: "Browse timeline", exact: true }).click();
       await expect(page.locator(".app-browser-panel")).toBeVisible();
