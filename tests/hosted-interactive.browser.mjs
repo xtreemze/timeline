@@ -126,25 +126,73 @@ try {
     page.setDefaultTimeout(15000);
     let requests = 0;
     let deniedStatus = 0;
+    let account = null;
+    let resumeSso = false;
+    let accountToken = "fixture-token";
+    let preferenceWrites = 0;
+    let revisionReads = 0;
+    let snapshotReads = [];
+    let latest = snap;
+    const updatedDoc = structuredClone(doc);
+    updatedDoc.project.stories[0].title = "Updated fixture case";
+    const updated = {
+      ...snap,
+      revision: 2,
+      document: updatedDoc,
+      digest: await documentDigest(updatedDoc),
+    };
+    const otherDoc = { ...structuredClone(doc), projectKey: "another-fixture-case" };
+    otherDoc.project.stories[0].title = "Other account fixture";
+    const other = {
+      ...snap,
+      projectKey: otherDoc.projectKey,
+      document: otherDoc,
+      digest: await documentDigest(otherDoc),
+    };
+
     await page.route("**/*", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
       const p = url.pathname;
       if (p.startsWith("/v1/")) {
         requests++;
-        expect(route.request().headers().authorization).toBe("Bearer fixture-token");
+        expect(route.request().headers().authorization).toBe("Bearer " + accountToken);
         if (deniedStatus) return route.fulfill({ status: deniedStatus, json: {} });
+        if (p === "/v1/projects")
+          return account
+            ? route.fulfill({ json: account })
+            : route.fulfill({ status: 404, json: {} });
+        if (p === "/v1/projects/last-opened") {
+          const { projectKey } = route.request().postDataJSON();
+          expect(route.request().method()).toBe("PUT");
+          expect(account.projects.some((project) => project.projectKey === projectKey)).toBe(true);
+          account.lastProjectKey = projectKey;
+          preferenceWrites++;
+          return route.fulfill({ status: 204 });
+        }
         if (p === "/v1/default-project")
           return route.fulfill({ json: { projectKey: doc.projectKey } });
-        expect(p).toBe("/v1/projects/" + doc.projectKey + "/snapshot");
-        return route.fulfill({ json: snap });
+        const candidate = p.includes(other.projectKey) ? other : latest;
+        if (p.endsWith("/revision")) {
+          revisionReads++;
+          const { document, ...meta } = candidate;
+          return route.fulfill({ json: meta });
+        }
+        expect(p).toBe("/v1/projects/" + candidate.projectKey + "/snapshot");
+        if (account) {
+          expect(
+            account.projects.some((project) => project.projectKey === candidate.projectKey),
+          ).toBe(true);
+          snapshotReads.push(candidate.projectKey);
+        }
+        return route.fulfill({ json: candidate });
       }
       if (p === "/hosted/vendor/keycloak.js")
         return route.fulfill({
           contentType: "text/javascript",
           body: `
       export default class {
-        async init(){this.authenticated=location.hash==="#code=synthetic";this.token="fixture-token";return this.authenticated}
+        async init(options){if(options.onLoad!=="check-sso")throw new Error("Missing session discovery");this.authenticated=${resumeSso}||location.hash==="#code=synthetic";this.token=${JSON.stringify(accountToken)};return this.authenticated}
         async login(){location.replace("/hosted/?callback=1#code=synthetic")}
         async updateToken(){}
         async logout(){this.authenticated=false}
@@ -226,6 +274,69 @@ try {
       /not found|not available|not permitted|unavailable/i,
     );
     await expect(page.locator("#interactive-reader")).toHaveCount(0);
+    // First-time choice is stored on the account, not in this browser.
+    deniedStatus = 0;
+    account = {
+      projects: [{ projectKey: doc.projectKey }, { projectKey: other.projectKey }],
+      lastProjectKey: null,
+    };
+    await page.goto(origin + "/hosted/");
+    await page.locator("#sign-in").click();
+    await expect(page.getByRole("combobox", { name: "Saved projects" })).toBeVisible();
+    await page.getByRole("combobox", { name: "Saved projects" }).selectOption(doc.projectKey);
+    await page.getByRole("button", { name: "Open project" }).click();
+    await expect(frame.getByRole("button", { name: "Fixture case", exact: true })).toBeVisible();
+    expect(preferenceWrites).toBe(1);
+    expect(snapshotReads).toEqual([doc.projectKey]);
+    await page.bringToFront();
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => revisionReads).toBeGreaterThan(0);
+    expect(snapshotReads).toEqual([doc.projectKey]);
+
+    // Opening the installed app on its manifest launch URL and browser reload both recheck the account.
+    resumeSso = true;
+    const manifest = await page.evaluate(() =>
+      fetch("./manifest.webmanifest").then((response) => response.json()),
+    );
+    expect(manifest.start_url).toBe("/hosted/");
+    await page.goto(origin + manifest.start_url);
+    await expect(frame.getByRole("button", { name: "Fixture case", exact: true })).toBeVisible();
+    await frame.getByRole("button", { name: "Fixture case", exact: true }).click();
+    await frame.locator("#project-menu-toggle").click();
+    await frame.locator("#copy-view-link").click();
+    await expect(page).toHaveURL(/#\/interactive\/1\//);
+    const oldSharedLink = page.url();
+    latest = updated;
+    await page.reload();
+    await expect(
+      frame.getByRole("button", { name: "Updated fixture case", exact: true }),
+    ).toBeVisible();
+    expect(preferenceWrites).toBe(1);
+    expect(snapshotReads).toEqual([doc.projectKey, doc.projectKey, doc.projectKey]);
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(doc.projectKey);
+
+    // Foreground rechecks use only revision metadata when the digest is unchanged.
+    const previousChecks = revisionReads;
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => revisionReads).toBeGreaterThan(previousChecks);
+    expect(snapshotReads).toHaveLength(3);
+    await page.goto(origin + "/hosted/?fresh=1");
+    await page.goto(oldSharedLink);
+    await expect(page.getByRole("status")).toContainText("does not match");
+    await expect(page.locator("#interactive-reader")).toHaveCount(0);
+
+    // Another principal in the same browser cannot receive the first account's project.
+    account = { projects: [{ projectKey: other.projectKey }], lastProjectKey: other.projectKey };
+    accountToken = "second-fixture-token";
+    await page.goto(origin + "/hosted/");
+    await expect(
+      frame.getByRole("button", { name: "Other account fixture", exact: true }),
+    ).toBeVisible();
+    expect(snapshotReads.at(-1)).toBe(other.projectKey);
+    deniedStatus = 404;
+    await page.evaluate(() => window.checkAccess());
+    await expect(page.locator("#interactive-reader")).toHaveCount(0);
+    await expect(page.getByRole("combobox", { name: "Saved projects" })).toHaveCount(0);
     await page.close();
   }
 } finally {

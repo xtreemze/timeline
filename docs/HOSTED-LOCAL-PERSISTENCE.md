@@ -173,3 +173,28 @@ bounded response size; it is not an SEL or production benchmark.
 
 See [local stack](LOCAL-STACK.md), [hosted agent tools](HOSTED-AGENT-TOOLS.md)
 and [project persistence](PROJECT-PERSISTENCE.md) for precise contracts.
+
+### Account project catalog and last-opened preference
+
+`GET /v1/projects` returns the signed-in account's accepted project keys with current
+snapshot export grants, and its last-opened key only while it is still available.
+The catalog is bounded to 128 grant candidates; it does not list database records or
+project titles, expose identity claims, or provide access to projects. The existing
+`GET /v1/default-project` remains a separate configured first-visit fallback.
+
+`PUT /v1/projects/last-opened` accepts only `{"projectKey":"…"}` and returns 204
+after checking the target's accepted head and export grant. This preference is
+separate from project content and scoped to the issuer/subject pair under an opaque
+record ID. A preference is not a grant. Revoked or unpublished keys are not returned.
+A successful authorized `GET /v1/projects/{key}/revision` returns only the current
+project key, revision, digest and saved timestamp; it does not read the project
+document. Fetch the snapshot separately and verify its digest before rendering it.
+All three endpoints are protected and use `Cache-Control: no-store`.
+
+For an existing deployment, have the authorized operator review and explicitly
+apply [the additive account catalog migration](../hosted/server/schema-account-catalog.surql)
+on the approved namespace/database before enabling account preference writes.
+It adds an issuer/subject grant lookup index and a permissions-none preference table.
+Bundled operator initialization includes the same migration. Neither the API runtime nor
+the external Earth preflight applies DDL, changes grants or migrates project data. The
+existing snapshot and default-project paths do not depend on the preference table.

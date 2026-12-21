@@ -91,6 +91,25 @@ try {
   for (const name of ["hosted-client.mjs", "workspace.mjs", "workspace.css"]) {
     await cp(join(source, name), join(pending, name));
   }
+  const manifest = {
+    id: "/hosted/",
+    name: "Lūm Private Workspace",
+    short_name: "Lūm Private",
+    start_url: "/hosted/",
+    scope: "/hosted/",
+    display: "standalone",
+    background_color: "#111111",
+    theme_color: "#111111",
+    launch_handler: { client_mode: "navigate-existing" },
+    icons: [192, 512].map((size) => ({
+      src: `./pwa-icon-${size}.png`,
+      sizes: `${size}x${size}`,
+      type: "image/png",
+    })),
+  };
+  await writeFile(join(pending, "manifest.webmanifest"), JSON.stringify(manifest) + "\n");
+  for (const icon of manifest.icons)
+    await cp(join(source, "../public", icon.src), join(pending, icon.src));
   for (const name of await readdir(join(packageRoot, "lib"))) {
     if (name.endsWith(".js"))
       await cp(join(packageRoot, "lib", name), join(pending, "vendor", name));
