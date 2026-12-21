@@ -8,7 +8,8 @@ const ERROR_STATUS = Object.freeze({
   authentication_unavailable: 503,
 });
 const ACTIONS = Object.freeze(["read", "write", "review", "manage", "export"]);
-const ALL_ACTIONS = Object.freeze([...ACTIONS, "task-read"]);
+export const SERVICE_ACTIONS = Object.freeze([...ACTIONS, "ranked-read"]);
+const ALL_ACTIONS = Object.freeze([...SERVICE_ACTIONS, "task-read"]);
 const ROLE_ACTIONS = Object.freeze({
   owner: ACTIONS,
   admin: ACTIONS,
@@ -338,10 +339,11 @@ export async function authorizeProject(principal, projectKey, action, resolveGra
   }
   if (
     grant.actions !== undefined &&
-    (!Array.isArray(grant.actions) || !grant.actions.every((item) => ACTIONS.includes(item)))
+    (!Array.isArray(grant.actions) ||
+      !grant.actions.every((item) => SERVICE_ACTIONS.includes(item)))
   )
     throw forbidden();
-  const base = grant.role === "service" ? ACTIONS : ROLE_ACTIONS[grant.role];
+  const base = grant.role === "service" ? SERVICE_ACTIONS : ROLE_ACTIONS[grant.role];
   const scopes = grant.actions ?? (grant.role === "service" ? [] : base);
   const granted = base.filter((item) => scopes.includes(item));
   if (!granted.includes(action)) throw forbidden();

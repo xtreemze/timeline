@@ -16,10 +16,13 @@ https://{$LUM_APP_HOST} {
 	tls /run/secrets/tls.crt /run/secrets/tls.key
 	header {
 		Cache-Control "no-store"
-		Content-Security-Policy "frame-ancestors 'none'"
 		Referrer-Policy no-referrer
 		X-Content-Type-Options nosniff
 	}
+	@outsideRenderer not path /hosted/interactive/*
+	header @outsideRenderer Content-Security-Policy "frame-ancestors 'none'"
+	@renderer path /hosted/interactive/*
+	header @renderer Content-Security-Policy "frame-ancestors 'self'; default-src 'none'; connect-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' data:; img-src 'self' blob: data:; worker-src 'self' blob:; media-src 'self' blob: data:; font-src 'self' data:; base-uri 'none'; form-action 'none'"
 	@api path /v1 /v1/*
 	handle @api {
 		reverse_proxy api:8080

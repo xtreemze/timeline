@@ -112,9 +112,10 @@ For confidential delegated work use the [fixed task view](#revision-bound-confid
    authorized sub-agent. Do not send the full snapshot to every worker.
 2. **Worker:** request only needed collections/IDs and top-level fields;
    supply the coordinator's revision for every request. Search is initially
-   **keyword retrieval**, not vector similarity. Explicit vector/hybrid
-   retrieval requires a later backend capability and measured acceptance
-   tests. Source/evidence excerpts are available only insofar as the
+   **keyword retrieval**. The separately authorized
+   [ranked retrieval API](HOSTED-RANKED-RETRIEVAL.md) supports full-text,
+   semantic and hybrid search when enabled. Source/evidence excerpts are
+   available only insofar as the
    server's field policy allows them; missing output is not proof of
    nonexistence.
 3. **Pagination:** pass `nextCursor` as `--cursor` on an otherwise identical
