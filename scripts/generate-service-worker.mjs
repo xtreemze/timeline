@@ -44,8 +44,7 @@ self.addEventListener("activate", (event) => {
         ),
       ),
       self.registration.navigationPreload?.enable?.(),
-      self.clients.claim(),
-    ]),
+    ]).then(() => self.clients.claim()),
   );
 });
 
