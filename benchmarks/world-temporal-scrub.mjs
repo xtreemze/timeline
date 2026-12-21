@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { stdout } from "node:process";
 import { WorldProjectionView } from "../site/world/world-projection-view.ts";
 
 // Isolates CPU projection on the real previewWindow path. A stub render sink
@@ -46,13 +47,13 @@ for (const count of [1_000, 10_000]) {
   assert.equal(frames, warmup + sampleCount);
   assert.equal(edges, frames * activeCount);
   samples.sort((left, right) => left - right);
-  console.log(
-    JSON.stringify({
+  stdout.write(
+    `${JSON.stringify({
       relationships: count,
       activePerWindow: activeCount,
       samples: samples.length,
       p50Ms: samples[Math.ceil(samples.length * 0.5) - 1],
       p95Ms: samples[Math.ceil(samples.length * 0.95) - 1],
-    }),
+    })}\n`,
   );
 }
