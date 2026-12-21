@@ -131,7 +131,7 @@ try {
     let accountToken = "fixture-token";
     let preferenceWrites = 0;
     let revisionReads = 0;
-    let snapshotReads = [];
+    const snapshotReads = [];
     let latest = snap;
     const updatedDoc = structuredClone(doc);
     updatedDoc.project.stories[0].title = "Updated fixture case";
