@@ -50,3 +50,33 @@ Only after live synthetic acceptance and reviewed destination/data approval, see
 Use native MCP/CLI for control-plane operations and authorized operator database diagnostics, and existing [Lūm bounded query and task-view tools](HOSTED-AGENT-TOOLS.md) for delegated confidential case work. Coordinator obtains revision/digest once, hands workers precise IDs, permitted fields and a token/byte budget. A native account-wide query capability is not a substitute for revision-bound project grant enforcement. Reviewers submit typed, validated proposals; approved writes use CAS. Never expose private evidence in prompts or logs outside its reviewed scope.
 
 **Acceptance status:** this runbook records the target workflow, not a live Cloud certification. Record actual authentication, configuration and synthetic test outcomes privately before importing real records. No cloud configuration change is implicit in this documentation.
+
+## 4. Decision boundary: browser-to-Earth reading
+
+The hosted client can reuse an existing Keycloak session and reopen a project
+from the server-owned account catalog. This does not require the reader to be on
+the LAN if the same trusted application and identity hostname is reachable over
+an approved private route. Rehearse the full route from a non-LAN peer, including
+split DNS, trusted TLS, the OIDC callback and a denied project, before claiming
+remote access. Do not expose the database, admin console, or new public port as
+a shortcut.
+
+A genuinely home-server-independent option is a separate **read-only** Earth
+mode using [record-user authentication](https://surrealdb.com/docs/learn/security/authentication/users),
+not a Cloud operator login or a database system user's credential. Treat it as
+separate from the existing hosted publication and evidence APIs. Validate
+invite-only sign-in and current membership permissions on every readable table,
+including raw queries across two synthetic accounts and account revocation.
+Never weaken the current instance network policy to prove the client works.
+A browser connecting directly from another network must satisfy that policy;
+confirm live connectivity deliberately from approved routes.
+
+Keep browser tokens in memory in the first read-only pilot. The SDK can restore
+a connection that still has its in-memory authentication, but that is not a
+durable browser login across a cold launch. Persistent session UX needs a
+separate security decision, not an operator credential or a long-lived token in
+public client configuration or localStorage. Earth is not the archive for
+original PDFs, images and recordings; its current file storage limitations are
+documented in the [Earth feature list](https://surrealdb.com/docs/operate/instances/earth#features-not-available-yet).
+Do not repurpose the private canonical tables or enable production access before
+the bounded read-only design passes synthetic and provider-specific acceptance.
