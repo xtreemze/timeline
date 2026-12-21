@@ -697,7 +697,7 @@ test("task manifests reject invalid identity, missing records, mismatched digest
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
 });
 
-test("account catalog remembers only accepted projects with current export grants", async (t) => {
+test("account catalog lists only accepted projects with current export grants", async (t) => {
   const other = "other-project";
   const unpublished = "unpublished";
   const repository = new MemoryRepository();
@@ -722,9 +722,7 @@ test("account catalog remembers only accepted projects with current export grant
     },
   });
   const catalog = "../projects";
-  const preference = "last-opened";
   assert.equal((await req(catalog, "GET", undefined, "")).status, 401);
-  assert.equal((await req(preference, "PUT", { projectKey: key }, "")).status, 401);
   const a = await req(
     key + "/snapshot",
     "PUT",
@@ -741,11 +739,12 @@ test("account catalog remembers only accepted projects with current export grant
   assert.equal(b.status, 200);
   const initial = await req(catalog, "GET", undefined, "alpha");
   assert.equal(initial.cache, "no-store");
-  assert.deepEqual(initial.body, { projects: [{ projectKey: key }], lastProjectKey: null });
-  const saved = await req(preference, "PUT", { projectKey: key }, "alpha");
-  assert.equal(saved.status, 204);
-  assert.equal(saved.bytes, 0);
-  assert.equal(saved.cache, "no-store");
+  assert.deepEqual(
+    initial.body.projects.map(({ projectKey }) => projectKey),
+    [key],
+  );
+  assert.match(initial.body.projects[0].resumeId, /^[a-f0-9]{64}$/);
+  assert.equal((await req("last-opened", "PUT", { projectKey: key }, "alpha")).status, 404);
   const metadata = await req(key + "/revision", "GET", undefined, "alpha");
   assert.equal(metadata.status, 200);
   assert.equal(metadata.cache, "no-store");
@@ -755,30 +754,25 @@ test("account catalog remembers only accepted projects with current export grant
     savedAt: date,
     digest: a.body.digest,
   });
-  assert.equal(
-    (await req(preference, "PUT", { projectKey: key, subject: "beta" }, "alpha")).status,
-    400,
-  );
-  const unavailable = await req(preference, "PUT", { projectKey: unpublished }, "alpha");
-  assert.equal(unavailable.status, 404);
-  assert.deepEqual(await req(preference, "PUT", { projectKey: other }, "alpha"), unavailable);
   assert.deepEqual(
     await req(unpublished + "/revision", "GET", undefined, "alpha"),
     await req(other + "/revision", "GET", undefined, "alpha"),
   );
   assert.equal((await req(other + "/revision", "GET", undefined, "alpha")).status, 404);
-  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
-    projects: [{ projectKey: key }],
-    lastProjectKey: key,
-  });
-  assert.deepEqual((await req(catalog, "GET", undefined, "beta")).body, {
-    projects: [{ projectKey: other }],
-    lastProjectKey: null,
-  });
+  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, initial.body);
+  const beta = (await req(catalog, "GET", undefined, "beta")).body;
+  assert.deepEqual(
+    beta.projects.map(({ projectKey }) => projectKey),
+    [other],
+  );
+  grants.get("beta").set(key, "export");
+  const shared = (await req(catalog, "GET", undefined, "beta")).body.projects.find(
+    ({ projectKey }) => projectKey === key,
+  );
+  assert.notEqual(shared.resumeId, initial.body.projects[0].resumeId);
   grants.get("alpha").delete(key);
   assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
     projects: [],
-    lastProjectKey: null,
   });
 });
 
@@ -798,14 +792,13 @@ test("catalog and metadata recheck export grants after the head lookup", async (
     (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
     200,
   );
-  assert.equal((await req("last-opened", "PUT", { projectKey: key })).status, 204);
   const loadHead = repository.loadHead.bind(repository);
   repository.loadHead = async (projectKey) => {
     const head = await loadHead(projectKey);
     allow = false;
     return head;
   };
-  assert.deepEqual((await req("../projects")).body, { projects: [], lastProjectKey: null });
+  assert.deepEqual((await req("../projects")).body, { projects: [] });
   allow = true;
   const metadata = await req(key + "/revision");
   assert.equal(metadata.status, 404);

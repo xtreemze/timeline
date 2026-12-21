@@ -336,31 +336,30 @@ test("the signed-in account selects its last hosted project and checks metadata 
     calls.push([new URL(url).pathname, options.method, options.body]);
     assert.equal(options.cache, "no-store");
     assert.equal(options.headers.Authorization, "Bearer synthetic-access-token");
-    if (url.endsWith("/last-opened")) return new Response(null, { status: 204 });
     if (url.endsWith("/revision")) {
       const { document, ...meta } = snapshot;
       return response(meta);
     }
     return response({
-      projects: [{ projectKey: key }, { projectKey: "another" }],
-      lastProjectKey: key,
+      projects: [
+        { projectKey: key, resumeId: "a".repeat(64) },
+        { projectKey: "another", resumeId: "b".repeat(64) },
+      ],
     });
   });
   assert.deepEqual(await client.listProjects(), {
-    projects: [{ projectKey: key }, { projectKey: "another" }],
-    lastProjectKey: key,
+    projects: [
+      { projectKey: key, resumeId: "a".repeat(64) },
+      { projectKey: "another", resumeId: "b".repeat(64) },
+    ],
   });
-  await client.rememberProject(key);
   const { document, ...meta } = snapshot;
   assert.deepEqual(await client.revision(key), meta);
   assert.deepEqual(calls, [
     ["/v1/projects", "GET", undefined],
-    ["/v1/projects/last-opened", "PUT", JSON.stringify({ projectKey: key })],
     ["/v1/projects/" + key + "/revision", "GET", undefined],
   ]);
   assert.equal(client.snapshot(), null);
-  const malformed = session(async () =>
-    response({ projects: [{ projectKey: key }], lastProjectKey: "not-granted" }),
-  );
+  const malformed = session(async () => response({ projects: [{ projectKey: key }] }));
   await assert.rejects(malformed.listProjects(), /malformed/i);
 });

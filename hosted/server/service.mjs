@@ -489,27 +489,29 @@ export function createHandler({
     const keys = [
       ...new Set(candidates.filter((key) => typeof key === "string" && PROJECT_KEY.test(key))),
     ].sort();
-    const last = keys.length ? await repository.loadLastProject(principal) : null;
     const projects = [];
     // Bound parallel remote queries; recheck the export grant after the metadata read.
     for (let offset = 0; offset < keys.length; offset += 8) {
       const current = await Promise.all(
-        keys
-          .slice(offset, offset + 8)
-          .map(async (key) =>
-            (await canExport(principal, key)) &&
-            (await acceptedHead(key)) &&
-            (await canExport(principal, key))
-              ? { projectKey: key }
-              : null,
-          ),
+        keys.slice(offset, offset + 8).map(async (key) =>
+          (await canExport(principal, key)) &&
+          (await acceptedHead(key)) &&
+          (await canExport(principal, key))
+            ? {
+                projectKey: key,
+                resumeId: documentDigest([
+                  "device-resume-v1",
+                  principal.issuer,
+                  principal.subject,
+                  key,
+                ]),
+              }
+            : null,
+        ),
       );
       projects.push(...current.filter(Boolean));
     }
-    return {
-      projects,
-      lastProjectKey: projects.some(({ projectKey }) => projectKey === last) ? last : null,
-    };
+    return { projects };
   };
   const proposals = createProposalService({ repository, authorize, now, publish });
   return async (req, res) => {
@@ -537,21 +539,6 @@ export function createHandler({
         if (req.method !== "GET") throw new HttpError(405, "method_not_allowed");
         const principal = await authenticate(req.headers.authorization);
         return send(res, 200, await accountCatalog(principal));
-      }
-      if (req.url === "/v1/projects/last-opened") {
-        if (req.method !== "PUT") throw new HttpError(405, "method_not_allowed");
-        const principal = await authenticate(req.headers.authorization);
-        const body = await jsonBody(req, 1024);
-        assertKeys(body, ["projectKey"]);
-        const key = body.projectKey;
-        if (typeof key !== "string" || !PROJECT_KEY.test(key)) invalid("invalid_project_key");
-        await requireExport(principal, key);
-        if (!(await acceptedHead(key))) throw new HttpError(404, "not_found");
-        await requireExport(principal, key);
-        await repository.saveLastProject(principal, key);
-        await requireExport(principal, key);
-        res.writeHead(204, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
-        return res.end();
       }
       const match =
         /^\/v1\/projects\/([^/?]+)\/(snapshot|revision|query|ranked|task|proposal\/(?:base|validate|approve))$/.exec(

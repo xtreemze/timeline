@@ -129,7 +129,6 @@ try {
     let account = null;
     let resumeSso = false;
     let accountToken = "fixture-token";
-    let preferenceWrites = 0;
     let revisionReads = 0;
     const snapshotReads = [];
     let latest = snap;
@@ -162,14 +161,7 @@ try {
           return account
             ? route.fulfill({ json: account })
             : route.fulfill({ status: 404, json: {} });
-        if (p === "/v1/projects/last-opened") {
-          const { projectKey } = route.request().postDataJSON();
-          expect(route.request().method()).toBe("PUT");
-          expect(account.projects.some((project) => project.projectKey === projectKey)).toBe(true);
-          account.lastProjectKey = projectKey;
-          preferenceWrites++;
-          return route.fulfill({ status: 204 });
-        }
+        if (p === "/v1/projects/last-opened") throw new Error("Remote preference write");
         if (p === "/v1/default-project")
           return route.fulfill({ json: { projectKey: doc.projectKey } });
         const candidate = p.includes(other.projectKey) ? other : latest;
@@ -274,11 +266,13 @@ try {
       /not found|not available|not permitted|unavailable/i,
     );
     await expect(page.locator("#interactive-reader")).toHaveCount(0);
-    // First-time choice is stored on the account, not in this browser.
+    // First-time choice stays in this browser as an opaque account-bound identifier.
     deniedStatus = 0;
     account = {
-      projects: [{ projectKey: doc.projectKey }, { projectKey: other.projectKey }],
-      lastProjectKey: null,
+      projects: [
+        { projectKey: doc.projectKey, resumeId: "a".repeat(64) },
+        { projectKey: other.projectKey, resumeId: "b".repeat(64) },
+      ],
     };
     await page.goto(origin + "/hosted/");
     await page.locator("#sign-in").click();
@@ -286,7 +280,6 @@ try {
     await page.getByRole("combobox", { name: "Saved projects" }).selectOption(doc.projectKey);
     await page.getByRole("button", { name: "Open project" }).click();
     await expect(frame.getByRole("button", { name: "Fixture case", exact: true })).toBeVisible();
-    expect(preferenceWrites).toBe(1);
     expect(snapshotReads).toEqual([doc.projectKey]);
     await page.bringToFront();
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -311,7 +304,6 @@ try {
     await expect(
       frame.getByRole("button", { name: "Updated fixture case", exact: true }),
     ).toBeVisible();
-    expect(preferenceWrites).toBe(1);
     expect(snapshotReads).toEqual([doc.projectKey, doc.projectKey, doc.projectKey]);
     expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(doc.projectKey);
 
@@ -325,8 +317,23 @@ try {
     await expect(page.getByRole("status")).toContainText("does not match");
     await expect(page.locator("#interactive-reader")).toHaveCount(0);
 
-    // Another principal in the same browser cannot receive the first account's project.
-    account = { projects: [{ projectKey: other.projectKey }], lastProjectKey: other.projectKey };
+    // Even when the next account is granted the same project, the previous choice cannot resume.
+    account = {
+      projects: [
+        { projectKey: doc.projectKey, resumeId: "d".repeat(64) },
+        { projectKey: other.projectKey, resumeId: "c".repeat(64) },
+      ],
+    };
+    accountToken = "second-fixture-token";
+    await page.goto(origin + "/hosted/");
+    await expect(page.getByRole("status")).toContainText("Choose a saved project");
+    await expect(page.locator("#interactive-reader")).toHaveCount(0);
+    expect(
+      await page.evaluate(() => localStorage.getItem("lum:hosted:device-resume:v1")),
+    ).toBeNull();
+
+    // A single project can still be opened from the new account’s authorized catalog.
+    account = { projects: [{ projectKey: other.projectKey, resumeId: "c".repeat(64) }] };
     accountToken = "second-fixture-token";
     await page.goto(origin + "/hosted/");
     await expect(

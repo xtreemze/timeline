@@ -228,21 +228,14 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   }
   const catalogPath = "../projects";
   const acceptedOwner = "acceptance-owner";
-  assert.deepEqual((await req(catalogPath, "GET", undefined, acceptedOwner)).body, {
-    projects: [{ projectKey: acceptanceKey }],
-    lastProjectKey: null,
-  });
-  assert.equal(
-    (await req("last-opened", "PUT", { projectKey: acceptanceKey }, acceptedOwner)).status,
-    204,
+  const catalog = (await req(catalogPath, "GET", undefined, acceptedOwner)).body;
+  assert.deepEqual(
+    catalog.projects.map(({ projectKey }) => projectKey),
+    [acceptanceKey],
   );
-  assert.deepEqual((await req(catalogPath, "GET", undefined, acceptedOwner)).body, {
-    projects: [{ projectKey: acceptanceKey }],
-    lastProjectKey: acceptanceKey,
-  });
+  assert.match(catalog.projects[0].resumeId, /^[a-f0-9]{64}$/);
   assert.deepEqual((await req(catalogPath, "GET", undefined, "acceptance-reader")).body, {
     projects: [],
-    lastProjectKey: null,
   });
   const revision = await req(acceptanceKey + "/revision", "GET", undefined, acceptedOwner);
   assert.equal(revision.status, 200);
@@ -603,14 +596,6 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   const restarted = runtimeDriver({ ...cfg, username: "lum_backend", password: backendPassword });
   t.after(() => restarted.close?.());
   repository = new SurrealRepository(restarted);
-  assert.equal(await repository.loadLastProject({ issuer, subject: acceptedOwner }), acceptanceKey);
-  assert.equal(
-    await repository.loadLastProject({
-      issuer: "https://another.synthetic.invalid/realms/lum",
-      subject: acceptedOwner,
-    }),
-    null,
-  );
   assert.equal((await repository.loadHead(key)).revision, 3);
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
