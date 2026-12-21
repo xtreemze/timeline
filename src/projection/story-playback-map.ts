@@ -1,9 +1,9 @@
 import type { RouteCoordinate, StoryRoute } from "./story-routes.ts";
 import {
-  playbackAnchorIndex,
-  playbackEase,
   type PlaybackInterval,
   type PlaybackStep,
+  playbackAnchorIndex,
+  playbackEase,
 } from "./timeline-playback.ts";
 
 interface MapPlace {
@@ -65,8 +65,13 @@ export function storyPlaybackStop(place: MapPlace): StoryPlaybackPosition | null
   const coordinates = place.geometry?.coordinates;
   if (place.geometry?.type !== "Point" || !Array.isArray(coordinates)) return null;
   const [longitude, latitude] = coordinates;
-  if (!Number.isFinite(longitude) || Math.abs(longitude) > 180 ||
-      !Number.isFinite(latitude) || Math.abs(latitude) > 90) return null;
+  if (
+    !Number.isFinite(longitude) ||
+    Math.abs(longitude) > 180 ||
+    !Number.isFinite(latitude) ||
+    Math.abs(latitude) > 90
+  )
+    return null;
   return { coordinate: [longitude, latitude], label: place.name, mode: "stop" };
 }
 
@@ -95,19 +100,48 @@ export function previewPlaybackStops(
 
 function angularDistance(from: RouteCoordinate, to: RouteCoordinate): number {
   const radians = Math.PI / 180;
-  const y = Math.sin((to[1] - from[1]) * radians / 2);
-  const x = Math.sin(wrapLongitude(to[0] - from[0]) * radians / 2);
-  return Math.asin(Math.min(1, Math.sqrt(y * y +
-    Math.cos(from[1] * radians) * Math.cos(to[1] * radians) * x * x)));
+  const y = Math.sin(((to[1] - from[1]) * radians) / 2);
+  const x = Math.sin((wrapLongitude(to[0] - from[0]) * radians) / 2);
+  return Math.asin(
+    Math.min(1, Math.sqrt(y * y + Math.cos(from[1] * radians) * Math.cos(to[1] * radians) * x * x)),
+  );
 }
 
-function routeSegments(route: StoryRoute, from: RouteCoordinate, to: RouteCoordinate): RouteSegment[] {
+function samePoint(a: RouteCoordinate, b: RouteCoordinate): boolean {
+  return a[0] === b[0] && a[1] === b[1];
+}
+
+// Only an unambiguous, endpoint-exact reference line can shape a coverage gap.
+function gapInterior(paths: StoryRoute["paths"], from: RouteCoordinate, to: RouteCoordinate) {
+  let match: RouteCoordinate[] | undefined;
+  for (const path of paths) {
+    const first = path[0];
+    const last = path.at(-1);
+    if (!(first && last)) continue;
+    const forward = samePoint(first, from) && samePoint(last, to);
+    if (!(forward || (samePoint(first, to) && samePoint(last, from)))) continue;
+    if (match) return [];
+    match = path.slice(1, -1);
+    if (!forward) match.reverse();
+  }
+  return match ?? [];
+}
+
+function routeSegments(
+  route: StoryRoute,
+  from: RouteCoordinate,
+  to: RouteCoordinate,
+  connectors: StoryRoute["paths"],
+): RouteSegment[] {
   const first = route.paths[0]?.[0];
   const last = route.paths.at(-1)?.at(-1);
-  if (!first || !last) return [];
-  const reverse = angularDistance(from, last) + angularDistance(to, first) <
+  if (!(first && last)) return [];
+  const reverse =
+    angularDistance(from, last) + angularDistance(to, first) <
     angularDistance(from, first) + angularDistance(to, last);
-  const paths = reverse ? [...route.paths].reverse().map((path) => [...path].reverse()) : route.paths;
+  const paths = reverse
+    ? [...route.paths].reverse().map((path) => [...path].reverse())
+    : route.paths;
   const segments: RouteSegment[] = [];
   let previous = from;
   let distance = 0;
@@ -119,12 +153,18 @@ function routeSegments(route: StoryRoute, from: RouteCoordinate, to: RouteCoordi
     }
     previous = coordinate;
   };
-  for (const path of paths) {
-    for (const [index, coordinate] of path.entries()) {
-      append(coordinate, index === 0 && route.status === "observed");
+  const connect = (coordinate: RouteCoordinate) => {
+    const gap = route.status === "observed";
+    if (gap && !samePoint(previous, coordinate)) {
+      for (const point of gapInterior(connectors, previous, coordinate)) append(point, true);
     }
+    append(coordinate, gap);
+  };
+  for (const path of paths) {
+    if (path[0]) connect(path[0]);
+    for (const point of path.slice(1)) append(point, false);
   }
-  append(to, route.status === "observed");
+  connect(to);
   return segments;
 }
 
@@ -137,23 +177,42 @@ export function storyPlaybackMap(
 ): StoryPlaybackMap {
   const stops = new Map(places.map((place) => [place.id, storyPlaybackStop(place)]));
   const routesById = new Map(routes.map((route) => [route.id, route]));
+  const connectors = routes.flatMap((route) =>
+    route.status === "estimated" && route.untrackedConnector ? route.paths : [],
+  );
   const legs: MapLeg[] = [];
   if (Array.isArray(authoredLegs)) {
     for (const leg of authoredLegs as unknown[]) {
-      if (!leg || typeof leg !== "object" ||
-          !("routeId" in leg) || typeof leg.routeId !== "string" ||
-          !("fromPlaceId" in leg) || typeof leg.fromPlaceId !== "string" ||
-          !("toPlaceId" in leg) || typeof leg.toPlaceId !== "string" ||
-          !("start" in leg) || !("end" in leg)) continue;
+      if (
+        !leg ||
+        typeof leg !== "object" ||
+        !("routeId" in leg) ||
+        typeof leg.routeId !== "string" ||
+        !("fromPlaceId" in leg) ||
+        typeof leg.fromPlaceId !== "string" ||
+        !("toPlaceId" in leg) ||
+        typeof leg.toPlaceId !== "string" ||
+        !("start" in leg) ||
+        !("end" in leg)
+      )
+        continue;
       const route = routesById.get(leg.routeId);
       const from = stops.get(leg.fromPlaceId);
       const to = stops.get(leg.toPlaceId);
       const start = steps[playbackAnchorIndex(steps, leg.start)]?.instant;
       const end = steps[playbackAnchorIndex(steps, leg.end)]?.instant;
-      if (!route || route.status === "missed" || !from || !to ||
-          start === undefined || end === undefined || end <= start) continue;
+      if (
+        !route ||
+        route.status === "missed" ||
+        !from ||
+        !to ||
+        start === undefined ||
+        end === undefined ||
+        end <= start
+      )
+        continue;
 
-      const segments = routeSegments(route, from.coordinate, to.coordinate);
+      const segments = routeSegments(route, from.coordinate, to.coordinate, connectors);
       const flight = "travelMode" in leg && leg.travelMode === "flight";
       if (segments.length) legs.push({ start, end, from, to, label: route.name, segments, flight });
     }
@@ -168,7 +227,10 @@ export function storyPlaybackMap(
   return { legs, holds };
 }
 
-export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): StoryPlaybackPosition | null {
+export function storyPlaybackPosition(
+  map: StoryPlaybackMap,
+  instant: number,
+): StoryPlaybackPosition | null {
   const hold = map.holds.find(({ start, end }) => instant >= start && instant <= end);
   if (hold) return hold.position;
 
@@ -195,7 +257,12 @@ export function storyPlaybackPosition(map: StoryPlaybackMap, instant: number): S
     ],
     label: leg.label,
     mode: segment.gap ? "gap" : "route",
-    travel: { from: leg.from.coordinate, to: leg.to.coordinate, flight: leg.flight,
-      progress: playbackEase(progress), cruise: zoomProgress },
+    travel: {
+      from: leg.from.coordinate,
+      to: leg.to.coordinate,
+      flight: leg.flight,
+      progress: playbackEase(progress),
+      cruise: zoomProgress,
+    },
   };
 }
