@@ -1030,7 +1030,9 @@ export class TimelineViewController {
         tap.cancelled = true;
         tap.interactive = true;
         this.lastTouchTap = null;
-        if (this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
+        // An empty hold consumes the tap, but the same contact can still pan.
+        // A busy renderer can delay the next move past the hold timer.
+        if (target && this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
         void motion.pulseHaptic("selection");
         // Hold a card: pick it, without opening its details or moving the view, so events far
         // apart in time can be picked one by one and shown together on the map.
@@ -1676,7 +1678,7 @@ export class TimelineViewController {
     this.emitViewport(true);
 
     if (requestedFocusItem) {
-      this.focusItem(requestedFocusItem.id, { moveViewport: revealRequestedFocus });
+      this.focusItem(requestedFocusItem.id, { moveViewport: revealRequestedFocus, source: "app" });
     }
   }
 
@@ -3540,7 +3542,7 @@ export class TimelineViewController {
     record.node.style.setProperty("--event-color", first.color || "var(--accent)");
     record.terminal.setAttribute(
       "aria-label",
-      `Choose among ${items.length} nearby timeline occurrences, led by ${first.title || first.id}`,
+      `${first.title || first.id} +${items.length - 1} nearby · choose among ${items.length} timeline occurrences`,
     );
 
     const tiles = document.createElement("span");
@@ -3690,7 +3692,7 @@ export class TimelineViewController {
   activateCommittedCluster(cluster: TemporalLayoutCluster, selectedId: string): void {
     if (!cluster.itemIds.includes(selectedId)) return;
     this.closeClusterMembers();
-    this.focusItem(selectedId, { moveViewport: false });
+    this.focusItem(selectedId, { moveViewport: false, transition: false });
     // The group of the chosen member opens into its own cards.
     this.reconcileCommittedLayout();
     this.render();
@@ -4105,6 +4107,10 @@ export class TimelineViewController {
     }
     if (openReader) this.requestOccurrenceReader(id);
     return true;
+  }
+
+  cancelPendingOccurrenceTap(): void {
+    this.lastTouchTap = null;
   }
 
   requestOccurrenceReader(id: string): void {
@@ -5655,6 +5661,7 @@ export class TimelineViewController {
     id: string,
     options: {
       moveViewport?: boolean;
+      source?: "app" | "timeline";
       direction?: number;
       detail?: "auto" | "open";
       momentId?: string;
@@ -5712,6 +5719,7 @@ export class TimelineViewController {
           bubbles: true,
           detail: {
             focused: true,
+            source: options.source ?? "timeline",
             id,
             momentId: options.momentId,
             relationshipId: item.relationshipId,
