@@ -88,10 +88,10 @@ import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
   addEditTarget,
-  editTargetsFromPicks,
   buildEditRequest,
   type EditTarget,
   editTargetFromSelection,
+  editTargetsFromPicks,
   pruneEditTargets,
   removeEditTarget,
 } from "../src/application/edit-request.ts";
