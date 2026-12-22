@@ -139,7 +139,6 @@ export function toggleSelection<T extends SelectableOption>(
     removed: exists,
   };
 }
-<<<<<<< HEAD
 
 /**
  * `aria-activedescendant` target: the DOM id of the active option, or null when
@@ -159,5 +158,3 @@ export function activeDescendantId(
 export function isListboxExpanded(disabled: boolean, optionCount: number): boolean {
   return !disabled && optionCount > 0;
 }
-=======
->>>>>>> origin/main

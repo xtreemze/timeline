@@ -44,10 +44,7 @@ import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
 import {
   centeredScrollTop,
-<<<<<<< HEAD
   activeDescendantId,
-=======
->>>>>>> origin/main
   clampIndex,
   revealDelta,
   wheelStep,
