@@ -1,9 +1,9 @@
+import { attachAsyncProvider } from "./component-lab-async-provider.ts";
 import type { ComposerOption } from "./components/reusable/composer.ts";
 import { ReusableComposerElement } from "./components/reusable/composer.ts";
 import { ReusableMediaViewerElement } from "./components/reusable/media-viewer.ts";
 import { RetainedTimelineElement } from "./components/reusable/retained-timeline.ts";
 import { SemanticHueElement } from "./components/reusable/semantic-hue.ts";
-import { attachAsyncProvider } from "./component-lab-async-provider.ts";
 import "./components/occurrence-media-deck.ts";
 import "./embed-entry.ts";
 
@@ -129,10 +129,9 @@ if (mediaViewer) {
   mediaViewer.caption = "Pinch, wheel, double-click, or use the keyboard and zoom controls.";
 }
 
-
-const embedTimeline = document.querySelector<
-  HTMLElement & { items: readonly unknown[] }
->("luum-embed-timeline");
+const embedTimeline = document.querySelector<HTMLElement & { items: readonly unknown[] }>(
+  "luum-embed-timeline",
+);
 if (embedTimeline) {
   embedTimeline.items = Object.freeze([
     Object.freeze({

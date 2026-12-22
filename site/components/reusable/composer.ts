@@ -319,8 +319,7 @@ export class ReusableComposerElement extends LitElement {
           <slot name="suffix"></slot>
         </div>
         ${
-          !this.disabled &&
-          (this.value.length > 0 || options.length > 0 || this.status !== "ready")
+          !this.disabled && (this.value.length > 0 || options.length > 0 || this.status !== "ready")
             ? html`
           <div id=${this.listboxDomId} class="listbox" part="listbox" role="listbox" aria-multiselectable=${String(this.multiple)} aria-busy=${String(this.status === "loading")}>
             ${
@@ -348,7 +347,9 @@ export class ReusableComposerElement extends LitElement {
               this.status === "ready"
                 ? nothing
                 : html`<div class="status" part="status" data-status=${this.status}>${
-                    this.status === "loading" ? "Loading…" : this.statusMessage || "Suggestions failed to load"
+                    this.status === "loading"
+                      ? "Loading…"
+                      : this.statusMessage || "Suggestions failed to load"
                   }</div>`
             }
           </div>
