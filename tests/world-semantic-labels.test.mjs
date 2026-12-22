@@ -15,6 +15,7 @@ import {
   worldArrowLengthDegrees,
   worldArrowStrokeWidthPx,
   worldPixelsToDegrees,
+  worldRequiredEdgeLabelCap,
 } from "../src/layout/world-semantic-presentation.ts";
 import { semanticColorHex, semanticHue } from "../src/presentation/semantic-color.ts";
 import {
@@ -2352,7 +2353,7 @@ test("active timeline event relationship remains enabled inside a collapsed clus
   );
 });
 
-test("selecting a node makes every incident edge predicate visibly labeled", () => {
+test("selecting a node labels its strongest incident edges, more as zoom opens space", () => {
   const h = harness();
   const projection = crowdedIncidentProjection();
   const surface = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 1 });
@@ -2382,15 +2383,24 @@ test("selecting a node makes every incident edge predicate visibly labeled", () 
   const afterRelationships = afterLayer.props.data.filter(
     (datum) => datum.kind === "relationship-label",
   );
-  assert.equal(
-    afterRelationships.length,
-    projection.edges.length,
-    "selection must surface every predicate on an edge incident to the selected node",
+  // Zoomed out only the strongest few incident predicates are required, so the
+  // labels cannot pile up; the rest stay hidden until space opens up with zoom.
+  const shown = new Set(afterRelationships.map((datum) => datum.relationshipId));
+  for (let index = 0; index < worldRequiredEdgeLabelCap(1); index += 1) {
+    assert.ok(shown.has(`incident-${index}`), `strongest edge incident-${index} must be labeled`);
+  }
+  assert.ok(afterRelationships.length < projection.edges.length, "zoomed out, not every label");
+  assert.ok(afterRelationships.length >= beforeRelationships.length);
+
+  const zoomed = new DeckWorldSurface({}, h.runtime, { ...WORKING_CAMERA, zoom: 9 });
+  zoomed.setProjection(projection);
+  zoomed.setSelection({ kind: "entity", id: "entity-0" });
+  const zoomedIds = new Set(
+    layer(h.lastLayers(), DECK_WORLD_LAYER_IDS.labels)
+      .props.data.filter((datum) => datum.kind === "relationship-label")
+      .map((datum) => datum.relationshipId),
   );
-  assert.deepEqual(
-    new Set(afterRelationships.map((datum) => datum.relationshipId)),
-    new Set(projection.edges.map((edge) => edge.id)),
-  );
+  assert.equal(zoomedIds.size, projection.edges.length, "zoomed in, every incident label shows");
   for (const datum of afterRelationships) {
     const [offsetX, offsetY] = afterLayer.props.getPixelOffset(datum);
     assert.ok(
