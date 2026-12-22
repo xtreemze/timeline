@@ -205,3 +205,12 @@ test("required incident edge labels open up with zoom (overview shows few, detai
   assert.ok(worldRequiredEdgeLabelCap(24) <= 4_000, "bounded by the optional label budget");
   assert.equal(worldRequiredEdgeLabelCap(Number.NaN), 4);
 });
+
+test("a large cluster needs room before it is revealed; small ones reveal at any zoom", async () => {
+  const { worldDenseRevealMinZoom } = await import("../src/layout/world-semantic-presentation.ts");
+  assert.equal(worldDenseRevealMinZoom(1), 0);
+  assert.equal(worldDenseRevealMinZoom(32), 0);
+  assert.equal(worldDenseRevealMinZoom(Number.NaN), 0);
+  assert.equal(worldDenseRevealMinZoom(33), 3);
+  assert.equal(worldDenseRevealMinZoom(105), 3);
+});

@@ -3798,6 +3798,42 @@ test("activating a cluster reveals its real members without changing canonical s
   assert.deepEqual(surface.getCamera(), camera);
 });
 
+test("tapping a cluster too large to fit zooms toward it instead of piling its members", () => {
+  const { calls, runtime, setPickResult } = harness();
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(overviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const layer = calls.setProps
+    .at(-1)
+    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities);
+  const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
+  assert.ok(cluster);
+  const members = Array.from({ length: 40 }, (_, index) => ({ entityId: `m${index}` }));
+  const picked = {
+    object: { ...cluster, clusterMembers: members },
+    layer: { id: DECK_WORLD_LAYER_IDS.entities },
+    x: 1,
+    y: 2,
+  };
+  setPickResult(picked);
+  calls.deckProps.onClick(picked);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  assert.ok(surface.getCamera().zoom >= 3, "tap zooms to where the group can be revealed");
+});
+
 test("detail zoom restores every member and zooming out recreates the same canonical cluster", () => {
   const { calls, runtime } = harness();
   vi.useFakeTimers();

@@ -708,3 +708,20 @@ export function planarEdgeArrowhead(
     [bx + uy * halfWidth, by - ux * halfWidth, source[2]],
   ];
 }
+
+/** Largest group a tap reveals at any zoom: a phone-width view can pan across it. */
+export const WORLD_DENSE_REVEAL_MEMBERS = 32;
+/**
+ * Zoom a large group needs before a tap reveals its members. Measured on the
+ * 105-member real cluster: below this the markers cannot all keep their own
+ * space inside the spacing budget (about a third of them sit at the cap and
+ * overlap); from about zoom 3 up they settle with no overlap. Until then a tap
+ * zooms toward the group and the members stay grouped.
+ */
+export const WORLD_DENSE_REVEAL_ZOOM = 3;
+
+export function worldDenseRevealMinZoom(memberCount: number): number {
+  return Number.isFinite(memberCount) && memberCount > WORLD_DENSE_REVEAL_MEMBERS
+    ? WORLD_DENSE_REVEAL_ZOOM
+    : 0;
+}

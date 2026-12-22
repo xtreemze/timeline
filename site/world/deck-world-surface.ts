@@ -75,6 +75,7 @@ import {
   worldLocalRadiusPx,
   worldNodeClearanceDegreesForRadius,
   worldPixelsToDegrees,
+  worldDenseRevealMinZoom,
   worldPlaceClusterRadiusPx,
   worldPresentationOffsetScale,
   worldShowsOrdinaryPlaceLabels,
@@ -3782,6 +3783,23 @@ export class DeckWorldSurface implements WorldSurface {
         object && Array.isArray(object.placeIds)
           ? object.placeIds.filter((value): value is PlaceId => typeof value === "string")
           : [];
+      // A group too large to keep its members apart at this zoom stays grouped;
+      // the tap zooms toward it instead, and a later tap reveals it.
+      const memberCount =
+        object && Array.isArray(object.clusterMembers) ? object.clusterMembers.length : 0;
+      const needed = worldDenseRevealMinZoom(memberCount);
+      if (needed > this.#camera.zoom) {
+        const position = object && Array.isArray(object.position) ? object.position : null;
+        const longitude = position?.[0];
+        const latitude = position?.[1];
+        const zoomed =
+          typeof longitude === "number" && typeof latitude === "number"
+            ? { ...this.#camera, zoom: needed, longitude, latitude }
+            : { ...this.#camera, zoom: needed };
+        this.setCamera(zoomed);
+        void pulseHaptic("selection");
+        return;
+      }
       // Cluster activation is presentation-only: keep the camera and canonical
       // selection stable, release the represented places from aggregation, and
       // let the existing D3 scatter phase expose their retained members.
