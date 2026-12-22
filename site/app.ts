@@ -8903,7 +8903,7 @@ function openEditRequestSheet(extra: EditTarget | null = null): void {
   // Targets collect across selections (timeline, map nodes and edges), so an editor can
   // pick events that are not neighbours and send one request about all of them.
   // Events picked with a long press (#1265) join through the same helper as every other target.
-  editRequestTargets = editTargetsFromPicks(timelineView.pickedIds).reduce(
+  editRequestTargets = editTargetsFromPicks(timelineView?.pickedIds ?? []).reduce(
     addEditTarget,
     editRequestTargets,
   );
