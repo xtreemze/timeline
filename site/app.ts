@@ -88,6 +88,7 @@ import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
   addEditTarget,
+  editTargetsFromPicks,
   buildEditRequest,
   type EditTarget,
   editTargetFromSelection,
@@ -8868,7 +8869,10 @@ function editTargetLabel(target: EditTarget): string {
 }
 
 function editRequestProjectKey(): string {
+  // The stable project identity (#1272) when there is one, so the request names the same project
+  // as a resource link; the title slug is only a fallback for a project without an identity.
   return (
+    resourceProjectKey() ??
     String(state.title || "project")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
@@ -8899,6 +8903,11 @@ function openEditRequestSheet(extra: EditTarget | null = null): void {
   }
   // Targets collect across selections (timeline, map nodes and edges), so an editor can
   // pick events that are not neighbours and send one request about all of them.
+  // Events picked with a long press (#1265) join through the same helper as every other target.
+  editRequestTargets = editTargetsFromPicks(timelineView.pickedIds).reduce(
+    addEditTarget,
+    editRequestTargets,
+  );
   editRequestTargets = addEditTarget(
     addEditTarget(editRequestTargets, extra),
     editTargetFromSelection(applicationSelection.current),
