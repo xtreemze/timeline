@@ -8871,13 +8871,12 @@ function editTargetLabel(target: EditTarget): string {
 function editRequestProjectKey(): string {
   // The stable project identity (#1272) when there is one, so the request names the same project
   // as a resource link; the title slug is only a fallback for a project without an identity.
-  return (
-    resourceProjectKey() ??
+  const slug =
     String(state.title || "project")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "project"
-  );
+      .replace(/^-|-$/g, "") || "project";
+  return resourceProjectKey() ?? slug;
 }
 
 function editRequestProjectView() {
