@@ -146,11 +146,11 @@ export function toggleSelection<T extends SelectableOption>(
  * unavailable element.
  */
 export function activeDescendantId(
-  options: readonly NavigableOption[],
+  options: readonly object[],
   activeIndex: number,
   optionId: (index: number) => string,
 ): string | null {
-  const active = options[activeIndex];
+  const active: (object & NavigableOption) | undefined = options[activeIndex];
   return active && !active.disabled ? optionId(activeIndex) : null;
 }
 
