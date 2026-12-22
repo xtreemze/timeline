@@ -62,6 +62,19 @@ revision-bound record/field allowlist with no broader access; see the
 This does not implement generalized evidence-label or binary ACLs. An
 identity with an export grant can download the complete project.
 
+## Installed app settings and offline files
+
+View preferences such as timeline orientation stay in this browser profile's
+site storage. Reopening the installed app on that profile restores them without
+an account preference store; profiles and devices do not sync them.
+
+The public service worker precaches only build-listed app files. It does not
+save runtime account responses, hosted revisions or hosted evidence for offline
+use. The hosted route and API must independently retain `Cache-Control: no-store`.
+An explicit operating-system share into Lūm still uses a separate temporary
+inbox drained on startup; explicit local imports and exports remain local
+copies and are not revoked by an account sign-out.
+
 ## API contract
 
 All application traffic goes through the trusted HTTPS application origin. Bearer tokens must be Keycloak access tokens for the exact
@@ -195,3 +208,10 @@ compatibility fallback for older deployments.
 
 The additive [catalog index](../hosted/server/schema-account-catalog.surql) is included
 in bundled operator initialization. No preference table or runtime DDL is needed.
+
+Roll out the hosted API and frontend together. The preceding catalog version
+exposes a server-owned preference instead of per-entry resume identifiers; the
+new client does not use or migrate that preference. The new API no longer reads
+or writes the legacy table. Updating the deployment does not drop a legacy table
+or delete its existing records. Treat any cleanup as a separate reviewed
+operation. Revert the frontend and API as a pair if rollback is necessary.

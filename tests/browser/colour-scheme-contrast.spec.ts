@@ -121,6 +121,7 @@ const READING_CHROME = [
   "#project-menu",
   "#hosted-account-dialog",
   ".app-browser-panel",
+  ".viewer-graph-search",
   "#guide-panel",
   "#timeline-playback-progress",
   "#journey-routes",
@@ -157,6 +158,8 @@ for (const colorScheme of ["light", "dark"] as const) {
 
       await page.getByRole("button", { name: "Browse timeline", exact: true }).click();
       await expect(page.locator(".app-browser-panel")).toBeVisible();
+      await page.getByRole("searchbox", { name: "Search nodes and edges" }).fill("publico");
+      await expect(page.locator("#viewer-graph-results li").first()).toBeVisible();
       expect(await auditContrast(page, READING_CHROME)).toEqual([]);
       await page.locator("#timeline-browser-close").click();
 
