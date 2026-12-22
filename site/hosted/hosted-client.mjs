@@ -75,6 +75,7 @@ export function createAuthSession({ config, KeycloakClass }) {
   return Object.freeze({
     async initialize() {
       return identity.init({
+        onLoad: "check-sso",
         flow: "standard",
         pkceMethod: "S256",
         useNonce: true,
@@ -193,7 +194,7 @@ async function parseResponse(response) {
   }
 }
 
-async function verifySnapshot(raw, key) {
+function checkRevision(raw, key) {
   if (
     !isRecord(raw) ||
     raw.projectKey !== key ||
@@ -201,10 +202,14 @@ async function verifySnapshot(raw, key) {
     raw.revision < 1 ||
     typeof raw.savedAt !== "string" ||
     !Number.isFinite(Date.parse(raw.savedAt)) ||
-    !HEX_DIGEST.test(raw.digest)
+    !(typeof raw.digest === "string" && HEX_DIGEST.test(raw.digest))
   ) {
-    throw new HostedError("Malformed central snapshot.");
+    throw new HostedError("Malformed central snapshot or revision.");
   }
+}
+
+async function verifySnapshot(raw, key) {
+  checkRevision(raw, key);
   checkDocument(raw.document, key);
   if ((await documentDigest(raw.document)) !== raw.digest)
     throw new HostedError("Central snapshot digest does not match the document.");
@@ -239,31 +244,34 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
     staged = null;
   }
 
-  async function request(key, method, body) {
-    if (key !== null) checkProjectKey(key);
-    const path =
-      key === null
-        ? "/v1/default-project"
-        : "/v1/projects/" + encodeURIComponent(key) + "/snapshot";
+  function projectPath(key, resource) {
+    checkProjectKey(key);
+    return "/v1/projects/" + encodeURIComponent(key) + "/" + resource;
+  }
+
+  async function request(path, method, body, noContent = false) {
     const token = await getAccessToken();
     if (typeof token !== "string" || !token || /\s/.test(token))
       throw new HostedError("Sign in again.", 401);
-    return parseResponse(
-      await fetchImpl(config.appOrigin + path, {
-        method,
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        headers: {
-          Authorization: "Bearer " + token,
-          Accept: "application/json",
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        body,
-        signal: AbortSignal.timeout(60000),
-      }),
-    );
+    const response = await fetchImpl(config.appOrigin + path, {
+      method,
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      headers: {
+        Authorization: "Bearer " + token,
+        Accept: "application/json",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      body,
+      signal: AbortSignal.timeout(60000),
+    });
+    if (noContent && response.ok) {
+      if (response.status !== 204) throw new HostedError("Unexpected hosted response format.");
+      return;
+    }
+    return parseResponse(response);
   }
 
   function run(action) {
@@ -279,8 +287,39 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
   }
 
   return Object.freeze({
+    async listProjects() {
+      const result = await request("/v1/projects", "GET");
+      if (!isRecord(result) || !Array.isArray(result.projects) || result.projects.length > 1000)
+        throw new HostedError("Malformed project catalog.");
+      const projects = result.projects.map((entry) => {
+        if (
+          !isRecord(entry) ||
+          typeof entry.projectKey !== "string" ||
+          !PROJECT_KEY.test(entry.projectKey)
+        )
+          throw new HostedError("Malformed project catalog.");
+        return { projectKey: entry.projectKey };
+      });
+      const keys = new Set(projects.map(({ projectKey }) => projectKey));
+      if (
+        keys.size !== projects.length ||
+        (result.lastProjectKey !== null && !keys.has(result.lastProjectKey))
+      )
+        throw new HostedError("Malformed project catalog.");
+      return { projects, lastProjectKey: result.lastProjectKey };
+    },
+    async rememberProject(key) {
+      checkProjectKey(key);
+      await request("/v1/projects/last-opened", "PUT", JSON.stringify({ projectKey: key }), true);
+    },
+    async revision(key) {
+      const raw = await request(projectPath(key, "revision"), "GET");
+      checkRevision(raw, key);
+      const { projectKey, revision, digest, savedAt } = raw;
+      return { projectKey, revision, digest, savedAt };
+    },
     async defaultKey() {
-      const result = await request(null, "GET");
+      const result = await request("/v1/default-project", "GET");
       checkProjectKey(result?.projectKey);
       return result.projectKey;
     },
@@ -295,7 +334,10 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
         reset();
         checkProjectKey(key);
         const epoch = generation;
-        const result = await verifySnapshot(await request(key, "GET"), key);
+        const result = await verifySnapshot(
+          await request(projectPath(key, "snapshot"), "GET"),
+          key,
+        );
         assertGeneration(epoch);
         current = result;
         return structuredClone(result);
@@ -350,7 +392,7 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
           if (encoder.encode(body).byteLength > MAX_REQUEST_BYTES)
             throw new HostedError("Project transfer exceeds the request limit.");
           const saved = await verifySnapshot(
-            await request(review.projectKey, "PUT", body),
+            await request(projectPath(review.projectKey, "snapshot"), "PUT", body),
             review.projectKey,
           );
           if (saved.revision !== review.expectedRevision + 1 || saved.digest !== review.digest) {

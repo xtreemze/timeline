@@ -111,6 +111,7 @@ import type {
 import { createIcon } from "./event-presentation.ts";
 import { TimelineEvidence } from "./evidence-store.ts";
 import { TimelineGraphInference } from "./graph-inference.ts";
+import { wireHostedAccount } from "./hosted-account-entry.ts";
 import { TimelineInterchangeAdapter } from "./interchange-adapter.ts";
 import { createLocalLlmAgent } from "./local-llm-agent.ts";
 import { createMcpRelayBridge, type McpRelayConnectOptions } from "./mcp-relay.ts";
@@ -7111,6 +7112,14 @@ els.autoSeconds.addEventListener("change", () => {
 
 function closeProjectMenu() {
   if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
+}
+
+if (!privateReader && window.top === window) {
+  wireHostedAccount(
+    closeProjectMenu,
+    () => els.projectMenuToggle.focus({ preventScroll: true }),
+    safeLocalStorage,
+  );
 }
 
 els.importJsonTrigger?.addEventListener("click", async () => {

@@ -1440,6 +1440,11 @@
                     <span>Turn editing on</span>
                   </button>
                 </section>
+                <section id="hosted-account-group" class="project-menu-group" role="group" aria-label="Private workspace" hidden>
+                  <button id="hosted-account-open" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="person" aria-label="Account" title="Account" aria-haspopup="dialog" aria-controls="hosted-account-dialog">
+                    <span>Account</span><small>Sign in to a private workspace</small>
+                  </button>
+                </section>
                 <section class="project-menu-group" role="group" aria-labelledby="project-import-label">
                   <p id="project-import-label" class="project-menu-label">Import</p>
                   <button id="import-json-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="object" aria-label="Open project" title="Open project" data-project-menu-close>
@@ -1519,6 +1524,24 @@
 
       </section>
     </section>
+    <dialog id="hosted-account-dialog" class="hosted-account-dialog" aria-labelledby="hosted-account-title">
+      <form id="hosted-account-form" method="dialog" novalidate>
+        <h2 id="hosted-account-title">Account</h2>
+        <p id="hosted-account-help">Enter your trusted Lūm workspace address. Sign-in happens there, in a new tab.</p>
+        <label for="hosted-account-address">Private workspace address</label>
+        <input id="hosted-account-address" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hosted-account-help hosted-account-error" required>
+        <p id="hosted-account-error" role="alert" hidden>Enter a secure HTTPS address with no path or with /hosted/ only.</p>
+        <label class="hosted-account-remember">
+          <input id="hosted-account-remember" type="checkbox">
+          Remember this address on this device
+        </label>
+        <div class="hosted-account-actions">
+          <button id="hosted-account-forget" type="button" hidden>Forget address</button>
+          <button id="hosted-account-close" type="button">Close</button>
+          <button id="hosted-account-launch" type="submit">Open private workspace</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 
 
