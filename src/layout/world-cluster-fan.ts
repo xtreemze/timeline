@@ -60,21 +60,32 @@ export function sharedSpots(
   return spots;
 }
 
+export interface WorldFanOptions {
+  /**
+   * Keep a clear circle of this radius around the spot: every group moves out
+   * onto the ring, so single markers that belong to the spot have room in the
+   * middle. Without it the largest group stays on the spot.
+   */
+  readonly hubPx?: number;
+}
+
 export function fanSharedMarkers(
   markers: readonly WorldFanMarker[],
   gapPx: number,
+  options: WorldFanOptions = {},
 ): ReadonlyMap<string, WorldFanPosition> {
   const result = new Map<string, WorldFanPosition>();
+  const hub = options.hubPx;
   for (const set of sharedSpots(markers, gapPx)) {
     const centre = set[0] as WorldFanMarker;
-    const others = set.slice(1);
-    const widest = others.reduce((radius, marker) => Math.max(radius, marker.radius), 0);
+    const around = hub === undefined ? set.slice(1) : set;
+    const widest = around.reduce((radius, marker) => Math.max(radius, marker.radius), 0);
     const ring = Math.max(
-      centre.radius + widest + gapPx,
-      ((2 * widest + gapPx) * others.length) / (2 * Math.PI),
+      (hub === undefined ? centre.radius : hub) + widest + gapPx,
+      ((2 * widest + gapPx) * around.length) / (2 * Math.PI),
     );
-    others.forEach((marker, index) => {
-      const angle = -Math.PI / 2 + (2 * Math.PI * index) / others.length;
+    around.forEach((marker, index) => {
+      const angle = -Math.PI / 2 + (2 * Math.PI * index) / around.length;
       result.set(marker.id, {
         x: centre.x + Math.cos(angle) * ring,
         y: centre.y + Math.sin(angle) * ring,

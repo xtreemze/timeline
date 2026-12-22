@@ -3956,9 +3956,9 @@ test("groups sharing one spot are one marker with the total; a tap splits it, Ba
   assert.equal(new Set(ids).size, ids.length, "no member is in two groups");
   assert.equal(ids.length, whole[0].clusterMembers.length, "the sub-groups add up to the total");
   const leaders = renderedLayer(calls, DECK_WORLD_LAYER_IDS.groupLeaders).props.data;
-  assert.equal(leaders.length, parts.length - 1, "each moved group is tied to the spot");
+  assert.equal(leaders.length, parts.length, "every group is tied to the spot");
   for (const leader of leaders) {
-    assert.deepEqual(leader.path[0].slice(0, 2), parts[0].position.slice(0, 2));
+    assert.deepEqual(leader.path[0].slice(0, 2), whole[0].position.slice(0, 2));
   }
   assert.equal(surface.hasRevealedClusters(), true, "Back is on offer");
 

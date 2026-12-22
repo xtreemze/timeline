@@ -54,3 +54,16 @@ test("stacked groups form one spot, heaviest first; a lone group is no spot", ()
   );
   assert.ok(!spots[0].some((marker) => marker.id === "far"));
 });
+
+test("with a hub, every group leaves the spot and a clear circle stays in the middle", () => {
+  const hub = 50;
+  const moved = fanSharedMarkers(STACK, 8, { hubPx: hub });
+  const stacked = STACK.filter((marker) => marker.id !== "far");
+  for (const marker of stacked) {
+    const at = moved.get(marker.id);
+    assert.ok(at, `${marker.id} moves`);
+    const fromSpot = Math.hypot(at.x - 200, at.y - 300);
+    assert.ok(fromSpot >= hub + marker.radius, `${marker.id} is ${fromSpot.toFixed(1)}px out`);
+  }
+  assert.equal(moved.has("far"), false);
+});

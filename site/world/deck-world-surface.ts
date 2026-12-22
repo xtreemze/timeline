@@ -508,6 +508,8 @@ const EMPTY_INSTANCE_SET: ReadonlySet<WorldInstanceId> = new Set();
 const WORLD_LEADER_LABEL_COUNT = 3;
 /** Marks the one marker that stands for several groups sharing a spot. */
 const SPOT_ID_PREFIX = "spot:";
+/** Room left in the middle of a split spot for the single markers that belong to it. */
+const WORLD_SPOT_HUB_PX = 56;
 
 export const CLUSTER_ZOOM_THRESHOLD = 4.709431618637297;
 const WORLD_CLUSTER_REFERENCE_NODE_RADIUS_PX = WORLD_ENTITY_MIN_HIT_RADIUS_PX;
@@ -4940,7 +4942,7 @@ export class DeckWorldSurface implements WorldSurface {
         toFan.push(...spot);
         const heaviest = byId.get((spot[0] as WorldFanMarker).id);
         if (heaviest) {
-          for (const marker of spot.slice(1)) spotOrigin.set(marker.id, heaviest.position);
+          for (const marker of spot) spotOrigin.set(marker.id, heaviest.position);
         }
         continue;
       }
@@ -4962,7 +4964,10 @@ export class DeckWorldSurface implements WorldSurface {
       });
       for (const part of parts.slice(1)) folded.set(part.clusterId, null);
     }
-    const moved = fanSharedMarkers(toFan, WORLD_NODE_SCREEN_GAP_PX);
+    // The middle stays clear for the single markers that belong to the spot.
+    const moved = fanSharedMarkers(toFan, WORLD_NODE_SCREEN_GAP_PX, {
+      hubPx: WORLD_SPOT_HUB_PX,
+    });
     const result: DeckWorldEntityRenderDatum[] = [];
     for (const datum of clusters) {
       if (datum.kind !== "cluster") {
