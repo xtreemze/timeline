@@ -17,35 +17,49 @@ function random(seed) {
   };
 }
 
+// Each marker has a hidden "true" grid cell; it links to a few markers in nearby
+// cells (what a force layout would place close together), and four hubs link to
+// fourteen. The pile itself starts shuffled, so the solver must discover which
+// markers belong together from the links alone.
 function fixture(count) {
   const next = random(7);
+  const side = Math.ceil(Math.sqrt(count));
+  const cells = Array.from({ length: count }, (_, index) => [
+    index % side,
+    Math.floor(index / side),
+  ]);
   const nodes = Array.from({ length: count }, (_, index) => ({
     id: `n${index}`,
     x: 200 + next() * 30,
     y: 300 + next() * 30,
     radius: 22,
   }));
+  const near = (index, reach) =>
+    cells
+      .map((cell, other) => ({
+        other,
+        d: Math.hypot(cell[0] - cells[index][0], cell[1] - cells[index][1]),
+      }))
+      .filter(({ other, d }) => other !== index && d <= reach)
+      .map(({ other }) => other);
   const edges = [];
   for (let index = 0; index < count; index += 1) {
-    for (let k = 0; k < 2; k += 1) {
-      const other = Math.floor(next() * count);
-      if (other !== index) edges.push([index, other]);
-    }
+    const candidates = near(index, 1.5).filter((other) => other > index);
+    for (const other of candidates) if (next() < 0.7) edges.push([index, other]);
   }
   for (let hub = 0; hub < 4; hub += 1) {
-    for (let k = 0; k < 14; k += 1) {
-      const other = Math.floor(next() * count);
-      if (other !== hub) edges.push([hub, other]);
-    }
+    const centre = Math.floor(((hub + 0.5) * count) / 4);
+    const candidates = near(centre, 3).slice(0, 14);
+    for (const other of candidates) edges.push([centre, other]);
   }
   return { nodes, edges };
 }
 
-function measure(count) {
+function measure(count, budget = BUDGET_PX) {
   const { nodes, edges } = fixture(count);
   const result = spreadWorldPixels(nodes, {
     gapPx: GAP_PX,
-    maxDisplacementPx: BUDGET_PX,
+    maxDisplacementPx: budget,
     maxIterations: 160,
     maxPairChecks: 150_000,
   });
@@ -99,4 +113,15 @@ test("a hundred markers cannot fit the phone budget and the solver says so", () 
   const { result, overlaps } = measure(100);
   assert.equal(result.truncated, true, "must be reported, not hidden");
   assert.ok(overlaps > 0);
+});
+
+// Negative result, measured on this fixture: pulling linked markers together while
+// spacing (an "edge-aware" solver) made things worse, 27-35% of edge length hidden
+// against 5-8% for plain spacing, because the pull packs markers into a denser
+// blob that more edges cross. The lever is how many markers are revealed at once.
+test("given room, plain spacing keeps edges visible even for a hundred markers", () => {
+  const { result, overlaps, hiddenShare } = measure(100, 500);
+  assert.equal(result.truncated, false);
+  assert.equal(overlaps, 0);
+  assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);
 });
