@@ -14,19 +14,14 @@ A regression test must not require manual registration in `package.json` or CI. 
 
 ## CI lanes
 
-The `Timeline view` workflow runs for relevant pull-request and `main` changes. Static quality,
-the complete Node suite, benchmarks, and browser certifications are kept independently observable so
-one early failure does not hide unrelated evidence.
-
-Browser, benchmark, showcase, Lighthouse, coverage, lint, and formatting results are diagnostic
-unless a workflow explicitly promotes one to a production gate. GitHub Pages production deployment
-uses its own build/runtime/type gates; diagnostic certification failures must not prevent an
-otherwise valid build from deploying.
+The `Timeline view` workflow runs on every pull request and push to `main`.
+Its `certified` job requires every listed dependency to succeed before Pages or
+SDK publication on `main`. See [Release and recovery](DELIVERY-RECOVERY.md).
 
 ## Flakiness
 
 Chromium browser tests retain retries for diagnostics and traces, but `failOnFlakyTests` is enabled
-in CI. A test that fails once and passes on retry is therefore reported as a failed diagnostic lane
+in CI. A test that fails once and passes on retry is therefore reported as a failed lane
 rather than being silently treated as clean.
 
 ## Browser scope
@@ -36,6 +31,10 @@ landscape phone, tablet touch and reduced motion. Historical WebKit/Safari measu
 current release certification.
 
 ## Built web client UX audit
+
+The required `ux-audit-browser` job checks the built client on the checked-out
+revision. It verifies suite discovery and both themes on all five profiles,
+rejects skips and flaky results, and retains reports and failure traces for 14 days.
 
 Run `pnpm exec playwright test -c playwright.ux.config.ts` from a clean Git checkout
 with dependencies and Playwright Chromium installed. The command builds the web client
