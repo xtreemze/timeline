@@ -63,6 +63,7 @@ import {
   WORLD_OPEN_GROUP_GAP_PX,
   worldSubgroupCapacity,
 } from "../../src/layout/world-group-frame.ts";
+import { chooseLabelSlot } from "../../src/layout/world-label-clearance.ts";
 import {
   overviewClusterGroups,
   WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS,
@@ -8080,63 +8081,28 @@ export class DeckWorldSurface implements WorldSurface {
           ? labelOffsetCandidates(datum, footprint.width, footprint.height, ownRadius)
           : []),
       ];
-      let chosen: readonly [number, number] | null = null;
-      let chosenBox: (typeof accepted)[number] | null = null;
-      for (const [dx, dy] of slots) {
-        const box = {
-          left: px + dx - footprint.width / 2,
-          right: px + dx + footprint.width / 2,
-          top: py + dy - footprint.height / 2,
-          bottom: py + dy + footprint.height / 2,
-        };
-        const inside =
-          box.left >= 2 && box.right <= width - 2 && box.top >= 2 && box.bottom <= height - 2;
-        const anywhere = box.right > 0 && box.left < width && box.bottom > 0 && box.top < height;
-        // Fully off screen is the camera's business; partly clipped is hidden.
-        if (anywhere && !inside) continue;
-        if (!anywhere) {
-          chosen = [dx, dy];
-          chosenBox = null;
-          break;
-        }
-        let clear = true;
-        for (const marker of edgeOnly ? [] : markers) {
-          if (marker.id === own) continue;
-          // A group's own name sits beside its own ring.
-          if (
-            datum.kind === "cluster-label" &&
-            marker.at &&
-            marker.at[0] === datum.position[0] &&
-            marker.at[1] === datum.position[1]
-          ) {
-            continue;
-          }
-          const nearestX = Math.max(box.left, Math.min(marker.x, box.right));
-          const nearestY = Math.max(box.top, Math.min(marker.y, box.bottom));
-          if (Math.hypot(marker.x - nearestX, marker.y - nearestY) < marker.r) {
-            clear = false;
-            break;
-          }
-        }
-        if (clear) {
-          for (const other of accepted) {
-            if (
-              box.left < other.right &&
-              other.left < box.right &&
-              box.top < other.bottom &&
-              other.top < box.bottom
-            ) {
-              clear = false;
-              break;
-            }
-          }
-        }
-        if (clear) {
-          chosen = [dx, dy];
-          chosenBox = box;
-          break;
-        }
-      }
+      const choice = chooseLabelSlot({
+        anchor: { x: px, y: py },
+        footprint,
+        slots,
+        viewport: { width, height },
+        obstacles: markers.map((marker) => ({
+          x: marker.x,
+          y: marker.y,
+          r: marker.r,
+          // A label never collides with its own marker, nor a group's name with its own ring.
+          ignore:
+            marker.id === own ||
+            (datum.kind === "cluster-label" &&
+              marker.at !== undefined &&
+              marker.at[0] === datum.position[0] &&
+              marker.at[1] === datum.position[1]),
+        })),
+        placed: accepted,
+        edgeOnly,
+      });
+      const chosen = choice?.slot ?? null;
+      const chosenBox = choice?.box ?? null;
       if (!chosen) continue;
       if (chosenBox) accepted.push(chosenBox);
       result.push(withLabelPixelOffset(datum, chosen));

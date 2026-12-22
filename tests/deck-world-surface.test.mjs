@@ -4026,6 +4026,103 @@ test("on a phone no group marker holds more members than an opened group can sho
   }
 });
 
+// Made-up members of several neighbouring towns, all linked, so they share one lead and merge into one group.
+function neighbouringTownsProjection(towns = 4, perTown = 10) {
+  const base = projection().instances[0];
+  const instances = Array.from({ length: towns * perTown }, (_, index) =>
+    createProjectedWorldInstance({
+      ...base,
+      id: worldInstanceId(`town-member-${index}`),
+      canonicalId: `town-member-${index}`,
+      label: `Member ${index}`,
+      visualWeight: (towns * perTown - index) / (towns * perTown),
+      geographicAnchors: [
+        {
+          placeId: `town-${Math.floor(index / perTown)}`,
+          longitude: 18 + Math.floor(index / perTown) * 0.03,
+          latitude: 59,
+          sourceAltitude: 0,
+          influence: 1,
+        },
+      ],
+      localOffset: {
+        eastMeters: (index % 5) * 40,
+        northMeters: Math.floor((index % perTown) / 5) * 40,
+      },
+    }),
+  );
+  const edges = instances.slice(1).map((instance, index) =>
+    createProjectedWorldEdge({
+      id: `town-link-${index}`,
+      sourceInstanceId: instances[Math.floor(index / 2)].id,
+      targetInstanceId: instance.id,
+      visible: true,
+      temporalWeight: 1,
+    }),
+  );
+  return createWorldProjection({ instances, edges });
+}
+
+function renderedClustersAtPhoneSize(scene) {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 0.9;
+  const center = { longitude: 18, latitude: 59 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(scene);
+  for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
+  const data = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data;
+  return {
+    clusters: data.filter((datum) => datum.kind === "cluster"),
+    singles: data.filter((datum) => datum.kind === "entity"),
+  };
+}
+
+test("neighbouring towns that merge into one group are split so no group marker exceeds what a phone can show", () => {
+  const { clusters } = renderedClustersAtPhoneSize(neighbouringTownsProjection());
+  const capacity = worldSubgroupCapacity(
+    { width: 410, height: 533 },
+    WORLD_GROUP_VIEW_INSETS_PX,
+    22,
+    WORLD_OPEN_GROUP_GAP_PX,
+    40,
+  );
+  assert.ok(clusters.length >= 2, `${clusters.length} groups`);
+  for (const cluster of clusters) {
+    assert.ok(
+      cluster.clusterMembers.length <= capacity + 4,
+      `${cluster.clusterMembers.length} members, capacity ${capacity}`,
+    );
+  }
+});
+
+test("every member is counted exactly once: the group counts add up to the total", () => {
+  for (const scene of [crowdedOverviewProjection(), neighbouringTownsProjection()]) {
+    const { clusters, singles } = renderedClustersAtPhoneSize(scene);
+    const counted = clusters.flatMap((cluster) =>
+      cluster.clusterMembers.map((member) => member.worldInstanceId),
+    );
+    assert.equal(new Set(counted).size, counted.length, "no member is in two groups");
+    const drawn = singles.map((datum) => datum.worldInstanceId);
+    assert.equal(
+      counted.length + drawn.filter((id) => !counted.includes(id)).length,
+      scene.instances.length,
+      "grouped members plus the markers drawn singly are the whole population",
+    );
+    assert.equal(
+      clusters.reduce((total, cluster) => total + cluster.clusterMembers.length, 0),
+      counted.length,
+      "the counts shown add up to the members grouped",
+    );
+  }
+});
+
 test("Back returns to exactly the view the viewer had before opening a group", () => {
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
