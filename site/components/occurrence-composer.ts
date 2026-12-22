@@ -43,6 +43,7 @@ import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
 import {
+  activeDescendantId,
   centeredScrollTop,
   clampIndex,
   revealDelta,
@@ -2627,9 +2628,11 @@ export class LuumOccurrenceComposerElement extends LitElement {
                       this.activeCandidate,
                       candidateMatrix.candidates.length - 1,
                     )}`
-                  : suggestions.length
-                    ? `occurrence-composer-option-${selectedIndex}`
-                    : nothing
+                  : (activeDescendantId(
+                      suggestions,
+                      selectedIndex,
+                      (index) => `occurrence-composer-option-${index}`,
+                    ) ?? nothing)
               }
               aria-describedby="occurrence-composer-help occurrence-composer-diagnostic occurrence-investigation-status"
               placeholder=${`Who did what to whom · at ${placeLabel} · on ${timeLabel ?? "timeline center"}`}

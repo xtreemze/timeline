@@ -3,8 +3,10 @@ import { css, html, LitElement, nothing } from "lit";
 
 import { describeSelection, describeSuggestions } from "./composer-announcements.ts";
 import {
+  activeDescendantId,
   clampIndex,
   firstEnabledIndex,
+  isListboxExpanded,
   lastEnabledIndex,
   moveActiveIndex,
   toggleSelection,
@@ -230,8 +232,8 @@ export class ReusableComposerElement extends LitElement {
 
   override render() {
     const options = this.options;
-    const active = options[this.activeIndex];
-    const activeId = active && !active.disabled ? this.optionDomId(this.activeIndex) : nothing;
+    const activeId =
+      activeDescendantId(options, this.activeIndex, (index) => this.optionDomId(index)) ?? nothing;
     return html`
       <div class="control" part="control">
         <div class="field" part="field" @wheel=${this.onWheel}>
@@ -246,7 +248,7 @@ export class ReusableComposerElement extends LitElement {
           )}
           <input
             part="input" .value=${this.value} placeholder=${this.placeholder} ?disabled=${this.disabled}
-            role="combobox" aria-autocomplete="list" aria-expanded=${String(!this.disabled && options.length > 0)}
+            role="combobox" aria-autocomplete="list" aria-expanded=${String(isListboxExpanded(this.disabled, options.length))}
             aria-controls=${this.listboxDomId} aria-activedescendant=${activeId}
             @input=${this.onInput} @keydown=${this.onKeyDown}
           />
