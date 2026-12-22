@@ -1,15 +1,15 @@
 import {
-  ProjectCapabilityHostElement,
   type ProjectCapabilityAdapter,
   type ProjectCapabilityCleanup,
   type ProjectCapabilityContext,
   type ProjectCapabilityErrorDetail,
+  ProjectCapabilityHostElement,
 } from "./components/reusable/capability-host.ts";
 import { LuumEmbedGraphElement } from "./components/reusable/embed-graph.ts";
 import { LuumEmbedTimelineElement } from "./components/reusable/embed-timeline.ts";
 import { ReusableMediaViewerElement } from "./components/reusable/media-viewer.ts";
 
-export const PROJECT_SITE_KIT_VERSION = "0.6.0" as const;
+export const PROJECT_SITE_KIT_VERSION = "0.7.0" as const;
 
 export interface ProjectSiteLink {
   readonly label: string;
@@ -78,9 +78,7 @@ type ProjectViewTransition = Readonly<{
 
 type ProjectTransitionDocument = Document & {
   readonly activeViewTransition?: unknown;
-  startViewTransition?: (
-    update: () => void | Promise<void>,
-  ) => ProjectViewTransition;
+  startViewTransition?: (update: () => void | Promise<void>) => ProjectViewTransition;
 };
 
 /**
@@ -89,9 +87,7 @@ type ProjectTransitionDocument = Document & {
  * animation is skipped for reduced motion, unsupported browsers, or when a
  * transition is already active.
  */
-export async function runProjectViewTransition(
-  update: () => void | Promise<void>,
-): Promise<void> {
+export async function runProjectViewTransition(update: () => void | Promise<void>): Promise<void> {
   if (typeof document === "undefined") {
     await update();
     return;
@@ -117,13 +113,10 @@ export async function runProjectViewTransition(
 export type { EmbedGraphEdge, EmbedGraphNode } from "./components/reusable/embed-graph.ts";
 export type { EmbedTimelineItem } from "./components/reusable/embed-timeline.ts";
 export type { MediaViewerZoomDetail } from "./components/reusable/media-viewer.ts";
-
-export {
-  ProjectCapabilityHostElement,
-};
 export type {
   ProjectCapabilityAdapter,
   ProjectCapabilityCleanup,
   ProjectCapabilityContext,
   ProjectCapabilityErrorDetail,
 };
+export { ProjectCapabilityHostElement };

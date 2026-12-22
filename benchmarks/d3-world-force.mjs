@@ -11,6 +11,20 @@ const checkMode = process.argv.includes("--check");
 const requestedSizes = process.argv.slice(2).map(positiveInteger).filter(Boolean);
 const sizes = requestedSizes.length ? requestedSizes : [1_000, 10_000, 50_000];
 
+// A p95 needs enough samples to be a percentile and not just the slowest single step: with 8
+// samples (or 2, or 1) it is the maximum, so one scheduler or GC pause fails the check. Each
+// series also runs a few untimed warm-up calls first; the first call of a fresh simulation pays
+// for lazy initialisation and JIT compilation, which no interactive frame pays again.
+const SAMPLING = Object.freeze({
+  1_000: Object.freeze({ setup: 20, drag: 60 }),
+  10_000: Object.freeze({ setup: 8, drag: 60 }),
+  50_000: Object.freeze({ setup: 3, drag: 60 }),
+});
+const SETUP_WARMUP = 1;
+const TOPOLOGY_WARMUP_TICKS = 3;
+const TOPOLOGY_TICKS = 60;
+const DRAG_WARMUP_STEPS = 5;
+
 const CI_CEILINGS = Object.freeze({
   1_000: Object.freeze({
     setupP95Ms: 50,
@@ -74,11 +88,12 @@ function measure(fn, iterations) {
 
 function measureSetup(scene, nodeCount, iterations) {
   const samples = [];
-  for (let index = 0; index < iterations; index += 1) {
+  for (let index = 0; index < SETUP_WARMUP + iterations; index += 1) {
     const simulation = new D3WorldForceSimulation();
     const start = performance.now();
     simulation.setScene(scene);
-    samples.push(performance.now() - start);
+    const elapsed = performance.now() - start;
+    if (index >= SETUP_WARMUP) samples.push(elapsed);
     if (simulation.getSnapshot().length !== nodeCount) {
       throw new Error(`Unexpected production D3 snapshot size for ${nodeCount} nodes.`);
     }
@@ -155,21 +170,27 @@ const results = [];
 
 for (const nodeCount of sizes) {
   const scene = sceneFixture(nodeCount);
-  const setupIterations = nodeCount >= 50_000 ? 1 : nodeCount >= 10_000 ? 2 : 4;
-  const stepIterations = nodeCount >= 50_000 ? 2 : nodeCount >= 10_000 ? 4 : 8;
+  const sampling = SAMPLING[nodeCount] ?? SAMPLING[1_000];
 
-  const setup = measureSetup(scene, nodeCount, setupIterations);
+  const setup = measureSetup(scene, nodeCount, sampling.setup);
 
   const topology = createSimulation(scene);
   topology.getChangedSnapshot();
   topology.apply({ reason: "topology", excitation: 0.14, reheat: true });
-  const topologyStep = measure(() => topology.step(1000 / 60), stepIterations);
+  for (let index = 0; index < TOPOLOGY_WARMUP_TICKS; index += 1) topology.step(1000 / 60);
   topology.step(1000 / 60);
   const changedSnapshot = measure(() => topology.getChangedSnapshot(), 1);
 
-  const sustainedStart = performance.now();
-  for (let index = 0; index < 60; index += 1) topology.step(1000 / 60);
-  const sustainedSixtyHzMs = performance.now() - sustainedStart;
+  // One second of ticks at 60 Hz. Every tick is timed, so the same run gives the sustained total
+  // and a real distribution for the per-step p95.
+  const topologyTicks = [];
+  for (let index = 0; index < TOPOLOGY_TICKS; index += 1) {
+    const tickStart = performance.now();
+    topology.step(1000 / 60);
+    topologyTicks.push(performance.now() - tickStart);
+  }
+  const topologyStep = summarize(topologyTicks);
+  const sustainedSixtyHzMs = topologyTicks.reduce((sum, value) => sum + value, 0);
   const topologyDiagnostics = topology.getDiagnostics();
   topology.destroy();
 
@@ -186,7 +207,23 @@ for (const nodeCount of sizes) {
   });
   drag.apply({ reason: "drag", excitation: 0.2, reheat: true });
   const dragAcquireMs = performance.now() - dragAcquireStart;
-  const dragStep = measure(() => drag.step(1000 / 60), stepIterations);
+  // A real drag moves the pin every frame. Moving it here (untimed) keeps each timed step doing
+  // drag work instead of timing a simulation that has already settled.
+  const dragSamples = [];
+  for (let index = 0; index < DRAG_WARMUP_STEPS + sampling.drag; index += 1) {
+    drag.setPin({
+      instanceId: dragged.id,
+      eastMeters: dragged.initialEastMeters + 20_000 + index * 40,
+      northMeters: dragged.initialNorthMeters + index * 15,
+      visualAltitudeMeters: dragged.targetVisualAltitudeMeters,
+    });
+    drag.apply({ reason: "drag", excitation: 0.2, reheat: true });
+    const stepStart = performance.now();
+    drag.step(1000 / 60);
+    const elapsed = performance.now() - stepStart;
+    if (index >= DRAG_WARMUP_STEPS) dragSamples.push(elapsed);
+  }
+  const dragStep = summarize(dragSamples);
   let dragChangedNodes = 0;
   const dragChangedSnapshot = measure(() => {
     dragChangedNodes = drag.getChangedSnapshot().length;
