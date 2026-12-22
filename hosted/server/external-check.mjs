@@ -1,7 +1,8 @@
 import { connectExternalSurreal } from "./external-preflight.mjs";
 
 try {
-  await connectExternalSurreal();
+  const driver = await connectExternalSurreal();
+  await driver.close();
   process.stdout.write("External database and private identity preflight passed.\n");
 } catch (error) {
   // Report only a recognized internal diagnostic; never print config or responses.

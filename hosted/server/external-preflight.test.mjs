@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { connectExternalSurreal, externalSettings } from "./external-preflight.mjs";
+import { createSurrealRpc } from "./surreal.mjs";
 
 const env = {
   LUM_DB_MODE: "surreal-cloud",
@@ -23,6 +24,7 @@ function fake({
   version = "surrealdb-4.0.2",
   metadata = {},
   missing = false,
+  drift = false,
   role = "EDITOR",
 } = {}) {
   const calls = [];
@@ -31,12 +33,13 @@ function fake({
   const tables = Object.fromEntries(
     [...schema.matchAll(/^DEFINE TABLE IF NOT EXISTS (\w+) (.+);$/gm)].map(([, name, ddl]) => [
       name,
-      ddl,
+      `DEFINE TABLE ${name} ${ddl.replace(/^SCHEMAFULL (TYPE .+?) PERMISSIONS/, "$1 SCHEMAFULL PERMISSIONS")}`,
     ]),
   );
   const rpc = (result) => Response.json({ result: [{ status: "OK", result }] });
   return {
     calls,
+    connect: createSurrealRpc,
     credentials: async () => ({ username: "service", password: "synthetic-only" }),
     fetchImpl: async (target, options) => {
       const url = new URL(target);
@@ -73,12 +76,16 @@ function fake({
       const [, table] = /^INFO FOR TABLE (\w+);$/.exec(sql) ?? [];
       assert.ok(table);
       const details = { fields: {}, indexes: {} };
-      for (const [, kind, name] of schema.matchAll(
-        new RegExp(`^DEFINE (FIELD|INDEX) IF NOT EXISTS (\\w+) ON ${table} `, "gm"),
+      for (const [, kind, name, definition] of schema.matchAll(
+        new RegExp(`^DEFINE (FIELD|INDEX) IF NOT EXISTS (\\S+) ON ${table} (.+);$`, "gm"),
       )) {
-        details[kind === "FIELD" ? "fields" : "indexes"][name] = "present";
+        details[kind === "FIELD" ? "fields" : "indexes"][name] =
+          `DEFINE ${kind} ${name} ON ${table} ${definition}`;
       }
       if (missing) delete details.fields.project_key;
+      if (drift && details.indexes.revision_identity)
+        details.indexes.revision_identity =
+          "DEFINE INDEX revision_identity ON lum_project_revision FIELDS project_key,revision";
       return rpc(details);
     },
   };
@@ -93,13 +100,26 @@ test("external startup verifies version, Keycloak, database scope, role and sche
     "/realms/lum/.well-known/openid-configuration",
     "/signin",
   ]);
-  assert.equal(deps.calls.filter((call) => call === "/rpc").length, 6);
+  assert.equal(deps.calls.filter((call) => call === "/rpc").length, 8);
+});
+
+test("Earth is accepted through the same scoped external settings", () => {
+  const url = "https://synthetic.surrealdb.earth";
+  assert.equal(externalSettings({ ...env, LUM_DB_URL: url }).url, url);
+});
+
+test("rejects schema drift behind the expected names", async () => {
+  await assert.rejects(
+    () => connectExternalSurreal(env, fake({ drift: true })),
+    /external_schema_mismatch/,
+  );
 });
 
 test("secure scope rejects misconfigured or broadened environment before I/O", async () => {
   for (const change of [
     { LUM_DB_URL: "http://demo.aws-euw1.surreal.cloud" },
     { LUM_DB_URL: "https://demo.surreal.cloud.example" },
+    { LUM_DB_URL: "https://demo.surrealdb.earth.example" },
     { LUM_DB_URL: "https://demo.surreal.cloud:444" },
     { LUM_DB_URL: "https://user:pass@demo.surreal.cloud" },
     { LUM_DB_URL: "https://demo.surreal.cloud/rpc" },

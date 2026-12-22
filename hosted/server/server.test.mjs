@@ -56,22 +56,30 @@ async function setup(
     onAuthorize = () => {},
     repository = new MemoryRepository(),
     taskGrant = () => null,
+    authorizeAccount,
+    defaultProjectKey,
     ranked,
+    preparePublication,
   } = {},
 ) {
   const server = createServer(
     createHandler({
       repository,
+      defaultProjectKey,
       ranked,
+      preparePublication,
       authenticate: async (authorization) => {
         if (!authorization?.startsWith("Bearer "))
           throw Object.assign(new Error("not authenticated"), {
             status: 401,
             code: "unauthenticated",
           });
-        return authorization.slice(7);
+        return authorizeAccount
+          ? { issuer: "https://identity.example/realm", subject: authorization.slice(7) }
+          : authorization.slice(7);
       },
       authorize: async (identity, projectKey, action) => {
+        if (authorizeAccount) return authorizeAccount(identity, projectKey, action);
         if (identity === "task-agent" && projectKey === key && action === "task-read") {
           return { role: "task", taskScope: taskGrant() };
         }
@@ -102,13 +110,48 @@ async function setup(
     const raw = await res.text();
     return {
       status: res.status,
-      body: JSON.parse(raw),
+      body: raw && JSON.parse(raw),
       cache: res.headers.get("cache-control"),
       bytes: Buffer.byteLength(raw),
     };
   }
   return { req, repository, base };
 }
+
+test("the optional default project is disclosed only with a fresh export grant", async (t) => {
+  const calls = [];
+  let revoked = false;
+  const { req } = await setup(t, {
+    defaultProjectKey: key,
+    onAuthorize(...args) {
+      calls.push(args);
+      if (revoked) throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+  });
+  const path = "../default-project";
+  assert.equal((await req(path, "GET", undefined, "")).status, 401);
+  assert.equal((await req(path, "POST")).status, 405);
+  assert.equal((await req(path + "?project=other")).status, 404);
+  const unavailable = await (await setup(t)).req(path);
+  assert.equal(unavailable.status, 404);
+  assert.deepEqual(unavailable.body, { error: "not_found" });
+  for (const token of ["agent", "task-agent", "stranger"]) {
+    assert.deepEqual(await req(path, "GET", undefined, token), unavailable);
+  }
+  assert.deepEqual(calls, []);
+  const available = await req(path);
+  assert.equal(available.status, 200);
+  assert.equal(available.cache, "no-store");
+  assert.deepEqual(available.body, { projectKey: key });
+  assert.deepEqual(calls, [["owner", key, "export"]]);
+  revoked = true;
+  assert.deepEqual(await req(path), unavailable);
+  assert.equal(calls.length, 2);
+});
+
+test("reject malformed default project settings at startup", () => {
+  assert.throws(() => createHandler({ defaultProjectKey: "bad/key" }), /invalid default project/i);
+});
 
 test("ranked route is opt-in, requires both grants and rechecks revocation before disclosure", async (t) => {
   const inactive = await setup(t);
@@ -144,6 +187,34 @@ test("ranked route is opt-in, requires both grants and rechecks revocation befor
   assert.deepEqual((await req(key + "/ranked", "POST", { ...body, text: "revoked" })).body, {
     error: "forbidden",
   });
+});
+
+test("the snapshot route prepares the candidate and rechecks the grant before promotion", async (t) => {
+  const repository = new MemoryRepository();
+  let revoke = false;
+  const { req } = await setup(t, {
+    repository,
+    onAuthorize: (_subject, _key, action) => {
+      if (revoke && action === "write")
+        throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+    preparePublication: async (candidate, previous) => {
+      assert.equal((await repository.loadHead(key))?.revision ?? 0, previous);
+      assert.equal(candidate.revision, previous + 1);
+      revoke = candidate.revision === 2;
+      return [];
+    },
+  });
+  const doc = fixture();
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 1, document: doc })).status,
+    403,
+  );
+  assert.equal((await repository.loadHead(key)).revision, 1);
 });
 
 test("canonical digest ignores object order but retains array order", () => {
@@ -624,4 +695,119 @@ test("task manifests reject invalid identity, missing records, mismatched digest
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
   activeScope = { ...scope, records: [scope.records[0], scope.records[0]] };
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+});
+
+test("account catalog remembers only accepted projects with current export grants", async (t) => {
+  const other = "other-project";
+  const unpublished = "unpublished";
+  const repository = new MemoryRepository();
+  const grants = new Map([
+    [
+      "alpha",
+      new Map([
+        [key, "export"],
+        [other, "read"],
+        [unpublished, "export"],
+      ]),
+    ],
+    ["beta", new Map([[other, "export"]])],
+  ]);
+  repository.listProjectGrantKeys = async ({ subject }) => [...(grants.get(subject)?.keys() ?? [])];
+  const { req } = await setup(t, {
+    repository,
+    authorizeAccount({ subject }, projectKey, mode) {
+      if (mode === "write" && subject === "alpha") return;
+      if (grants.get(subject)?.get(projectKey) === mode) return;
+      throw Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
+    },
+  });
+  const catalog = "../projects";
+  const preference = "last-opened";
+  assert.equal((await req(catalog, "GET", undefined, "")).status, 401);
+  assert.equal((await req(preference, "PUT", { projectKey: key }, "")).status, 401);
+  const a = await req(
+    key + "/snapshot",
+    "PUT",
+    { expectedRevision: 0, document: fixture() },
+    "alpha",
+  );
+  const b = await req(
+    other + "/snapshot",
+    "PUT",
+    { expectedRevision: 0, document: fixture(other) },
+    "alpha",
+  );
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  const initial = await req(catalog, "GET", undefined, "alpha");
+  assert.equal(initial.cache, "no-store");
+  assert.deepEqual(initial.body, { projects: [{ projectKey: key }], lastProjectKey: null });
+  const saved = await req(preference, "PUT", { projectKey: key }, "alpha");
+  assert.equal(saved.status, 204);
+  assert.equal(saved.bytes, 0);
+  assert.equal(saved.cache, "no-store");
+  const metadata = await req(key + "/revision", "GET", undefined, "alpha");
+  assert.equal(metadata.status, 200);
+  assert.equal(metadata.cache, "no-store");
+  assert.deepEqual(metadata.body, {
+    projectKey: key,
+    revision: 1,
+    savedAt: date,
+    digest: a.body.digest,
+  });
+  assert.equal(
+    (await req(preference, "PUT", { projectKey: key, subject: "beta" }, "alpha")).status,
+    400,
+  );
+  const unavailable = await req(preference, "PUT", { projectKey: unpublished }, "alpha");
+  assert.equal(unavailable.status, 404);
+  assert.deepEqual(await req(preference, "PUT", { projectKey: other }, "alpha"), unavailable);
+  assert.deepEqual(
+    await req(unpublished + "/revision", "GET", undefined, "alpha"),
+    await req(other + "/revision", "GET", undefined, "alpha"),
+  );
+  assert.equal((await req(other + "/revision", "GET", undefined, "alpha")).status, 404);
+  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
+    projects: [{ projectKey: key }],
+    lastProjectKey: key,
+  });
+  assert.deepEqual((await req(catalog, "GET", undefined, "beta")).body, {
+    projects: [{ projectKey: other }],
+    lastProjectKey: null,
+  });
+  grants.get("alpha").delete(key);
+  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
+    projects: [],
+    lastProjectKey: null,
+  });
+});
+
+test("catalog and metadata recheck export grants after the head lookup", async (t) => {
+  const repository = new MemoryRepository();
+  repository.listProjectGrantKeys = async () => [key];
+  let allow = true;
+  const { req } = await setup(t, {
+    repository,
+    authorizeAccount(_principal, _projectKey, action) {
+      if (action === "write" || allow) return;
+      throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+  });
+  const doc = fixture();
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.equal((await req("last-opened", "PUT", { projectKey: key })).status, 204);
+  const loadHead = repository.loadHead.bind(repository);
+  repository.loadHead = async (projectKey) => {
+    const head = await loadHead(projectKey);
+    allow = false;
+    return head;
+  };
+  assert.deepEqual((await req("../projects")).body, { projects: [], lastProjectKey: null });
+  allow = true;
+  const metadata = await req(key + "/revision");
+  assert.equal(metadata.status, 404);
+  assert.deepEqual(metadata.body, { error: "not_found" });
 });

@@ -166,3 +166,60 @@ test("WebMCP delegates canonical mutation to the application transaction command
   assert.doesNotMatch(source, /records\.push\(/);
   assert.doesNotMatch(source, /currentRecords\.splice\(/);
 });
+
+/** @template T @param {T[]} values */
+function first(values) {
+  const value = values[0];
+  assert.ok(value);
+  return value;
+}
+
+test("entity deletion prunes only changes belonging to removed edges", () => {
+  const base = projectFixture();
+  first(base.items).relationChanges.push({ relationshipId: "keep", operation: "activate" });
+  base.entities.push({ id: "carol", name: "Carol", type: "person" });
+  base.relationships.push({ ...first(base.relationships), id: "keep", objectId: "carol" });
+  const result = applyProjectTransaction(base, [
+    { op: "delete", collection: "entities", id: "bob" },
+  ]);
+  assert.deepEqual(first(result.items).relationChanges, [first(base.items).relationChanges[1]]);
+  assert.deepEqual(result.relationships, [base.relationships[1]]);
+  assert.equal(first(base.items).relationChanges.length, 2);
+});
+
+test("place deletion removes story references without disturbing route order", () => {
+  const base = projectFixture();
+  base.places.push({ id: "b", name: "B" }, { id: "c", name: "C" });
+  first(base.stories).placeIds = ["c", "place-a", "b"];
+  const result = applyProjectTransaction(base, [
+    { op: "delete", collection: "places", id: "place-a" },
+  ]);
+  assert.deepEqual(first(result.stories).placeIds, ["c", "b"]);
+  assert.deepEqual(first(base.stories).placeIds, ["c", "place-a", "b"]);
+});
+
+test("deleting placement targets preserves standalone occurrence provenance", () => {
+  const base = projectFixture();
+  first(base.items).extensions = {
+    lumProject: { origin: "import", participantEntityIds: ["alice", "bob"], placeId: "place-a" },
+  };
+  const result = applyProjectTransaction(base, [
+    { op: "delete", collection: "places", id: "place-a" },
+    { op: "delete", collection: "entities", id: "bob" },
+  ]);
+  assert.deepEqual(first(result.items).extensions.lumProject, {
+    origin: "import",
+    participantEntityIds: ["alice"],
+  });
+});
+
+test("story deletion removes legacy edges and their changes but preserves chronology", () => {
+  const base = projectFixture();
+  first(base.relationships).objectId = "story-a";
+  const result = applyProjectTransaction(base, [
+    { op: "delete", collection: "stories", id: "story-a" },
+  ]);
+  assert.deepEqual(result.relationships, []);
+  assert.deepEqual(first(result.items).relationChanges, []);
+  assert.deepEqual(first(result.items).evidenceIds, ["source-a"]);
+});

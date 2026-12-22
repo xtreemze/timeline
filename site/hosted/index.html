@@ -5,8 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' %AUTH_ORIGIN%; form-action %AUTH_ORIGIN%; base-uri 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; manifest-src 'self'; img-src 'self'; connect-src 'self' %AUTH_ORIGIN%; frame-src 'self'; form-action %AUTH_ORIGIN%; base-uri 'none'; object-src 'none'">
   <title>Private workspace · Lūm</title>
+  <meta name="theme-color" content="#111111">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./pwa-icon-192.png">
   <link rel="stylesheet" href="./workspace.css">
 </head>
 <body>
@@ -14,16 +17,25 @@
   <header class="site-header">
     <strong class="brand">Lūm</strong>
     <div class="session-controls" aria-label="Account">
+      <button id="back-workspace" type="button" hidden>Workspace</button>
       <button id="sign-in" type="button" disabled>Sign in</button>
       <a id="manage-account" hidden target="_blank" rel="noopener noreferrer">Manage account</a>
       <button id="sign-out" type="button" hidden>Sign out</button>
     </div>
   </header>
+  <div id="interactive-stage" hidden></div>
   <main id="workspace">
     <section aria-labelledby="workspace-title">
       <h1 id="workspace-title">Private workspace</h1>
       <p>Access an authorized central project. Sign-in and passkeys are managed by your identity provider.</p>
       <p id="status" role="status" aria-live="polite" aria-atomic="true">Checking hosted configuration…</p>
+      <form id="saved-project-form" hidden>
+        <label for="saved-project">Saved projects</label>
+        <div class="field-row">
+          <select id="saved-project" required></select>
+          <button type="submit" id="open-saved-project">Open project</button>
+        </div>
+      </form>
       <form id="project-form">
         <label for="project-key">Project key</label>
         <div class="field-row">
@@ -31,6 +43,21 @@
           <button id="load" type="submit" disabled>Load revision</button>
         </div>
       </form>
+    </section>
+    <section id="hosted-reader" hidden aria-labelledby="reading-title">
+      <p>Read-only preview · Copy the address to share this page. Recipients must sign in and load the same project revision.</p>
+      <h2 id="reading-title" tabindex="-1"></h2>
+      <p id="reading-description"></p>
+      <p>Source titles come from the project. They do not establish that a claim is true.</p>
+      <p id="reading-position"></p>
+      <ol id="reading-entries"></ol>
+      <div class="action-row">
+        <button id="previous-section" type="button">Previous section</button>
+        <button id="next-section" type="button">Next section</button>
+        <button id="previous-page" type="button">Previous page</button>
+        <button id="next-page" type="button">Next page</button>
+        <button id="clear-preview" type="button">Clear preview</button>
+      </div>
     </section>
     <section id="central" hidden aria-labelledby="central-title">
       <h2 id="central-title">Central snapshot</h2>

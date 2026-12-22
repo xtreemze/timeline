@@ -85,6 +85,7 @@ services:
         condition: service_healthy
     environment:
       LUM_API_PORT: "8080"
+      LUM_DEFAULT_PROJECT_KEY: "${LUM_DEFAULT_PROJECT_KEY:-}"
       LUM_OIDC_ISSUER: https://${LUM_AUTH_HOST:?set DNS hostname}/realms/lum
       LUM_OIDC_AUDIENCE: lum-api
       LUM_APP_ORIGIN: "${LUM_APP_ORIGIN:?set application origin}"

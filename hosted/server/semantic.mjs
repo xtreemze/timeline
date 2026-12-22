@@ -4,12 +4,19 @@ import { lookup as dnsLookup } from "node:dns/promises";
 import { request as httpRequest } from "node:http";
 import { isIP } from "node:net";
 import { Readable } from "node:stream";
+import {
+  artifactParams,
+  assertRankedCapacity,
+  DEFAULT_RANKED_RECORDS,
+  FINISH_ARTIFACT,
+  RANKED_HEAD_GUARD,
+  TRACK_ARTIFACT,
+} from "./ranked-artifacts.mjs";
+import { assertSchema } from "./schema-metadata.mjs";
 
 const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
 const HEX = /^[a-f0-9]{64}$/;
-const MAX_RECORDS = 2000,
-  MAX_DIMENSIONS = 4096,
-  MAX_VALUES = 2_000_000;
+const MAX_DIMENSIONS = 4096;
 const PAGE = 100,
   BATCH = 16,
   MAX_TEXT_BYTES = 1200,
@@ -314,10 +321,15 @@ function expectedRecords(head) {
       fail("semantic_projection_integrity");
     n += count;
   }
-  if (n > MAX_RECORDS) fail("semantic_corpus_too_large");
   return n;
 }
-export function createSemanticService({ model, source, store, enabledProjects = [] }) {
+export function createSemanticService({
+  model,
+  source,
+  store,
+  enabledProjects = [],
+  maxRecords = DEFAULT_RANKED_RECORDS,
+}) {
   validConfig(model);
   if (!Array.isArray(enabledProjects) || enabledProjects.some((x) => !validId(x, 128)))
     fail("semantic_configuration_invalid");
@@ -349,12 +361,12 @@ export function createSemanticService({ model, source, store, enabledProjects = 
   }
   return {
     /** Operator-only: call after distinct permission and project enablement check. */
-    async build(req) {
+    async build(req, options) {
       const head = await getHead(req),
         scope = makeScope(head, model),
         count = expectedRecords(head);
       if (building.has(scope.scopeId)) fail("semantic_index_busy");
-      if (count * model.dimensions > MAX_VALUES) fail("semantic_corpus_too_large");
+      assertRankedCapacity(count, maxRecords, model.dimensions);
       building.add(scope.scopeId);
       try {
         const prepared = [],
@@ -404,9 +416,9 @@ export function createSemanticService({ model, source, store, enabledProjects = 
         }
         await model.verify();
         await getHead(req);
-        await store.publish(scope, vectors, count);
+        const artifact = await store.publish(scope, vectors, count, options);
         await getHead(req);
-        return { ...scope, recordCount: count, vectorCount: vectors.length };
+        return { ...scope, recordCount: count, vectorCount: vectors.length, artifact };
       } finally {
         building.delete(scope.scopeId);
       }
@@ -518,12 +530,14 @@ DEFINE FIELD IF NOT EXISTS collection ON lum_semantic_embedding TYPE string;
 DEFINE FIELD IF NOT EXISTS record_id ON lum_semantic_embedding TYPE string;
 DEFINE FIELD IF NOT EXISTS text_hash ON lum_semantic_embedding TYPE string;
 DEFINE FIELD IF NOT EXISTS embedding ON lum_semantic_embedding TYPE array<float>;
+DEFINE FIELD IF NOT EXISTS embedding.* ON lum_semantic_embedding TYPE float;
 DEFINE INDEX IF NOT EXISTS semantic_embedding_scope ON lum_semantic_embedding FIELDS scope_id;
 DEFINE INDEX IF NOT EXISTS semantic_embedding_identity ON lum_semantic_embedding FIELDS scope_id,collection,record_id UNIQUE;
 `;
-export function createSurrealSemanticStore(rpc) {
+export function createSurrealSemanticStore(rpc, { memory = false } = {}) {
+  if (memory) return withVectorMemory(rpc, createSurrealSemanticStore(rpc));
   return {
-    async publish(scope, vectors, recordCount) {
+    async publish(scope, vectors, recordCount, { previousRevision } = {}) {
       const builtAt = new Date().toISOString();
       const generationId = "g_" + sha(JSON.stringify([scope.scopeId, randomUUID()]));
       const manifest = {
@@ -553,29 +567,41 @@ export function createSurrealSemanticStore(rpc) {
       // Stage immutable rows under an unpublished ID in requests below the Earth body limit.
       // Keep old generations available to readers that already pinned the old manifest.
       const chunk = Math.min(32, Math.max(1, Math.floor(400_000 / (scope.dimensions * 12 + 1000))));
+      const tracked = artifactParams("semantic", generationId, scope);
+      await assertSchema(rpc, SEMANTIC_SCHEMA, "semantic_schema_mismatch");
+      await rpc.query(TRACK_ARTIFACT, tracked);
       let publishing = false;
       try {
         for (let offset = 0; offset < rows.length; offset += chunk) {
           await rpc.query(
             `
 BEGIN TRANSACTION ISOLATION LEVEL SNAPSHOT;
+LET $tracking = UPDATE type::record("lum_ranked_artifact", $generationId)
+  SET started_at = time::now() RETURN VALUE id;
+IF array::len($tracking) != 1 { THROW "LUM_RANKED_ARTIFACT_MISSING"; };
 FOR $row IN $batch {
   CREATE type::record("lum_semantic_embedding", $row.key) CONTENT $row.data RETURN NONE;
 };
 COMMIT TRANSACTION;
 `,
-            { batch: rows.slice(offset, offset + chunk) },
+            { generationId, batch: rows.slice(offset, offset + chunk) },
           );
         }
         publishing = true;
         await rpc.query(
           `
 BEGIN TRANSACTION ISOLATION LEVEL SNAPSHOT;
-LET $head = SELECT project_key,revision,digest FROM type::record("lum_project_head",$headKey);
-IF $head[0].project_key != $projectKey OR $head[0].revision != $revision OR $head[0].digest != $digest { THROW "LUM_REVISION_CONFLICT"; };
+${RANKED_HEAD_GUARD}
 LET $count = (SELECT VALUE count() FROM lum_semantic_embedding WHERE scope_id = $generationId GROUP ALL)[0] ?? 0;
 IF $count != $manifest.vector_count { THROW "LUM_SEMANTIC_GENERATION_INCOMPLETE"; };
+LET $prior = SELECT generation_id,scope_id FROM ONLY type::record("lum_semantic_manifest", $scopeId);
+IF $prior != NONE {
+  LET $oldGeneration = $prior.generation_id ?? $prior.scope_id;
+  UPDATE type::record("lum_ranked_artifact", $oldGeneration)
+    SET superseded_at = time::now() WHERE superseded_at = NONE RETURN NONE;
+};
 UPSERT type::record("lum_semantic_manifest", $scopeId) CONTENT $manifest RETURN NONE;
+${FINISH_ARTIFACT}
 COMMIT TRANSACTION;
 `,
           {
@@ -583,18 +609,26 @@ COMMIT TRANSACTION;
             generationId,
             manifest,
             headKey: sha(JSON.stringify(scope.projectKey)),
-            projectKey: identityText(scope.projectKey),
+            key: identityText(scope.projectKey),
+            candidate: previousRevision !== undefined,
+            previousRevision: previousRevision ?? 0,
+            ...tracked,
             revision: scope.revision,
             digest: scope.digest,
           },
         );
+        return generationId;
       } catch (error) {
         // Once publication was attempted, a lost response could hide a successful commit.
         if (!publishing) {
           await rpc
-            .query("DELETE lum_semantic_embedding WHERE scope_id = $generationId RETURN NONE;", {
-              generationId,
-            })
+            .query(
+              `BEGIN TRANSACTION;
+              DELETE lum_semantic_embedding WHERE scope_id = $generationId RETURN NONE;
+              DELETE type::record("lum_ranked_artifact", $generationId) RETURN NONE;
+              COMMIT TRANSACTION;`,
+              { generationId },
+            )
             .catch(() => undefined);
         }
         throw error;
@@ -638,6 +672,81 @@ COMMIT TRANSACTION;
         if (row.scope_id !== generationId) fail("semantic_index_integrity");
         return { ...row, scope_id: scope.scopeId, record_id: decodeId(row.record_id) };
       });
+    },
+  };
+}
+
+// Cache one immutable generation per store. The service still checks the head,
+// model and manifest on every search. An incomplete page never becomes visible.
+function withVectorMemory(rpc, base) {
+  let current, pending;
+  async function load(scope, id, n) {
+    const rows = [];
+    for (let offset = 0; offset <= n; offset += 128) {
+      const [part] = await rpc.query(
+        "SELECT scope_id,collection,record_id,embedding FROM lum_semantic_embedding WHERE scope_id=$id ORDER BY collection,record_id LIMIT 128 START $offset;",
+        { id, offset },
+      );
+      rows.push(...part);
+      if (part.length < 128) break;
+    }
+    if (rows.length !== n) throw Error("vector_count");
+    const seen = new Set();
+    return rows.map((r) => {
+      const key = JSON.stringify([r.collection, r.record_id]);
+      const name = decodeId(r.record_id);
+      if (r.scope_id !== id || !validId(name) || !hasCollection(r.collection) || seen.has(key))
+        throw Error("vector_scope");
+      seen.add(key);
+      return {
+        collection: r.collection,
+        raw: r.record_id,
+        record_id: name,
+        vector: Float64Array.from(normalizeVector(r.embedding, scope.dimensions)),
+      };
+    });
+  }
+  return {
+    ...base,
+    async search(scope, embedding, limit, id) {
+      if (typeof id !== "string" || !/^g_[a-f0-9]{64}$/.test(id))
+        return base.search(scope, embedding, limit, id);
+      const tag = scope.scopeId + ":" + id;
+      let rows;
+      try {
+        if (current?.tag !== tag) {
+          const m = await base.manifest(scope);
+          if (
+            m?.generationId !== id ||
+            !Number.isSafeInteger(m.vectorCount) ||
+            m.vectorCount < 1 ||
+            m.vectorCount * scope.dimensions > 2000000
+          )
+            return base.search(scope, embedding, limit, id);
+          if (!pending) pending = { tag, task: load(scope, id, m.vectorCount) };
+          if (pending.tag !== tag) return base.search(scope, embedding, limit, id);
+          const job = pending;
+          try {
+            rows = await job.task;
+            current = { tag, rows };
+          } finally {
+            if (job === pending) pending = null;
+          }
+        } else rows = current.rows;
+      } catch {
+        return base.search(scope, embedding, limit, id);
+      }
+      const q = normalizeVector(embedding, scope.dimensions);
+      const cmp = (a, b) => (a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      return rows
+        .map(({ collection, record_id, vector, raw }) => {
+          let score = 0;
+          for (let i = 0; i < q.length; i++) score += vector[i] * q[i];
+          return { collection, record_id, raw, score, scope_id: scope.scopeId };
+        })
+        .sort((a, b) => b.score - a.score || cmp(a.collection, b.collection) || cmp(a.raw, b.raw))
+        .slice(0, limit)
+        .map(({ raw, ...item }) => item);
     },
   };
 }

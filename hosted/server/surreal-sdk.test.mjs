@@ -36,6 +36,14 @@ test("SDK fetch is exact-origin, bounded and never follows redirects", async () 
   assert.equal(calls, 1);
 });
 
+test("SDK fetch maps upstream payload limits to an explicit size error", async () => {
+  const fetch = boundedSdkFetch(origin, async () => new Response("limit", { status: 413 }), 1000);
+  await assert.rejects(() => fetch(origin + "/rpc"), {
+    status: 413,
+    code: "database_request_too_large",
+  });
+});
+
 test("SDK fetch meters actual response bytes, including streamed chunks", async () => {
   const fetch = boundedSdkFetch(
     origin,
