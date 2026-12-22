@@ -102,13 +102,19 @@ export function frameWorldGroup(input: WorldGroupFrameInput): WorldGroupFrame {
   });
 }
 
+/** Share of the visible area that markers cover; the rest is left for edges to be followed. */
+const WORLD_SUBGROUP_PACKING_DENSITY = 0.25;
+
+/** Empty pixels between markers while a group is open, wider than the ordinary gap so edges can pass between them. */
+export const WORLD_OPEN_GROUP_GAP_PX = 14;
+
 /** Sub-groups never get smaller than this, however small the screen. */
 export const WORLD_SUBGROUP_MIN_CAPACITY = 12;
 
 /**
  * How many markers an opened group can hold in the visible area and still keep
- * each its own space: the area, at the 30% packing density the solver settles
- * at in practice, divided by the disc one marker claims (radius plus half the gap).
+ * each its own space: the area, at a 25% packing density (the solver settles near 35%, and edges
+ * need the empty space left over), divided by the disc one marker claims (radius plus half the gap).
  */
 export function worldSubgroupCapacity(
   viewport: { readonly width: number; readonly height: number },
@@ -120,7 +126,9 @@ export function worldSubgroupCapacity(
   const width = Math.max(0, viewport.width - insets.left - insets.right);
   const height = Math.max(0, viewport.height - insets.top - insets.bottom);
   const pitch = markerRadiusPx + gapPx / 2;
-  const capacity = Math.floor((width * height * 0.3) / (Math.PI * pitch * pitch));
+  const capacity = Math.floor(
+    (width * height * WORLD_SUBGROUP_PACKING_DENSITY) / (Math.PI * pitch * pitch),
+  );
   if (!Number.isFinite(capacity)) return maximum;
   return Math.min(maximum, Math.max(WORLD_SUBGROUP_MIN_CAPACITY, capacity));
 }

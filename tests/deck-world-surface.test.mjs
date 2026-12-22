@@ -20,6 +20,11 @@ import { WorldRenderTopologyIndex } from "../site/world/world-render-topology.ts
 import { preserveWorldProjectionRenderContinuity } from "../src/layout/world-geographic-position.ts";
 import { WORLD_ENTITY_MIN_HIT_RADIUS_PX } from "../src/layout/world-graph-style.ts";
 import {
+  WORLD_GROUP_VIEW_INSETS_PX,
+  WORLD_OPEN_GROUP_GAP_PX,
+  worldSubgroupCapacity,
+} from "../src/layout/world-group-frame.ts";
+import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   selectWorldSpatialMode,
   WORLD_CAMERA_MAX_ZOOM,
@@ -3888,24 +3893,20 @@ test("a crowded place collapses into sub-groups and a tap opens only one of them
 });
 
 test("every collapsed group shows how many members it holds, whatever happens to its name label", () => {
-  const { calls, runtime } = harness();
-  runtime.createTextLayer = (props) => ({ type: "text", props });
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
-  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
-    longitude: 18,
-    latitude: 59,
-    zoom: 0.6,
+  const zoom = 0.9;
+  const center = { longitude: 18, latitude: 59 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  runtime.createTextLayer = (props) => ({ type: "text", props });
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
     bearing: 0,
     pitch: 0,
   });
   surface.setProjection(crowdedOverviewProjection());
-  vi.runOnlyPendingTimers();
-  vi.runOnlyPendingTimers();
-  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
-  vi.runOnlyPendingTimers();
-  vi.runOnlyPendingTimers();
-  vi.runOnlyPendingTimers();
+  for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
   const clusters = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.filter(
     (datum) => datum.kind === "cluster",
   );
@@ -3917,6 +3918,9 @@ test("every collapsed group shows how many members it holds, whatever happens to
     assert.ok(cluster);
     assert.equal(counts.getText(datum), String(cluster.clusterMembers.length));
   }
+  // Groups that share a place are separate markers, not one stacked ring.
+  const spots = clusters.map((cluster) => cluster.position.slice(0, 2).join(","));
+  assert.equal(new Set(spots).size, clusters.length, "every group has its own position");
   // Groups that share a spot get their own place on their own ring.
   const offsets = counts.data.map((datum) => counts.getPixelOffset(datum).join(","));
   const sameSpot = new Map();
@@ -3946,6 +3950,80 @@ test("members folded into a group marker take no room from the markers that are 
   for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
   const { participants } = surface.getPlacementDiagnostics();
   assert.ok(participants < 30, `130 members, but ${participants} took part in spacing`);
+});
+
+test("while a group is open the other groups' counts are not drawn over its members", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 0.9;
+  const center = { longitude: 18, latitude: 59 };
+  const { calls, runtime, setPickResult } = mercatorViewportHarness(zoom, center);
+  runtime.createTextLayer = (props) => ({ type: "text", props });
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(crowdedOverviewProjection());
+  for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
+  const counts = () =>
+    renderedLayers(calls).find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.clusterCounts);
+  assert.ok(counts(), "counts are drawn while every group is closed");
+  const cluster = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.find(
+    (datum) => datum.kind === "cluster",
+  );
+  const picked = { object: cluster, layer: { id: DECK_WORLD_LAYER_IDS.entities }, x: 1, y: 2 };
+  setPickResult(picked);
+  calls.deckProps.onClick(picked);
+  for (let step = 0; step < 4; step += 1) vi.runOnlyPendingTimers();
+  const latest = calls.setProps.at(-1).layers.map((layer) => layer.props.id);
+  assert.ok(
+    !latest.includes(DECK_WORLD_LAYER_IDS.clusterCounts),
+    "no counts while a group is open",
+  );
+  surface.collapseRevealedClusters();
+  for (let step = 0; step < 4; step += 1) vi.runOnlyPendingTimers();
+  assert.ok(
+    calls.setProps
+      .at(-1)
+      .layers.some((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.clusterCounts),
+    "counts return after Back",
+  );
+});
+
+test("on a phone no group marker holds more members than an opened group can show legibly", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 0.9;
+  const center = { longitude: 18, latitude: 59 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(crowdedOverviewProjection());
+  for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
+  const capacity = worldSubgroupCapacity(
+    { width: 410, height: 533 },
+    WORLD_GROUP_VIEW_INSETS_PX,
+    22,
+    WORLD_OPEN_GROUP_GAP_PX,
+    40,
+  );
+  const clusters = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.filter(
+    (datum) => datum.kind === "cluster",
+  );
+  assert.ok(clusters.length >= 5, `${clusters.length} groups`);
+  for (const cluster of clusters) {
+    // A leftover of fewer than five members may join a group, so allow that much.
+    assert.ok(
+      cluster.clusterMembers.length <= capacity + 4,
+      `${cluster.clusterMembers.length} members, capacity ${capacity}`,
+    );
+  }
 });
 
 test("Back returns to exactly the view the viewer had before opening a group", () => {
@@ -4548,7 +4626,7 @@ test("a label that would be clipped by the screen edge is hidden, not shown cut 
   assert.ok(!labels.some((text) => text.startsWith("A very long")), "clipped label is hidden");
 });
 
-test("the most significant member is named even where every slot around it is crowded", () => {
+test("a name is shown only in a clear slot: never over another marker", () => {
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
   const zoom = 6;
@@ -4561,7 +4639,7 @@ test("the most significant member is named even where every slot around it is cr
     bearing: 0,
     pitch: 0,
   });
-  // A made-up tight grid of markers, 50 px apart, so every label slot sits on a neighbour.
+  // A made-up tight grid of markers, 25 px apart, so every label slot sits on a neighbour.
   const instances = pileInstances(25, 0, 10).map((instance, index) =>
     createProjectedWorldInstance({
       ...instance,
@@ -4578,11 +4656,51 @@ test("the most significant member is named even where every slot around it is cr
   );
   surface.setProjection(createWorldProjection({ instances, edges: [] }));
   vi.runOnlyPendingTimers();
+  const labels =
+    renderedLayers(calls).find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels)?.props
+      .data ?? [];
+  // The centre of a packed grid has no clear slot: its name stays hidden.
+  assert.ok(
+    !labels.some((datum) => datum.text === "Person 12"),
+    `named: ${labels.map((datum) => datum.text).join("|")}`,
+  );
+});
+
+test("the most significant members are named when there is room, even if the planner dropped them", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 6;
+  const center = { longitude: 0, latitude: 10 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  runtime.createTextLayer = (props) => ({ type: "text", props });
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 800 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  // Six made-up members far enough apart that every slot is clear.
+  const instances = pileInstances(6, 0, 10).map((instance, index) =>
+    createProjectedWorldInstance({
+      ...instance,
+      label: `Person ${index}`,
+      visualWeight: index === 3 ? 1 : 0.2,
+      geographicAnchors: [
+        {
+          ...instance.geographicAnchors[0],
+          longitude: -0.8 + (index % 3) * 0.8,
+          latitude: 10.5 - Math.floor(index / 3) * 0.8,
+        },
+      ],
+    }),
+  );
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  vi.runOnlyPendingTimers();
   const labels = (
     renderedLayers(calls).find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels)?.props
       .data ?? []
   ).map((datum) => datum.text);
-  assert.ok(labels.includes("Person 12"), `named: ${labels.join("|")}`);
+  assert.ok(labels.includes("Person 3"), `named: ${labels.join("|")}`);
 });
 
 test("accessible snapshot resolves screen placement once per datum pass, not per instance", () => {

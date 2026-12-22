@@ -54,8 +54,16 @@ export interface WorldSpreadOptions {
    * marker, edge included). Markers that start outside it are left alone, so
    * the solver never drags off-screen content into view. When the rectangle
    * is too small for its markers they overlap rather than leave it.
+   * `boundsStart` widens "starts inside": markers anywhere in it are pulled
+   * into `bounds` (the whole view, so none is left cut off by an edge).
    */
   readonly bounds?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+  readonly boundsStart?: {
     readonly left: number;
     readonly top: number;
     readonly right: number;
@@ -122,13 +130,15 @@ export function spreadWorldPixels(
     }
   }
   const bounds = options.bounds;
+  const startRect = options.boundsStart ?? bounds;
   const insideStart = nodes.map(
     (node) =>
       bounds !== undefined &&
-      node.x >= bounds.left &&
-      node.x <= bounds.right &&
-      node.y >= bounds.top &&
-      node.y <= bounds.bottom,
+      startRect !== undefined &&
+      node.x >= startRect.left &&
+      node.x <= startRect.right &&
+      node.y >= startRect.top &&
+      node.y <= startRect.bottom,
   );
   const clampToBounds = (index: number): void => {
     const node = nodes[index];

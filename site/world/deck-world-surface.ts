@@ -21,6 +21,8 @@ import {
   fitWorldCamera,
   globeOverviewCamera,
 } from "../../src/layout/world-camera-fit.ts";
+import { fanSharedMarkers, type WorldFanMarker } from "../../src/layout/world-cluster-fan.ts";
+import { splitByCapacity } from "../../src/layout/world-cluster-split.ts";
 import {
   WORLD_CLUSTER_EDGE_RELEASE_MS,
   WORLD_CLUSTER_SETTLE_MS,
@@ -58,6 +60,7 @@ import {
 import {
   frameWorldGroup,
   WORLD_GROUP_VIEW_INSETS_PX,
+  WORLD_OPEN_GROUP_GAP_PX,
   worldSubgroupCapacity,
 } from "../../src/layout/world-group-frame.ts";
 import {
@@ -4825,7 +4828,7 @@ export class DeckWorldSurface implements WorldSurface {
       this.#viewportSize(),
       WORLD_GROUP_VIEW_INSETS_PX,
       WORLD_ENTITY_MIN_HIT_RADIUS_PX,
-      WORLD_NODE_SCREEN_GAP_PX,
+      WORLD_OPEN_GROUP_GAP_PX,
       WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS,
     );
     if (this.#overviewGroups?.topology !== topology || this.#overviewGroups.capacity !== capacity) {
@@ -4836,6 +4839,59 @@ export class DeckWorldSurface implements WorldSurface {
       };
     }
     return this.#overviewGroups.groups;
+  }
+
+  #fanSharedClusters(
+    clusters: readonly DeckWorldEntityRenderDatum[],
+    memberRadiusPx: (instanceId: WorldInstanceId) => number,
+  ): readonly DeckWorldEntityRenderDatum[] {
+    if (clusters.length < 2) return clusters;
+    const viewport = this.#deck.getViewports()[0];
+    if (
+      !viewport ||
+      typeof viewport.project !== "function" ||
+      typeof viewport.unproject !== "function"
+    ) {
+      return clusters;
+    }
+    const markers: WorldFanMarker[] = [];
+    for (const datum of clusters) {
+      if (datum.kind !== "cluster") continue;
+      const point = viewport.project([datum.position[0], datum.position[1], datum.position[2]]);
+      if (typeof point[0] !== "number" || typeof point[1] !== "number") continue;
+      if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) continue;
+      markers.push({
+        id: datum.clusterId,
+        x: point[0],
+        y: point[1],
+        radius: worldClusterMarkerRadiusPx(
+          datum.clusterMembers.reduce(
+            (radius, member) => Math.max(radius, memberRadiusPx(member.worldInstanceId)),
+            0,
+          ),
+          datum.clusterMembers.length,
+        ),
+        weight: datum.clusterMembers.length,
+      });
+    }
+    if (markers.length < 2) return clusters;
+    const moved = fanSharedMarkers(markers, WORLD_NODE_SCREEN_GAP_PX);
+    if (moved.size === 0) return clusters;
+    return clusters.map((datum) => {
+      if (datum.kind !== "cluster") return datum;
+      const to = moved.get(datum.clusterId);
+      if (!to) return datum;
+      const ground = viewport.unproject([to.x, to.y], { targetZ: datum.position[2] });
+      if (
+        typeof ground[0] !== "number" ||
+        typeof ground[1] !== "number" ||
+        !Number.isFinite(ground[0]) ||
+        !Number.isFinite(ground[1])
+      ) {
+        return datum;
+      }
+      return { ...datum, position: [ground[0], ground[1], datum.position[2]] };
+    });
   }
 
   /** Instances currently folded into a collapsed group marker (a group needs five at one place to cluster). */
@@ -6604,7 +6660,7 @@ export class DeckWorldSurface implements WorldSurface {
         radius: candidate.radius,
       })),
       {
-        gapPx: WORLD_NODE_SCREEN_GAP_PX,
+        gapPx: this.hasRevealedClusters() ? WORLD_OPEN_GROUP_GAP_PX : WORLD_NODE_SCREEN_GAP_PX,
         // Zoom adds a little room, as it does for the local graph radius.
         maxDisplacementPx: worldSpreadBudgetPx(
           candidates.length,
@@ -6625,6 +6681,8 @@ export class DeckWorldSurface implements WorldSurface {
                 right: width - WORLD_GROUP_VIEW_INSETS_PX.right,
                 bottom: height - WORLD_GROUP_VIEW_INSETS_PX.bottom,
               },
+              // Markers anchored anywhere in the view are pulled in, so none is cut off by an edge.
+              boundsStart: { left: 0, top: 0, right: width, bottom: height },
             }
           : {}),
       },
@@ -6903,7 +6961,7 @@ export class DeckWorldSurface implements WorldSurface {
       members.push(datum);
       byGroup.set(group, members);
     }
-    const placeClusters = [...byGroup].flatMap(([group, members]) =>
+    const mergedClusters = [...byGroup].flatMap(([group, members]) =>
       clusterEntityDatumsByPlace(
         members,
         members.flatMap((member) => {
@@ -6915,6 +6973,52 @@ export class DeckWorldSurface implements WorldSurface {
         datum.kind === "cluster" ? { ...datum, clusterId: `${datum.clusterId}:${group}` } : datum,
       ),
     );
+    // Nearby places merge into one group marker; one that is too big for the
+    // screen to show legibly once opened is split into equal parts.
+    const subgroupCapacity = this.#overviewGroups?.capacity ?? WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS;
+    const unfannedClusters = mergedClusters.flatMap((datum) => {
+      if (datum.kind !== "cluster" || datum.clusterMembers.length <= subgroupCapacity) {
+        return [datum];
+      }
+      const parts = splitByCapacity(
+        datum.clusterMembers,
+        subgroupCapacity,
+        (member) =>
+          String(
+            this.#topologyIndex.instanceById.get(member.worldInstanceId)?.geographicAnchors[0]
+              ?.placeId ?? "",
+          ),
+        (member) => String(member.worldInstanceId),
+      );
+      return parts.map((members, index) => {
+        const placeIds = [
+          ...new Set(
+            members.flatMap((member) => {
+              const placeId = this.#topologyIndex.instanceById.get(member.worldInstanceId)
+                ?.geographicAnchors[0]?.placeId;
+              return placeId === undefined ? [] : [placeId];
+            }),
+          ),
+        ];
+        return {
+          ...datum,
+          clusterId: `${datum.clusterId}#${index}`,
+          clusterMembers: members,
+          placeIds,
+        };
+      });
+    });
+    // Groups that share a spot become separate markers, each with its own count.
+    const placeClusters = this.#fanSharedClusters(unfannedClusters, (instanceId) => {
+      const entity = entityResult.byId.get(instanceId);
+      return entity
+        ? worldNodeFootprintRadiusPx({
+            ...(entity.entityKind === undefined ? {} : { type: entity.entityKind }),
+            attributes: entity.style ? { style: entity.style } : undefined,
+            visualWeight: entity.visualWeight,
+          })
+        : WORLD_ENTITY_MIN_HIT_RADIUS_PX;
+    });
     const topologyClusters = placeClusters.filter(
       (datum): datum is DeckWorldClusterDatum => datum.kind === "cluster",
     );
@@ -7201,6 +7305,19 @@ export class DeckWorldSurface implements WorldSurface {
               ? entityResult.datums.filter((entity) => !memberIds.has(entity.worldInstanceId))
               : entityResult.datums,
             visibleEntityRadiusPx,
+            clusterPhase === "collapsed"
+              ? topologyClusters.map((cluster) => ({
+                  position: cluster.position,
+                  radius: worldClusterMarkerRadiusPx(
+                    cluster.clusterMembers.reduce(
+                      (radius, member) =>
+                        Math.max(radius, visibleEntityRadiusPx(member.worldInstanceId)),
+                      0,
+                    ),
+                    cluster.clusterMembers.length,
+                  ),
+                }))
+              : [],
           ),
         )
       : [];
@@ -7705,7 +7822,7 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
       // The member count sits in the middle of each group marker, so a group
       // always says how much it holds, even when its name label is hidden.
-      ...(clusterVisibility > 0 && this.#runtime.createTextLayer
+      ...(clusterVisibility > 0 && !this.hasRevealedClusters() && this.#runtime.createTextLayer
         ? this.#clusterCountLayer(entities, clusterVisibility, (cluster) =>
             worldClusterMarkerRadiusPx(
               cluster.clusterMembers.reduce(
@@ -7873,12 +7990,22 @@ export class DeckWorldSurface implements WorldSurface {
       readonly visualWeight?: number;
     }[],
     radiusPx: (instanceId: WorldInstanceId) => number,
+    groupMarkers: readonly {
+      readonly position: WorldRenderPosition;
+      readonly radius: number;
+    }[] = [],
   ): readonly DeckWorldLabelDatum[] {
     const viewport = this.#deck.getViewports()[0];
     if (!viewport || typeof viewport.project !== "function") return datums;
     const { width, height } = this.#viewportSize();
     if (width <= 0 || height <= 0) return datums;
-    const markers: { x: number; y: number; r: number; id: WorldInstanceId }[] = [];
+    const markers: {
+      x: number;
+      y: number;
+      r: number;
+      id: WorldInstanceId;
+      at?: WorldRenderPosition;
+    }[] = [];
     for (const entity of entities) {
       if (!this.#facesCamera(entity.position)) continue;
       const point = viewport.project([entity.position[0], entity.position[1], entity.position[2]]);
@@ -7894,10 +8021,24 @@ export class DeckWorldSurface implements WorldSurface {
       if (x < -80 || x > width + 80 || y < -80 || y > height + 80) continue;
       markers.push({ x, y, r: radiusPx(entity.worldInstanceId), id: entity.worldInstanceId });
     }
-    // The few most significant members on screen are always named: where the
-    // planner found no room they take the slot that covers least (never a
-    // clipped one).
+    // The few most significant members on screen get a name even when the
+    // planner dropped it, but only in a clear slot: a name never covers a
+    // marker or runs off the screen.
     const onScreen = new Set(markers.map((marker) => marker.id));
+    // Group markers are obstacles too: a name never runs through a ring or its count.
+    groupMarkers.forEach((group, index) => {
+      if (!this.#facesCamera(group.position)) return;
+      const point = viewport.project([group.position[0], group.position[1], group.position[2]]);
+      if (typeof point[0] !== "number" || typeof point[1] !== "number") return;
+      if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) return;
+      markers.push({
+        x: point[0],
+        y: point[1],
+        r: group.radius,
+        id: `group:${index}` as WorldInstanceId,
+        at: group.position,
+      });
+    });
     const strongest = entities
       .filter((entity) => onScreen.has(entity.worldInstanceId))
       .sort(
@@ -7906,7 +8047,6 @@ export class DeckWorldSurface implements WorldSurface {
           String(a.worldInstanceId).localeCompare(String(b.worldInstanceId)),
       )
       .slice(0, WORLD_LEADER_LABEL_COUNT);
-    const leaders = new Set(strongest.map((entity) => entity.worldInstanceId));
     const named = new Set(
       datums.flatMap((datum) => (datum.kind === "entity-label" ? [datum.worldInstanceId] : [])),
     );
@@ -7926,7 +8066,7 @@ export class DeckWorldSurface implements WorldSurface {
     const accepted: { left: number; right: number; top: number; bottom: number }[] = [];
     const result: DeckWorldLabelDatum[] = [];
     for (const datum of [...added, ...datums]) {
-      if (datum.emphasized || (datum.kind !== "entity-label" && datum.kind !== "cluster-label")) {
+      if (datum.emphasized || datum.kind === "relationship-label") {
         result.push(datum);
         continue;
       }
@@ -7944,6 +8084,8 @@ export class DeckWorldSurface implements WorldSurface {
       }
       const footprint = labelFootprint(datum);
       const own = datum.kind === "entity-label" ? datum.worldInstanceId : null;
+      // A place name sits by its own pin; it is only kept off the screen edge.
+      const edgeOnly = datum.kind === "place-label";
       const ownRadius = own === null ? 0 : (markers.find((m) => m.id === own)?.r ?? 0);
       // The planned slot first, then the other slots around the marker.
       const slots: readonly (readonly [number, number])[] = [
@@ -7954,12 +8096,6 @@ export class DeckWorldSurface implements WorldSurface {
       ];
       let chosen: readonly [number, number] | null = null;
       let chosenBox: (typeof accepted)[number] | null = null;
-      let leastCovering: {
-        slot: readonly [number, number];
-        box: (typeof accepted)[number];
-        covered: number;
-      } | null = null;
-      const isLeader = own !== null && leaders.has(own);
       for (const [dx, dy] of slots) {
         const box = {
           left: px + dx - footprint.width / 2,
@@ -7978,15 +8114,22 @@ export class DeckWorldSurface implements WorldSurface {
           break;
         }
         let clear = true;
-        let covered = 0;
-        for (const marker of markers) {
+        for (const marker of edgeOnly ? [] : markers) {
           if (marker.id === own) continue;
+          // A group's own name sits beside its own ring.
+          if (
+            datum.kind === "cluster-label" &&
+            marker.at &&
+            marker.at[0] === datum.position[0] &&
+            marker.at[1] === datum.position[1]
+          ) {
+            continue;
+          }
           const nearestX = Math.max(box.left, Math.min(marker.x, box.right));
           const nearestY = Math.max(box.top, Math.min(marker.y, box.bottom));
           if (Math.hypot(marker.x - nearestX, marker.y - nearestY) < marker.r) {
             clear = false;
-            covered += 1;
-            if (!isLeader) break;
+            break;
           }
         }
         if (clear) {
@@ -8007,20 +8150,6 @@ export class DeckWorldSurface implements WorldSurface {
           chosenBox = box;
           break;
         }
-        if (isLeader && covered > 0 && (!leastCovering || covered < leastCovering.covered)) {
-          const overlapsLabel = accepted.some(
-            (other) =>
-              box.left < other.right &&
-              other.left < box.right &&
-              box.top < other.bottom &&
-              other.top < box.bottom,
-          );
-          if (!overlapsLabel) leastCovering = { slot: [dx, dy], box, covered };
-        }
-      }
-      if (!chosen && leastCovering) {
-        chosen = leastCovering.slot;
-        chosenBox = leastCovering.box;
       }
       if (!chosen) continue;
       if (chosenBox) accepted.push(chosenBox);
