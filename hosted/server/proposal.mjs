@@ -204,6 +204,8 @@ function openReceipt(secret, receipt) {
 export function createProposalService({
   repository,
   authorize,
+  publish = async (next, expected, projection, principal) =>
+    repository.save(next, expected, projection, principal),
   now = () => new Date().toISOString(),
   secret = randomBytes(32),
 }) {
@@ -365,7 +367,10 @@ export function createProposalService({
       // to SurrealDB or apply a proposal against a modified/rebased source without fresh review.
       await ownerGrant(principal, key);
       if (receipt.expiresAt <= clock().ms) fail(409, "approval_receipt_expired");
-      await repository.save(next, snapshot.revision, projection, principal);
+      await publish(next, snapshot.revision, projection, principal, async () => {
+        await ownerGrant(principal, key);
+        if (receipt.expiresAt <= clock().ms) fail(409, "approval_receipt_expired");
+      });
       return {
         ...publicBase(next),
         savedAt,

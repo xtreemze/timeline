@@ -236,7 +236,10 @@ interface CardCrossPlacement extends LaneCrossPlacement {
   readonly fixedLane?: boolean;
 }
 
-/** Give cards cross-axis clearance only from cards occupying the same part of the rail. */
+/**
+ * Lane order determines who claims space first, not how far each automatic card
+ * is pushed. Reuse the first gap between locally intersecting rectangles.
+ */
 export function planCardCrossOffsets(
   placements: readonly CardCrossPlacement[],
   options: TemporalLaneCrossOffsetsOptions & { pixelLength: number; cardAnchorInsetPx?: number },
@@ -248,23 +251,44 @@ export function planCardCrossOffsets(
     ? planLaneCrossOffsets(placements, options)
     : {};
   const offsets: Record<string, number> = {};
-  const occupied: { lane: number; interval: CardInterval; farEdge: number }[] = [];
-  const order = [...placements].sort((a, b) => a.lane - b.lane || a.position - b.position);
+  const occupied: { lane: number; interval: CardInterval; nearEdge: number; farEdge: number }[] =
+    [];
+  const order = [...placements].sort(
+    (a, b) => a.lane - b.lane || a.position - b.position || a.id.localeCompare(b.id),
+  );
 
   for (const placement of order) {
     const start = placement.position + (placement.primaryOffset ?? 0);
-    const interval = placement.primaryOffset === undefined
-      ? extentOf(placement.position, placement.inlineSize)
-      : { start, end: start + placement.inlineSize };
+    const interval =
+      placement.primaryOffset === undefined
+        ? extentOf(placement.position, placement.inlineSize)
+        : { start, end: start + placement.inlineSize };
     const edges = cardCrossEdges(placement, options.crossAlignment);
-    let offset = placement.fixedLane ? fixedOffsets[placement.lane] ?? axisOffset : axisOffset;
-    for (const obstacle of occupied) {
-      if (obstacle.lane < placement.lane && cardOverlaps(interval, obstacle.interval, gap)) {
+    const obstacles = occupied.filter(
+      (obstacle) =>
+        obstacle.lane < placement.lane && cardOverlaps(interval, obstacle.interval, gap),
+    );
+    let offset = axisOffset;
+    if (placement.fixedLane) {
+      // Preserve the aligned minimum and outward clearance of authored lanes.
+      offset = fixedOffsets[placement.lane] ?? axisOffset;
+      for (const obstacle of obstacles) {
+        offset = Math.max(offset, obstacle.farEdge + gap + edges.near);
+      }
+    } else {
+      obstacles.sort((a, b) => a.nearEdge - b.nearEdge);
+      for (const obstacle of obstacles) {
+        if (offset + edges.far + gap <= obstacle.nearEdge) break;
         offset = Math.max(offset, obstacle.farEdge + gap + edges.near);
       }
     }
     offsets[placement.id] = offset;
-    occupied.push({ lane: placement.lane, interval, farEdge: offset + edges.far });
+    occupied.push({
+      lane: placement.lane,
+      interval,
+      nearEdge: offset - edges.near,
+      farEdge: offset + edges.far,
+    });
   }
   return Object.freeze(offsets);
 }
@@ -484,7 +508,8 @@ function scoreAnchorCandidate(
   return {
     ratio,
     fits: overflow === 0 && pointPressure === 0 && rangePressure === 0,
-    score: overflow * 20 + pointPressure * 8 + rangePressure * 3 + centerPenalty + stableSidePenalty,
+    score:
+      overflow * 20 + pointPressure * 8 + rangePressure * 3 + centerPenalty + stableSidePenalty,
   };
 }
 
@@ -565,8 +590,11 @@ function planAnchorRatios(
           preferredSide,
         ),
       )
-      .sort((left, right) =>
-        Number(right.fits) - Number(left.fits) || left.score - right.score || left.ratio - right.ratio,
+      .sort(
+        (left, right) =>
+          Number(right.fits) - Number(left.fits) ||
+          left.score - right.score ||
+          left.ratio - right.ratio,
       );
     const best = scored[0] ?? { ratio: RANGE_ANCHOR_CENTER_RATIO, fits: false, score: 0 };
 
@@ -823,19 +851,22 @@ function clusterGroups(
   if (current.length) groups.push(current);
 
   const thresholdGroups = groups.filter((group) => {
-      if (group.length <= 1) return false;
-      const allCoincident = group.every((occurrence) => occurrence.start === group[0]?.start);
-      if (allCoincident) return false;
+    if (group.length <= 1) return false;
+    const allCoincident = group.every((occurrence) => occurrence.start === group[0]?.start);
+    if (allCoincident) return false;
 
-      const retainedByHysteresis = group.some((occurrence, index) =>
-        group
-          .slice(index + 1)
-          .some((candidate) => previousPairs.has(pairKey(occurrence.id, candidate.id))),
-      );
-      if (retainedByHysteresis) return true;
+    const retainedByHysteresis = group.some((occurrence, index) =>
+      group
+        .slice(index + 1)
+        .some((candidate) => previousPairs.has(pairKey(occurrence.id, candidate.id))),
+    );
+    if (retainedByHysteresis) return true;
 
-      return requiredLaneCount(group, positions, measurements, laneGapPx, extentOf, shiftRailLength) > maxLanes;
-    });
+    return (
+      requiredLaneCount(group, positions, measurements, laneGapPx, extentOf, shiftRailLength) >
+      maxLanes
+    );
+  });
   const thresholdIds = new Set(thresholdGroups.flat().map((occurrence) => occurrence.id));
   const overflow = overflowGroups(
     occurrences.filter((occurrence) => !thresholdIds.has(occurrence.id)),
@@ -1081,14 +1112,19 @@ export function planCommittedTemporalLayout(
       laneIntervals.length < laneCapacity + EXTRA_AGGREGATE_LANES;
     // Expansion is optional presentation. If the bounded lane budget cannot
     // fit every card, retain its accessible aggregate instead of overlapping.
-    if (!nearest && !needsNewLane && !clusteredIds.has(occurrence.id) && input.unclusteredIds?.size) {
+    if (
+      !nearest &&
+      !needsNewLane &&
+      !clusteredIds.has(occurrence.id) &&
+      input.unclusteredIds?.size
+    ) {
       return planCommittedTemporalLayout({ ...input, unclusteredIds: undefined });
     }
     if (needsNewLane) laneIntervals.push([]);
     const fallbackLane = input.previous?.lanes?.[occurrence.id] ?? 0;
     const lane = needsNewLane
       ? laneIntervals.length - 1
-      : nearest?.lane ?? Math.min(Math.max(0, fallbackLane), laneIntervals.length - 1);
+      : (nearest?.lane ?? Math.min(Math.max(0, fallbackLane), laneIntervals.length - 1));
     lanes[occurrence.id] = lane;
     // A clustered card is drawn as part of its tile, so it holds no lane.
     if (!clusteredIds.has(occurrence.id)) laneIntervals[lane]?.push(interval);

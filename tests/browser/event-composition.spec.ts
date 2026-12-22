@@ -171,6 +171,29 @@ test("coincident moments share an inline mark and remain individually named", as
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
+for (const axis of ["landscape", "portrait"]) {
+  test(`phone cards disclose hidden marks with the ${axis} rail`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+    await open(page, envelope([compound, occurrence("after", "After", day("2026-03-19"))]));
+    const view = page.locator("#timeline-view");
+    if ((await view.getAttribute("data-orientation")) !== axis) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", axis);
+    await setViewport(page, "2026-02-20T00:00:00Z", "2026-03-25T00:00:00Z");
+    const card = page.locator('.timeline-event-terminal[data-id="compound"]');
+    await expect(card).toBeVisible();
+    await expect(view.locator(".timeline-moment-tick")).toHaveCount(0);
+    await expect(card.getByText("4 moments", { exact: true })).toBeVisible();
+    await expect(card).toHaveAccessibleDescription("4 moments");
+    await card.click();
+    const moments = page.getByRole("list", { name: "Moments" });
+    await expect(moments.getByRole("listitem")).toHaveCount(4);
+    await expect(moments.getByText("Telephone call", { exact: true })).toBeVisible();
+  });
+}
+
 test("moment circles stay at the recorded start in both orientations", async ({ page }) => {
   await open(page, envelope([compound, occurrence("after", "After", day("2026-03-06"))]));
   for (const orientation of ["landscape", "portrait"]) {
@@ -392,7 +415,8 @@ test("a span and a moment that start together can both show labels", async ({ pa
       await transition?.finished;
     });
     await setViewport(page, "2026-02-28T18:00:00Z", "2026-03-02T18:00:00Z");
-    const span = view.locator('.timeline-range-segment[data-id="compound"] .timeline-span-label');
+    const range = view.locator('.timeline-range-segment[data-id="compound"]');
+    const span = range.locator(".timeline-span-label");
     const moment = view.locator(
       '.timeline-moment-tick[data-moment-id="m1"] .timeline-moment-label',
     );
@@ -405,9 +429,14 @@ test("a span and a moment that start together can both show labels", async ({ pa
     expect(spanBounds).not.toBeNull();
     expect(momentBounds).not.toBeNull();
     if (spanBounds && momentBounds) {
-      if (orientation === "landscape")
+      if (orientation === "landscape") {
         expect(momentBounds.x + momentBounds.width).toBeLessThanOrEqual(spanBounds.x);
-      else expect(momentBounds.y + momentBounds.height).toBeLessThanOrEqual(spanBounds.y);
+        const trackBounds = await range.locator("..").boundingBox();
+        expect(trackBounds).not.toBeNull();
+        if (trackBounds) {
+          expect(spanBounds.y + spanBounds.height).toBeLessThanOrEqual(trackBounds.y + 0.5);
+        }
+      } else expect(momentBounds.y + momentBounds.height).toBeLessThanOrEqual(spanBounds.y);
     }
   }
 });
@@ -629,4 +658,46 @@ test("imported event galleries retain every safe frame and its exact moment", as
   await expect(explorer).toBeHidden();
   await expect(gallery.locator("img")).toHaveCount(6);
   await expect(linked).toContainText("Moment: Second moment");
+});
+test("a broad precision window and a nested point share a reachable moment mark", async ({
+  page,
+}) => {
+  const event = occurrence(
+    "review",
+    "Document review",
+    {
+      type: "interval",
+      start: { value: "2026-03-01", precision: "day" },
+      end: { value: "2026-03-31", precision: "day" },
+    },
+    {
+      significance: 5,
+      moments: [
+        {
+          id: "broad",
+          name: "Month-only record",
+          time: { type: "instant", start: { value: "2026-03", precision: "month" }, end: null },
+        },
+        { id: "nested", name: "Dated follow-up", time: day("2026-03-15") },
+      ],
+    },
+  );
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  await open(page, envelope([event, occurrence("after-review", "After", day("2026-04-04"))]));
+  for (const orientation of ["landscape", "portrait"]) {
+    const view = page.locator("#timeline-view");
+    if ((await view.getAttribute("data-orientation")) !== orientation) {
+      await page.locator("#timeline-orientation-toggle").click();
+    }
+    await expect(view).toHaveAttribute("data-orientation", orientation);
+    await setViewport(page, "2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z");
+    const marks = view.locator(".timeline-moment-tick");
+    await expect(marks).toHaveCount(1);
+    await expect(marks.first()).toHaveAttribute("data-moment-group", "2");
+    await expect(marks.first()).toHaveAccessibleName(/Month-only record.*Dated follow-up/);
+  }
+  await page.locator('.timeline-event-terminal[data-id="review"]').click();
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader.getByText("Month-only record", { exact: true })).toBeVisible();
+  await expect(reader.getByText("Dated follow-up", { exact: true })).toBeVisible();
 });

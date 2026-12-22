@@ -1,6 +1,14 @@
 // Server-only adapter for the official SurrealDB SDK. Keep app authorization,
 // query templates, canonical serialization and CAS in the existing repository.
-import { BoundQuery, DateTime, QueryError, ServerError, Surreal, ThrownError } from "surrealdb";
+import {
+  BoundQuery,
+  DateTime,
+  QueryError,
+  RecordId,
+  ServerError,
+  Surreal,
+  ThrownError,
+} from "surrealdb";
 import { HttpError } from "./service.mjs";
 import {
   DatabaseError,
@@ -27,6 +35,10 @@ export function boundedSdkFetch(origin, fetchImpl, timeoutMs, limits = {}) {
     const timeout = AbortSignal.timeout(timeoutMs);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     const reply = await fetchImpl(target, { ...init, redirect: "error", signal });
+    if (reply.status === 413) {
+      await reply.body?.cancel();
+      throw new HttpError(413, "database_request_too_large");
+    }
     if (!reply.body) return reply;
     let size = 0;
     const limited = reply.body.pipeThrough(
@@ -132,6 +144,7 @@ export function createSurrealSdk({
         throw new DatabaseError();
       }
     },
+    indexId: (key) => new RecordId("lum_index_record", key),
     datetime: (value) => new DateTime(value),
     close: () => client.close(),
   };

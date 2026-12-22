@@ -458,6 +458,12 @@ export async function putBlob(key: string, blob: Blob): Promise<string> {
   return key;
 }
 
+export async function putBlobs(blobs: ReadonlyMap<string, Blob>): Promise<void> {
+  await withStore("readwrite", (store) => {
+    for (const [key, blob] of blobs) store.put(blob, key);
+  });
+}
+
 export async function getBlob(key: string): Promise<Blob | null> {
   const db = await openDb();
   try {
@@ -492,6 +498,7 @@ const TimelineEvidenceObj = {
   normalizeCustodyActions,
   sha256Blob,
   putBlob,
+  putBlobs,
   getBlob,
   deleteBlob,
   safeUrl,

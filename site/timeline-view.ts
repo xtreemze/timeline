@@ -34,6 +34,7 @@ import {
 import {
   contextualMomentMarks,
   type GuideRailContext,
+  groupContextualMomentMarks,
   packRelationshipRail,
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
@@ -2748,6 +2749,23 @@ export class TimelineViewController {
     }
   }
 
+  /** Commit the linked interval without interpreting it as a manual zoom-out. */
+  restoreViewport({ start, end }: TemporalWindow): boolean {
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      Math.abs(start) > 8.64e15 ||
+      Math.abs(end) > 8.64e15 ||
+      end - start < MIN_SPAN_MS
+    )
+      return false;
+    this.zoomedOutSinceCommit = false;
+    this.viewport = { start, end };
+    this.viewportInitialized = true;
+    this.commitInteraction();
+    return true;
+  }
+
   resetViewport(): boolean {
     if (!this.items.length) return false;
     this.cancelInertia();
@@ -4647,6 +4665,14 @@ export class TimelineViewController {
         }
       }
     }
+    node.setCompactMomentCount(
+      (this.orientation === "vertical" || primaryLength <= 500) &&
+        visible &&
+        !hiddenByCluster &&
+        !record.momentTicks.size
+        ? (item.moments?.length ?? 0)
+        : 0,
+    );
   }
 
   createTimelineTick(className: string): HTMLButtonElement {
@@ -4723,16 +4749,7 @@ export class TimelineViewController {
     const clippedStarts = new Set(
       (moments ?? []).filter((moment) => moment.start < window.start).map(({ id }) => id),
     );
-    const groups: (typeof wanted)[] = [];
-    for (const mark of wanted) {
-      const current = groups.at(-1);
-      const previous = current?.at(-1);
-      if (current && previous && offsetFor(mark.start) - offsetFor(previous.start) < 24) {
-        current.push(mark);
-      } else {
-        groups.push([mark]);
-      }
-    }
+    const groups = groupContextualMomentMarks(wanted, offsetFor);
 
     const existing = record.momentTicks;
     const keep = new Set<string>();

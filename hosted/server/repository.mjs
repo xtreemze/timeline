@@ -8,6 +8,17 @@ function recordSort(a, b) {
 
 export class MemoryRepository {
   #revisions = new Map();
+  #accountPreferences = new Map();
+  async listProjectGrantKeys() {
+    // This synthetic repository has no grant storage. API test fixtures may supply candidates.
+    return [];
+  }
+  async loadLastProject({ issuer, subject }) {
+    return this.#accountPreferences.get(JSON.stringify([issuer, subject])) ?? null;
+  }
+  async saveLastProject({ issuer, subject }, key) {
+    this.#accountPreferences.set(JSON.stringify([issuer, subject]), key);
+  }
   async health() {}
   async loadHead(key) {
     const list = this.#revisions.get(key);
@@ -25,7 +36,8 @@ export class MemoryRepository {
     const found = this.#revisions.get(key)?.find((x) => x.snapshot.revision === revision);
     return found ? structuredClone(found.snapshot) : null;
   }
-  async save(snapshot, expectedRevision, projection) {
+  async save(snapshot, expectedRevision, projection, _principal, { beforeCommit } = {}) {
+    await beforeCommit?.();
     let list = this.#revisions.get(snapshot.projectKey);
     if ((list?.at(-1)?.snapshot.revision ?? 0) !== expectedRevision)
       throw new HttpError(409, "revision_conflict");

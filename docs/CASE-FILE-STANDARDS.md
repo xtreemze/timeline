@@ -166,6 +166,9 @@ For a revision, run the audit on both baseline and candidate. Inspect individual
 | `uncorroborated` | info | A 4 or 5 rated event, or an event resting on accounts alone, has fewer than two sources. |
 | `significance-coverage` | info | Fewer than a quarter of a file of 20 or more events are rated, or more than two in five rated events are 4 or 5. |
 | `source-incomplete` | info | A source states no date or no origin. |
+| `unknown-occurrence-type` | info | An occurrence type is not in the registry ([OCCURRENCE-TYPES.md](OCCURRENCE-TYPES.md)). |
+| `type-roles-missing` | info | A typed occurrence names roles, none of which its type expects. |
+| `identifier-invalid`, `identifier-duplicate`, `scalar-biographical-field`, `representation-collapsed` | mixed | Actor rules, see [ACTOR-STANDARDS.md](ACTOR-STANDARDS.md). |
 | `place-spec` | warning | A place with coordinates states no coordinate reference system, or a point states no uncertainty. |
 
 The shared audit also includes the authoring acceptance-gate diagnostics above. Heuristics (verb detection, single-word names) are conservative and silenced by recording the reason, never by deleting the finding. Anything the audit cannot check, such as whether an inference is sound, stays with the reviewer in section 6.

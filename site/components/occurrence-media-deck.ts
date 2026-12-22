@@ -711,6 +711,14 @@ export class LuumOccurrenceDeckElement extends LitElement {
             aria-label=${frame.alt || frame.caption || "Audio evidence"}
             @error=${() => this.onMediaError(this.activeIndex)}
           ></audio>
+          <button type="button" @click=${(event: Event) => {
+            (event.currentTarget as HTMLElement).parentElement?.querySelector("audio")?.pause();
+            openMediaExplorer({
+              kind: "audio",
+              title: frame.alt || frame.caption || "Audio evidence",
+              src,
+            });
+          }}>Review audio transcript</button>
         </div>
         ${
           frame.caption

@@ -2,7 +2,7 @@ import { databaseConfig, databaseCredentials } from "./config.mjs";
 import { SAFE_NAME } from "./surreal.mjs";
 import { createSurrealSdk } from "./surreal-sdk.mjs";
 
-const EARTH_ORIGIN = /^https:\/\/[a-z0-9]+\.surrealdb\.earth\/?$/;
+export const EARTH_ORIGIN = /^https:\/\/[a-z0-9]+\.surrealdb\.earth\/?$/;
 
 export async function connectEarthViewer(
   env = process.env,

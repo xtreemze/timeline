@@ -98,6 +98,7 @@ label {
   margin-bottom: 0.35rem;
 }
 input,
+select,
 button {
   min-height: 2.75rem;
   max-width: 100%;
@@ -112,7 +113,8 @@ button {
   width: 100%;
   flex-basis: 100%;
 }
-.field-row input {
+.field-row input,
+.field-row select {
   flex: 1 1 100%;
   min-width: 0;
 }
@@ -204,7 +206,8 @@ input[type="checkbox"] {
     width: auto;
     flex-basis: auto;
   }
-  .field-row input {
+  .field-row input,
+  .field-row select {
     flex: 1 1 15rem;
   }
   .facts {
@@ -214,4 +217,40 @@ input[type="checkbox"] {
   .facts dd {
     margin: 0;
   }
+}
+#hosted-reader {
+  overflow-wrap: anywhere;
+}
+#reading-entries {
+  padding-inline-start: 2rem;
+}
+#reading-entries li {
+  border-block-start: 1px solid var(--line);
+  padding-block: 0.75rem;
+}
+#reading-entries p {
+  margin: 0.25rem 0 0;
+}
+
+body:has(#interactive-stage:not([hidden])) {
+  display: grid;
+  height: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+body:has(#interactive-stage:not([hidden])) .site-header {
+  padding: 0.25rem 0.5rem;
+  gap: 0.25rem;
+}
+body:has(#interactive-stage:not([hidden])) #manage-account {
+  display: none;
+}
+#interactive-stage,
+#interactive-reader {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+#interactive-stage[hidden] {
+  display: none;
 }

@@ -24,6 +24,10 @@ import {
 } from "../src/application/selection.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
+import {
+  createViewerGraphSearch,
+  type ViewerGraphHit,
+} from "../src/application/viewer-graph-search.ts";
 import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import {
   composerKeyboardInsetPx,
@@ -73,6 +77,13 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import {
+  type ReaderView,
+  readView,
+  viewFragment,
+  viewKey,
+  viewPrefix,
+} from "./reader-view-link.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -100,6 +111,7 @@ import type {
 import { createIcon } from "./event-presentation.ts";
 import { TimelineEvidence } from "./evidence-store.ts";
 import { TimelineGraphInference } from "./graph-inference.ts";
+import { wireHostedAccount } from "./hosted-account-entry.ts";
 import { TimelineInterchangeAdapter } from "./interchange-adapter.ts";
 import { createLocalLlmAgent } from "./local-llm-agent.ts";
 import { createMcpRelayBridge, type McpRelayConnectOptions } from "./mcp-relay.ts";
@@ -115,6 +127,7 @@ import {
   shouldOpenComposerForSelection,
   timelineItemIdForRelationshipSelection,
 } from "./occurrence-composer-selection.ts";
+import { editorSnapshot } from "./persistence/editor-snapshot.ts";
 import {
   canShareProjectFile,
   observeInstallAvailability,
@@ -127,6 +140,12 @@ import {
   shareProjectFile,
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
+import {
+  assertPortableSourceChecksum,
+  createPortableProjectFile,
+  PORTABLE_PROJECT_MIME,
+  readPortableProjectFile,
+} from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
@@ -576,6 +595,11 @@ const els = {
   shareProject: requiredElement<HTMLButtonElement>("#share-project"),
   browserSheet: requiredElement<HTMLElement>("#timeline-browser-sheet"),
   browserToggle: requiredElement<HTMLButtonElement>("#timeline-browser-toggle"),
+  viewerSearchForm: requiredElement<HTMLFormElement>("#viewer-graph-search"),
+  viewerSearchQuery: requiredElement<HTMLInputElement>("#viewer-graph-query"),
+  viewerSearchStatus: requiredElement<HTMLElement>("#viewer-graph-status"),
+  viewerSearchResults: requiredElement<HTMLUListElement>("#viewer-graph-results"),
+  viewerSearchOpenEvent: requiredElement<HTMLButtonElement>("#viewer-graph-open-event"),
   browserClose: requiredElement<HTMLButtonElement>("#timeline-browser-close"),
   browserStoryList: requiredElement<HTMLElement>("#browser-story-list"),
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
@@ -849,7 +873,12 @@ function populateSemanticIconSuggestions() {
 }
 populateSemanticIconSuggestions();
 
-let state = loadState();
+const privateReader = location.pathname === "/hosted/interactive/lum/";
+let hostedPort: MessagePort | undefined;
+let hostedDigest = "";
+const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
+let state = await loadState();
+let viewerGraphSearch: ReturnType<typeof createViewerGraphSearch> | undefined;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -857,6 +886,7 @@ const evidenceExtractionDrafts = new Map<string, EvidenceExtractionDraft>();
 let itemInferenceDraft: ItemInferenceDraft | null = null;
 let inferenceAbortController: AbortController | null = null;
 let statusTimer = 0;
+if (snapshot.warning) showStatus(snapshot.warning);
 let persistentStorageRequested = false;
 let slideshowPlaying = false;
 let navigationController: NavigationControllerBundle | null = null;
@@ -2036,64 +2066,11 @@ function blankTimeline(): TimelineState {
   };
 }
 
-function recordIds(records: unknown): string[] {
-  if (!Array.isArray(records)) return [];
-  return records.flatMap((record) => {
-    if (!record || typeof record !== "object") return [];
-    const id = Reflect.get(record, "id");
-    return typeof id === "string" && id ? [id] : [];
-  });
-}
-
-function latestBundledSampleFor(candidate: TimelineInputRecord): TimelineState | null {
-  const sample = getSample() as TimelineInputRecord | null;
-  if (!sample || !Array.isArray(sample.items) || !Array.isArray(sample.stories)) return null;
-
-  const title = typeof candidate.title === "string" ? candidate.title.trim() : "";
-  if (!/classic tales\s+—\s+distributed fictional casebook$/iu.test(title)) return null;
-
-  const candidateItemIds = recordIds(candidate.items);
-  const sampleItemIds = new Set(recordIds(sample.items));
-  if (!candidateItemIds.length || !sampleItemIds.size) return null;
-
-  const knownItemCount = candidateItemIds.filter((id) => sampleItemIds.has(id)).length;
-  const looksLikeBundledSample =
-    knownItemCount >= Math.min(3, candidateItemIds.length) &&
-    knownItemCount / candidateItemIds.length >= 0.9;
-  if (!looksLikeBundledSample) return null;
-
-  const candidateStoryIds = recordIds(candidate.stories);
-  const sampleStoryIds = new Set(recordIds(sample.stories));
-  const storySetIsCurrent =
-    candidateStoryIds.length === sampleStoryIds.size &&
-    candidateStoryIds.every((id) => sampleStoryIds.has(id));
-  if (storySetIsCurrent) return null;
-
-  return normalizeTimeline(clone(sample));
-}
-
-function loadState(): TimelineState {
-  try {
-    const current = localStorage.getItem(STORAGE_KEY);
-    if (current) {
-      const restored = JSON.parse(current) as TimelineInputRecord;
-      const refreshedSample = latestBundledSampleFor(restored);
-      if (refreshedSample) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(refreshedSample));
-        return refreshedSample;
-      }
-      return normalizeTimeline(restored);
-    }
-
-    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
-    if (legacy) {
-      const migrated = normalizeTimeline(JSON.parse(legacy));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
-      return migrated;
-    }
-  } catch (error) {
-    console.warn("Timeline state could not be restored:", error);
-  }
+async function loadState(): Promise<TimelineState> {
+  if (privateReader) return blankTimeline();
+  // A saved example is a user project. Only the explicit Load example action may refresh it.
+  const restored = await snapshot.read((input) => normalizeTimeline(input as TimelineInputRecord));
+  if (restored) return restored;
   // A first launch should demonstrate the complete application rather than an empty shell.
   // Persisted current/legacy timelines still take precedence above this sample fallback.
   const sample = getSample();
@@ -2103,16 +2080,37 @@ function loadState(): TimelineState {
   return blankTimeline();
 }
 
-function persist() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    if (!persistentStorageRequested) {
-      persistentStorageRequested = true;
-      void requestPersistentStorage();
-    }
-  } catch (error) {
-    console.warn("Timeline state could not be saved:", error);
-    showStatus("Changes are visible, but browser storage is unavailable.");
+function warnBeforeLeaving(event: BeforeUnloadEvent) {
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+let pendingStatus = "";
+let lastSave = Promise.resolve(!snapshot.warning);
+
+async function persist(reason?: "title") {
+  if (privateReader) return;
+  // The editor can mutate the inventory in place. Discard its old bookmark
+  // key and any in-flight encoding before publishing the updated view.
+  bookmarkKey = undefined;
+  lastView = "";
+  queueView();
+  window.addEventListener("beforeunload", warnBeforeLeaving);
+  lastSave = snapshot.save(state, reason === "title");
+  const saved = await lastSave;
+  if (snapshot.saving) return;
+  const message = pendingStatus;
+  pendingStatus = "";
+  if (!saved) {
+    showStatus(snapshot.warning);
+    return;
+  }
+  window.removeEventListener("beforeunload", warnBeforeLeaving);
+  if (message || els.status.textContent === "Saving changes…")
+    showStatus(message || "Changes saved.");
+  if (!persistentStorageRequested) {
+    persistentStorageRequested = true;
+    void requestPersistentStorage();
   }
 }
 
@@ -3062,6 +3060,7 @@ function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   if (open && !ui.browserOpen) ui.resumeComposerAfterBrowse = els.occurrenceComposer.active;
   ui.browserOpen = open;
   if (ui.browserOpen) {
+    renderViewerGraphSearch();
     els.occurrenceComposer.hide();
     closeLargeUtilitySurfaces("browser");
     closeProjectMenu();
@@ -3074,10 +3073,14 @@ function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   syncApplicationSurfaces();
   if (ui.browserOpen) {
     requestAnimationFrame(() => {
-      const firstStory = els.browserStoryList?.querySelector<HTMLElement>(".browser-story-card");
-      const firstCategory = els.list?.querySelector<HTMLElement>(".timeline-category-summary");
-      (firstStory || firstCategory || els.search)?.focus({ preventScroll: true });
+      if (!ui.browserOpen) return;
+      const target = matchMedia("(pointer: coarse)").matches
+        ? els.browserClose
+        : els.viewerSearchQuery;
+      target.focus({ preventScroll: true });
     });
+  } else if (restoreContext && !resumeComposer) {
+    els.browserToggle.focus({ preventScroll: true });
   }
 }
 
@@ -3306,18 +3309,44 @@ function renderTimelineList(visible: TimelineItemRecord[], activeStory: StoryRec
 }
 
 function renderStoryStrip(): void {
-  const stories = state.stories.filter(
-    (story) =>
-      !isWalkthroughGuideStory(story.extensions) &&
-      (story.itemIds.length > 0 || storyGraphConfig(story)),
-  );
-  const selectedIds = new Set(selectedStructures().map(({ story }) => story.id));
-  els.storyStrip.hidden = stories.length === 0 || Boolean(ui.activeStoryId && !selectedIds.size);
-  const groups = [
-    { label: "Stories", stories: stories.filter((story) => !storyGraphConfig(story)) },
-    { label: "Structures", stories: stories.filter((story) => storyGraphConfig(story)) },
-  ];
   const guide = guideChip();
+  const stories: StoryRecord[] = [];
+  const structures: StoryRecord[] = [];
+  const journeys: StoryRecord[] = [];
+  const routeIds = new Set(
+    state.places
+      .filter(
+        ({ geometry }) => geometry?.type === "LineString" || geometry?.type === "MultiLineString",
+      )
+      .map(({ id }) => id),
+  );
+  for (const story of state.stories) {
+    if (isWalkthroughGuideStory(story.extensions) || story.extensions?.comparisonPreset === true)
+      continue;
+    if (storyGraphConfig(story)) structures.push(story);
+    else if (!story.itemIds.length) continue;
+    else if (
+      story.placeIds.some((id) => routeIds.has(id)) ||
+      (Array.isArray(story.extensions?.playbackLegs) && story.extensions.playbackLegs.length > 0) ||
+      /^journey\b/i.test(story.title)
+    )
+      journeys.push(story);
+    else stories.push(story);
+  }
+  const selectedIds = new Set(selectedStructures().map(({ story }) => story.id));
+  const groups = [
+    { label: "Stories", icon: "note", prefix: /^story\s*:\s*/i, stories },
+    {
+      label: "Structures",
+      icon: "relation",
+      prefix: /^(?:structure|organi[sz]ation|family)\s*:\s*/i,
+      stories: structures,
+    },
+    { label: "Journeys", icon: "place", prefix: /^journey\s*:\s*/i, stories: journeys },
+  ];
+  els.storyStrip.hidden =
+    (!guide && !groups.some((group) => group.stories.length)) ||
+    Boolean(ui.activeStoryId && !selectedIds.size);
   const signature = JSON.stringify([
     Boolean(guide),
     groups.map(({ stories }) =>
@@ -3341,8 +3370,9 @@ function renderStoryStrip(): void {
           const button = document.createElement("button");
           button.type = "button";
           button.className = "story-strip-chip";
-          button.textContent = story.title;
-          button.title = story.description || story.title;
+          const title = story.title.replace(group.prefix, "") || story.title;
+          button.append(createIcon(group.icon), title);
+          button.title = story.description ? story.title + " · " + story.description : story.title;
           if (group.label === "Structures") {
             button.dataset.structureId = story.id;
             button.addEventListener("click", () => toggleStructure(story.id));
@@ -3351,7 +3381,13 @@ function renderStoryStrip(): void {
         }
         return row;
       });
-    els.storyStrip.replaceChildren(...(guide ? [guide] : []), ...rows);
+    if (guide) {
+      const row = document.createElement("div");
+      row.className = "story-strip-group";
+      row.append(guide);
+      rows.unshift(row);
+    }
+    els.storyStrip.replaceChildren(...rows);
   }
   els.storyStrip
     .querySelector("#guide-toggle")
@@ -3499,7 +3535,7 @@ function guideChip(): HTMLButtonElement | null {
   button.type = "button";
   button.id = "guide-toggle";
   button.className = "story-strip-chip story-strip-guide";
-  button.textContent = "Guide";
+  button.append(createIcon("flag"), "Guide");
   button.title = "Guided overview";
   button.setAttribute("aria-controls", "guide-panel");
   button.setAttribute("aria-expanded", String(guideUi.open));
@@ -3617,6 +3653,7 @@ els.timelineViewRoot.addEventListener("timelineguideactivate", (event) => {
 });
 
 function renderTimeline() {
+  queueView();
   syncGuide();
   renderBrowserStories();
   renderStoryStrip();
@@ -4823,7 +4860,7 @@ function clearInferenceDraft({ keepAvailability = false } = {}) {
   els.itemInferenceResults?.replaceChildren();
   if (els.itemInferenceClear) els.itemInferenceClear.hidden = true;
   if (els.itemInferenceDetails) delete els.itemInferenceDetails.dataset.stale;
-  if (!keepAvailability) void syncInferenceAvailability();
+  if (!keepAvailability && !privateReader) void syncInferenceAvailability();
 }
 
 function inferenceMeta(parts) {
@@ -5341,15 +5378,7 @@ function removeItem(id) {
     ? ` It will also be removed from ${affectedStories} ${affectedStories === 1 ? "story" : "stories"}.`
     : "";
   if (!window.confirm(`Delete “${item.title}”?${suffix}`)) return;
-  state.items = state.items.filter((candidate) => candidate.id !== id);
-  state.stories = state.stories.map((story) => ({
-    ...story,
-    itemIds: story.itemIds.filter((itemId) => itemId !== id),
-  }));
-  state.relationships = state.relationships.map((relationship) => ({
-    ...relationship,
-    itemIds: (relationship.itemIds || []).filter((itemId) => itemId !== id),
-  }));
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "items", id }]);
   if (els.itemId.value === id) resetItemForm();
   if (storyDraftIds.includes(id)) storyDraftIds = storyDraftIds.filter((itemId) => itemId !== id);
   const activeStory = getStory(ui.activeStoryId);
@@ -5475,14 +5504,7 @@ function removeStory(id) {
     !window.confirm(`Delete story “${story.title}”? Timeline items will not be deleted.`)
   )
     return;
-  const removedRelationshipIds = state.relationships
-    .filter((relationship) => relationship.subjectId === id || relationship.objectId === id)
-    .map((relationship) => relationship.id);
-  state.stories = state.stories.filter((candidate) => candidate.id !== id);
-  state.relationships = state.relationships.filter(
-    (relationship) => relationship.subjectId !== id && relationship.objectId !== id,
-  );
-  pruneRelationChanges(removedRelationshipIds);
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "stories", id }]);
   if (els.storyId.value === id) resetStoryForm();
   const removedStructure = ui.structureIds.delete(id);
   if (ui.activeStoryId === id) {
@@ -5726,10 +5748,7 @@ function removeCategory(id) {
     ? ` ${usage} ${usage === 1 ? "item" : "items"} will be reassigned to “${replacement.name}”.`
     : "";
   if (!window.confirm(`Delete category “${category.name}”?${detail}`)) return;
-  state.categories = state.categories.filter((candidate) => candidate.id !== id);
-  state.items = state.items.map((item) =>
-    item.categoryId === id ? { ...item, categoryId: replacement.id } : item,
-  );
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "categories", id }]);
   ui.collapsedCategoryIds.delete(id);
   if (ui.categoryFilter === id) ui.categoryFilter = "all";
   if (els.categoryId.value === id) resetCategoryForm();
@@ -5949,17 +5968,6 @@ function beginGraphNodeEdit(id) {
   els.graphNodeName.focus();
 }
 
-function pruneRelationChanges(removedRelationshipIds) {
-  const removed = new Set(Array.from(removedRelationshipIds || [], String));
-  if (!removed.size) return;
-  state.items = state.items.map((item) => ({
-    ...item,
-    relationChanges: (item.relationChanges || []).filter(
-      (change) => !removed.has(String(change.relationshipId)),
-    ),
-  }));
-}
-
 function removeGraphNode(id) {
   const entity = state.entities.find((candidate) => candidate.id === id);
   if (!entity) return;
@@ -5970,14 +5978,7 @@ function removeGraphNode(id) {
     ? ` ${edgeCount} connected ${edgeCount === 1 ? "edge" : "edges"} will also be removed.`
     : "";
   if (!window.confirm(`Delete node “${entity.name}”?${suffix}`)) return;
-  const removedRelationshipIds = state.relationships
-    .filter((relationship) => relationship.subjectId === id || relationship.objectId === id)
-    .map((relationship) => relationship.id);
-  state.entities = state.entities.filter((candidate) => candidate.id !== id);
-  state.relationships = state.relationships.filter(
-    (relationship) => relationship.subjectId !== id && relationship.objectId !== id,
-  );
-  pruneRelationChanges(removedRelationshipIds);
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "entities", id }]);
   if (els.graphNodeId.value === id) resetGraphNodeForm();
   persist();
   renderAll();
@@ -6129,10 +6130,8 @@ function removeGraphPlace(id) {
     ? ` ${usage} ${usage === 1 ? "edge" : "edges"} will lose this spatial reference.`
     : "";
   if (!window.confirm(`Delete place “${place.name}”?${suffix}`)) return;
-  state.places = state.places.filter((candidate) => candidate.id !== id);
-  state.relationships = state.relationships.map((relationship) =>
-    relationship.placeId === id ? { ...relationship, placeId: "" } : relationship,
-  );
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "places", id }]);
+  storyDraftPlaceIds = storyDraftPlaceIds.filter((placeId) => placeId !== id);
   if (els.graphPlaceId.value === id) resetGraphPlaceForm();
   persist();
   renderAll();
@@ -6277,8 +6276,7 @@ function removeGraphEdge(id) {
   const relationship = state.relationships.find((candidate) => candidate.id === id);
   if (!relationship) return;
   if (!window.confirm(`Delete edge “${relationship.predicate}”?`)) return;
-  state.relationships = state.relationships.filter((candidate) => candidate.id !== id);
-  pruneRelationChanges([id]);
+  state = applyProjectTransaction(state, [{ op: "delete", collection: "relationships", id }]);
   if (els.graphEdgeId.value === id) resetGraphEdgeForm();
   persist();
   renderAll();
@@ -6476,6 +6474,9 @@ function retainCurrentApplicationSelection(): void {
 function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
+  viewerGraphSearch = undefined;
+  els.viewerSearchQuery.value = "";
+  renderViewerGraphSearch();
   renderProjectMeta();
   syncOccurrenceComposerData();
   renderCategoryOptions();
@@ -6605,8 +6606,10 @@ function toMarkdown() {
 
 function showStatus(message) {
   window.clearTimeout(statusTimer);
-  els.status.textContent = message;
+  if (snapshot.saving) pendingStatus = message;
+  els.status.textContent = snapshot.saving ? "Saving changes…" : snapshot.warning || message;
   els.status.classList.add("visible");
+  if (snapshot.saving || snapshot.warning) return;
   statusTimer = window.setTimeout(() => els.status.classList.remove("visible"), 2800);
 }
 
@@ -7111,6 +7114,14 @@ function closeProjectMenu() {
   if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
 }
 
+if (!privateReader && window.top === window) {
+  wireHostedAccount(
+    closeProjectMenu,
+    () => els.projectMenuToggle.focus({ preventScroll: true }),
+    safeLocalStorage,
+  );
+}
+
 els.importJsonTrigger?.addEventListener("click", async () => {
   if (!supportsNativeProjectOpen()) {
     els.importJson?.click();
@@ -7338,8 +7349,16 @@ els.relatedFit.addEventListener("click", () => {
   }
 });
 
+let surfaceParentUrl = "";
+let consumedSurfaceUrl = "";
 surfaceHistory = createSurfaceHistory({
-  history: window.history,
+  history: {
+    pushState(data, unused) {
+      surfaceParentUrl = location.href;
+      history.pushState(data, unused);
+    },
+    back: () => history.back(),
+  },
   isAnySurfaceOpen: () =>
     !ui.importReviewOpen &&
     Boolean(
@@ -7359,7 +7378,17 @@ surfaceHistory = createSurfaceHistory({
     else if (timelineView?.hasFocusedItem?.()) timelineView.closeFocus();
   },
 });
-window.addEventListener("popstate", () => surfaceHistory?.handlePopState());
+window.addEventListener("popstate", () => {
+  // A surface pushes a duplicate URL. Its bookmark can change while open.
+  // Popping that entry must not replay the older view underneath it.
+  const returning = location.href === surfaceParentUrl;
+  consumedSurfaceUrl = "";
+  if (surfaceHistory?.handlePopState() && returning) {
+    consumedSurfaceUrl = location.href;
+    lastView = "";
+    queueView();
+  }
+});
 
 document.addEventListener("keydown", (event) => {
   if (
@@ -8174,6 +8203,94 @@ els.categoryList.addEventListener("click", (event) => {
   if (button.dataset.action === "delete-category") removeCategory(row.dataset.id);
 });
 
+function renderViewerGraphSearch(): void {
+  const query = els.viewerSearchQuery.value.trim();
+  const results = els.viewerSearchResults;
+  const status = els.viewerSearchStatus;
+  const openEvent = els.viewerSearchOpenEvent;
+  results.replaceChildren();
+  results.hidden = true;
+  status.hidden = !query;
+  openEvent.hidden = true;
+  openEvent.onclick = null;
+  openEvent.textContent = "";
+  if (!query) {
+    status.textContent = "";
+    return;
+  }
+  if (query.length < 2) {
+    status.textContent = "Type at least two characters.";
+    return;
+  }
+  viewerGraphSearch ??= createViewerGraphSearch(state);
+  const hits = viewerGraphSearch(query);
+  results.hidden = !hits.length;
+  status.textContent = hits.length
+    ? `Top matches · ${hits.length} shown`
+    : "No matching nodes or edges in this project.";
+
+  function select(hit: ViewerGraphHit, control: HTMLButtonElement): void {
+    const relationship =
+      hit.kind === "relationship" ? state.relationships.find(({ id }) => id === hit.id) : undefined;
+    const itemId = relationship
+      ? timelineItemIdForRelationshipSelection(relationship, state.items)
+      : null;
+    applicationSelection.select(
+      { kind: hit.kind, id: hit.id, ...(itemId ? { itemId } : {}) },
+      "app",
+    );
+    results.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+    control.setAttribute("aria-current", "true");
+    const item = itemId ? getItem(itemId) : null;
+    openEvent.hidden = !item;
+    openEvent.onclick = null;
+    if (item) {
+      openEvent.textContent = `View ${item.title}`;
+      openEvent.onclick = () => {
+        // Keep one overlay in history throughout the handoff so closing the reader
+        // does not traverse past this workspace.
+        openOccurrenceReader(item.id, { readOnly: true });
+        setBrowserSurfaceOpen(false);
+        els.occurrenceReaderClose.focus({ preventScroll: true });
+      };
+    }
+  }
+
+  for (const hit of hits) {
+    const row = document.createElement("li");
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = "browser-story-card viewer-graph-hit";
+    const text = document.createElement("span");
+    const label = document.createElement("strong");
+    label.textContent = hit.label;
+    text.append(label);
+    if (hit.caption) {
+      const caption = document.createElement("span");
+      caption.className = "browser-story-meta";
+      caption.textContent = hit.caption;
+      text.append(caption);
+    }
+    const kind = document.createElement("small");
+    kind.textContent = hit.kind === "entity" ? "Node" : "Edge";
+    control.append(text, kind);
+    control.addEventListener("click", () => select(hit, control));
+    row.append(control);
+    results.append(row);
+  }
+}
+
+els.viewerSearchQuery.addEventListener("input", (event) => {
+  if (!(event instanceof InputEvent && event.isComposing)) renderViewerGraphSearch();
+});
+els.viewerSearchQuery.addEventListener("compositionend", renderViewerGraphSearch);
+els.viewerSearchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const first = els.viewerSearchResults.querySelector<HTMLButtonElement>("button");
+  first?.focus({ preventScroll: true });
+  first?.click();
+});
+
 els.search.addEventListener("input", () => {
   ui.search = els.search.value;
   renderTimeline();
@@ -8333,8 +8450,10 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
 });
 
 let readerItemId: string | null = null;
+let readerReadOnly = false;
 
 function safeLocalStorage(): Storage | null {
+  if (privateReader) return null;
   try {
     return window.localStorage;
   } catch {
@@ -8357,6 +8476,7 @@ function applyReadingMode(): void {
 }
 
 function setReadingMode(next: boolean): void {
+  if (privateReader) return;
   readingMode = next;
   setEditingEnabled(safeLocalStorage(), !next);
   applyReadingMode();
@@ -8366,10 +8486,12 @@ function readerSequence(): TimelineItemRecord[] {
   return getVisibleItems();
 }
 
-function openOccurrenceReader(id: string): void {
+function openOccurrenceReader(id: string, options: { readOnly?: boolean } = {}): void {
   const item = getItem(id);
   if (!item) return;
   readerItemId = id;
+  readerReadOnly = privateReader || Boolean(options.readOnly);
+  els.occurrenceReaderEdit.hidden = readerReadOnly;
   const recordedRange =
     item.kind === "range"
       ? [
@@ -8391,8 +8513,8 @@ function openOccurrenceReader(id: string): void {
   els.occurrenceReaderTitle.textContent = model.title;
   renderOccurrenceReader(els.occurrenceReaderBody, model, {
     sourceTitle: (sourceId) => state.evidence.find((record) => record.id === sourceId)?.title,
-    openSource: (sourceId) => {
-      void openEvidenceRecord(sourceId);
+    openSource: (sourceId, page) => {
+      void openEvidenceRecord(sourceId, page);
     },
   });
   els.occurrenceReaderBody.scrollTop = 0;
@@ -8432,7 +8554,7 @@ function stepOccurrenceReader(delta: number): void {
   const next = sequence[index + delta];
   if (!next) return;
   timelineView?.focusItem?.(next.id, { direction: delta < 0 ? -1 : 1 });
-  openOccurrenceReader(next.id);
+  openOccurrenceReader(next.id, { readOnly: readerReadOnly });
 }
 
 els.occurrenceReaderClose.addEventListener("click", () => closeOccurrenceReader());
@@ -8497,7 +8619,11 @@ function openResourceLink(text: string): string | null {
   if (resolution.status === "no-project-identity") return NO_IDENTITY_MESSAGE;
   if (resolution.status === "missing-resource")
     return `This project has no ${ref.kind} "${ref.id}". It may have been removed or renamed.`;
-  if (ref.kind === "source" || ref.kind === "story") {
+  if (ref.kind === "story") {
+    focusStory(ref.id);
+    return null;
+  }
+  if (ref.kind === "source") {
     return `This project has the ${ref.kind} "${resolution.label}", but opening a ${ref.kind} from a link is not supported yet.`;
   }
   if (ref.kind === "occurrence") {
@@ -8509,6 +8635,188 @@ function openResourceLink(text: string): string | null {
   return null;
 }
 
+// Keep navigation outside the canonical document and its undo history.
+let viewGeneration = 0;
+let viewTimer = 0;
+let restoringView = false;
+let waitingForProject = false;
+let lastView = "";
+let bookmarkState: TimelineState | null = null;
+let bookmarkKey: Promise<CryptoKey> | undefined;
+function currentViewKey() {
+  if (!bookmarkKey || bookmarkState !== state) {
+    bookmarkState = state;
+    bookmarkKey = viewKey([
+      resourceProjectKey(),
+      state.title,
+      state.items.map((item) => [item.id, item.start, item.title]),
+      state.stories.map((story) => [story.id, story.itemIds]),
+    ]);
+  }
+  return bookmarkKey;
+}
+function captureView(): ReaderView {
+  if (!timelineView) throw new Error("Timeline unavailable");
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const structures = selectedStructures().map(({ story }) => story.id);
+  const camera = structures.length ? undefined : temporalGraphView?.getCamera?.();
+  return {
+    stories: structures.length ? structures : ui.activeStoryId ? [ui.activeStoryId] : [],
+    cursor: ui.storyCursor,
+    focus: timelineView.focusedItemId() ?? null,
+    moment: timelineView.focusedMomentId ?? null,
+    periods: ui.showPeriods,
+    guide:
+      guideUi.open && panel
+        ? { edition: guideUi.edition, index: panel.currentIndex, expanded: panel.chaptersOpen }
+        : null,
+    window: timelineView.getViewport(),
+    ...(camera
+      ? { camera: { longitude: camera.longitude, latitude: camera.latitude, zoom: camera.zoom } }
+      : {}),
+  };
+}
+async function saveView(copy = false) {
+  if (
+    restoringView ||
+    (!copy && (waitingForProject || (location.hash && !location.hash.startsWith(viewPrefix))))
+  )
+    return;
+  const generation = viewGeneration;
+  const view = captureView();
+  const signature = JSON.stringify(view);
+  if (!copy && signature === lastView) return;
+  try {
+    const key = currentViewKey();
+    const hash = await viewFragment(await key, view);
+    if (generation !== viewGeneration || restoringView || key !== bookmarkKey) return;
+    history.replaceState(history.state, "", hash);
+    hostedPort?.postMessage(hash);
+    lastView = signature;
+    waitingForProject = false;
+    if (copy) {
+      // Share only the app path and bookmark, never login or relay query parameters.
+      const link = privateReader
+        ? location.origin +
+          "/hosted/#/interactive/1/" +
+          hostedDigest +
+          "/" +
+          hash.slice(viewPrefix.length)
+        : location.origin + location.pathname + hash;
+      try {
+        await navigator.clipboard.writeText(link);
+        showStatus("View link copied. The recipient needs the same project.");
+      } catch {
+        window.prompt("Copy view link. The recipient needs the same project.", link);
+      }
+    }
+  } catch {
+    if (copy)
+      showStatus(
+        "Could not create a view link. Use a secure browser context and a smaller selection.",
+      );
+  }
+}
+function queueView() {
+  if (restoringView || waitingForProject || (!state.items.length && !state.stories.length)) return;
+  clearTimeout(viewTimer);
+  viewTimer = window.setTimeout(() => void saveView(), 180);
+}
+async function restoreView() {
+  if (!timelineView) return;
+  const generation = ++viewGeneration;
+  clearTimeout(viewTimer);
+  restoringView = false;
+  lastView = "";
+  const hash = location.hash;
+  waitingForProject = hash.startsWith(viewPrefix);
+  if (!waitingForProject) return;
+  restoringView = true;
+  try {
+    const view = await readView(await currentViewKey(), hash);
+    if (generation !== viewGeneration) return;
+    if (
+      !view ||
+      view.stories.some(
+        (id) => !getStory(id) || (view.stories.length > 1 && !storyGraphConfig(getStory(id))),
+      ) ||
+      (view.focus && !getItem(view.focus))
+    )
+      throw new Error("Missing view target");
+    const story = getStory(view.stories[0] ?? null);
+    const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+    const guide = view.guide;
+    const plan = guide ? planGuidedOverview(guideInput(), guide.edition) : null;
+    if (guide?.index != null && !plan?.path[guide.index]) throw new Error("Missing waypoint");
+    waitingForProject = false;
+    clearNavigationFocus();
+    ui.activeStoryId = story?.id ?? null;
+    ui.structureIds = new Set(story && storyGraphConfig(story) ? view.stories : []);
+    ui.storyCursor = story ? view.cursor : 0;
+    ui.showPeriods = view.periods;
+    els.togglePeriods.setAttribute("aria-pressed", String(view.periods));
+    ui.search = els.search.value = "";
+    ui.categoryFilter = els.categoryFilter.value = "all";
+    ui.tagFilter = els.tagFilter.value = "all";
+    guideUi.autoOffered = true;
+    guideUi.open = Boolean(guide);
+    guideUi.returnFromStory = false;
+    guideUi.edition = guide?.edition ?? "walkthrough";
+    guideUi.currentEventId =
+      guide?.index != null ? (plan?.path[guide.index]?.eventId ?? null) : null;
+    if (panel) {
+      panel.currentIndex = guide?.index ?? null;
+      panel.chaptersOpen = guide?.expanded ?? true;
+    }
+    renderTimeline();
+    syncGuideRoutes();
+    await panel?.updateComplete;
+    if (generation !== viewGeneration) return;
+    const stop = currentWalkthroughStop();
+    if (stop) timelineView.setPicked(new Set(stop.compareIds));
+    if (view.focus)
+      timelineView.focusItem(view.focus, {
+        transition: false,
+        moveViewport: false,
+        momentId: view.moment ?? undefined,
+      });
+    timelineView.restoreViewport(view.window);
+    if (ui.structureIds.size) {
+      const chips = els.storyStrip.querySelectorAll<HTMLElement>(
+        '[data-structure-id][aria-pressed="true"]',
+      );
+      const first = chips[0],
+        last = chips[chips.length - 1];
+      if (first && last) {
+        const width = last.getBoundingClientRect().right - first.getBoundingClientRect().left;
+        const padding = Math.max(0, (els.storyStrip.clientWidth - width) / 2);
+        els.storyStrip.scrollLeft +=
+          first.getBoundingClientRect().left -
+          els.storyStrip.getBoundingClientRect().left -
+          padding;
+      }
+    }
+    if (view.camera) temporalGraphView?.restoreCamera?.(view.camera);
+    lastView = JSON.stringify(captureView());
+  } catch {
+    if (generation === viewGeneration)
+      showStatus(
+        "This view needs its matching project. Open the original file or request a fresh link.",
+      );
+  } finally {
+    if (generation === viewGeneration) restoringView = false;
+  }
+}
+document.querySelector("#copy-view-link")?.addEventListener("click", () => void saveView(true));
+window.addEventListener("hashchange", (event) => {
+  if (event.newURL !== consumedSurfaceUrl) void restoreView();
+  consumedSurfaceUrl = "";
+});
+els.timelineViewRoot.addEventListener("timelineviewportchange", queueView);
+els.timelineViewRoot.addEventListener("timelinefocuschange", queueView);
+els.graphViewRoot.addEventListener("worldviewportchange", queueView);
+document.querySelector("#guide-panel")?.addEventListener("click", queueView);
+
 function openResourceLinkFromAddress(): void {
   if (!window.location.hash.startsWith("#/r/")) return;
   const problem = openResourceLink(window.location.href);
@@ -8517,6 +8825,7 @@ function openResourceLinkFromAddress(): void {
 window.addEventListener("hashchange", openResourceLinkFromAddress);
 
 els.occurrenceReaderEdit.addEventListener("click", () => {
+  if (readerReadOnly || privateReader) return;
   const id = readerItemId;
   if (!id || !getItem(id)) return;
   closeOccurrenceReader();
@@ -9068,7 +9377,7 @@ els.occurrenceComposer.addEventListener("focusout", () => {
   requestAnimationFrame(syncComposerVisualViewport);
 });
 
-async function openEvidenceRecord(id: string) {
+async function openEvidenceRecord(id: string, page?: number) {
   const record = state.evidence.find((candidate) => candidate.id === id);
   if (!record) {
     showStatus(`Evidence ${id} is not available in this project.`);
@@ -9086,11 +9395,18 @@ async function openEvidenceRecord(id: string) {
         name: record.file.name,
       });
       if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({ kind, blob, title: record.title, fileName: record.file.name });
+        openMediaExplorer({
+          kind,
+          blob,
+          title: record.title,
+          fileName: record.file.name,
+          ...(page ? { initialPage: page } : {}),
+        });
         return;
       }
       const url = URL.createObjectURL(blob);
-      window.open(url, "_blank", "noopener,noreferrer");
+      const locator = page && record.file.mimeType === "application/pdf" ? `#page=${page}` : "";
+      window.open(url + locator, "_blank", "noopener,noreferrer");
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       return;
     } catch (error) {
@@ -9130,7 +9446,7 @@ els.title.addEventListener("input", () => {
   if (ui.mode !== "edit") return;
   state.title = els.title.value.slice(0, 120);
   els.projectMenuTitle.textContent = state.title.trim() || "Untitled project";
-  persist();
+  persist("title");
 });
 
 els.loadSample.addEventListener("click", () => {
@@ -9258,6 +9574,17 @@ function setProjectImportReviewOpen(open: boolean): void {
 function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount = 0) {
   pendingProjectImportReview = null;
   state = normalizeTimeline(imported, { strictGraph: true });
+  // Retain a pending inbound bookmark until its project is supplied. Never
+  // apply a previous document's auto-saved view to a new import.
+  if (!waitingForProject && location.hash.startsWith(viewPrefix)) {
+    history.replaceState(history.state, "", location.pathname + location.search);
+  }
+  guideUi.autoOffered = false;
+  guideUi.currentEventId = null;
+  guideUi.returnFromStory = false;
+  guideUi.open = false;
+  guideUi.edition = "walkthrough";
+  ui.structureIds.clear();
   collapseAllCategories();
   ui.search = "";
   ui.categoryFilter = "all";
@@ -9273,6 +9600,7 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
+  if (!privateReader) void restoreView();
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
@@ -9375,6 +9703,8 @@ type WebMcpRegistration = {
 let webMcpRegistration: WebMcpRegistration | null = null;
 
 const agentApi = Object.freeze({
+  // Mutations remain synchronous. Await this before navigating away or reporting durability.
+  whenSaved: () => lastSave,
   getProject: () => clone(state),
   getGraphContract: graphContract,
   auditGraph: auditAgentGraph,
@@ -9395,8 +9725,8 @@ const agentApi = Object.freeze({
   },
 });
 
-globalThis.TimelineAgentAPI = agentApi;
-Object.assign(globalThis, { TimelineLocalLLM: createLocalLlmAgent(agentApi) });
+if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
+if (!privateReader) Object.assign(globalThis, { TimelineLocalLLM: createLocalLlmAgent(agentApi) });
 
 const mcpRelayBridge = createMcpRelayBridge();
 
@@ -9428,7 +9758,7 @@ const timelineMcpRelay = Object.freeze({
   },
 });
 
-Object.assign(globalThis, { TimelineMCPRelay: timelineMcpRelay });
+if (!privateReader) Object.assign(globalThis, { TimelineMCPRelay: timelineMcpRelay });
 
 function investigationExternalIds(): string[] {
   return [
@@ -9597,10 +9927,12 @@ function hasTimelineRecords(value: unknown): boolean {
 
 async function importProjectFile(file: File, statusPrefix = "Imported"): Promise<boolean> {
   try {
-    if (file.size > 5_000_000) throw new Error("Import is limited to 5 MB.");
-    const raw = JSON.parse(await file.text());
+    const portable = await readPortableProjectFile(file);
+    if (!portable && file.size > 5_000_000) throw new Error("JSON import is limited to 5 MB.");
+    const raw = portable?.project ?? JSON.parse(await file.text());
     const staged = stageVerificationRequiredProjectImport(raw);
     if (staged) {
+      if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
       renderProjectImportReview(review);
@@ -9630,6 +9962,60 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       !window.confirm("Replace the current timeline with the imported file?")
     ) {
       return false;
+    }
+    if (portable) {
+      const records = new Map(
+        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
+      );
+      const blobs = new Map<string, Blob>();
+      for (const asset of portable.assets) {
+        const blobKey = `evidence:sha256:${asset.sha256}`;
+        blobs.set(blobKey, asset.blob);
+        const file = {
+          blobKey,
+          name: asset.name,
+          size: asset.blob.size,
+          mimeType: asset.blob.type,
+          sha256: asset.sha256,
+        };
+        if (!asset.sourceIds.length) {
+          const id = `portable-${asset.sha256}`;
+          if (records.has(id))
+            throw new Error("A portable evidence file conflicts with a project source ID.");
+          const type = file.mimeType.startsWith("image/")
+            ? "image"
+            : file.mimeType === "application/pdf"
+              ? "pdf"
+              : "document";
+          const record = evidenceStore.normalizeRecord({
+            id,
+            title: asset.name || asset.sha256,
+            type,
+            file,
+          });
+          if (record) records.set(id, record);
+        }
+        for (const id of asset.sourceIds) {
+          const record = records.get(id);
+          if (!record)
+            throw new Error(`The portable project references an unknown evidence source (${id}).`);
+          assertPortableSourceChecksum(record, asset.sha256);
+          records.set(id, { ...record, file });
+        }
+      }
+      // Validate the graph before writing any package files, then commit the files together.
+      const candidate = normalizeTimeline(
+        { ...imported, evidence: [...records.values()] },
+        { strictGraph: true },
+      );
+      await evidenceStore.putBlobs(blobs);
+      timelineView?.closeFocus();
+      applyImportedTimeline(
+        candidate,
+        `${statusPrefix} portable project`,
+        converted?.warnings?.length ?? 0,
+      );
+      return true;
     }
     timelineView?.closeFocus();
     applyImportedTimeline(
@@ -9694,10 +10080,44 @@ function canonicalProjectFilename(): string {
   return `${slug(state.title)}.lum.json`;
 }
 
+async function portableProjectDownload(): Promise<File | null> {
+  const project = state;
+  const entries = new Map<string, { blob: Blob; name: string; sourceIds: string[] }>();
+  for (const { id, file } of project.evidence) {
+    if (!file?.blobKey) continue;
+    const existing = entries.get(file.blobKey);
+    if (existing) {
+      existing.sourceIds.push(id);
+      continue;
+    }
+    const blob = await evidenceStore.getBlob(file.blobKey);
+    if (!blob) throw new Error(`The evidence file for ${id} is missing from this browser.`);
+    entries.set(file.blobKey, { blob, name: file.name || id, sourceIds: [id] });
+  }
+  if (!entries.size) return null;
+  const bytes = await createPortableProjectFile(project, [...entries.values()]);
+  return new File([bytes], `${slug(project.title)}.lum`, { type: PORTABLE_PROJECT_MIME });
+}
+
 els.exportJson.addEventListener("click", async () => {
   const content = canonicalProjectJson();
   const filename = canonicalProjectFilename();
   try {
+    if (
+      state.evidence.some(({ file }) => file?.blobKey) &&
+      !window.confirm(
+        "Save a portable project containing original evidence files? Cancel to save nothing.",
+      )
+    ) {
+      showStatus("Portable save cancelled.");
+      return;
+    }
+    const portable = await portableProjectDownload();
+    if (portable) {
+      download(portable, portable.name, portable.type);
+      showStatus("Portable project with evidence downloaded.");
+      return;
+    }
     const result = await saveNativeProjectFile(content, filename);
     if (result === "unsupported") {
       download(content, filename, "application/json;charset=utf-8");
@@ -9778,9 +10198,10 @@ els.clear.addEventListener("click", () => {
   showStatus("Timeline cleared.");
 });
 
-registerProjectLaunchConsumer(async (files) => {
-  if (files.length) await importSelectedProjectFiles(files, "Opened");
-});
+if (!privateReader)
+  registerProjectLaunchConsumer(async (files) => {
+    if (files.length) await importSelectedProjectFiles(files, "Opened");
+  });
 
 async function openSharedProjectFiles(): Promise<void> {
   const url = new URL(window.location.href);
@@ -9791,7 +10212,7 @@ async function openSharedProjectFiles(): Promise<void> {
   if (file) await importProjectFile(file, "Opened");
 }
 
-void openSharedProjectFiles().catch(() => undefined);
+if (!privateReader) void openSharedProjectFiles().catch(() => undefined);
 
 function applyInstalledAppShortcut(): void {
   const url = new URL(window.location.href);
@@ -9822,12 +10243,15 @@ syncApplicationSurfaces();
 renderAll();
 applyInstalledAppShortcut();
 openResourceLinkFromAddress();
-void syncInferenceAvailability();
+void restoreView();
+if (!privateReader) void syncInferenceAvailability();
 
 const mcpRelayRequested = new URL(window.location.href).searchParams.get("mcp-relay") === "1";
-const initialMcpRegistration = mcpRelayRequested
-  ? timelineMcpRelay.connect()
-  : registerWebMcpTools();
+const initialMcpRegistration = privateReader
+  ? Promise.resolve()
+  : mcpRelayRequested
+    ? timelineMcpRelay.connect()
+    : registerWebMcpTools();
 
 void initialMcpRegistration.catch((error) => {
   console.warn(
@@ -9845,4 +10269,41 @@ const disposeWebMcpRegistration = (): void => {
 window.addEventListener("pagehide", disposeWebMcpRegistration, { once: true });
 
 // Set global API for backward compatibility
-globalThis.TimelineAgentAPI = agentApi;
+if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
+
+// Only the authenticated same-origin shell can deliver a verified document.
+// The dedicated route neither starts from nor updates the local editor snapshot.
+if (privateReader) {
+  for (const action of document.querySelectorAll<HTMLElement>("#project-menu [role=menuitem]")) {
+    if (action.id !== "copy-view-link") action.hidden = true;
+  }
+  window.addEventListener("message", async (event) => {
+    if (
+      hostedPort ||
+      parent === window ||
+      event.source !== parent ||
+      event.origin !== location.origin ||
+      event.data?.type !== "lum.verified" ||
+      !event.ports[0]
+    )
+      return;
+    hostedPort = event.ports[0];
+    try {
+      const { document: project, digest, token } = event.data;
+      if (
+        !/^[a-f0-9]{64}$/.test(digest) ||
+        (token !== undefined && !/^[A-Za-z0-9_-]{1,8100}$/.test(token))
+      )
+        throw new Error("Invalid bookmark");
+      const converted = interchangeAdapter.lumInterchangeToTimeline(project);
+      hostedDigest = digest;
+      applyImportedTimeline(converted.timeline, "Opened");
+      if (token) history.replaceState(null, "", viewPrefix + token);
+      await restoreView();
+      if (waitingForProject) throw new Error("Wrong project");
+      queueView();
+    } catch {
+      hostedPort.postMessage("failed");
+    }
+  });
+}
