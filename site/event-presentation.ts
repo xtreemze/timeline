@@ -73,6 +73,7 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
   milestone: ["M12 3v18", "M3 12h18", "M7 7l10 10", "M17 7 7 17"],
   decision: ["M12 3 4 8v8l8 5 8-5V8z", "m8 12 2.5 2.5L16 9"],
   evidence: ["M5 3h10l4 4v14H5z", "M15 3v5h5", "M8 13h8", "M8 17h6"],
+  newspaper: ["M3 5h14v12a2 2 0 0 0 4 0V9h-4", "M3 5v12a2 2 0 0 0 2 2h14", "M7 10h6", "M7 15h4"],
   person: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4 21a8 8 0 0 1 16 0"],
   group: [
     "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
