@@ -87,3 +87,55 @@ export function wheelStep(
   }
   return { handled: true, step: event.deltaY > 0 ? 1 : -1, stepAt: event.timeStamp };
 }
+
+export interface CenterInput {
+  /** Choice top relative to the container's visible top edge. */
+  readonly choiceTop: number;
+  readonly choiceHeight: number;
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+}
+
+/** scrollTop that vertically centres a choice in its scroll container, clamped to the scroll range. */
+export function centeredScrollTop(input: CenterInput): number {
+  const choiceCenter = input.choiceTop + input.scrollTop + input.choiceHeight / 2;
+  const maximum = Math.max(0, input.scrollHeight - input.clientHeight);
+  return Math.max(0, Math.min(maximum, choiceCenter - input.clientHeight / 2));
+}
+
+/** Scroll delta (0 when already visible) that brings a choice inside an outer panel's visible band. */
+export function revealDelta(
+  choice: { readonly top: number; readonly bottom: number },
+  panel: { readonly top: number; readonly bottom: number },
+): number {
+  if (choice.top < panel.top) return choice.top - panel.top;
+  if (choice.bottom > panel.bottom) return choice.bottom - panel.bottom;
+  return 0;
+}
+
+export interface SelectableOption {
+  readonly id: string;
+  readonly disabled?: boolean;
+}
+
+export interface SelectionToggle<T extends SelectableOption> {
+  readonly selected: readonly T[];
+  /** True when a multi-select toggle removed an already selected option. */
+  readonly removed: boolean;
+}
+
+/** Applies a choice to a selection by stable id. Disabled options never change it. */
+export function toggleSelection<T extends SelectableOption>(
+  selected: readonly T[],
+  option: T,
+  multiple: boolean,
+): SelectionToggle<T> {
+  if (option.disabled) return { selected, removed: false };
+  const exists = selected.some((entry) => entry.id === option.id);
+  if (!multiple) return { selected: [option], removed: false };
+  return {
+    selected: exists ? selected.filter((entry) => entry.id !== option.id) : [...selected, option],
+    removed: exists,
+  };
+}

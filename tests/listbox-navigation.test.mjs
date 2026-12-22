@@ -58,3 +58,36 @@ test("wheel steps ignore zoom and horizontal gestures and throttle bursts", () =
     stepAt: 1100,
   });
 });
+
+import {
+  centeredScrollTop,
+  revealDelta,
+  toggleSelection,
+} from "../site/components/reusable/listbox-navigation.ts";
+
+test("centering clamps to the scroll range", () => {
+  const base = { choiceHeight: 40, clientHeight: 200, scrollHeight: 1000 };
+  assert.equal(centeredScrollTop({ ...base, choiceTop: 10, scrollTop: 0 }), 0);
+  assert.equal(centeredScrollTop({ ...base, choiceTop: 300, scrollTop: 100 }), 320);
+  assert.equal(centeredScrollTop({ ...base, choiceTop: 900, scrollTop: 700 }), 800);
+  assert.equal(centeredScrollTop({ ...base, scrollHeight: 100, choiceTop: 50, scrollTop: 0 }), 0);
+});
+
+test("reveal delta is zero inside the panel and signed outside it", () => {
+  const panel = { top: 100, bottom: 300 };
+  assert.equal(revealDelta({ top: 120, bottom: 160 }, panel), 0);
+  assert.equal(revealDelta({ top: 80, bottom: 120 }, panel), -20);
+  assert.equal(revealDelta({ top: 280, bottom: 330 }, panel), 30);
+});
+
+test("selection toggles by stable id and ignores disabled options", () => {
+  const a = { id: "a" };
+  const b = { id: "b" };
+  assert.deepEqual(toggleSelection([a], b, true), { selected: [a, b], removed: false });
+  assert.deepEqual(toggleSelection([a, b], { id: "a" }, true), { selected: [b], removed: true });
+  assert.deepEqual(toggleSelection([a], b, false), { selected: [b], removed: false });
+  assert.deepEqual(toggleSelection([a], { id: "c", disabled: true }, true), {
+    selected: [a],
+    removed: false,
+  });
+});

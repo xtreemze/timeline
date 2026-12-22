@@ -42,7 +42,13 @@ import {
 import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
-import { clampIndex, wheelStep, wrapIndex } from "./reusable/listbox-navigation.ts";
+import {
+  centeredScrollTop,
+  clampIndex,
+  revealDelta,
+  wheelStep,
+  wrapIndex,
+} from "./reusable/listbox-navigation.ts";
 
 export interface ComposerIdentityEvidenceAssessment {
   readonly unknownEntityId: string;
@@ -1796,10 +1802,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
       const containerRect = container.getBoundingClientRect();
       const choiceRect = choice.getBoundingClientRect();
-      const choiceCenter =
-        choiceRect.top - containerRect.top + container.scrollTop + choiceRect.height / 2;
-      const maximum = Math.max(0, container.scrollHeight - container.clientHeight);
-      const target = Math.max(0, Math.min(maximum, choiceCenter - container.clientHeight / 2));
+      const target = centeredScrollTop({
+        choiceTop: choiceRect.top - containerRect.top,
+        choiceHeight: choiceRect.height,
+        scrollTop: container.scrollTop,
+        clientHeight: container.clientHeight,
+        scrollHeight: container.scrollHeight,
+      });
       container.scrollTo({ top: target, behavior: "auto" });
 
       const panel =
@@ -1809,12 +1818,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       if (!panel || panel === container) return;
       const panelRect = panel.getBoundingClientRect();
       const visibleChoiceRect = choice.getBoundingClientRect();
-      const delta =
-        visibleChoiceRect.top < panelRect.top
-          ? visibleChoiceRect.top - panelRect.top
-          : visibleChoiceRect.bottom > panelRect.bottom
-            ? visibleChoiceRect.bottom - panelRect.bottom
-            : 0;
+      const delta = revealDelta(visibleChoiceRect, panelRect);
       if (delta === 0) return;
       const panelMaximum = Math.max(0, panel.scrollHeight - panel.clientHeight);
       panel.scrollTo({

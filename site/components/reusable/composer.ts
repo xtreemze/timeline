@@ -7,6 +7,7 @@ import {
   firstEnabledIndex,
   lastEnabledIndex,
   moveActiveIndex,
+  toggleSelection,
 } from "./listbox-navigation.ts";
 
 export interface ComposerOption {
@@ -135,14 +136,9 @@ export class ReusableComposerElement extends LitElement {
 
   private choose(option: ComposerOption): void {
     if (option.disabled) return;
-    const exists = this.isSelected(option.id);
-    this.selected = Object.freeze(
-      this.multiple
-        ? exists
-          ? this.selected.filter((entry) => entry.id !== option.id)
-          : [...this.selected, option]
-        : [option],
-    );
+    const toggled = toggleSelection(this.selected, option, this.multiple);
+    const exists = toggled.removed;
+    this.selected = Object.freeze(toggled.selected);
     this.value = this.multiple ? "" : option.label;
     this.activeIndex = 0;
     announce(
