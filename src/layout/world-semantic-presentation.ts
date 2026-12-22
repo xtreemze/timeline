@@ -44,6 +44,17 @@ export function worldLabelBudget(zoom: number): number {
   return OVERVIEW_LABEL_BUDGET;
 }
 
+/**
+ * How many of a selected node's or place's incident edge labels may be
+ * *required* (placed even when every slot conflicts). Overview shows only a
+ * few; the cap grows 1.6x per zoom level so more appear as space opens up.
+ * Edges past the cap still get a label when a free slot exists.
+ */
+export function worldRequiredEdgeLabelCap(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 4;
+  return Math.min(4_000, Math.max(4, Math.floor(4 * 1.6 ** Math.max(0, zoom - 1))));
+}
+
 export interface WorldLabelPriority<T> {
   readonly budget: number;
   isPinned(candidate: T): boolean;

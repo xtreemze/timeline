@@ -70,6 +70,7 @@ import {
   worldEntityFloatPx,
   worldFloatingGraphRadiusPx,
   worldLabelBudget,
+  worldRequiredEdgeLabelCap,
   worldLabelTierFloor,
   worldLocalRadiusPx,
   worldNodeClearanceDegreesForRadius,
@@ -2911,16 +2912,27 @@ function labelDatums(input: {
   const interactionRelationshipIds = new Set<RelationshipId>(input.contextRelationshipIds);
   // Selecting a place exposes its incident edges. Their predicates must remain
   // readable just as they do for a directly selected node's incident edges.
-  if (input.selection?.kind === "place") {
-    for (const relationshipId of input.contextRelationshipIds) {
-      requiredInteractionLabelKeys.add(`relationship:${relationshipId}`);
+  const requiredEdgeCap = worldRequiredEdgeLabelCap(input.zoom);
+  const weightById = new Map(
+    input.relationships.map((edge) => [edge.relationshipId, edge.temporalWeight] as const),
+  );
+  /** Most important incident edges stay required; the rest only appear when a slot is free. */
+  const requireTopEdges = (ids: readonly RelationshipId[]): void => {
+    const ranked = [...ids].sort(
+      (a, b) =>
+        (weightById.get(b) ?? 0) - (weightById.get(a) ?? 0) || String(a).localeCompare(String(b)),
+    );
+    for (const id of ranked.slice(0, requiredEdgeCap)) {
+      requiredInteractionLabelKeys.add(`relationship:${id}`);
     }
-  }
+  };
+  if (input.selection?.kind === "place") requireTopEdges([...input.contextRelationshipIds]);
   for (const relationshipId of input.activeRelationshipIds) {
     interactionRelationshipIds.add(relationshipId);
     requiredInteractionLabelKeys.add(`relationship:${relationshipId}`);
   }
   if (input.selection?.kind === "entity") {
+    const incident: RelationshipId[] = [];
     for (const relationship of input.relationships) {
       if (
         relationship.sourceEntityId !== input.selection.id &&
@@ -2929,8 +2941,9 @@ function labelDatums(input: {
         continue;
       }
       interactionRelationshipIds.add(relationship.relationshipId);
-      requiredInteractionLabelKeys.add(`relationship:${relationship.relationshipId}`);
+      incident.push(relationship.relationshipId);
     }
+    requireTopEdges(incident);
   }
   if (input.selection?.kind === "relationship") {
     interactionRelationshipIds.add(input.selection.id);
@@ -6124,8 +6137,13 @@ export class DeckWorldSurface implements WorldSurface {
     const offsets = this.#screenSpreadOffsets();
     if (offsets.size === 0) return (_instance, position) => position;
     return (instance, position) => {
-      const shifted = offsets.get(instance.id);
-      return shifted ? Object.freeze([shifted[0], shifted[1], position[2]]) : position;
+      const shift = offsets.get(instance.id);
+      if (!shift) return position;
+      // Offsets are geographic deltas from the marker's own layout position, so
+      // they follow it when the zoom-dependent offset scale moves the layout.
+      const longitude = ((((position[0] + shift[0] + 180) % 360) + 360) % 360) - 180;
+      const latitude = Math.max(-90, Math.min(90, position[1] + shift[1]));
+      return Object.freeze([longitude, latitude, position[2]]);
     };
   }
 
@@ -6169,9 +6187,14 @@ export class DeckWorldSurface implements WorldSurface {
           readonly height?: number;
         })
       | undefined;
-    const none =
-      this.#spreadCache?.projection === projection ? this.#spreadCache.offsets : new Map();
+    const cached = this.#spreadCache?.projection === projection ? this.#spreadCache : null;
+    const none = cached ? cached.offsets : new Map();
     if (!viewport) return none;
+    // During a gesture or the zoom ease after it, keep the last result; the
+    // solve runs once the camera settles (the ease ends with a full render).
+    if (cached && (this.#cameraInteractionActive || this.#presentationEaseFrame !== null)) {
+      return cached.offsets;
+    }
 
     const zoom = this.#presentationZoom();
     if (
@@ -6264,6 +6287,24 @@ export class DeckWorldSurface implements WorldSurface {
     }
 
     const byId = new Map(candidates.map((candidate) => [String(candidate.instance.id), candidate]));
+    // Warm start: the previous deltas, re-measured at the current zoom.
+    const initial = new Map<string, { dx: number; dy: number }>();
+    if (cached) {
+      for (const candidate of candidates) {
+        const prior = cached.offsets.get(candidate.instance.id);
+        if (!prior) continue;
+        const moved = viewport.project([
+          candidate.base[0] + prior[0],
+          candidate.base[1] + prior[1],
+          candidate.base[2],
+        ]);
+        const mx = moved[0];
+        const my = moved[1];
+        if (typeof mx !== "number" || typeof my !== "number") continue;
+        if (!Number.isFinite(mx) || !Number.isFinite(my)) continue;
+        initial.set(String(candidate.instance.id), { dx: mx - candidate.x, dy: my - candidate.y });
+      }
+    }
     const result = spreadWorldPixels(
       candidates.map((candidate) => ({
         id: String(candidate.instance.id),
@@ -6278,6 +6319,7 @@ export class DeckWorldSurface implements WorldSurface {
           this.#viewportGraphRadiusLimitPx() *
           (worldFloatingGraphRadiusPx(zoom) / WORLD_LOCAL_GRAPH_RADIUS_PX),
         pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
+        initial,
       },
     );
     const offsets = new Map<WorldInstanceId, readonly [number, number]>();
@@ -6291,7 +6333,10 @@ export class DeckWorldSurface implements WorldSurface {
       const lat = ground[1];
       if (typeof lng !== "number" || typeof lat !== "number") continue;
       if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
-      offsets.set(candidate.instance.id, [lng, lat]);
+      let dLng = lng - candidate.base[0];
+      if (dLng > 180) dLng -= 360;
+      if (dLng < -180) dLng += 360;
+      offsets.set(candidate.instance.id, [dLng, lat - candidate.base[1]]);
     }
     this.#placementDiagnostics = Object.freeze({
       participants: candidates.length,

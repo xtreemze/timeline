@@ -43,6 +43,12 @@ export interface WorldSpreadOptions {
    * millisecond on a phone.
    */
   readonly maxPairChecks?: number;
+  /**
+   * Warm start: offsets from an earlier solve (clamped to the budget). A re-solve
+   * after a small camera change then needs a couple of iterations instead of
+   * dozens, and unchanged markers keep their previous offsets.
+   */
+  readonly initial?: ReadonlyMap<string, WorldSpreadOffset>;
 }
 
 export interface WorldSpreadResult {
@@ -92,6 +98,17 @@ export function spreadWorldPixels(
   const pinned = nodes.map((node) => options.pinned?.has(node.id) === true);
   const dx = new Float64Array(count);
   const dy = new Float64Array(count);
+  if (options.initial) {
+    for (let index = 0; index < count; index += 1) {
+      const node = nodes[index];
+      const start = node ? options.initial.get(node.id) : undefined;
+      if (!start || pinned[index]) continue;
+      const length = Math.hypot(start.dx, start.dy);
+      const scale = length > maxDisplacementPx ? maxDisplacementPx / length : 1;
+      dx[index] = start.dx * scale;
+      dy[index] = start.dy * scale;
+    }
+  }
   const pushX = new Float64Array(count);
   const pushY = new Float64Array(count);
   let maxRadius = 0;
