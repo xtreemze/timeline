@@ -124,7 +124,7 @@ test("guided navigation has a dedicated fatal mobile browser lane", () => {
   assert.match(lane, /tests\/browser\/guided-overview\.spec\.ts/);
   assert.match(lane, /--project="Mobile Chrome"/);
   assert.doesNotMatch(lane, /continue-on-error:\s*true/);
-  assert.ok(workflow.includes("- 'tests/browser/guided-overview.spec.ts'"));
+  assert.doesNotMatch(workflow, /paths(-ignore)?:/);
 });
 
 test("viewport calendar context has a dedicated fatal mobile certification lane", () => {
@@ -137,7 +137,7 @@ test("viewport calendar context has a dedicated fatal mobile certification lane"
     "colour-scheme-contrast.spec.ts",
   ]) {
     assert.ok(lane.includes(spec), `missing ${spec}`);
-    assert.ok(workflow.includes(`- 'tests/browser/${spec}'`));
+    assert.doesNotMatch(workflow, /paths(-ignore)?:/);
   }
   assert.match(lane, /--project="Mobile Chrome"/);
   assert.doesNotMatch(lane, /continue-on-error:\s*true/);
@@ -155,7 +155,8 @@ test("compiled Pages runtime is owned only by the production preview config", ()
     /continue-on-error:\s*true/,
     "Pages runtime certification must fail CI when the built Lūm route is broken",
   );
-  assert.match(pagesWorkflow, /path:\s*dist/);
+  assert.match(pagesWorkflow, /tar -C dist .*artifact\.tar/);
+  assert.match(pagesWorkflow, /name: github-pages\n\s+path: .*artifact\.tar/);
   const developmentTestMatch = config.split("\n").find((line) => line.includes("testMatch:"));
   assert.ok(developmentTestMatch);
   assert.doesNotMatch(developmentTestMatch, /pages-runtime\.spec\.ts/);
@@ -262,40 +263,14 @@ test("CI produces separate desktop and mobile visual showcase evidence", () => {
     "main showcase runs must not be cancelled because Pages depends on their successful artifact",
   );
 
-  assert.match(pagesWorkflow, /workflow_run:/);
-  assert.match(pagesWorkflow, /workflows:\s*\["E2E media showcase"\]/);
-  assert.match(pagesWorkflow, /github\.event\.workflow_run\.conclusion == 'success'/);
-  for (const job of ["migrated-types", "build"]) {
-    const gate =
-      pagesWorkflow.match(new RegExp(`^  ${job}:\\n([\\s\\S]*?)^    runs-on:`, "m"))?.[1] ?? "";
-    assert.match(
-      gate,
-      /github\.event\.workflow_run\.head_repository\.full_name == github\.repository/,
-    );
-    assert.match(
-      gate,
-      /github\.event\.workflow_run\.event == 'push' \|\| github\.event\.workflow_run\.event == 'workflow_dispatch'/,
-    );
-  }
-  assert.match(pagesWorkflow, /select\(\.event == "push" or \.event == "workflow_dispatch"\)/);
-  assert.match(
-    pagesWorkflow,
-    /queue:\s*max\s+cancel-in-progress:\s*false/,
-    "the showcase must queue without interrupting live Pages certification",
-  );
-  assert.match(
-    pagesWorkflow,
-    /group:\s*pages-\$\{\{\s*github\.event_name == 'workflow_run' && github\.event\.workflow_run\.conclusion != 'success' && github\.run_id \|\| 'deploy'\s*\}\}/,
-    "failed showcase completion runs must not cancel the real Pages deployment concurrency group",
-  );
-  assert.match(
-    pagesWorkflow,
-    /ref:\s*\$\{\{\s*github\.event_name == 'workflow_run' && github\.event\.workflow_run\.head_sha \|\| github\.sha\s*\}\}/,
-    "showcase-triggered Pages builds must checkout the commit that produced the certified artifact",
-  );
+  assert.match(pagesWorkflow, /on:\n {2}workflow_call:/);
+  assert.doesNotMatch(pagesWorkflow, /workflow_run:|workflow_dispatch:|gh run list/);
+  assert.match(workflow, /media:\n {4}uses: .*e2e-media.yml/);
+  assert.match(workflow, /certified:\n {4}needs: \[.*media, package-sdk\]/);
+  assert.match(workflow, /publish:\n {4}needs: certified/);
+  assert.match(pagesWorkflow, /cancel-in-progress: false/);
   assert.match(pagesWorkflow, /gh run download/);
-  assert.match(pagesWorkflow, /SHOWCASE_RUN_ID:/);
-  assert.match(pagesWorkflow, /github\.event\.workflow_run\.id/);
+  assert.match(pagesWorkflow, /SHOWCASE_RUN_ID: .*github.run_id/);
   assert.match(pagesWorkflow, /artifacts\/e2e-media\/showcase\/desktop/);
   assert.match(pagesWorkflow, /artifacts\/e2e-media\/showcase\/mobile/);
   assert.match(pagesWorkflow, /cp -R artifacts\/e2e-media\/showcase\/\. dist\/showcase\//);
@@ -396,7 +371,7 @@ test("costly Timeline certifications run only after the existing fast checks pas
   assert.ok(jobs);
   const gates = "    needs: [syntax, test-accompaniment, types, architecture-types]";
   const gatedIds = new Set();
-  for (const match of jobs.matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|(?![\s\S]))/gm)) {
+  for (const match of jobs.matchAll(/^ {2}([\w-]+):\n([\s\S]*?)(?=^ {2}[\w-]+:\n|(?![\s\S]))/gm)) {
     const [, id, body] = match;
     if (body.split("\n").includes(gates)) gatedIds.add(id);
   }
