@@ -21,7 +21,11 @@ import {
   fitWorldCamera,
   globeOverviewCamera,
 } from "../../src/layout/world-camera-fit.ts";
-import { fanSharedMarkers, type WorldFanMarker } from "../../src/layout/world-cluster-fan.ts";
+import {
+  fanSharedMarkers,
+  sharedSpots,
+  type WorldFanMarker,
+} from "../../src/layout/world-cluster-fan.ts";
 import { splitByCapacity } from "../../src/layout/world-cluster-split.ts";
 import {
   WORLD_CLUSTER_EDGE_RELEASE_MS,
@@ -172,6 +176,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   relationshipDirections: "lum-world-relationship-directions",
   labels: "lum-world-labels",
   clusterCounts: "lum-world-cluster-counts",
+  groupLeaders: "lum-world-group-leaders",
   entityIcons: "lum-world-entity-icons",
   earth: "lum-world-earth",
   tethers: "lum-world-tethers",
@@ -501,6 +506,8 @@ function releasingRelationshipSegments(
 const EMPTY_INSTANCE_SET: ReadonlySet<WorldInstanceId> = new Set();
 /** How many of the most significant members are named even where space is tight. */
 const WORLD_LEADER_LABEL_COUNT = 3;
+/** Marks the one marker that stands for several groups sharing a spot. */
+const SPOT_ID_PREFIX = "spot:";
 
 export const CLUSTER_ZOOM_THRESHOLD = 4.709431618637297;
 const WORLD_CLUSTER_REFERENCE_NODE_RADIUS_PX = WORLD_ENTITY_MIN_HIT_RADIUS_PX;
@@ -3264,6 +3271,20 @@ export class DeckWorldSurface implements WorldSurface {
   #revealedClusterPlaceIds: ReadonlySet<PlaceId> = new Set();
   /** Sub-groups opened one at a time inside a crowded place (presentation only). */
   #revealedClusterMemberIds: ReadonlySet<WorldInstanceId> = new Set();
+  /**
+   * Members of the spots the viewer has split into their sub-groups. A spot is
+   * one marker with the total until it is tapped; this stays set while one of
+   * its sub-groups is opened, so Back can return to the sub-group level first.
+   */
+  #revealedSpotMemberIds: ReadonlySet<WorldInstanceId> = new Set();
+  /** Thin lines tying split sub-groups to the true place of their spot. */
+  /** Group markers on screen, kept clear of by the single markers. */
+  #groupObstacles: readonly { readonly x: number; readonly y: number; readonly r: number }[] =
+    Object.freeze([]);
+  #groupObstacleSignature = "";
+  #groupObstacleRerun = false;
+  #groupLeaders: readonly { readonly path: readonly [WorldRenderPosition, WorldRenderPosition] }[] =
+    Object.freeze([]);
   /** The camera before the first group was opened, restored by Back. */
   #viewBeforeGroup: WorldCameraState | null = null;
   #clusterEdgeReleaseTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
@@ -3827,6 +3848,25 @@ export class DeckWorldSurface implements WorldSurface {
       // the tap zooms toward it instead, and a later tap reveals it.
       const memberCount =
         object && Array.isArray(object.clusterMembers) ? object.clusterMembers.length : 0;
+      if (
+        object &&
+        typeof object.clusterId === "string" &&
+        object.clusterId.startsWith(SPOT_ID_PREFIX)
+      ) {
+        // One marker holding several groups: split it into them, in place.
+        const ids = (object.clusterMembers as readonly { worldInstanceId?: unknown }[]).flatMap(
+          (member) =>
+            typeof member.worldInstanceId === "string"
+              ? [member.worldInstanceId as WorldInstanceId]
+              : [],
+        );
+        this.#revealedSpotMemberIds = new Set([...this.#revealedSpotMemberIds, ...ids]);
+        this.#render(true);
+        this.#syncClusterLifecycle();
+        this.#syncGroupBackControl();
+        void pulseHaptic("selection");
+        return;
+      }
       const needed = worldDenseRevealMinZoom(memberCount);
       if (needed > this.#camera.zoom) {
         const position = object && Array.isArray(object.position) ? object.position : null;
@@ -4768,7 +4808,13 @@ export class DeckWorldSurface implements WorldSurface {
   /** Step back: close every opened place and sub-group so the whole group is clustered again. */
   collapseRevealedClusters(): void {
     this.#assertAlive();
-    if (this.#revealedClusterPlaceIds.size === 0 && this.#revealedClusterMemberIds.size === 0) {
+    if (!this.#groupIsOpen()) {
+      // One level up: the sub-groups fold back into their single marker.
+      if (this.#revealedSpotMemberIds.size === 0) return;
+      this.#revealedSpotMemberIds = new Set();
+      this.#render(true);
+      this.#syncClusterLifecycle();
+      this.#syncGroupBackControl();
       return;
     }
     this.#revealedClusterPlaceIds = new Set();
@@ -4783,6 +4829,11 @@ export class DeckWorldSurface implements WorldSurface {
 
   /** True while a place or sub-group is opened, so the interface can offer "back". */
   hasRevealedClusters(): boolean {
+    return this.#groupIsOpen() || this.#revealedSpotMemberIds.size > 0;
+  }
+
+  /** True while the members of a group are shown individually. */
+  #groupIsOpen(): boolean {
     return this.#revealedClusterPlaceIds.size > 0 || this.#revealedClusterMemberIds.size > 0;
   }
 
@@ -4832,6 +4883,7 @@ export class DeckWorldSurface implements WorldSurface {
     clusters: readonly DeckWorldEntityRenderDatum[],
     memberRadiusPx: (instanceId: WorldInstanceId) => number,
   ): readonly DeckWorldEntityRenderDatum[] {
+    this.#groupLeaders = Object.freeze([]);
     if (clusters.length < 2) return clusters;
     const viewport = this.#deck.getViewports()[0];
     if (
@@ -4862,12 +4914,71 @@ export class DeckWorldSurface implements WorldSurface {
       });
     }
     if (markers.length < 2) return clusters;
-    const moved = fanSharedMarkers(markers, WORLD_NODE_SCREEN_GAP_PX);
-    if (moved.size === 0) return clusters;
-    return clusters.map((datum) => {
-      if (datum.kind !== "cluster") return datum;
+    const spots = sharedSpots(markers, WORLD_NODE_SCREEN_GAP_PX);
+    if (spots.length === 0) return clusters;
+    const byId = new Map<string, DeckWorldClusterDatum>();
+    for (const datum of clusters) if (datum.kind === "cluster") byId.set(datum.clusterId, datum);
+    const opened = this.#groupIsOpen();
+    const isSplit = (spot: readonly WorldFanMarker[]): boolean =>
+      spot.some((marker) =>
+        byId
+          .get(marker.id)
+          ?.clusterMembers.some((member) =>
+            this.#revealedSpotMemberIds.has(member.worldInstanceId),
+          ),
+      );
+    if (!opened && this.#revealedSpotMemberIds.size > 0 && !spots.some(isSplit)) {
+      this.#revealedSpotMemberIds = new Set();
+      this.#syncGroupBackControl();
+    }
+    const folded = new Map<string, DeckWorldClusterDatum | null>();
+    const toFan: WorldFanMarker[] = [];
+    const leaders: { path: readonly [WorldRenderPosition, WorldRenderPosition] }[] = [];
+    const spotOrigin = new Map<string, WorldRenderPosition>();
+    for (const spot of spots) {
+      if (isSplit(spot)) {
+        toFan.push(...spot);
+        const heaviest = byId.get((spot[0] as WorldFanMarker).id);
+        if (heaviest) {
+          for (const marker of spot.slice(1)) spotOrigin.set(marker.id, heaviest.position);
+        }
+        continue;
+      }
+      // Not split: one marker at the true place holds everything in the spot.
+      const parts = spot.flatMap((marker) => {
+        const datum = byId.get(marker.id);
+        return datum ? [datum] : [];
+      });
+      const first = parts[0];
+      if (!first) continue;
+      const members = parts.flatMap((part) => part.clusterMembers);
+      const placeIds = [...new Set(parts.flatMap((part) => part.placeIds ?? []))];
+      folded.set(first.clusterId, {
+        ...first,
+        clusterId: `${SPOT_ID_PREFIX}${first.clusterId}`,
+        clusterMembers: members,
+        placeIds,
+        visualWeight: Math.max(...parts.map((part) => part.visualWeight)),
+      });
+      for (const part of parts.slice(1)) folded.set(part.clusterId, null);
+    }
+    const moved = fanSharedMarkers(toFan, WORLD_NODE_SCREEN_GAP_PX);
+    const result: DeckWorldEntityRenderDatum[] = [];
+    for (const datum of clusters) {
+      if (datum.kind !== "cluster") {
+        result.push(datum);
+        continue;
+      }
+      if (folded.has(datum.clusterId)) {
+        const replacement = folded.get(datum.clusterId);
+        if (replacement) result.push(replacement);
+        continue;
+      }
       const to = moved.get(datum.clusterId);
-      if (!to) return datum;
+      if (!to) {
+        result.push(datum);
+        continue;
+      }
       const ground = viewport.unproject([to.x, to.y], { targetZ: datum.position[2] });
       if (
         typeof ground[0] !== "number" ||
@@ -4875,10 +4986,57 @@ export class DeckWorldSurface implements WorldSurface {
         !Number.isFinite(ground[0]) ||
         !Number.isFinite(ground[1])
       ) {
-        return datum;
+        result.push(datum);
+        continue;
       }
-      return { ...datum, position: [ground[0], ground[1], datum.position[2]] };
-    });
+      const position: WorldRenderPosition = [ground[0], ground[1], datum.position[2]];
+      const origin = spotOrigin.get(datum.clusterId);
+      if (origin) leaders.push({ path: [origin, position] });
+      result.push({ ...datum, position });
+    }
+    this.#groupLeaders = Object.freeze(leaders);
+    return result;
+  }
+
+  /**
+   * Records where the group markers sit on screen. Returns the new signature
+   * when it differs from the one the solver last used, otherwise null.
+   */
+  #groupObstaclesFor(
+    clusters: readonly DeckWorldClusterDatum[],
+    memberRadiusPx: (instanceId: WorldInstanceId) => number,
+  ): string | null {
+    const next: { x: number; y: number; r: number }[] = [];
+    const viewport = clusters.length > 0 ? this.#deck.getViewports()[0] : undefined;
+    if (viewport && typeof viewport.project === "function") {
+      for (const cluster of clusters) {
+        const point = viewport.project([
+          cluster.position[0],
+          cluster.position[1],
+          cluster.position[2],
+        ]);
+        if (typeof point[0] !== "number" || typeof point[1] !== "number") continue;
+        if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) continue;
+        next.push({
+          x: point[0],
+          y: point[1],
+          r: worldClusterMarkerRadiusPx(
+            cluster.clusterMembers.reduce(
+              (radius, member) => Math.max(radius, memberRadiusPx(member.worldInstanceId)),
+              0,
+            ),
+            cluster.clusterMembers.length,
+          ),
+        });
+      }
+    }
+    const signature = next
+      .map((o) => `${Math.round(o.x / 4)},${Math.round(o.y / 4)},${Math.round(o.r)}`)
+      .join(";");
+    if (signature === this.#groupObstacleSignature) return null;
+    this.#groupObstacles = Object.freeze(next);
+    this.#groupObstacleSignature = signature;
+    return signature;
   }
 
   /** Instances currently folded into a collapsed group marker (a group needs five at one place to cluster). */
@@ -5801,6 +5959,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#clusterPlaceIds = [];
     this.#revealedClusterPlaceIds = new Set();
     this.#revealedClusterMemberIds = new Set();
+    this.#revealedSpotMemberIds = new Set();
     this.#projection = Object.freeze({
       instances: Object.freeze([]),
       edges: Object.freeze([]),
@@ -6548,6 +6707,7 @@ export class DeckWorldSurface implements WorldSurface {
       this.#clusterPhase,
       this.#revealedClusterMemberIds.size,
       this.#revealedClusterPlaceIds.size,
+      this.#groupObstacleSignature,
     ].join("|");
     if (this.#spreadCache?.projection === projection && this.#spreadCache.key === key) {
       return this.#spreadCache.offsets;
@@ -6639,15 +6799,24 @@ export class DeckWorldSurface implements WorldSurface {
         initial.set(String(candidate.instance.id), { dx: mx - candidate.x, dy: my - candidate.y });
       }
     }
+    const groupObstacles = this.#groupObstacles.map((obstacle, index) => ({
+      id: `group-marker:${index}`,
+      x: obstacle.x,
+      y: obstacle.y,
+      radius: obstacle.r,
+    }));
     const result = spreadWorldPixels(
-      candidates.map((candidate) => ({
-        id: String(candidate.instance.id),
-        x: candidate.x,
-        y: candidate.y,
-        radius: candidate.radius,
-      })),
+      [
+        ...candidates.map((candidate) => ({
+          id: String(candidate.instance.id),
+          x: candidate.x,
+          y: candidate.y,
+          radius: candidate.radius,
+        })),
+        ...groupObstacles,
+      ],
       {
-        gapPx: this.hasRevealedClusters() ? WORLD_OPEN_GROUP_GAP_PX : WORLD_NODE_SCREEN_GAP_PX,
+        gapPx: this.#groupIsOpen() ? WORLD_OPEN_GROUP_GAP_PX : WORLD_NODE_SCREEN_GAP_PX,
         // Zoom adds a little room, as it does for the local graph radius.
         maxDisplacementPx: worldSpreadBudgetPx(
           candidates.length,
@@ -6657,10 +6826,13 @@ export class DeckWorldSurface implements WorldSurface {
             (worldFloatingGraphRadiusPx(zoom) / WORLD_LOCAL_GRAPH_RADIUS_PX),
           Math.max(width, height) * 0.7,
         ),
-        pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
+        pinned: new Set([
+          ...candidates.filter((c) => c.pinned).map((c) => String(c.instance.id)),
+          ...groupObstacles.map((obstacle) => obstacle.id),
+        ]),
         initial,
         // An opened group stays inside the part of the map the viewer can see.
-        ...(this.hasRevealedClusters()
+        ...(this.#groupIsOpen()
           ? {
               bounds: {
                 left: WORLD_GROUP_VIEW_INSETS_PX.left,
@@ -7016,6 +7188,31 @@ export class DeckWorldSurface implements WorldSurface {
     );
     const clusterPhase: WorldClusterLifecyclePhase =
       memberIds.size > 0 ? this.#clusterPhase : "expanded";
+    // The single markers keep clear of the group markers: tell the solver
+    // where they are, and lay the markers out again once if that changed.
+    const obstacles = this.#groupObstaclesFor(
+      clusterPhase === "collapsed" && !this.#groupIsOpen() ? topologyClusters : [],
+      (instanceId) => {
+        const entity = entityResult.byId.get(instanceId);
+        return entity
+          ? worldNodeFootprintRadiusPx({
+              ...(entity.entityKind === undefined ? {} : { type: entity.entityKind }),
+              attributes: entity.style ? { style: entity.style } : undefined,
+              visualWeight: entity.visualWeight,
+            })
+          : WORLD_ENTITY_MIN_HIT_RADIUS_PX;
+      },
+    );
+    if (obstacles !== null && !this.#groupObstacleRerun) {
+      this.#groupObstacleRerun = true;
+      try {
+        this.#spreadCache = null;
+        this.#render(withCamera);
+      } finally {
+        this.#groupObstacleRerun = false;
+      }
+      return;
+    }
     const showMembers = worldClusterShowsMembers(clusterPhase);
     const muteMembers = worldClusterMutesMembers(clusterPhase);
     const showActiveClusterEdges = worldClusterShowsActiveEdges(clusterPhase);
@@ -7044,7 +7241,11 @@ export class DeckWorldSurface implements WorldSurface {
     // A summary is drawn only when it replaces actual hidden members.
     const entities: readonly DeckWorldEntityRenderDatum[] =
       clusterPhase === "collapsed"
-        ? Object.freeze([...placeClusters, ...unclusteredEntities])
+        ? Object.freeze([
+            // While one group is open the others' rings would only sit behind its markers.
+            ...(this.#groupIsOpen() ? [] : placeClusters),
+            ...unclusteredEntities,
+          ])
         : Object.freeze([
             ...entityResult.datums.filter(
               (entity) => !memberIds.has(entity.worldInstanceId) || showMembers,
@@ -7807,9 +8008,24 @@ export class DeckWorldSurface implements WorldSurface {
             }),
           ]
         : []),
+      // Thin lines tie the sub-groups of a split spot to its true place.
+      ...(this.#groupLeaders.length > 0 && clusterVisibility > 0 && !this.#groupIsOpen()
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.groupLeaders,
+              data: this.#groupLeaders,
+              pickable: false,
+              widthUnits: "pixels",
+              getPath: (leader: { path: readonly WorldRenderPosition[] }) => leader.path,
+              getWidth: 1.5,
+              getColor: scaleAlpha(this.#theme.labelText, clusterVisibility * 0.55),
+              parameters: { cullMode: "none", depthCompare: "always" },
+            }),
+          ]
+        : []),
       // The member count sits in the middle of each group marker, so a group
       // always says how much it holds, even when its name label is hidden.
-      ...(clusterVisibility > 0 && !this.hasRevealedClusters() && this.#runtime.createTextLayer
+      ...(clusterVisibility > 0 && !this.#groupIsOpen() && this.#runtime.createTextLayer
         ? this.#clusterCountLayer(entities, clusterVisibility, (cluster) =>
             worldClusterMarkerRadiusPx(
               cluster.clusterMembers.reduce(

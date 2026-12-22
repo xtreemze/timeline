@@ -20,11 +20,14 @@ export interface WorldFanPosition {
   readonly y: number;
 }
 
-export function fanSharedMarkers(
+/**
+ * Markers that touch or overlap belong to one spot. Returns each spot of two
+ * or more markers, heaviest first (the one that keeps the true place).
+ */
+export function sharedSpots(
   markers: readonly WorldFanMarker[],
   gapPx: number,
-): ReadonlyMap<string, WorldFanPosition> {
-  const result = new Map<string, WorldFanPosition>();
+): readonly (readonly WorldFanMarker[])[] {
   const count = markers.length;
   const parent = markers.map((_, index) => index);
   const find = (index: number): number => {
@@ -48,9 +51,21 @@ export function fanSharedMarkers(
     if (list) list.push(marker);
     else sets.set(root, [marker]);
   });
+  const spots: WorldFanMarker[][] = [];
   for (const set of sets.values()) {
     if (set.length < 2) continue;
     set.sort((a, b) => b.weight - a.weight || (a.id < b.id ? -1 : 1));
+    spots.push(set);
+  }
+  return spots;
+}
+
+export function fanSharedMarkers(
+  markers: readonly WorldFanMarker[],
+  gapPx: number,
+): ReadonlyMap<string, WorldFanPosition> {
+  const result = new Map<string, WorldFanPosition>();
+  for (const set of sharedSpots(markers, gapPx)) {
     const centre = set[0] as WorldFanMarker;
     const others = set.slice(1);
     const widest = others.reduce((radius, marker) => Math.max(radius, marker.radius), 0);

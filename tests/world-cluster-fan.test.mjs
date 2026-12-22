@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { fanSharedMarkers } from "../src/layout/world-cluster-fan.ts";
+import { fanSharedMarkers, sharedSpots } from "../src/layout/world-cluster-fan.ts";
 
 // Made-up group markers: seven sub-groups of one place stacked on one spot, one elsewhere.
 const STACK = [
@@ -43,4 +43,14 @@ test("the layout is deterministic and independent of input order", () => {
     [...a].sort(([x], [y]) => (x < y ? -1 : 1)),
     [...b].sort(([x], [y]) => (x < y ? -1 : 1)),
   );
+});
+
+test("stacked groups form one spot, heaviest first; a lone group is no spot", () => {
+  const spots = sharedSpots(STACK, 8);
+  assert.equal(spots.length, 1);
+  assert.deepEqual(
+    spots[0].map((marker) => marker.id),
+    ["g0", "g1", "g2", "g3", "g4", "g5", "g6"],
+  );
+  assert.ok(!spots[0].some((marker) => marker.id === "far"));
 });
