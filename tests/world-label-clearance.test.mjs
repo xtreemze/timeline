@@ -30,22 +30,19 @@ test("a slot that would be clipped by the screen edge is skipped, never shown cu
   assert.equal(none, null);
 });
 
-test("a place name is kept off the screen edge but may sit by markers", () => {
-  const marker = { x: 270, y: 300, r: 22 };
-  const name = chooseLabelSlot({
-    ...base,
-    anchor: { x: 200, y: 300 },
-    obstacles: [marker],
-    edgeOnly: true,
-  });
-  assert.deepEqual(name?.slot, [70, 0], "a place name does not dodge markers");
-  const clipped = chooseLabelSlot({
+test("a place name follows the same rule: a clear slot, or hidden", () => {
+  const ring = { x: 270, y: 300, r: 40 };
+  const name = chooseLabelSlot({ ...base, anchor: { x: 200, y: 300 }, obstacles: [ring] });
+  assert.deepEqual(name?.slot, [-70, 0], "a place name dodges a marker or group ring");
+  const hidden = chooseLabelSlot({
     ...base,
     slots: [[70, 0]],
-    anchor: { x: 330, y: 300 },
-    edgeOnly: true,
+    anchor: { x: 200, y: 300 },
+    obstacles: [ring],
   });
-  assert.equal(clipped, null, "but it is never clipped by the edge");
+  assert.equal(hidden, null, "with no clear slot it stays hidden");
+  const clipped = chooseLabelSlot({ ...base, slots: [[70, 0]], anchor: { x: 330, y: 300 } });
+  assert.equal(clipped, null, "and it is never clipped by the edge");
 });
 
 test("an ordinary label never covers a marker or a group ring", () => {

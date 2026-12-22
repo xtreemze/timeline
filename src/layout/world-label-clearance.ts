@@ -2,7 +2,7 @@
  * Where a label can go on the screen: the first slot around its anchor that is
  * not clipped by the screen edge, does not cover a marker or group ring, and
  * does not collide with a label already placed. Pure; works in screen pixels.
- * A place name (`edgeOnly`) sits by its own pin and is only kept off the edge.
+ * Every name, a place name included, takes a clear slot or stays hidden.
  */
 
 export interface LabelBox {
@@ -28,7 +28,6 @@ export interface LabelClearanceInput {
   readonly viewport: { readonly width: number; readonly height: number };
   readonly obstacles: readonly LabelObstacle[];
   readonly placed: readonly LabelBox[];
-  readonly edgeOnly?: boolean;
   /** Distance kept between a label and the screen edge. */
   readonly edgeMarginPx?: number;
 }
@@ -62,7 +61,7 @@ export function chooseLabelSlot(input: LabelClearanceInput): LabelChoice | null 
     // Wholly off screen is the camera's business; partly clipped is hidden.
     if (!anywhere) return { slot, box: null };
     if (!inside) continue;
-    if (!input.edgeOnly) {
+    {
       const covered = input.obstacles.some((obstacle) => {
         if (obstacle.ignore) return false;
         const nearestX = Math.max(box.left, Math.min(obstacle.x, box.right));

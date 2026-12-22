@@ -8321,13 +8321,13 @@ export class DeckWorldSurface implements WorldSurface {
       }
       const footprint = labelFootprint(datum);
       const own = datum.kind === "entity-label" ? datum.worldInstanceId : null;
-      // A place name sits by its own pin; it is only kept off the screen edge.
-      const edgeOnly = datum.kind === "place-label";
+      // Names, place names included, take a clear slot or stay hidden.
+      const edgeOnly = false;
       const ownRadius = own === null ? 0 : (markers.find((m) => m.id === own)?.r ?? 0);
       // The planned slot first, then the other slots around the marker.
       const slots: readonly (readonly [number, number])[] = [
         labelPixelOffset(datum),
-        ...(datum.kind === "entity-label"
+        ...(datum.kind === "entity-label" || datum.kind === "place-label"
           ? labelOffsetCandidates(datum, footprint.width, footprint.height, ownRadius)
           : []),
       ];
