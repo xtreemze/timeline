@@ -45,6 +45,8 @@ interface ScaleReport {
     readonly p50Ms: number;
     readonly p95Ms: number;
     readonly samples: number;
+    /** Median cost of a fixed raw-WebGL workload measured in this same page. */
+    readonly controlMedianMs?: number | null;
   };
   readonly inputToPaintMs: number | null;
   readonly pickingLatencyMs: number | null;
@@ -124,7 +126,7 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
       // eight samples still make p95 effectively the slowest observed frame
       // while leaving enough of the 300 s test budget for first-frame,
       // incremental-update, picking, and navigation certification.
-      const sustainedFrame = await page.evaluate(
+      const sustainedFrame: ScaleReport["sustainedFrame"] = await page.evaluate(
         async ({ entityCount }) => {
           const harness = window.__worldPerfHarness;
           const camera = harness.surface.getCamera();
@@ -162,6 +164,69 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
         },
         { entityCount: scale.entityCount },
       );
+
+      // --- Control workload: a fixed raw-WebGL cost measured on this runner. ---
+      // The same renderer (SwiftShader) cost varies about 2x between CI
+      // runners for identical code. The control lets the certification
+      // express the 1k frame p95 relative to the runner's own speed. It does
+      // not depend on any application code, so a real slowdown of the
+      // application still shows up as a higher normalized p95.
+      const controlMedianMs = await page.evaluate(async () => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1024;
+        canvas.height = 768;
+        const gl = canvas.getContext("webgl2");
+        if (!gl) return null;
+        const compile = (type: number, source: string) => {
+          const shader = gl.createShader(type);
+          if (!shader) throw new Error("Control shader unavailable.");
+          gl.shaderSource(shader, source);
+          gl.compileShader(shader);
+          return shader;
+        };
+        const program = gl.createProgram();
+        gl.attachShader(
+          program,
+          compile(
+            gl.VERTEX_SHADER,
+            "#version 300 es\nin vec2 p;uniform float t;out float v;void main(){v=p.x;gl_Position=vec4(p*0.9+vec2(sin(t)*0.05),0.0,1.0);}",
+          ),
+        );
+        gl.attachShader(
+          program,
+          compile(
+            gl.FRAGMENT_SHADER,
+            "#version 300 es\nprecision highp float;in float v;out vec4 o;void main(){float a=0.0;for(int i=0;i<24;i++)a+=sin(v*float(i)+gl_FragCoord.x*0.01);o=vec4(a*0.001,0.2,0.4,0.05);}",
+          ),
+        );
+        gl.linkProgram(program);
+        gl.useProgram(program);
+        const buffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(
+          gl.ARRAY_BUFFER,
+          new Float32Array([-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1]),
+          gl.STATIC_DRAW,
+        );
+        const location = gl.getAttribLocation(program, "p");
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
+        gl.enable(gl.BLEND);
+        const time = gl.getUniformLocation(program, "t");
+        const pixel = new Uint8Array(4);
+        const samples: number[] = [];
+        for (let frame = 0; frame < 31; frame++) {
+          const start = performance.now();
+          gl.uniform1f(time, frame);
+          for (let layer = 0; layer < 6; layer++) gl.drawArrays(gl.TRIANGLES, 0, 6);
+          gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+          samples.push(performance.now() - start);
+        }
+        samples.shift();
+        samples.sort((a, b) => a - b);
+        return samples[Math.floor(samples.length / 2)] ?? null;
+      });
+      sustainedFrame.controlMedianMs = controlMedianMs;
 
       let inputToPaintMs: number | null = null;
       let pickingLatencyMs: number | null = null;
@@ -355,9 +420,17 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
         scaleReport.firstUsableFrameMs,
         `first usable frame at ${scaleReport.label} should stay under the sanity ceiling`,
       ).toBeLessThan(bound.maxFirstUsableFrameMs);
+      // When the baseline records the control workload's cost on the reference
+      // runner, the p95 is rescaled by this runner's measured speed first. The
+      // ceiling itself is unchanged; without a reference the raw figure is used.
+      const control = scaleReport.sustainedFrame.controlMedianMs;
+      const normalizedP95Ms =
+        bound.controlReferenceMs && control
+          ? (scaleReport.sustainedFrame.p95Ms * bound.controlReferenceMs) / control
+          : scaleReport.sustainedFrame.p95Ms;
       expect(
-        scaleReport.sustainedFrame.p95Ms,
-        `p95 frame time at ${scaleReport.label} should stay under the sanity ceiling`,
+        normalizedP95Ms,
+        `p95 frame time at ${scaleReport.label} (raw ${scaleReport.sustainedFrame.p95Ms.toFixed(1)} ms, control ${control?.toFixed(2) ?? "n/a"} ms) should stay under the sanity ceiling`,
       ).toBeLessThan(bound.maxSustainedFrameP95Ms);
       if (scaleReport.incrementalUpdate && bound.maxSingleNodeSyncP95Ms !== undefined) {
         expect(
@@ -376,6 +449,8 @@ function loadBaseline(): {
       maxFirstUsableFrameMs: number;
       maxSustainedFrameP95Ms: number;
       maxSingleNodeSyncP95Ms?: number;
+      /** Control workload median (ms) on the reference runner; enables normalization. */
+      controlReferenceMs?: number;
     }
   >;
 } {
