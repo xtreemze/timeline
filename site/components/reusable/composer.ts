@@ -6,8 +6,11 @@ import {
   clampIndex,
   firstEnabledIndex,
   lastEnabledIndex,
+<<<<<<< HEAD
   activeDescendantId,
   isListboxExpanded,
+=======
+>>>>>>> origin/main
   moveActiveIndex,
   toggleSelection,
 } from "./listbox-navigation.ts";
