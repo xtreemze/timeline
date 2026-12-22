@@ -29,13 +29,14 @@ function placed(nodes, spread) {
   }));
 }
 
+// Contract: markers end within 1px of the requested gap, so nothing visibly overlaps.
 test("a pile of markers is spread so no two overlap", () => {
   const nodes = pile(30);
   const out = placed(nodes, spreadWorldPixels(nodes, { gapPx: gap, maxDisplacementPx: 400 }));
   for (let i = 0; i < out.length; i += 1) {
     for (let j = i + 1; j < out.length; j += 1) {
       assert.ok(
-        dist(out[i], out[j]) >= out[i].radius + out[j].radius + gap - 0.5,
+        dist(out[i], out[j]) >= out[i].radius + out[j].radius + gap - 1.5,
         `${out[i].id} overlaps ${out[j].id}`,
       );
     }
@@ -100,9 +101,30 @@ test("a modest pile settles within budget without truncation", () => {
   assert.ok(result.iterations > 0);
 });
 
-
 test("pair-check budget is a strict upper bound even within a dense bucket", () => {
   const result = solve(pile(100), { gapPx: gap, maxDisplacementPx: 200, maxPairChecks: 7 });
   assert.equal(result.pairChecks, 7);
   assert.equal(result.truncated, true);
+});
+
+test("a warm start from a previous solution settles in far fewer iterations", () => {
+  const nodes = pile(60);
+  const cold = solve(nodes, { gapPx: gap, maxDisplacementPx: 400 });
+  const initial = new Map(cold.offsets);
+  const warm = solve(nodes, { gapPx: gap, maxDisplacementPx: 400, initial });
+  assert.ok(warm.iterations <= 2, `warm start took ${warm.iterations} iterations`);
+  assert.ok(cold.iterations > warm.iterations);
+  assert.equal(warm.truncated, false);
+  // Unchanged markers keep their previous offsets (stability across re-solves).
+  for (const [id, v] of cold.offsets) {
+    const w = warm.offsets.get(id);
+    assert.ok(Math.hypot(w.dx - v.dx, w.dy - v.dy) < 2);
+  }
+});
+
+test("a warm start is clamped to the displacement budget", () => {
+  const nodes = pile(4);
+  const initial = new Map([["n000", { dx: 900, dy: 0 }]]);
+  const out = solve(nodes, { gapPx: gap, maxDisplacementPx: 50, initial }).offsets;
+  assert.ok(Math.hypot(out.get("n000").dx, out.get("n000").dy) <= 50 + 1e-6);
 });

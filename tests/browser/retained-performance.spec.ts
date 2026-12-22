@@ -9,6 +9,64 @@ async function twoFrames(page) {
   );
 }
 
+// The input-latency p95 is the 95th percentile of the drag's pointer moves. With 40 moves it was
+// the second-worst move, so two frames queued behind unrelated main-thread work (the app boots a
+// world view and a basemap in the background) could fail it. 120 moves make it the sixth-worst.
+const POINTER_MOVES = 120;
+// The drag only starts once the page has had no long task for this long, so start-up work is
+// not measured as drag latency. The wait is bounded: a page that never settles fails the test.
+const SETTLE_QUIET_MS = 500;
+const SETTLE_MAX_MS = 20_000;
+
+async function waitForQuietMainThread(page) {
+  const outcome = await page.evaluate(
+    ({ quietMs, maxMs }) =>
+      new Promise<{ settled: boolean; waitedMs: number; lastLongTaskMs: number }>((resolve) => {
+        const supported = PerformanceObserver.supportedEntryTypes?.includes("longtask");
+        const startedAt = performance.now();
+        let lastLongTaskMs = 0;
+        const observer = supported
+          ? new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) lastLongTaskMs = entry.duration;
+              quietSince = performance.now();
+            })
+          : null;
+        let quietSince = performance.now();
+        observer?.observe({ type: "longtask", buffered: false });
+        const poll = () => {
+          const now = performance.now();
+          const settled = !supported || now - quietSince >= quietMs;
+          if (settled || now - startedAt >= maxMs) {
+            observer?.disconnect();
+            resolve({ settled, waitedMs: Math.round(now - startedAt), lastLongTaskMs });
+            return;
+          }
+          setTimeout(poll, 50);
+        };
+        poll();
+      }),
+    { quietMs: SETTLE_QUIET_MS, maxMs: SETTLE_MAX_MS },
+  );
+  expect(
+    outcome.settled,
+    `the page never went ${SETTLE_QUIET_MS} ms without a long task in ${SETTLE_MAX_MS} ms (last long task ${outcome.lastLongTaskMs} ms)`,
+  ).toBe(true);
+  // Everything measured so far is start-up work: measure the drag from a clean slate.
+  await page.evaluate(() => {
+    const controller = Reflect.get(globalThis, "__retainedPerformanceController") as
+      | { resetPerformanceMetrics(): void }
+      | undefined;
+    controller?.resetPerformanceMetrics();
+    for (const key of [
+      "__retainedPerformanceLongTasks",
+      "__retainedPerformanceLongAnimationFrames",
+    ]) {
+      const list = Reflect.get(globalThis, key);
+      if (Array.isArray(list)) list.length = 0;
+    }
+  });
+}
+
 async function installPerformanceFixture(page) {
   await page.evaluate(async () => {
     document.querySelector("#retained-performance-host")?.remove();
@@ -133,6 +191,8 @@ test("retained renderer publishes phase-attributed performance evidence", async 
   await page.goto("/lum/");
   await installPerformanceFixture(page);
 
+  await waitForQuietMainThread(page);
+
   const root = page.locator("#retained-performance-host");
   const surface = root.locator(".timeline-surface");
   await expect(surface).toBeVisible();
@@ -143,8 +203,8 @@ test("retained renderer publishes phase-attributed performance evidence", async 
   const pointerId = 91;
   const pointerType = testInfo.project.use.hasTouch ? "touch" : "mouse";
   const y = box.y + box.height * 0.52;
-  const positions = Array.from({ length: 40 }, (_, index) => {
-    const phase = index / 39;
+  const positions = Array.from({ length: POINTER_MOVES }, (_, index) => {
+    const phase = index / (POINTER_MOVES - 1);
     // Traverse the scene and reverse once so p95 is based on sustained direct
     // manipulation rather than one or two scheduler-sensitive samples.
     const ratio = phase <= 0.5 ? 0.72 - phase * 0.8 : 0.32 + (phase - 0.5) * 0.72;

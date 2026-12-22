@@ -86,6 +86,8 @@ test("story position and timeline viewport survive a refresh", async ({ page }) 
   await page.goto("/lum/");
   await loadProject(page);
   await page.getByRole("button", { name: "Founding", exact: true }).click();
+  // Begin with an existing bookmark so a stale first-step URL cannot mask a lost update.
+  await expect(page).toHaveURL(/#\/view\/1\//);
   await page.locator("#story-next").click();
   await expect(page.locator("#story-focus-position")).toContainText("2 / 2");
   const viewport = () =>
