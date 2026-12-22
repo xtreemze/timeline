@@ -2,6 +2,12 @@ import { announce } from "@ui-sdk/core";
 import { css, html, LitElement, nothing } from "lit";
 
 import { describeSelection, describeSuggestions } from "./composer-announcements.ts";
+import {
+  clampIndex,
+  firstEnabledIndex,
+  lastEnabledIndex,
+  moveActiveIndex,
+} from "./listbox-navigation.ts";
 
 export interface ComposerOption {
   readonly id: string;
@@ -123,17 +129,8 @@ export class ReusableComposerElement extends LitElement {
     return this.selected.some((option) => option.id === id);
   }
 
-  private move(delta: number): void {
-    const options = this.options;
-    if (!options.length) return;
-
-    for (let offset = 1; offset <= options.length; offset += 1) {
-      const candidate = (this.activeIndex + delta * offset + options.length * 2) % options.length;
-      if (!options[candidate]?.disabled) {
-        this.activeIndex = candidate;
-        return;
-      }
-    }
+  private move(delta: 1 | -1): void {
+    this.activeIndex = moveActiveIndex(this.options, this.activeIndex, delta);
   }
 
   private choose(option: ComposerOption): void {
@@ -189,12 +186,10 @@ export class ReusableComposerElement extends LitElement {
       this.move(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.key === "Home" && options.length) {
       event.preventDefault();
-      this.activeIndex = options.findIndex((option) => !option.disabled);
-      if (this.activeIndex < 0) this.activeIndex = 0;
+      this.activeIndex = firstEnabledIndex(options);
     } else if (event.key === "End" && options.length) {
       event.preventDefault();
-      const reverseIndex = [...options].reverse().findIndex((option) => !option.disabled);
-      this.activeIndex = reverseIndex < 0 ? 0 : options.length - 1 - reverseIndex;
+      this.activeIndex = lastEnabledIndex(options);
     } else if (
       event.key === " " &&
       this.multiple &&
@@ -230,7 +225,7 @@ export class ReusableComposerElement extends LitElement {
   protected override updated(): void {
     const options = this.options;
     const count = options.length;
-    this.activeIndex = count ? Math.max(0, Math.min(this.activeIndex, count - 1)) : 0;
+    this.activeIndex = clampIndex(this.activeIndex, count);
     if (options[this.activeIndex]?.disabled) this.move(1);
     this.renderRoot
       .querySelector<HTMLElement>('.option[data-active="true"]')
