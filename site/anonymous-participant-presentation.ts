@@ -114,8 +114,7 @@ export function presentAnonymousParticipants(
     if (!identifier(citationId)) return null;
     const c = citations.get(citationId);
     if (
-      !c ||
-      c.relation !== "supports" ||
+      c?.relation !== "supports" ||
       !identifier(c.assertionId) ||
       !assertionCitations(c.assertionId).includes(citationId) ||
       !identifier(c.evidenceId) ||
