@@ -1,45 +1,23 @@
 name: Embed release
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - "site/embed-entry.ts"
-      - "site/embed-public.d.ts"
-      - "site/project-site-entry.ts"
-      - "site/project-site-public.d.ts"
-      - "site/project-site.css"
-      - "site/components/reusable/embed-*.ts"
-      - "site/components/reusable/media-viewer.ts"
-      - "site/components/reusable/capability-host.ts"
-      - "docs/EMBEDDING.md"
-      - "docs/PROJECT-SITE-KIT.md"
-      - "tests/embed-release-contract.test.mjs"
-      - "tests/project-site-kit.test.mjs"
-      - "package.json"
-      - "vite.config.ts"
-      - "vite.project-site.config.ts"
-      - ".github/workflows/release-embed.yml"
-      - ".github/workflows/timeline-view.yml"
-    tags:
-      - "v*"
+  workflow_call:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
-    if: github.repository == 'xtreemze/timeline'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # actions/checkout@v6
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@v5
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # pnpm/action-setup@v5
         with:
           run_install: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # actions/setup-node@v6
         with:
           node-version: 24
           cache: pnpm
@@ -47,41 +25,24 @@ jobs:
       - run: pnpm test:embed-release && pnpm test:project-site-kit
       - run: pnpm build
       - run: pnpm build:project-site
+      - run: pnpm exec vp build --config vite.embed.config.ts
       - name: Verify standalone project-site bundle
         shell: bash
         run: |
           set -euo pipefail
           test -s dist-project-site/xtreemze-project-site.js
-          if grep -Eq 'from[[:space:]]+["\x27]\\./|import[[:space:]]*\\(["\x27]\\./' dist-project-site/xtreemze-project-site.js; then
+          if grep -Eq "(from|import)[[:space:]]*[(]?[[:space:]]*[\"'][.][.]?/" dist-project-site/xtreemze-project-site.js; then
             echo "project-site bundle contains unresolved relative imports"
             exit 1
+          else
+            test "$?" -eq 1
           fi
       - name: Resolve release version
         id: version
-        shell: bash
         run: |
-          set -euo pipefail
-          package_version="$(node -p "require('./package.json').version")"
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            requested_version="${GITHUB_REF_NAME#v}"
-            test "$requested_version" = "$package_version"
-          fi
-          echo "version=$package_version" >> "$GITHUB_OUTPUT"
-          echo "tag=v$package_version" >> "$GITHUB_OUTPUT"
-      - name: Skip an already published release
-        id: existing
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-        shell: bash
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "published=false" >> "$GITHUB_OUTPUT"
-          fi
+          node scripts/verify-sdk.mjs
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Assemble embed SDK
-        if: steps.existing.outputs.published != 'true'
         shell: bash
         env:
           VERSION: ${{ steps.version.outputs.version }}
@@ -116,20 +77,17 @@ jobs:
             cd release
             zip -qr "xtreemze-project-site-$VERSION.zip" "xtreemze-project-site-$VERSION"
           )
-      - name: Publish GitHub release
-        if: steps.existing.outputs.published != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          git tag "$TAG" "$GITHUB_SHA" 2>/dev/null || true
-          git push origin "$TAG" 2>/dev/null || true
-          gh release create "$TAG" \
-            "release/luum-embed-$VERSION.zip" \
-            "release/luum-embed-$VERSION.tar.gz" \
-            "release/xtreemze-project-site-$VERSION.zip" \
-            "release/xtreemze-project-site-$VERSION.tar.gz" \
-            --target "$GITHUB_SHA" \
-            --title "Lūm $TAG — Embed SDK + Project Site Kit" \
-            --notes-file docs/PROJECT-SITE-KIT.md
+          for archive in release/*.zip; do
+            unzip -q "$archive" -d "$RUNNER_TEMP/verify"
+            (cd "$RUNNER_TEMP/verify/$(basename "$archive" .zip)" && sha256sum -c SHA256SUMS)
+          done
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/smoke-sdk.mjs "$RUNNER_TEMP/verify"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
+        with:
+          name: sdk
+          path: |
+            release/*.zip
+            release/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14
