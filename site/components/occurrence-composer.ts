@@ -1058,7 +1058,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       scrollbar-gutter: stable;
     }
 
-    @media (max-width: 699px), (max-width: 1024px) and (max-height: 500px) and (pointer: coarse) {
+    @media (max-width: 699px), (max-width: 1024px) and (max-height: 500px) {
       .completion-panel {
         max-block-size: min(
           var(--composer-completion-max-height, 65dvh),
@@ -1581,6 +1581,16 @@ export class LuumOccurrenceComposerElement extends LitElement {
       // Chromium may scroll again after laying out the focused input. Complete
       // the initial recenter instead of mistaking that native scroll for a user pan.
       requestAnimationFrame(() => this.revealMobileInputLane());
+    });
+  }
+
+  focusLauncher(): void {
+    void this.updateComplete.then(() => {
+      if (!this.active) {
+        this.renderRoot
+          .querySelector<HTMLButtonElement>(".compact")
+          ?.focus({ preventScroll: true });
+      }
     });
   }
 

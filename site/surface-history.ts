@@ -28,7 +28,9 @@ export function createSurfaceHistory(host: SurfaceHistoryHost): SurfaceHistoryCo
   let closing = false;
 
   const sync = () => {
-    if (closing) return;
+    // history.back() is asynchronous. Pushing transient story focus before
+    // popstate can leave the controller owning an entry the browser skipped.
+    if (closing || swallowNextPop) return;
     const open = host.isAnySurfaceOpen();
     if (open && !hasEntry) {
       host.history.pushState(SURFACE_HISTORY_STATE, "");
@@ -44,6 +46,7 @@ export function createSurfaceHistory(host: SurfaceHistoryHost): SurfaceHistoryCo
   const handlePopState = () => {
     if (swallowNextPop) {
       swallowNextPop = false;
+      sync();
       return true;
     }
     if (!hasEntry) return false;

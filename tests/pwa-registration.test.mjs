@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "vite-plus/test";
+import { afterEach, test, vi } from "vite-plus/test";
 
 const saved = {};
 const names = ["document", "window", "navigator", "location"];
@@ -54,4 +54,15 @@ test("waits for the load event while the document is still loading", async () =>
   assert.equal(listeners[0][0], "load");
   listeners[0][1]();
   assert.equal(registrations.length, 1);
+});
+
+test("development does not try to install the build-only service worker", async () => {
+  const { registrations } = install("complete");
+  vi.stubEnv("MODE", "development");
+  try {
+    await import("../site/pwa.ts?development");
+    assert.deepEqual(registrations, []);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

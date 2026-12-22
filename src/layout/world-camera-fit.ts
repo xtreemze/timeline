@@ -20,6 +20,60 @@ const MAX_FIT_ZOOM = 6;
  */
 const MIN_SPAN_DEGREES = 5;
 
+/** Below this fit zoom the content spans more than one country, so the opening frame picks one. */
+export const COUNTRY_SCALE_MIN_FIT_ZOOM = 3;
+/** Half-width, in degrees, of the area around the busiest place that the opening frame covers. */
+const COUNTRY_REGION_DEGREES = 12;
+
+/**
+ * Content that spans several countries opens on the busiest one, never on the
+ * whole globe. Returns the positions near the densest part of the content
+ * (deterministic: the 12 degree cell with strictly the most places), or all of
+ * them when they already sit within one region or no region clearly leads.
+ */
+export function densestRegionPositions(
+  positions: readonly WorldRenderPosition[],
+): readonly WorldRenderPosition[] {
+  const finite = positions.filter(
+    (position) => Number.isFinite(position[0]) && Number.isFinite(position[1]),
+  );
+  if (finite.length === 0) return finite;
+  const cells = new Map<string, { count: number; lng: number; lat: number }>();
+  const cellOf = (position: WorldRenderPosition) =>
+    `${String(Math.floor((position[0] + 180) / COUNTRY_REGION_DEGREES)).padStart(3, "0")}:${String(
+      Math.floor((position[1] + 90) / COUNTRY_REGION_DEGREES),
+    ).padStart(3, "0")}`;
+  for (const position of finite) {
+    const key = cellOf(position);
+    const cell = cells.get(key) ?? { count: 0, lng: 0, lat: 0 };
+    cell.count += 1;
+    cell.lng += position[0];
+    cell.lat += position[1];
+    cells.set(key, cell);
+  }
+  let best: { count: number; lng: number; lat: number } | null = null;
+  let second = 0;
+  for (const key of [...cells.keys()].sort()) {
+    const cell = cells.get(key) as { count: number; lng: number; lat: number };
+    if (!best || cell.count > best.count) {
+      second = best?.count ?? second;
+      best = cell;
+    } else {
+      second = Math.max(second, cell.count);
+    }
+  }
+  // With no clear winner the whole content stays in frame.
+  if (!best || best.count <= second) return finite;
+  const centreLng = best.lng / best.count;
+  const centreLat = best.lat / best.count;
+  const near = finite.filter(
+    (position) =>
+      Math.abs(((position[0] - centreLng + 540) % 360) - 180) <= COUNTRY_REGION_DEGREES &&
+      Math.abs(position[1] - centreLat) <= COUNTRY_REGION_DEGREES,
+  );
+  return near.length > 0 ? near : finite;
+}
+
 export interface WorldViewportSize {
   readonly width: number;
   readonly height: number;
@@ -64,8 +118,11 @@ export function fitWorldCamera(
   const arc = smallestLongitudeArc(longitudes);
   const longitude = anchor?.[0] ?? arc.center;
   const longitudeSpan = anchor
-    ? 2 * longitudes.reduce((radius, value) =>
-        Math.max(radius, Math.abs((value - longitude + 540) % 360 - 180)), 0)
+    ? 2 *
+      longitudes.reduce(
+        (radius, value) => Math.max(radius, Math.abs(((value - longitude + 540) % 360) - 180)),
+        0,
+      )
     : arc.span;
   let south = Number.POSITIVE_INFINITY;
   let north = Number.NEGATIVE_INFINITY;

@@ -2173,6 +2173,28 @@ footer > :last-child {
   box-shadow: 0 0 0 1px var(--ink);
   pointer-events: none;
 }
+.world-group-back {
+  position: absolute;
+  inset-block-start: 4.5rem; /* clears the top bar that overlays the map */
+  inset-inline-start: 0.75rem;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-block-size: 44px;
+  max-inline-size: calc(100% - 1.5rem);
+  padding-inline: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 1px 3px rgb(23 23 23 / 12%);
+  font: inherit;
+  cursor: pointer;
+}
+.world-group-back[hidden] {
+  display: none;
+}
 .world-camera-controls:not(.is-footer-control) {
   position: absolute;
   inset-block-start: 0.75rem;
@@ -4624,6 +4646,17 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   box-shadow: var(--shadow);
   font-size: 0.85rem;
   line-height: 1.45;
+}
+
+@media (orientation: landscape) and (max-height: 420px) {
+  .reading-hint {
+    top: calc(env(safe-area-inset-top, 0px) + 62px);
+    inset-inline: max(10px, env(safe-area-inset-left)) auto;
+    max-inline-size: min(290px, 50%);
+    align-items: center;
+    padding-block: 1px;
+    line-height: 1.25;
+  }
 }
 
 .reading-hint[hidden] {
