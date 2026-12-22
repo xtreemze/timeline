@@ -35,6 +35,28 @@ The current release target is Chromium (Chrome/Edge). The matrix covers desktop,
 landscape phone, tablet touch and reduced motion. Historical WebKit/Safari measurements are not
 current release certification.
 
+## Built web client UX audit
+
+Run `pnpm exec playwright test -c playwright.ux.config.ts` from a clean Git checkout
+with dependencies and Playwright Chromium installed. The command builds the web client
+and service worker in `dist/`, starts its own local preview at `http://127.0.0.1:4186/lum/`
+and runs serially with no retries. Avoid concurrent builds in the same checkout.
+
+The five browser profiles exercise Project actions, contrast, World startup and a
+light/dark story journey. The journey opens Browse, rotates touch screens while the
+sheet is open, selects a story, returns to the original size, advances and reloads.
+It checks page overflow and hit targets before interaction. Suites that set their
+own devices or sizes run once under **Scenario viewports**. This focused audit
+complements the full browser suite and separate performance certification.
+
+Each invocation writes `test-results/ux/<timestamp>/`. Open the HTML report with
+`pnpm exec playwright show-report test-results/ux/<timestamp>/report` using the
+actual directory name. Check the revision and dirty flag in `results.json` before
+comparing runs. Inspect first-failure traces and the attached screenshots. To
+investigate an intermittent failure, append `ux-journey --repeat-each=3` to the
+audit command. Report repeats separately and retain the original result. Copy
+evidence you need to keep before cleaning test outputs.
+
 ## Test style
 
 Use source/configuration inspection for architecture, build and policy invariants. User-observable
