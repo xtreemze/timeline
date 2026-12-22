@@ -28,7 +28,9 @@ test("the project menu keeps compact rows with visible keyboard focus", async ({
   );
   expect(Math.min(...rowHeights)).toBeGreaterThanOrEqual(44);
   expect(Math.max(...rowHeights)).toBeLessThanOrEqual(56);
-  expect(await items.nth(1).evaluate((entry) => getComputedStyle(entry).outlineStyle)).toBe("solid");
+  expect(await items.nth(1).evaluate((entry) => getComputedStyle(entry).outlineStyle)).toBe(
+    "solid",
+  );
   await page.screenshot({ path: testInfo.outputPath("project-menu.png") });
 });
 
@@ -88,4 +90,17 @@ test("menu exposes a valid ARIA structure and a stable trigger name", async ({ p
   expect(structure.groupRoles.every((role) => role === "group")).toBe(true);
   expect(structure.describedTextExists).toBe(true);
   expect(structure.headerHidden).toBe("true");
+});
+
+test("project actions announce the visible consequences and sign-in hint", async ({ page }) => {
+  await page.locator("#project-menu-toggle").click();
+  await expect(page.locator("#load-sample")).toHaveAccessibleName(
+    "Load example Replace the current workspace",
+  );
+  await expect(page.locator("#hosted-account-open")).toHaveAccessibleName(
+    "Account Sign in to a private workspace",
+  );
+  await expect(page.locator("#clear-timeline")).toHaveAccessibleName(
+    "Clear project Remove local project data",
+  );
 });

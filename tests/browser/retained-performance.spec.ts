@@ -261,7 +261,7 @@ test("retained renderer publishes phase-attributed performance evidence", async 
   expect(evidence.eventNodes).toBeLessThanOrEqual(metrics.retainedPeak);
   expect(Number.isFinite(metrics.interaction.p95DurationMs)).toBeTruthy();
   expect(Number.isFinite(metrics.commit.p95DurationMs)).toBeTruthy();
-  expect(metrics.interaction.inputLatencySampleCount).toBeGreaterThan(0);
+  expect(metrics.interaction.inputLatencySampleCount).toBeGreaterThanOrEqual(35);
   expect(Number.isFinite(metrics.interaction.p95InputLatencyMs)).toBeTruthy();
 
   // Renderer-owned timings are release-fatal. Touch/mobile projects use a
@@ -299,4 +299,31 @@ test("retained renderer publishes phase-attributed performance evidence", async 
     body: Buffer.from(JSON.stringify(report, null, 2)),
     contentType: "application/json",
   });
+});
+
+test("holding empty time does not discard subsequent drag samples", async ({ page }) => {
+  await page.goto("/lum/");
+  await installPerformanceFixture(page);
+  const surface = page.locator("#retained-performance-host .timeline-surface");
+  const input = {
+    pointerId: 7,
+    pointerType: "touch",
+    isPrimary: true,
+    button: 0,
+    buttons: 1,
+    clientX: 120,
+    clientY: 100,
+  };
+  await surface.dispatchEvent("pointerdown", input);
+  // Cross the real long-press boundary before continuing the same contact.
+  await page.waitForTimeout(500);
+  await surface.dispatchEvent("pointermove", { ...input, clientX: 80 });
+  await twoFrames(page);
+  await surface.dispatchEvent("pointercancel", { ...input, buttons: 0 });
+  const samples = await page.evaluate(
+    () =>
+      Reflect.get(globalThis, "__retainedPerformanceController").getPerformanceMetrics().interaction
+        .inputLatencySampleCount,
+  );
+  expect(samples).toBeGreaterThan(0);
 });

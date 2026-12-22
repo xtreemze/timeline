@@ -32,7 +32,15 @@ test("cluster thumbnails do not overlap each other", async ({ page }) => {
   await expect(page.locator("#visible-count")).toHaveText("6 shown");
   const tiles = page.locator(".timeline-cluster-tile");
   await page.waitForTimeout(1500);
-  test.skip((await tiles.count()) === 0, "this layout has room to show the photo events separately");
+  test.skip(
+    (await tiles.count()) === 0,
+    "this layout has room to show the photo events separately",
+  );
+  const badge = page.locator(".timeline-cluster-count").first();
+  await expect(badge).toBeVisible();
+  await expect(badge.locator("xpath=ancestor::button")).toHaveAccessibleName(
+    new RegExp("\\" + (await badge.innerText())),
+  );
   const boxes = await tiles.evaluateAll((nodes) =>
     nodes
       .map((node) => node.getBoundingClientRect())
