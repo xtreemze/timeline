@@ -458,3 +458,25 @@ test("first visit keeps the hint between title and events after phone rotation",
       .toBe(true);
   }
 });
+
+test("the project title leaves both rows of events readable on short phones", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/lum/");
+  const cards = page.locator(".timeline-event:not(.is-buffered) .timeline-event-terminal:visible");
+  await expect(cards.nth(2)).toBeVisible();
+  await expect
+    .poll(() =>
+      cards.evaluateAll((nodes) => {
+        const title = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
+        return (
+          title &&
+          nodes.length >= 3 &&
+          nodes.every((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.top >= title.bottom && rect.height >= 44;
+          })
+        );
+      }),
+    )
+    .toBe(true);
+});
