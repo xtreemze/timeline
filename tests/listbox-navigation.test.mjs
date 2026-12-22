@@ -91,3 +91,20 @@ test("selection toggles by stable id and ignores disabled options", () => {
     removed: false,
   });
 });
+
+import { activeDescendantId, isListboxExpanded } from "../site/components/reusable/listbox-navigation.ts";
+
+test("aria-activedescendant only resolves to an existing enabled option", () => {
+  const id = (index) => `opt-${index}`;
+  const options = [{ disabled: false }, { disabled: true }];
+  assert.equal(activeDescendantId(options, 0, id), "opt-0");
+  assert.equal(activeDescendantId(options, 1, id), null);
+  assert.equal(activeDescendantId(options, 5, id), null);
+  assert.equal(activeDescendantId([], 0, id), null);
+});
+
+test("listbox expansion needs an enabled host and options", () => {
+  assert.equal(isListboxExpanded(false, 2), true);
+  assert.equal(isListboxExpanded(true, 2), false);
+  assert.equal(isListboxExpanded(false, 0), false);
+});
