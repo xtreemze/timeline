@@ -1217,6 +1217,16 @@
               </div>
             </header>
 
+            <form id="viewer-graph-search" class="viewer-graph-search" role="search" aria-label="Project graph">
+              <label class="search-field">
+                <span>Search nodes and edges</span>
+                <input id="viewer-graph-query" type="search" autocomplete="off" maxlength="100" placeholder="Name, alias or action" aria-controls="viewer-graph-results">
+              </label>
+              <p id="viewer-graph-status" class="viewer-graph-status" role="status" hidden></p>
+              <ul id="viewer-graph-results" class="viewer-graph-results" aria-label="Search results" hidden></ul>
+              <button id="viewer-graph-open-event" class="button ghost compact-button" type="button" hidden></button>
+            </form>
+
             <section class="browser-story-section" aria-labelledby="browser-stories-heading">
               <div class="browser-section-heading">
                 <h3 id="browser-stories-heading">Stories</h3>
