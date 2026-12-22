@@ -3915,7 +3915,7 @@ test("groups sharing one spot are one marker with the total; a tap splits it, Ba
   onTestFinished(() => vi.useRealTimers());
   const zoom = 0.9;
   const center = { longitude: 18, latitude: 59 };
-  const { calls, runtime, setPickResult } = mercatorViewportHarness(zoom, center);
+  const { calls, runtime, setPickResult, view } = mercatorViewportHarness(zoom, center);
   runtime.createTextLayer = (props) => ({ type: "text", props });
   const scene = crowdedOverviewProjection();
   const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
@@ -3959,6 +3959,26 @@ test("groups sharing one spot are one marker with the total; a tap splits it, Ba
   assert.equal(leaders.length, parts.length, "every group is tied to the spot");
   for (const leader of leaders) {
     assert.deepEqual(leader.path[0].slice(0, 2), whole[0].position.slice(0, 2));
+  }
+  const order = renderedLayers(calls).map((layer) => layer.props.id);
+  assert.ok(
+    order.indexOf(DECK_WORLD_LAYER_IDS.groupLeaders) < order.indexOf(DECK_WORLD_LAYER_IDS.entities),
+    "leader lines are drawn beneath the markers",
+  );
+  for (const leader of leaders) {
+    const end = view.project(leader.path[1]);
+    const ringCentre = parts
+      .map((part) => view.project(part.position))
+      .reduce((best, at) =>
+        Math.hypot(at[0] - end[0], at[1] - end[1]) < Math.hypot(best[0] - end[0], best[1] - end[1])
+          ? at
+          : best,
+      );
+    const gap = Math.hypot(ringCentre[0] - end[0], ringCentre[1] - end[1]);
+    assert.ok(
+      gap >= WORLD_ENTITY_MIN_HIT_RADIUS_PX - 1,
+      `a line ends ${gap.toFixed(1)}px from its ring centre, at the ring's edge`,
+    );
   }
   assert.equal(surface.hasRevealedClusters(), true, "Back is on offer");
 

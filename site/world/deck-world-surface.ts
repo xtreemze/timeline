@@ -4937,12 +4937,17 @@ export class DeckWorldSurface implements WorldSurface {
     const toFan: WorldFanMarker[] = [];
     const leaders: { path: readonly [WorldRenderPosition, WorldRenderPosition] }[] = [];
     const spotOrigin = new Map<string, WorldRenderPosition>();
+    const spotCentre = new Map<string, WorldFanMarker>();
+    const markerRadius = new Map(markers.map((marker) => [marker.id, marker.radius]));
     for (const spot of spots) {
       if (isSplit(spot)) {
         toFan.push(...spot);
         const heaviest = byId.get((spot[0] as WorldFanMarker).id);
         if (heaviest) {
-          for (const marker of spot) spotOrigin.set(marker.id, heaviest.position);
+          for (const marker of spot) {
+            spotOrigin.set(marker.id, heaviest.position);
+            spotCentre.set(marker.id, spot[0] as WorldFanMarker);
+          }
         }
         continue;
       }
@@ -4996,7 +5001,31 @@ export class DeckWorldSurface implements WorldSurface {
       }
       const position: WorldRenderPosition = [ground[0], ground[1], datum.position[2]];
       const origin = spotOrigin.get(datum.clusterId);
-      if (origin) leaders.push({ path: [origin, position] });
+      const from = spotCentre.get(datum.clusterId);
+      const ring = markerRadius.get(datum.clusterId) ?? 0;
+      if (origin && from) {
+        // The line stops at the edge of the group's ring, short of its count.
+        const length = Math.hypot(to.x - from.x, to.y - from.y);
+        const edge =
+          length > ring
+            ? viewport.unproject(
+                [
+                  to.x - ((to.x - from.x) / length) * ring,
+                  to.y - ((to.y - from.y) / length) * ring,
+                ],
+                { targetZ: datum.position[2] },
+              )
+            : null;
+        if (
+          edge &&
+          typeof edge[0] === "number" &&
+          typeof edge[1] === "number" &&
+          Number.isFinite(edge[0]) &&
+          Number.isFinite(edge[1])
+        ) {
+          leaders.push({ path: [origin, [edge[0], edge[1], datum.position[2]]] });
+        }
+      }
       result.push({ ...datum, position });
     }
     this.#groupLeaders = Object.freeze(leaders);
@@ -7748,6 +7777,21 @@ export class DeckWorldSurface implements WorldSurface {
             }),
           ]
         : []),
+      // Thin lines, drawn beneath the markers, tie the sub-groups of a split spot to its true place.
+      ...(this.#groupLeaders.length > 0 && clusterVisibility > 0 && !this.#groupIsOpen()
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.groupLeaders,
+              data: this.#groupLeaders,
+              pickable: false,
+              widthUnits: "pixels",
+              getPath: (leader: { path: readonly WorldRenderPosition[] }) => leader.path,
+              getWidth: 1.5,
+              getColor: scaleAlpha(this.#theme.labelText, clusterVisibility * 0.55),
+              parameters: { cullMode: "none", depthCompare: "always" },
+            }),
+          ]
+        : []),
       this.#runtime.createScatterplotLayer({
         id: DECK_WORLD_LAYER_IDS.entities,
         data: entities,
@@ -8009,21 +8053,6 @@ export class DeckWorldSurface implements WorldSurface {
               // wound the other way and vanish without this. Labels draw
               // over marks (far-side labels are filtered out above) so
               // entity dots never bite chunks out of the text.
-              parameters: { cullMode: "none", depthCompare: "always" },
-            }),
-          ]
-        : []),
-      // Thin lines tie the sub-groups of a split spot to its true place.
-      ...(this.#groupLeaders.length > 0 && clusterVisibility > 0 && !this.#groupIsOpen()
-        ? [
-            this.#runtime.createPathLayer({
-              id: DECK_WORLD_LAYER_IDS.groupLeaders,
-              data: this.#groupLeaders,
-              pickable: false,
-              widthUnits: "pixels",
-              getPath: (leader: { path: readonly WorldRenderPosition[] }) => leader.path,
-              getWidth: 1.5,
-              getColor: scaleAlpha(this.#theme.labelText, clusterVisibility * 0.55),
               parameters: { cullMode: "none", depthCompare: "always" },
             }),
           ]

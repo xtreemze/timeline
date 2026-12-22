@@ -44,7 +44,7 @@ const overlap = (a: LabelBox, b: LabelBox): boolean =>
 
 export function chooseLabelSlot(input: LabelClearanceInput): LabelChoice | null {
   const { anchor, footprint, viewport } = input;
-  const margin = input.edgeMarginPx ?? 2;
+  const margin = input.edgeMarginPx ?? 8;
   for (const slot of input.slots) {
     const box: LabelBox = {
       left: anchor.x + slot[0] - footprint.width / 2,

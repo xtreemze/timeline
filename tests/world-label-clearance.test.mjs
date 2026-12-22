@@ -74,3 +74,14 @@ test("nothing fits: the label stays hidden", () => {
   });
   assert.equal(choice, null);
 });
+
+test("a label keeps a small margin from the screen edge instead of touching it", () => {
+  const touching = chooseLabelSlot({
+    ...base,
+    slots: [[0, 0]],
+    anchor: { x: 64, y: 300 },
+  });
+  assert.equal(touching, null, "60px half-width leaves 4px, less than the margin");
+  const clear = chooseLabelSlot({ ...base, slots: [[0, 0]], anchor: { x: 70, y: 300 } });
+  assert.ok(clear, "10px from the edge is allowed");
+});
