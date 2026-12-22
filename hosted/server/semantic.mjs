@@ -534,7 +534,8 @@ DEFINE FIELD IF NOT EXISTS embedding.* ON lum_semantic_embedding TYPE float;
 DEFINE INDEX IF NOT EXISTS semantic_embedding_scope ON lum_semantic_embedding FIELDS scope_id;
 DEFINE INDEX IF NOT EXISTS semantic_embedding_identity ON lum_semantic_embedding FIELDS scope_id,collection,record_id UNIQUE;
 `;
-export function createSurrealSemanticStore(rpc) {
+export function createSurrealSemanticStore(rpc, { memory = false } = {}) {
+  if (memory) return withVectorMemory(rpc, createSurrealSemanticStore(rpc));
   return {
     async publish(scope, vectors, recordCount, { previousRevision } = {}) {
       const builtAt = new Date().toISOString();
@@ -671,6 +672,81 @@ COMMIT TRANSACTION;
         if (row.scope_id !== generationId) fail("semantic_index_integrity");
         return { ...row, scope_id: scope.scopeId, record_id: decodeId(row.record_id) };
       });
+    },
+  };
+}
+
+// Cache one immutable generation per store. The service still checks the head,
+// model and manifest on every search. An incomplete page never becomes visible.
+function withVectorMemory(rpc, base) {
+  let current, pending;
+  async function load(scope, id, n) {
+    const rows = [];
+    for (let offset = 0; offset <= n; offset += 128) {
+      const [part] = await rpc.query(
+        "SELECT scope_id,collection,record_id,embedding FROM lum_semantic_embedding WHERE scope_id=$id ORDER BY collection,record_id LIMIT 128 START $offset;",
+        { id, offset },
+      );
+      rows.push(...part);
+      if (part.length < 128) break;
+    }
+    if (rows.length !== n) throw Error("vector_count");
+    const seen = new Set();
+    return rows.map((r) => {
+      const key = JSON.stringify([r.collection, r.record_id]);
+      const name = decodeId(r.record_id);
+      if (r.scope_id !== id || !validId(name) || !hasCollection(r.collection) || seen.has(key))
+        throw Error("vector_scope");
+      seen.add(key);
+      return {
+        collection: r.collection,
+        raw: r.record_id,
+        record_id: name,
+        vector: Float64Array.from(normalizeVector(r.embedding, scope.dimensions)),
+      };
+    });
+  }
+  return {
+    ...base,
+    async search(scope, embedding, limit, id) {
+      if (typeof id !== "string" || !/^g_[a-f0-9]{64}$/.test(id))
+        return base.search(scope, embedding, limit, id);
+      const tag = scope.scopeId + ":" + id;
+      let rows;
+      try {
+        if (current?.tag !== tag) {
+          const m = await base.manifest(scope);
+          if (
+            m?.generationId !== id ||
+            !Number.isSafeInteger(m.vectorCount) ||
+            m.vectorCount < 1 ||
+            m.vectorCount * scope.dimensions > 2000000
+          )
+            return base.search(scope, embedding, limit, id);
+          if (!pending) pending = { tag, task: load(scope, id, m.vectorCount) };
+          if (pending.tag !== tag) return base.search(scope, embedding, limit, id);
+          const job = pending;
+          try {
+            rows = await job.task;
+            current = { tag, rows };
+          } finally {
+            if (job === pending) pending = null;
+          }
+        } else rows = current.rows;
+      } catch {
+        return base.search(scope, embedding, limit, id);
+      }
+      const q = normalizeVector(embedding, scope.dimensions);
+      const cmp = (a, b) => (a === b ? 0 : Buffer.compare(Buffer.from(a), Buffer.from(b)));
+      return rows
+        .map(({ collection, record_id, vector, raw }) => {
+          let score = 0;
+          for (let i = 0; i < q.length; i++) score += vector[i] * q[i];
+          return { collection, record_id, raw, score, scope_id: scope.scopeId };
+        })
+        .sort((a, b) => b.score - a.score || cmp(a.collection, b.collection) || cmp(a.raw, b.raw))
+        .slice(0, limit)
+        .map(({ raw, ...item }) => item);
     },
   };
 }
