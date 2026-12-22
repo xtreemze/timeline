@@ -172,6 +172,7 @@ export class ReusableComposerElement extends LitElement {
     this.value = this.multiple ? "" : option.label;
     this.activeIndex = 0;
     this.lastActiveId = undefined;
+    clearTimeout(this.announceTimer);
     announce(
       describeSelection(option, {
         multiple: this.multiple,
@@ -195,6 +196,7 @@ export class ReusableComposerElement extends LitElement {
     this.activeIndex = 0;
     this.lastActiveId = undefined;
     this.announceArmed = true;
+    this.scheduleAnnouncement();
     this.dispatchEvent(
       new CustomEvent("composer-input", {
         bubbles: true,
