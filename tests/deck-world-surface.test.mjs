@@ -3887,6 +3887,42 @@ test("a crowded place collapses into sub-groups and a tap opens only one of them
   assert.equal(clustersOf().length, before.length, "stepping back restores the whole group");
 });
 
+test("Back returns to exactly the view the viewer had before opening a group", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 0.9;
+  const center = { longitude: -40, latitude: 10 };
+  const { calls, runtime, setPickResult } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(crowdedOverviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const earlier = surface.getCamera();
+  const cluster = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.find(
+    (datum) => datum.kind === "cluster",
+  );
+  assert.ok(cluster);
+  const picked = { object: cluster, layer: { id: DECK_WORLD_LAYER_IDS.entities }, x: 1, y: 2 };
+  setPickResult(picked);
+  calls.deckProps.onClick(picked);
+  vi.runOnlyPendingTimers();
+  const opened = surface.getCamera();
+  assert.notDeepEqual(
+    [opened.longitude, opened.latitude],
+    [earlier.longitude, earlier.latitude],
+    "an off-centre group is brought into view",
+  );
+  assert.ok(opened.zoom <= earlier.zoom, "opening never zooms in");
+  surface.collapseRevealedClusters();
+  assert.deepEqual(surface.getCamera(), earlier);
+});
+
 test("spacing does not pull collapsed cluster members out of their cluster", () => {
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
@@ -4414,6 +4450,42 @@ function pileInstances(count, longitude, latitude) {
     }),
   );
 }
+
+test("a label that would be clipped by the screen edge is hidden, not shown cut off", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 6;
+  const center = { longitude: 0, latitude: 10 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  runtime.createTextLayer = (props) => ({ type: "text", props });
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 800 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  const [middle, edge] = pileInstances(2, 0, 10).map((instance, index) =>
+    createProjectedWorldInstance({
+      ...instance,
+      label: index === 0 ? "Centre" : "A very long name that cannot fit beside the screen edge",
+      geographicAnchors: [
+        {
+          ...instance.geographicAnchors[0],
+          longitude: index === 0 ? 0 : 1.4,
+          latitude: 10,
+        },
+      ],
+    }),
+  );
+  surface.setProjection(createWorldProjection({ instances: [middle, edge], edges: [] }));
+  vi.runOnlyPendingTimers();
+  const labels = (
+    renderedLayers(calls).find((layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels)?.props
+      .data ?? []
+  ).map((datum) => datum.text);
+  assert.ok(labels.includes("Centre"), `labels: ${labels.join("|")}`);
+  assert.ok(!labels.some((text) => text.startsWith("A very long")), "clipped label is hidden");
+});
 
 test("accessible snapshot resolves screen placement once per datum pass, not per instance", () => {
   const { calls, runtime } = harness();

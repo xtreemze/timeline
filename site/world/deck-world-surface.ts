@@ -15,7 +15,12 @@ import {
   createWorldTouchDragArbiter,
   WORLD_TOUCH_HOLD_MS,
 } from "../../src/interaction/world-touch-drag-arbiter.ts";
-import { fitWorldCamera, globeOverviewCamera } from "../../src/layout/world-camera-fit.ts";
+import {
+  COUNTRY_SCALE_MIN_FIT_ZOOM,
+  densestRegionPositions,
+  fitWorldCamera,
+  globeOverviewCamera,
+} from "../../src/layout/world-camera-fit.ts";
 import {
   WORLD_CLUSTER_EDGE_RELEASE_MS,
   WORLD_CLUSTER_SETTLE_MS,
@@ -120,6 +125,7 @@ import {
 import { createIcon } from "../event-presentation.ts";
 import { pulseHaptic, TimelineMotion } from "../timeline-motion.ts";
 import {
+  DECK_GRAPH_OPENED_EDGE_WIDTH_PX,
   deckGraphDirection,
   deckGraphEdgeAlpha,
   deckGraphLabel,
@@ -3242,6 +3248,8 @@ export class DeckWorldSurface implements WorldSurface {
   #revealedClusterPlaceIds: ReadonlySet<PlaceId> = new Set();
   /** Sub-groups opened one at a time inside a crowded place (presentation only). */
   #revealedClusterMemberIds: ReadonlySet<WorldInstanceId> = new Set();
+  /** The camera before the first group was opened, restored by Back. */
+  #viewBeforeGroup: WorldCameraState | null = null;
   #clusterEdgeReleaseTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #clusterSettleTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #activeDragPointerId: number | null = null;
@@ -3845,31 +3853,11 @@ export class DeckWorldSurface implements WorldSurface {
       } else {
         this.#revealClusterPlaces(placeIds);
       }
-      // An opened group needs room around it. If its centre is already near the
-      // middle of the view the camera stays put (the viewer keeps their place);
-      // otherwise pan, without zooming, so the whole group is on screen.
-      // The members sit around their own places, not at the cluster marker, so
-      // centre on where they are.
-      let sumSin = 0;
-      let sumCos = 0;
-      let sumLat = 0;
-      let counted = 0;
-      for (const instance of this.#projection.instances) {
-        if (!memberIds.has(instance.id)) continue;
-        const anchor = instance.geographicAnchors[0];
-        if (!anchor) continue;
-        sumSin += Math.sin(anchor.longitude * (Math.PI / 180));
-        sumCos += Math.cos(anchor.longitude * (Math.PI / 180));
-        sumLat += anchor.latitude;
-        counted += 1;
-      }
-      if (counted > 0) {
-        const lng = Math.atan2(sumSin, sumCos) * (180 / Math.PI);
-        const lat = sumLat / counted;
-        if (this.#groupIsOffCentre(lng, lat)) {
-          this.setCamera({ ...this.#camera, longitude: lng, latitude: lat });
-        }
-      }
+      // An opened group needs room around it. Remember the exact view the
+      // viewer had (once, for the whole opened state) so Back can restore it,
+      // then frame the group: centre it, and zoom out only as far as needed to
+      // fit it on the screen. A group that already fits keeps the current zoom.
+      this.#frameOpenedGroup(memberIds);
       this.#syncClusterLifecycle();
       this.#syncGroupBackControl();
       void pulseHaptic("selection");
@@ -4396,6 +4384,55 @@ export class DeckWorldSurface implements WorldSurface {
     });
   }
 
+  /** Centre an opened group and zoom out just enough to fit it; remembers the earlier view for Back. */
+  #frameOpenedGroup(memberIds: ReadonlySet<WorldInstanceId>): void {
+    const anchors: { longitude: number; latitude: number }[] = [];
+    for (const instance of this.#projection.instances) {
+      if (!memberIds.has(instance.id)) continue;
+      const anchor = instance.geographicAnchors[0];
+      if (anchor) anchors.push(anchor);
+    }
+    if (anchors.length === 0) return;
+    let sumSin = 0;
+    let sumCos = 0;
+    let sumLat = 0;
+    for (const anchor of anchors) {
+      sumSin += Math.sin(anchor.longitude * (Math.PI / 180));
+      sumCos += Math.cos(anchor.longitude * (Math.PI / 180));
+      sumLat += anchor.latitude;
+    }
+    const longitude = Math.atan2(sumSin, sumCos) * (180 / Math.PI);
+    const latitude = sumLat / anchors.length;
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport || typeof viewport.project !== "function") return;
+    const { width, height } = this.#viewportSize();
+    const centre = viewport.project([longitude, latitude, 0]);
+    if (typeof centre[0] !== "number" || typeof centre[1] !== "number") return;
+    let halfX = 0;
+    let halfY = 0;
+    for (const anchor of anchors) {
+      const point = viewport.project([anchor.longitude, anchor.latitude, 0]);
+      if (typeof point[0] !== "number" || typeof point[1] !== "number") continue;
+      if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) continue;
+      halfX = Math.max(halfX, Math.abs(point[0] - centre[0]));
+      halfY = Math.max(halfY, Math.abs(point[1] - centre[1]));
+    }
+    // Spacing pushes markers out of their anchors into a packed disc.
+    const pitch = WORLD_ENTITY_MIN_HIT_RADIUS_PX + WORLD_NODE_SCREEN_GAP_PX / 2;
+    const packRadius = Math.sqrt((anchors.length * pitch * pitch) / (0.35 * Math.PI));
+    const availX = width / 2 - 24 - packRadius;
+    const availY = height / 2 - 96 - packRadius;
+    let scale = 1;
+    if (halfX > availX) scale = Math.min(scale, Math.max(availX, 0) / halfX);
+    if (halfY > availY) scale = Math.min(scale, Math.max(availY, 0) / halfY);
+    scale = Math.max(scale, 0.35);
+    const zoom = scale < 1 ? this.#camera.zoom + Math.log2(scale) : this.#camera.zoom;
+    const off = this.#groupIsOffCentre(longitude, latitude);
+    if (zoom === this.#camera.zoom && !off) return;
+    this.#viewBeforeGroup ??= { ...this.#camera };
+    this.setCamera({ ...this.#camera, longitude, latitude, zoom });
+  }
+
   /** True when a point sits far enough from the view centre that an opened group there could run off screen. */
   #groupIsOffCentre(longitude: number, latitude: number): boolean {
     const viewport = this.#deck.getViewports()[0];
@@ -4713,6 +4750,9 @@ export class DeckWorldSurface implements WorldSurface {
     }
     this.#revealedClusterPlaceIds = new Set();
     this.#revealedClusterMemberIds = new Set();
+    const earlier = this.#viewBeforeGroup;
+    this.#viewBeforeGroup = null;
+    if (earlier) this.setCamera(earlier);
     this.#render(true);
     this.#syncClusterLifecycle();
     this.#syncGroupBackControl();
@@ -5056,11 +5096,19 @@ export class DeckWorldSurface implements WorldSurface {
     const positions = contentPositions(this.#projection);
     if (positions.length === 0) return;
     const { width, height } = this.#viewportSize();
-    const fitted =
+    let fitted =
       mode === "content"
         ? // The opening frame is country scale; readers zoom in themselves.
           fitWorldCamera(positions, { width, height }, this.#camera)
         : globeOverviewCamera(positions, { width, height }, this.#camera);
+    if (mode === "content" && fitted && fitted.zoom < COUNTRY_SCALE_MIN_FIT_ZOOM) {
+      // Content across several countries: open on the busiest one. The rest is
+      // one tap away (Show whole world).
+      const region = densestRegionPositions(positions);
+      if (region.length < positions.length) {
+        fitted = fitWorldCamera(region, { width, height }, this.#camera) ?? fitted;
+      }
+    }
     if (!fitted) return;
     const startupInterpolator =
       mode === "content" && this.#startupFlightPending && !prefersReducedMotion()
@@ -7059,7 +7107,17 @@ export class DeckWorldSurface implements WorldSurface {
         })
       : null;
     this.#labelDatumCache = labelResult?.byKey ?? new Map();
-    const visibleLabels = labelResult ? this.#cameraFacingLabels(labelResult.datums) : [];
+    const visibleLabels = labelResult
+      ? this.#cameraFacingLabels(
+          this.#withoutObscuredLabels(
+            labelResult.datums,
+            clusterPhase === "collapsed"
+              ? entityResult.datums.filter((entity) => !memberIds.has(entity.worldInstanceId))
+              : entityResult.datums,
+            visibleEntityRadiusPx,
+          ),
+        )
+      : [];
 
     // Tethers follow force-resolved member positions and are removed only at
     // final cluster cleanup; their geometry is never renderer-interpolated.
@@ -7242,7 +7300,12 @@ export class DeckWorldSurface implements WorldSurface {
         getWidth: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipState.get(datum.relationshipId);
           if (!state) return 0;
-          return this.#edgeStyle(state.edge).width * edgeExpansion(state.edge);
+          const width = this.#edgeStyle(state.edge).width * edgeExpansion(state.edge);
+          // Edges between members of an opened group are the point of opening it.
+          return openedGroup.has(state.edge.sourceInstanceId) &&
+            openedGroup.has(state.edge.targetInstanceId)
+            ? Math.max(width, DECK_GRAPH_OPENED_EDGE_WIDTH_PX)
+            : width;
         },
         getColor: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipState.get(datum.relationshipId);
@@ -7260,6 +7323,7 @@ export class DeckWorldSurface implements WorldSurface {
             this.#relationshipStyleRevision,
             this.#contextRelationshipIds,
             clusterPhase,
+            openedGroup.size,
           ],
           getColor: [
             this.#palette,
@@ -7639,6 +7703,72 @@ export class DeckWorldSurface implements WorldSurface {
    * previous array is reused while the visible set is unchanged so the
    * TextLayer is not rebuilt on every force-simulation frame.
    */
+  /**
+   * Hide a label rather than show it clipped by the screen edge or sitting on
+   * another node's marker. A label that is emphasised (selected or hovered) is
+   * always kept; the rest return when there is room, for example after zooming.
+   */
+  #withoutObscuredLabels(
+    datums: readonly DeckWorldLabelDatum[],
+    entities: readonly {
+      readonly worldInstanceId: WorldInstanceId;
+      readonly position: WorldRenderPosition;
+    }[],
+    radiusPx: (instanceId: WorldInstanceId) => number,
+  ): readonly DeckWorldLabelDatum[] {
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport || typeof viewport.project !== "function") return datums;
+    const { width, height } = this.#viewportSize();
+    if (width <= 0 || height <= 0) return datums;
+    const markers: { x: number; y: number; r: number; id: WorldInstanceId }[] = [];
+    for (const entity of entities) {
+      if (!this.#facesCamera(entity.position)) continue;
+      const point = viewport.project([entity.position[0], entity.position[1], entity.position[2]]);
+      const x = point[0];
+      const y = point[1];
+      if (
+        typeof x !== "number" ||
+        typeof y !== "number" ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y)
+      )
+        continue;
+      if (x < -80 || x > width + 80 || y < -80 || y > height + 80) continue;
+      markers.push({ x, y, r: radiusPx(entity.worldInstanceId), id: entity.worldInstanceId });
+    }
+    return datums.filter((datum) => {
+      if (datum.emphasized) return true;
+      if (datum.kind !== "entity-label" && datum.kind !== "cluster-label") return true;
+      const point = viewport.project([datum.position[0], datum.position[1], datum.position[2]]);
+      const px = point[0];
+      const py = point[1];
+      if (
+        typeof px !== "number" ||
+        typeof py !== "number" ||
+        !Number.isFinite(px) ||
+        !Number.isFinite(py)
+      )
+        return true;
+      const footprint = labelFootprint(datum);
+      const [dx, dy] = labelPixelOffset(datum);
+      const left = px + dx - footprint.width / 2;
+      const right = px + dx + footprint.width / 2;
+      const top = py + dy - footprint.height / 2;
+      const bottom = py + dy + footprint.height / 2;
+      // Fully off screen is the camera's business; partly clipped is hidden.
+      const inside = left >= 2 && right <= width - 2 && top >= 2 && bottom <= height - 2;
+      const anywhere = right > 0 && left < width && bottom > 0 && top < height;
+      if (anywhere && !inside) return false;
+      for (const marker of markers) {
+        if (datum.kind === "entity-label" && marker.id === datum.worldInstanceId) continue;
+        const nearestX = Math.max(left, Math.min(marker.x, right));
+        const nearestY = Math.max(top, Math.min(marker.y, bottom));
+        if (Math.hypot(marker.x - nearestX, marker.y - nearestY) < marker.r) return false;
+      }
+      return true;
+    });
+  }
+
   #cameraFacingLabels(datums: readonly DeckWorldLabelDatum[]): readonly DeckWorldLabelDatum[] {
     const visible = datums.filter((datum) => this.#facesCamera(datum.position));
     const previous = this.#visibleLabelCache;
