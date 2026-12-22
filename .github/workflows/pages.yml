@@ -75,9 +75,11 @@ jobs:
           test -s dist/project-site/xtreemze-project-site.js
           test -s dist/project-site/project-site.css
           test -s dist/project-site/xtreemze-project-site.d.ts
-          if grep -Eq 'from[[:space:]]+["'\''"]\\./|import[[:space:]]*\\(["'\''"]\\./' dist/project-site/xtreemze-project-site.js; then
+          if grep -Eq "(from|import)[[:space:]]*[(]?[[:space:]]*[\"'][.][.]?/" dist/project-site/xtreemze-project-site.js; then
             echo "Published project-site bundle contains unresolved relative imports"
             exit 1
+          else
+            test "$?" -eq 1
           fi
           if grep -Eq 'src="[^"]+\.ts([?#][^"]*)?"' dist/index.html dist/lum/index.html; then
             echo "Built entry point still references raw TypeScript modules"
@@ -104,10 +106,19 @@ jobs:
           test -d dist/showcase/desktop
           test -d dist/showcase/mobile
 
+      # Publish the reviewed tree only. Avoid the composite uploader's
+      # transitive floating action reference and reject unexpected links.
+      - name: Archive certified site
+        run: |
+          test -z "$(find dist -type l -print -quit)"
+          tar -C dist --exclude=.git --exclude=.github -cf "$RUNNER_TEMP/artifact.tar" .
       - name: Upload built site artifact
-        uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # actions/upload-pages-artifact@v3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
-          path: dist
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 7
+          if-no-files-found: error
 
   coverage:
     continue-on-error: true

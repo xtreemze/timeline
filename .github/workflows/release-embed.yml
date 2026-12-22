@@ -31,9 +31,11 @@ jobs:
         run: |
           set -euo pipefail
           test -s dist-project-site/xtreemze-project-site.js
-          if grep -Eq 'from[[:space:]]+["\x27]\\./|import[[:space:]]*\\(["\x27]\\./' dist-project-site/xtreemze-project-site.js; then
+          if grep -Eq "(from|import)[[:space:]]*[(]?[[:space:]]*[\"'][.][.]?/" dist-project-site/xtreemze-project-site.js; then
             echo "project-site bundle contains unresolved relative imports"
             exit 1
+          else
+            test "$?" -eq 1
           fi
       - name: Resolve release version
         id: version

@@ -155,7 +155,8 @@ test("compiled Pages runtime is owned only by the production preview config", ()
     /continue-on-error:\s*true/,
     "Pages runtime certification must fail CI when the built Lūm route is broken",
   );
-  assert.match(pagesWorkflow, /path:\s*dist/);
+  assert.match(pagesWorkflow, /tar -C dist .*artifact\.tar/);
+  assert.match(pagesWorkflow, /name: github-pages\n\s+path: .*artifact\.tar/);
   const developmentTestMatch = config.split("\n").find((line) => line.includes("testMatch:"));
   assert.ok(developmentTestMatch);
   assert.doesNotMatch(developmentTestMatch, /pages-runtime\.spec\.ts/);

@@ -65,3 +65,18 @@ test("SDK archives are built independently and loaded before artifact upload", (
     /vp build --config vite.embed.config.ts[\s\S]*unzip -q[\s\S]*node scripts\/smoke-sdk.mjs[\s\S]*uses: actions\/upload-artifact/,
   );
 });
+
+test("both bundle guards accept standalone scripts and reject missing chunks", () => {
+  for (const name of ["pages", "release-embed"]) {
+    const guard = workflow(name).match(/if grep -Eq (.+) dist[^ ]+; then/)[1];
+    for (const [source, expected] of [
+      ["export const value = 1", 1],
+      ["import x from './missing.js'", 0],
+      ['import("../missing.js")', 0],
+      ['import "./missing.js"', 0],
+    ]) {
+      const result = spawnSync("bash", ["-c", "grep -Eq " + guard], { input: source });
+      assert.equal(result.status, expected, result.stderr.toString() || source);
+    }
+  }
+});
