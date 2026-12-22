@@ -8321,8 +8321,6 @@ export class DeckWorldSurface implements WorldSurface {
       }
       const footprint = labelFootprint(datum);
       const own = datum.kind === "entity-label" ? datum.worldInstanceId : null;
-      // Names, place names included, take a clear slot or stay hidden.
-      const edgeOnly = false;
       const ownRadius = own === null ? 0 : (markers.find((m) => m.id === own)?.r ?? 0);
       // The planned slot first, then the other slots around the marker.
       const slots: readonly (readonly [number, number])[] = [
@@ -8349,7 +8347,6 @@ export class DeckWorldSurface implements WorldSurface {
               marker.at[1] === datum.position[1]),
         })),
         placed: accepted,
-        edgeOnly,
       });
       const chosen = choice?.slot ?? null;
       const chosenBox = choice?.box ?? null;
