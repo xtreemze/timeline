@@ -3798,6 +3798,114 @@ test("activating a cluster reveals its real members without changing canonical s
   assert.deepEqual(surface.getCamera(), camera);
 });
 
+function crowdedOverviewProjection(count = 130) {
+  const base = projection().instances[0];
+  const instances = Array.from({ length: count }, (_, index) =>
+    createProjectedWorldInstance({
+      ...base,
+      id: worldInstanceId(`crowd-${index}`),
+      canonicalId: `crowd-${index}`,
+      label: `Crowd ${index}`,
+      visualWeight: (count - index) / count,
+      localOffset: { eastMeters: (index % 12) * 60, northMeters: Math.floor(index / 12) * 60 },
+    }),
+  );
+  const edges = instances.slice(1).map((instance, index) =>
+    createProjectedWorldEdge({
+      id: `tree-${index}`,
+      sourceInstanceId: instances[Math.floor(index / 2)].id,
+      targetInstanceId: instance.id,
+      visible: true,
+      temporalWeight: 1,
+    }),
+  );
+  return createWorldProjection({ instances, edges });
+}
+
+test("a crowded place collapses into sub-groups and a tap opens only one of them", () => {
+  const { calls, runtime, setPickResult } = harness();
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(crowdedOverviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+
+  const clustersOf = () =>
+    renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.filter(
+      (datum) => datum.kind === "cluster",
+    );
+  const before = clustersOf();
+  assert.ok(before.length >= 3, `expected sub-group clusters, got ${before.length}`);
+  for (const cluster of before) {
+    assert.ok(cluster.clusterMembers.length <= 40, `${cluster.clusterMembers.length} members`);
+  }
+
+  const opened = before[0];
+  const picked = { object: opened, layer: { id: DECK_WORLD_LAYER_IDS.entities }, x: 1, y: 2 };
+  setPickResult(picked);
+  calls.deckProps.onClick(picked);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+
+  const after = clustersOf();
+  assert.equal(after.length, before.length - 1, "only the tapped sub-group opens");
+  assert.ok(!after.some((cluster) => cluster.clusterId === opened.clusterId));
+  const entities = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data.filter(
+    (datum) => datum.kind === "entity",
+  );
+  const shown = new Set(entities.map((datum) => datum.worldInstanceId));
+  for (const member of opened.clusterMembers) {
+    assert.ok(shown.has(member.worldInstanceId), `${member.entityId} is shown individually`);
+  }
+
+  assert.equal(surface.hasRevealedClusters(), true);
+  surface.collapseRevealedClusters();
+  assert.equal(surface.hasRevealedClusters(), false);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  assert.equal(clustersOf().length, before.length, "stepping back restores the whole group");
+});
+
+test("spacing does not pull collapsed cluster members out of their cluster", () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const zoom = 0.9;
+  const center = { longitude: 18, latitude: 59 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({ clientWidth: 410, clientHeight: 533 }, runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  const crowd = crowdedOverviewProjection();
+  surface.setProjection(crowd);
+  for (let step = 0; step < 6; step += 1) vi.runOnlyPendingTimers();
+  const data = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data;
+  const clustered = new Set(
+    data
+      .filter((datum) => datum.kind === "cluster")
+      .flatMap((cluster) => cluster.clusterMembers.map((member) => member.worldInstanceId)),
+  );
+  const individual = data.filter((datum) => datum.kind === "entity").length;
+  // 130 members: five stay as visible representatives, every other one is clustered.
+  assert.equal(clustered.size, 125, `clustered ${clustered.size}, ${individual} shown singly`);
+  assert.equal(individual, 5);
+});
+
 test("tapping a cluster too large to fit zooms toward it instead of piling its members", () => {
   const { calls, runtime, setPickResult } = harness();
   vi.useFakeTimers();
@@ -3820,7 +3928,7 @@ test("tapping a cluster too large to fit zooms toward it instead of piling its m
     .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities);
   const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
   assert.ok(cluster);
-  const members = Array.from({ length: 40 }, (_, index) => ({ entityId: `m${index}` }));
+  const members = Array.from({ length: 45 }, (_, index) => ({ entityId: `m${index}` }));
   const picked = {
     object: { ...cluster, clusterMembers: members },
     layer: { id: DECK_WORLD_LAYER_IDS.entities },

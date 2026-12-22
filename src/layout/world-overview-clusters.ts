@@ -2,6 +2,12 @@ import type { WorldInstanceId, WorldProjection } from "../projection/world-proje
 
 export const WORLD_OVERVIEW_VISIBLE_MEMBERS = 5;
 export const WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS = 5;
+/**
+ * Largest group one cluster marker may hold. Measured on fictional dense
+ * fixtures (tests/dense-cluster-readability.test.mjs): up to about 40 markers
+ * settle with no overlap and few hidden edges inside the phone spacing budget.
+ */
+export const WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS = 40;
 
 /** Keep a connected reading path visible in each large component. Only its remaining
  * members can be geographically aggregated. */
@@ -17,6 +23,12 @@ export function overviewClusterGroups(
     adjacency.get(edge.targetInstanceId)?.add(edge.sourceInstanceId);
   }
   const weights = new Map(projection.instances.map(({ id, visualWeight }) => [id, visualWeight]));
+  const placeOf = new Map(
+    projection.instances.map((instance) => [
+      instance.id,
+      String(instance.geographicAnchors[0]?.placeId ?? ""),
+    ]),
+  );
   const compare = (a: WorldInstanceId, b: WorldInstanceId): number =>
     (weights.get(b) ?? 0) - (weights.get(a) ?? 0) ||
     (adjacency.get(b)?.size ?? 0) - (adjacency.get(a)?.size ?? 0) ||
@@ -56,8 +68,88 @@ export function overviewClusterGroups(
         if (!keep.has(neighbour)) frontier.add(neighbour);
       }
     }
-    for (const member of component) {
-      if (!keep.has(member)) clustered.set(member, first);
+    const rest = component.filter((member) => !keep.has(member));
+    // Markers are clustered per place, so a place is the unit that gets crowded:
+    // a place that fits keeps the component's lead; a crowded place is split into
+    // connected parts, each led by its most significant member and grown outward
+    // from it (strongest neighbour first).
+    const byPlace = new Map<string, WorldInstanceId[]>();
+    for (const member of rest) {
+      const place = placeOf.get(member) ?? "";
+      const bucket = byPlace.get(place);
+      if (bucket) bucket.push(member);
+      else byPlace.set(place, [member]);
+    }
+    for (const bucket of byPlace.values()) {
+      if (bucket.length <= WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
+        for (const member of bucket) clustered.set(member, first);
+        continue;
+      }
+      const unassigned = new Set(bucket);
+      for (const lead of [...bucket].sort(compare)) {
+        if (!unassigned.has(lead)) continue;
+        const part = new Set<WorldInstanceId>([lead]);
+        unassigned.delete(lead);
+        const border = new Set<WorldInstanceId>();
+        const expand = (id: WorldInstanceId): void => {
+          for (const neighbour of adjacency.get(id) ?? []) {
+            if (unassigned.has(neighbour)) border.add(neighbour);
+          }
+        };
+        expand(lead);
+        while (part.size < WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
+          // When the connected part runs out before it can form a cluster, borrow
+          // the strongest unassigned member of the same place.
+          const next =
+            highestPriority(border) ??
+            (part.size < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS
+              ? highestPriority(unassigned)
+              : undefined);
+          if (next === undefined) break;
+          border.delete(next);
+          unassigned.delete(next);
+          part.add(next);
+          expand(next);
+        }
+        for (const member of part) clustered.set(member, lead);
+      }
+    }
+  }
+  // Strays: members of small groups that are too few at their place to form a
+  // cluster of their own would stay piled up as individual markers. Pool them per
+  // place, strongest first, into groups of clusterable size.
+  const sizeAtPlace = new Map<string, number>();
+  const keyOf = (member: WorldInstanceId, lead: WorldInstanceId): string =>
+    `${String(lead)}|${placeOf.get(member) ?? ""}`;
+  for (const [member, lead] of clustered) {
+    const key = keyOf(member, lead);
+    sizeAtPlace.set(key, (sizeAtPlace.get(key) ?? 0) + 1);
+  }
+  const strays = new Map<string, WorldInstanceId[]>();
+  for (const [member, lead] of clustered) {
+    if ((sizeAtPlace.get(keyOf(member, lead)) ?? 0) >= WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS) continue;
+    const place = placeOf.get(member) ?? "";
+    const list = strays.get(place);
+    if (list) list.push(member);
+    else strays.set(place, [member]);
+  }
+  for (const list of strays.values()) {
+    if (list.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS) continue;
+    list.sort(compare);
+    for (let start = 0; start < list.length; start += WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
+      let chunk = list.slice(start, start + WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS);
+      // A short tail joins the previous chunk instead of forming a too-small group.
+      if (chunk.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS && start > 0) {
+        chunk = list.slice(start);
+        const previousLead = clustered.get(list[start - 1] as WorldInstanceId);
+        for (const member of chunk) {
+          if (previousLead !== undefined) clustered.set(member, previousLead);
+        }
+        continue;
+      }
+      const lead = chunk[0];
+      if (lead === undefined) continue;
+      for (const member of chunk) clustered.set(member, lead);
     }
   }
   return clustered;

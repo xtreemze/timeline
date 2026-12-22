@@ -710,7 +710,7 @@ export function planarEdgeArrowhead(
 }
 
 /** Largest group a tap reveals at any zoom: a phone-width view can pan across it. */
-export const WORLD_DENSE_REVEAL_MEMBERS = 32;
+export const WORLD_DENSE_REVEAL_MEMBERS = 40;
 /**
  * Zoom a large group needs before a tap reveals its members. Measured on the
  * 105-member real cluster: below this the markers cannot all keep their own

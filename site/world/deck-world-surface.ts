@@ -2553,6 +2553,8 @@ function labelDatums(input: {
   readonly entityMarkerRadiusPx: (instanceId: WorldInstanceId) => number;
   readonly placeMarkerRadiusPx: (placeId: PlaceId) => number;
   readonly clusterMarkerRadiusPx: (cluster: DeckWorldClusterDatum) => number;
+  /** Name of the member that leads a sub-group; used when a place holds several clusters. */
+  readonly clusterLeadLabel?: (cluster: DeckWorldClusterDatum) => string | undefined;
 }): {
   readonly datums: readonly DeckWorldLabelDatum[];
   readonly byKey: Map<string, DeckWorldLabelDatum>;
@@ -2608,9 +2610,20 @@ function labelDatums(input: {
         (input.focus?.kind === "entity" && input.focus.id === member.entityId),
     );
   };
+  const clustersAtPlace = new Map<PlaceId, number>();
+  for (const cluster of input.clusters) {
+    for (const placeId of cluster.placeIds ?? []) {
+      clustersAtPlace.set(placeId, (clustersAtPlace.get(placeId) ?? 0) + 1);
+    }
+  }
   const clusterLabelText = (cluster: DeckWorldClusterDatum): string => {
     const placeIds = cluster.placeIds ?? [];
     const memberCount = cluster.clusterMembers.length;
+    const siblingGroup =
+      placeIds.length === 1 && (clustersAtPlace.get(placeIds[0] as PlaceId) ?? 0) > 1;
+    const lead = siblingGroup ? input.clusterLeadLabel?.(cluster) : undefined;
+    // Several sub-groups share one place: name each by its leading member.
+    if (lead) return `${lead} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
     if (placeIds.length === 1) {
       const [placeId] = placeIds;
       const place = placeId ? placeById.get(placeId) : undefined;
@@ -3226,6 +3239,8 @@ export class DeckWorldSurface implements WorldSurface {
   // existing selected-place escape hatch without assigning arbitrary canonical
   // selection to an aggregate cluster.
   #revealedClusterPlaceIds: ReadonlySet<PlaceId> = new Set();
+  /** Sub-groups opened one at a time inside a crowded place (presentation only). */
+  #revealedClusterMemberIds: ReadonlySet<WorldInstanceId> = new Set();
   #clusterEdgeReleaseTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #clusterSettleTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #activeDragPointerId: number | null = null;
@@ -3803,8 +3818,34 @@ export class DeckWorldSurface implements WorldSurface {
       // Cluster activation is presentation-only: keep the camera and canonical
       // selection stable, release the represented places from aggregation, and
       // let the existing D3 scatter phase expose their retained members.
-      this.#revealClusterPlaces(placeIds);
+      const memberIds = new Set<WorldInstanceId>(
+        object && Array.isArray(object.clusterMembers)
+          ? object.clusterMembers.flatMap((member: unknown) =>
+              isRecord(member) && typeof member.worldInstanceId === "string"
+                ? [member.worldInstanceId as WorldInstanceId]
+                : [],
+            )
+          : [],
+      );
+      // A place holding several sub-groups opens only the tapped one; when the
+      // tapped group is everything clustered at its place, release the place.
+      const groups = this.#overviewGroupIds();
+      const places = new Set(placeIds);
+      const siblings = this.#projection.instances.filter(
+        (instance) =>
+          groups.has(instance.id) &&
+          !memberIds.has(instance.id) &&
+          !this.#revealedClusterMemberIds.has(instance.id) &&
+          places.has(instance.geographicAnchors[0]?.placeId as PlaceId),
+      );
+      if (memberIds.size > 0 && siblings.length > 0) {
+        this.#revealedClusterMemberIds = new Set([...this.#revealedClusterMemberIds, ...memberIds]);
+        this.#render(true);
+      } else {
+        this.#revealClusterPlaces(placeIds);
+      }
       this.#syncClusterLifecycle();
+      this.#syncGroupBackControl();
       void pulseHaptic("selection");
       return;
     }
@@ -4160,13 +4201,27 @@ export class DeckWorldSurface implements WorldSurface {
     this.#syncZoomControls();
     zoomControl.append(zoomOut, slider, zoomIn);
 
+    const back = button("Back to the whole group", "chevron-left", () =>
+      this.collapseRevealedClusters(),
+    );
+    back.hidden = true;
+    this.#groupBackButton = back;
+
     bar.append(
+      back,
       zoomControl,
       button("Fit to content", "fit", () => this.fitToContent()),
       button("Show whole world", "world", () => this.showWholeGlobe()),
     );
     this.#container.appendChild?.(bar);
     return bar;
+  }
+
+  #groupBackButton: HTMLElement | null = null;
+
+  #syncGroupBackControl(): void {
+    const back = this.#groupBackButton;
+    if (back) back.hidden = !this.hasRevealedClusters();
   }
 
   #syncZoomControls(): void {
@@ -4581,7 +4636,32 @@ export class DeckWorldSurface implements WorldSurface {
     this.#revealedClusterPlaceIds = next;
   }
 
+  /** Step back: close every opened place and sub-group so the whole group is clustered again. */
+  collapseRevealedClusters(): void {
+    this.#assertAlive();
+    if (this.#revealedClusterPlaceIds.size === 0 && this.#revealedClusterMemberIds.size === 0) {
+      return;
+    }
+    this.#revealedClusterPlaceIds = new Set();
+    this.#revealedClusterMemberIds = new Set();
+    this.#render(true);
+    this.#syncClusterLifecycle();
+    this.#syncGroupBackControl();
+  }
+
+  /** True while a place or sub-group is opened, so the interface can offer "back". */
+  hasRevealedClusters(): boolean {
+    return this.#revealedClusterPlaceIds.size > 0 || this.#revealedClusterMemberIds.size > 0;
+  }
+
   #pruneRevealedClusterPlaces(): void {
+    if (this.#revealedClusterMemberIds.size > 0) {
+      const present = new Set(this.#projection.instances.map((instance) => instance.id));
+      const keep = [...this.#revealedClusterMemberIds].filter((id) => present.has(id));
+      if (keep.length !== this.#revealedClusterMemberIds.size) {
+        this.#revealedClusterMemberIds = new Set(keep);
+      }
+    }
     if (this.#revealedClusterPlaceIds.size === 0) return;
     const available = new Set(
       this.#projection.instances.flatMap((instance) =>
@@ -5492,6 +5572,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#tetherCache = new WeakMap();
     this.#clusterPlaceIds = [];
     this.#revealedClusterPlaceIds = new Set();
+    this.#revealedClusterMemberIds = new Set();
     this.#projection = Object.freeze({
       instances: Object.freeze([]),
       edges: Object.freeze([]),
@@ -6562,6 +6643,7 @@ export class DeckWorldSurface implements WorldSurface {
                 placeId !== undefined &&
                 clusterPlaces.has(placeId) &&
                 overviewGroups.has(instance.id) &&
+                !this.#revealedClusterMemberIds.has(instance.id) &&
                 instance.canonicalId !== selectedEntityId &&
                 instance.id !== selectedEdge?.sourceInstanceId &&
                 instance.id !== selectedEdge?.targetInstanceId
@@ -6882,6 +6964,11 @@ export class DeckWorldSurface implements WorldSurface {
           placeMarkerRadiusPx: (placeId) => {
             const place = placeResult.byId.get(placeId);
             return place ? worldNodeMarker(this.#placeStyle(place)).size / 2 : 0;
+          },
+          clusterLeadLabel: (cluster) => {
+            const first = cluster.clusterMembers[0];
+            const lead = first ? overviewGroups.get(first.worldInstanceId) : undefined;
+            return lead ? this.#topologyIndex.instanceById.get(lead)?.label : undefined;
           },
           clusterMarkerRadiusPx: (cluster) => {
             const memberRadius = cluster.clusterMembers.reduce(
