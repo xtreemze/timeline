@@ -10,6 +10,11 @@ fi
 runtime="$(realpath "$1")"
 destination="$(realpath "$2")"
 recipient="$3"
+# The local export must never be treated as an external database backup.
+if [[ -n "${LUM_EXTERNAL_DB_URL:-}" ]] || grep -Eq '^[[:space:]]*(export +)?(LUM_EXTERNAL_DB_URL|LUM_DB_MODE=surreal-cloud)' "$runtime/compose.env"; then
+    echo 'External database configuration detected. Use the cloud recovery runbook.' >&2
+    exit 2
+fi
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 if [[ "$destination" == "$repo" || "$destination" == "$repo/"* || "$runtime" == "$repo" || "$runtime" == "$repo/"* ]]; then
     echo 'Runtime and encrypted backup destination must be outside the checkout.' >&2

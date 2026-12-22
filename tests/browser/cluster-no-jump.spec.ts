@@ -86,7 +86,19 @@ for (const colorScheme of ["light", "dark"] as const) {
     expect(await view()).toEqual(before);
     await page.screenshot({ path: info.outputPath(`cluster-members-${colorScheme}.png`) });
 
+    // The selection must be committed before the reader receives its open request.
+    await page.locator("#timeline-view").evaluate((root) => {
+      root.addEventListener(
+        "timelineoccurrenceeditrequest",
+        () => {
+          const card = root.querySelector("luum-event-card[data-focused]");
+          root.setAttribute("data-focus-at-open", card?.getAttribute("data-id") ?? "");
+        },
+        { once: true },
+      );
+    });
     await tray.locator("button", { hasText: "Minor fourth" }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-focus-at-open", "e5");
     const after = await view();
     expect(after.focused).toBe("e5");
     expect({ start: after.start, end: after.end }).toEqual({

@@ -23,7 +23,7 @@ test("project site kit is framework-neutral, Vite 8+, and native-first", async (
   assert.equal(pkg.devDependencies?.esbuild, undefined);
   assert.equal(pkg.dependencies?.esbuild, undefined);
 
-  assert.match(entry, /PROJECT_SITE_KIT_VERSION\s*=\s*"0\.6\.0"/);
+  assert.match(entry, /PROJECT_SITE_KIT_VERSION\s*=\s*"0\.7\.0"/);
   assert.match(entry, /customElements\.define\("xt-project-timeline"/);
   assert.match(entry, /customElements\.define\("xt-project-graph"/);
   assert.match(entry, /customElements\.define\("xt-project-media-viewer"/);

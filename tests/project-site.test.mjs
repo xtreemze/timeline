@@ -115,12 +115,12 @@ test("Pages deployment verifies the live root landing and Lūm application route
 test("Pages deployment independently requires the migrated types and deployable site artifact", async () => {
   const workflow = await read(".github/workflows/pages.yml");
 
-  const typeGate = workflow.match(/^  migrated-types:\n[\s\S]*?(?=^  build:)/m)?.[0] ?? "";
-  const buildGate = workflow.match(/^  build:\n[\s\S]*?(?=^  deploy:)/m)?.[0] ?? "";
+  const typeGate = workflow.match(/^ {2}migrated-types:\n[\s\S]*?(?=^ {2}build:)/m)?.[0] ?? "";
+  const buildGate = workflow.match(/^ {2}build:\n[\s\S]*?(?=^ {2}deploy:)/m)?.[0] ?? "";
   assert.match(typeGate, /run:\s*pnpm types:migrated/);
   assert.match(buildGate, /pnpm build/);
   assert.doesNotMatch(buildGate, /pnpm types:migrated/);
-  assert.match(workflow, /^  deploy:\n\s+needs: \[build, migrated-types\]/m);
+  assert.match(workflow, /^ {2}deploy:\n\s+needs: \[build, migrated-types\]/m);
   assert.match(workflow, /data-site-generator="vite"/);
   assert.match(workflow, /id="app-shell"/);
 });
@@ -143,13 +143,13 @@ test("Lūm subroute keeps Vite inputs root-resolved without rewriting deployed a
 test("Pages serializes certification and never publishes a stale candidate", async () => {
   const workflow = await read(".github/workflows/pages.yml");
   const concurrency = workflow.match(/^concurrency:\n([\s\S]*?)^jobs:/m)?.[1] ?? "";
-  assert.match(concurrency, /^  queue: max$/m);
-  assert.match(concurrency, /^  cancel-in-progress: false$/m);
+  assert.match(concurrency, /^ {2}queue: max$/m);
+  assert.match(concurrency, /^ {2}cancel-in-progress: false$/m);
 
-  const deploy = workflow.match(/^  deploy:\n([\s\S]*?)^  deployed-landing:/m)?.[1] ?? "";
+  const deploy = workflow.match(/^ {2}deploy:\n([\s\S]*?)^ {2}deployed-landing:/m)?.[1] ?? "";
   assert.match(
     deploy,
-    /steps\.candidate\.outputs\.current == 'true'\n\s+uses: actions\/deploy-pages@v5/,
+    /steps\.candidate\.outputs\.current == 'true'\n\s+uses: actions\/deploy-pages@[a-f0-9]{40}/,
   );
   const guard = deploy.match(/id: candidate[\s\S]*?run: \|\n((?: {10}[^\n]*\n)+)/)?.[1] ?? "";
   assert.ok(guard, "Freshness must be checked immediately before deployment");

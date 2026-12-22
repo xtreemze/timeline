@@ -1,15 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 import { WORLD_CAMERA_MIN_ZOOM } from "../../src/layout/world-spatial-mode.ts";
+import { PLAYBACK_DWELL_FRACTION } from "../../src/projection/timeline-playback.ts";
 
 type FlightCameraProbe = typeof globalThis & { testFlightZooms: number[] };
 
 test.use({ colorScheme: "dark" });
 
-test("journey playback selects timed moments, skips a gap and exposes the route", async ({
-  page,
-  isMobile,
-}, testInfo) => {
+async function startJourney(page: Page) {
   const instant = (value: string) => ({
     type: "instant",
     start: { value, precision: "minute" },
@@ -221,6 +219,19 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
   await expect(progress).toContainText("1 / 5");
+  return {
+    interval,
+    progress,
+    wait: page.locator("#timeline-playback-interval"),
+    pageState: page.locator("html"),
+  };
+}
+
+test("journey playback selects timed moments, skips a gap and exposes the route", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  const { progress, wait, pageState } = await startJourney(page);
   await expect(page.locator("#story-focus-position")).toBeHidden();
   await expect(page.locator("#timeline-playback-meter")).toHaveCount(0);
   await expect(progress).toContainText("Scheduled departure");
@@ -235,7 +246,6 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("Source · Jan 1, 2026, 08:00 UTC+01:00");
   await page.clock.fastForward(950);
   await expect(progress).toContainText("Aircraft departure");
-  const pageState = page.locator("html");
   await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
   if (testInfo.project.use.reducedMotion === "reduce") {
     await expect(pageState).not.toHaveAttribute("data-test-followed-bend", "true");
@@ -244,7 +254,6 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     await expect(pageState).toHaveAttribute("data-test-followed-bend", "true");
     await expect(pageState).toHaveAttribute("data-test-eased-in-at-origin", "true");
   }
-  const wait = page.locator("#timeline-playback-interval");
   await expect(wait).toContainText("Overnight wait at the airport · 6h");
   await expect(progress).not.toContainText("Map · Wait airport");
   const airportZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
@@ -284,8 +293,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   await expect(progress).toContainText("Replacement departure");
   await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
   const departureZoom = Number(await pageState.getAttribute("data-test-world-zoom"));
-  // Run the animation callbacks across the flight so we can inspect both ramps.
-  await page.clock.runFor(2000);
+  // Skip only the stationary dwell. Render every moving frame for both zoom ramps.
+  const dwell = 2000 * PLAYBACK_DWELL_FRACTION;
+  await page.clock.fastForward(dwell);
+  await expect(pageState).toHaveAttribute("data-test-world-center", "10,52");
+  await page.clock.runFor(2000 - dwell);
   await expect(progress).toContainText("5 / 5");
   await expect(progress).toContainText("Arrival");
   await expect(pageState).toHaveAttribute("data-test-world-center", "-12,55");
@@ -325,8 +337,18 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   }
   await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
+});
 
-  // A reader who selects an event inside a story should be able to start there.
+test("completed journey restarts at the occurrence chosen by the reader", async ({ page }) => {
+  const { interval, progress, wait, pageState } = await startJourney(page);
+  // Advance one timer per stop. This interaction does not depend on rendering
+  // the flight's animation frames or draining their queued work before clicking.
+  for (let step = 2; step <= 5; step++) {
+    await page.clock.fastForward(2000);
+    await expect(progress).toContainText(`${step} / 5`);
+  }
+  await page.clock.fastForward(2000);
+  await expect(progress).toContainText("Complete");
   await page.getByRole("button", { name: "Next story occurrence" }).click();
   await page.getByRole("button", { name: "Next story occurrence" }).click();
   await interval.fill("4");

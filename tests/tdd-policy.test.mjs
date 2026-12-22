@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { test } from "vite-plus/test";
 import { fileURLToPath } from "node:url";
+import { test } from "vite-plus/test";
 
 const _root = new URL("../", import.meta.url);
 const gateScript = fileURLToPath(
@@ -104,8 +104,8 @@ test("package and CI expose the TDD gate as a first-class check", async () => {
   assert.match(pkg.scripts?.check ?? "", /pnpm check:tdd/);
   assert.match(pkg.scripts?.["test:architecture"] ?? "", /tests\/tdd-policy\.test\.mjs/);
 
-  assert.match(workflow, /scripts\/check-test-accompaniment\.mjs/);
-  assert.match(workflow, /tests\/tdd-policy\.test\.mjs/);
-  assert.match(workflow, /AGENTS\.md/);
+  // Every path, including policy files and the TDD checker, must run this gate.
+  assert.doesNotMatch(workflow, /paths(-ignore)?:/);
+  assert.match(workflow, /pull_request:\n {2}push:\n {4}branches: \[main\]/);
   assert.match(workflow, /run: pnpm check:tdd/);
 });
