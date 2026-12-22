@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -227,6 +228,100 @@ try {
       await sdk.close();
     }
   }
+  await good(
+    basic,
+    "CREATE case_grant:beta_bob SET account=person_account:bob, project=case_project:beta;",
+  );
+  assert.deepEqual(ids(await good(bob, "SELECT id FROM case_project;")), ["case_project:beta"]);
+  async function noPrivateCases(auth) {
+    for (const q of [
+      "SELECT id FROM case_project;",
+      "SELECT VALUE snapshot FROM case_project:beta;",
+    ]) {
+      const result = await sql(auth, q);
+      if (result.status === 200) {
+        assert.ok(
+          result.payload.every(
+            (stmt) =>
+              stmt.status === "ERR" || (Array.isArray(stmt.result) && stmt.result.length === 0),
+          ),
+          "Public identity must not read any private case",
+        );
+      } else {
+        assert.ok([401, 403].includes(result.status));
+      }
+    }
+  }
+  const publicDb = "public_accounts";
+  async function publicRequest(path, auth, body) {
+    return fetch(url + path, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": typeof body === "string" ? "text/plain" : "application/json",
+        "surreal-ns": ns,
+        "surreal-db": publicDb,
+        ...(auth ? { Authorization: auth } : {}),
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+      signal: AbortSignal.timeout(5000),
+    });
+  }
+  async function publicSql(auth, query) {
+    const response = await publicRequest("/sql", auth, query);
+    assert.equal(response.status, 200);
+    const results = await response.json();
+    for (const result of results) assert.equal(result.status, "OK");
+    return results.at(-1)?.result;
+  }
+  const credentials = {
+    NS: ns,
+    DB: publicDb,
+    AC: "public_registration",
+    email: "bob@example.test", // matches a private fixture identity on purpose
+    password: "unique-synthetic-public-passphrase",
+  };
+  await good(basic, "DEFINE DATABASE public_accounts;");
+  await publicSql(
+    basic,
+    await readFile(new URL("./public-registration.pilot.surql", import.meta.url), "utf8"),
+  );
+  const signup = await publicRequest("/signup", null, {
+    ...credentials,
+    verified: true,
+    enabled: true,
+    role: "owner",
+  });
+  assert.ok(signup.ok, "Public registration must be available in the isolated account database");
+  const pendingToken = "Bearer " + (await signup.json()).token;
+  assert.notEqual(pendingToken, "Bearer undefined");
+  assert.equal((await publicRequest("/signin", null, credentials)).ok, false);
+  const ownEdit = await publicRequest(
+    "/sql",
+    pendingToken,
+    "UPDATE public_account SET verified = true WHERE email = 'bob@example.test' RETURN AFTER;",
+  );
+  if (ownEdit.ok) {
+    const [result] = await ownEdit.json();
+    assert.ok(result.status === "ERR" || result.result?.length === 0);
+  }
+  assert.equal((await publicRequest("/signin", null, credentials)).ok, false);
+  assert.deepEqual(await publicSql(pendingToken, "SELECT * FROM public_account;"), []);
+  await noPrivateCases(pendingToken);
+  assert.equal((await publicRequest("/signup", null, credentials)).ok, false);
+  assert.equal((await good(basic, "SELECT count() FROM person_account GROUP ALL;"))[0].count, 2);
+  passCase("public registration is verification-pending and cannot enter the private database");
+  await publicSql(
+    basic,
+    "UPDATE public_account SET verified = true WHERE email = 'bob@example.test';",
+  );
+  const signedIn = await publicRequest("/signin", null, credentials);
+  assert.ok(signedIn.ok);
+  const verifiedToken = "Bearer " + (await signedIn.json()).token;
+  assert.deepEqual(await publicSql(verifiedToken, "SELECT * FROM public_account;"), []);
+  await noPrivateCases(verifiedToken);
+  assert.equal(await login(credentials.email, credentials.password), null);
+  passCase("verified public login does not inherit private access from a matching email");
   console.log(tests + " checks passed");
 } finally {
   server.kill();
