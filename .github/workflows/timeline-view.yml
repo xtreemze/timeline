@@ -326,6 +326,44 @@ jobs:
       - name: Certify built Pages runtime
         run: pnpm exec playwright test --config=playwright.pages.config.ts
 
+  ux-audit-browser:
+    runs-on: ubuntu-latest
+    needs: [syntax, test-accompaniment, types, architecture-types]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Audit the built client across desktop, phones, tablet and reduced motion
+        run: pnpm exec playwright test --config=playwright.ux.config.ts
+      - name: Verify the audited revision and both themes on every profile
+        run: |
+          set -- test-results/ux/*/results.json
+          test "$#" -eq 1
+          jq -e --arg sha "$GITHUB_SHA" '
+            .config.metadata.revision == $sha and .config.metadata.dirty == false and
+            ([.config.projects[].testMatch[]] | unique) == ([.suites[].file] | unique) and
+            .stats.skipped == 0 and .stats.unexpected == 0 and .stats.flaky == 0 and
+            ([.suites[] | select(.file == "ux-journey.spec.ts") | .suites[] |
+              .title as $theme | .specs[].tests[] | [$theme, .projectName]] | unique) ==
+            ([("light", "dark") as $theme |
+              ["Desktop Chrome", "Mobile Chrome", "Mobile Chrome Landscape", "Tablet Touch", "Reduced Motion"][] |
+              [$theme, .]] | sort)
+          ' "$1"
+      - name: Retain audit report, screenshots and failure traces
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
+        with:
+          name: ux-audit-${{ github.run_attempt }}
+          path: test-results/ux/
+          if-no-files-found: error
+          retention-days: 14
+
   guided-overview-browser:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
@@ -658,7 +696,7 @@ jobs:
     uses: ./.github/workflows/release-embed.yml
 
   certified:
-    needs: [syntax, test-accompaniment, types, architecture-types, unit, architecture-unit, build, reference-world-force, runtime-contracts, world-force-performance, world-dag-performance, dense-world-force-performance, production-d3-performance, structural-composition-browser, pages-runtime-browser, guided-overview-browser, viewport-date-browser, application-shell-browser, reusable-components-browser, interaction-browser, contextual-authoring-browser, project-import-review-browser, retained-performance-browser, project-persistence-browser, timeline-continuity-browser, world-surface-certification-browser, graph-touch-browser, hosted, kernel, media, package-sdk]
+    needs: [syntax, test-accompaniment, types, architecture-types, unit, architecture-unit, build, reference-world-force, runtime-contracts, world-force-performance, world-dag-performance, dense-world-force-performance, production-d3-performance, structural-composition-browser, pages-runtime-browser, ux-audit-browser, guided-overview-browser, viewport-date-browser, application-shell-browser, reusable-components-browser, interaction-browser, contextual-authoring-browser, project-import-review-browser, retained-performance-browser, project-persistence-browser, timeline-continuity-browser, world-surface-certification-browser, graph-touch-browser, hosted, kernel, media, package-sdk]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -667,7 +705,7 @@ jobs:
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
-          jq -e 'length == 31 and all(.[]; .result == "success")' <<<"$RESULTS"
+          jq -e 'length == 32 and all(.[]; .result == "success")' <<<"$RESULTS"
 
   publish:
     needs: certified

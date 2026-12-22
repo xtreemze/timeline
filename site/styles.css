@@ -4626,6 +4626,17 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   line-height: 1.45;
 }
 
+@media (orientation: landscape) and (max-height: 420px) {
+  .reading-hint {
+    top: calc(env(safe-area-inset-top, 0px) + 62px);
+    inset-inline: max(10px, env(safe-area-inset-left)) auto;
+    max-inline-size: min(290px, 50%);
+    align-items: center;
+    padding-block: 1px;
+    line-height: 1.25;
+  }
+}
+
 .reading-hint[hidden] {
   display: none;
 }

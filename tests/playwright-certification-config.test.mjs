@@ -390,9 +390,19 @@ test("costly Timeline certifications run only after the existing fast checks pas
     "reusable-components-browser",
     "structural-composition-browser",
     "timeline-continuity-browser",
+    "ux-audit-browser",
     "viewport-date-browser",
     "world-dag-performance",
     "world-force-performance",
     "world-surface-certification-browser",
   ]);
+});
+
+test("CI runs the built UX audit and retains the original evidence on failure", () => {
+  const lane = workflow.split("\n  ux-audit-browser:\n")[1]?.split(/\n {2}[a-z-]+:/)[0];
+  assert.ok(lane, "missing built UX audit");
+  assert.match(lane, /pnpm exec playwright test --config=playwright\.ux\.config\.ts/);
+  assert.match(lane, /if: always\(\)[\s\S]*actions\/upload-artifact@[a-f0-9]{40}/);
+  assert.match(lane, /path: test-results\/ux\//);
+  assert.doesNotMatch(lane, /continue-on-error: true/);
 });
