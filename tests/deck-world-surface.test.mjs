@@ -4758,3 +4758,28 @@ test("geographic marker spacing survives a full layer refresh during camera drag
   assert.notDeepEqual(sceneGeometry(), geometryBeforeDrag);
   surface.destroy();
 });
+
+test("camera refresh does not resurrect spacing from before a settled singleton", () => {
+  const zoom = 7.5;
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const { calls, runtime } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = pileInstances(2, center.longitude, center.latitude);
+  const [singleton] = instances;
+  const longitude = () => surface.getRenderedInstancePositions().get(singleton.id).longitude;
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  assert.ok(Math.abs(longitude() - center.longitude) > 1e-6, "fixture creates a displaced marker");
+  surface.setProjection(createWorldProjection({ instances: [singleton], edges: [] }));
+  const settledLongitude = longitude();
+  assert.ok(
+    Math.abs(settledLongitude - center.longitude) < 1e-9,
+    "settled singleton uses its anchor",
+  );
+  calls.deckProps.onViewStateChange({
+    viewState: { ...center, zoom, bearing: 10, pitch: 0 },
+    interactionState: { isPanning: true },
+  });
+  surface.previewProjection(createWorldProjection({ instances: [singleton], edges: [] }));
+  assert.equal(longitude(), settledLongitude, "camera holds the currently rendered placement");
+  surface.destroy();
+});

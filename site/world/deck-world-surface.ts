@@ -6129,7 +6129,11 @@ export class DeckWorldSurface implements WorldSurface {
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, WorldScreenPlacement> {
     const projection = this.#projection;
-    if (projection.instances.length < 2) return new Map();
+    if (projection.instances.length < 2) {
+      // The next camera gesture must not reuse offsets from an older scene.
+      this.#spreadCache = null;
+      return new Map();
+    }
     const viewport = this.#deck.getViewports()[0] as
       | (DeckRuntimeViewport & {
           readonly zoom?: number;
