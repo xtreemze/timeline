@@ -4469,20 +4469,6 @@ export class DeckWorldSurface implements WorldSurface {
     this.setCamera({ ...this.#camera, longitude, latitude, zoom });
   }
 
-  /** True when a point sits far enough from the view centre that an opened group there could run off screen. */
-  #groupIsOffCentre(longitude: number, latitude: number): boolean {
-    const viewport = this.#deck.getViewports()[0];
-    if (!viewport || typeof viewport.project !== "function") return false;
-    const { width, height } = this.#viewportSize();
-    const projected = viewport.project([longitude, latitude, 0]);
-    const x = projected[0];
-    const y = projected[1];
-    if (typeof x !== "number" || typeof y !== "number") return false;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
-    const room = Math.min(width, height) * 0.12;
-    return Math.hypot(x - width / 2, y - height / 2) > room;
-  }
-
   #densestPlaceAnchor(): { readonly longitude: number; readonly latitude: number } | null {
     const places = new Map<string, { count: number; longitude: number; latitude: number }>();
     for (const instance of this.#projection.instances) {
