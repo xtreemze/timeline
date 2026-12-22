@@ -25,6 +25,7 @@ jobs:
       - run: pnpm test:embed-release && pnpm test:project-site-kit
       - run: pnpm build
       - run: pnpm build:project-site
+      - run: pnpm exec vp build --config vite.embed.config.ts
       - name: Verify standalone project-site bundle
         shell: bash
         run: |
@@ -78,6 +79,8 @@ jobs:
             unzip -q "$archive" -d "$RUNNER_TEMP/verify"
             (cd "$RUNNER_TEMP/verify/$(basename "$archive" .zip)" && sha256sum -c SHA256SUMS)
           done
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: node scripts/smoke-sdk.mjs "$RUNNER_TEMP/verify"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: sdk

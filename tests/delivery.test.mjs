@@ -57,3 +57,11 @@ test("the actual certification command rejects incomplete or unsuccessful result
   Reflect.deleteProperty(results, 0);
   assert.equal(passes(), false);
 });
+
+test("SDK archives are built independently and loaded before artifact upload", () => {
+  const sdk = workflow("release-embed");
+  assert.match(
+    sdk,
+    /vp build --config vite.embed.config.ts[\s\S]*unzip -q[\s\S]*node scripts\/smoke-sdk.mjs[\s\S]*uses: actions\/upload-artifact/,
+  );
+});
