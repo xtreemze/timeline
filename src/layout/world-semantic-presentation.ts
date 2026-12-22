@@ -44,6 +44,17 @@ export function worldLabelBudget(zoom: number): number {
   return OVERVIEW_LABEL_BUDGET;
 }
 
+/**
+ * How many of a selected node's or place's incident edge labels may be
+ * *required* (placed even when every slot conflicts). Overview shows only a
+ * few; the cap grows 1.6x per zoom level so more appear as space opens up.
+ * Edges past the cap still get a label when a free slot exists.
+ */
+export function worldRequiredEdgeLabelCap(zoom: number): number {
+  if (!Number.isFinite(zoom)) return 4;
+  return Math.min(4_000, Math.max(4, Math.floor(4 * 1.6 ** Math.max(0, zoom - 1))));
+}
+
 export interface WorldLabelPriority<T> {
   readonly budget: number;
   isPinned(candidate: T): boolean;
@@ -696,4 +707,21 @@ export function planarEdgeArrowhead(
     apex,
     [bx + uy * halfWidth, by - ux * halfWidth, source[2]],
   ];
+}
+
+/** Largest group a tap reveals at any zoom: a phone-width view can pan across it. */
+export const WORLD_DENSE_REVEAL_MEMBERS = 32;
+/**
+ * Zoom a large group needs before a tap reveals its members. Measured on the
+ * 105-member real cluster: below this the markers cannot all keep their own
+ * space inside the spacing budget (about a third of them sit at the cap and
+ * overlap); from about zoom 3 up they settle with no overlap. Until then a tap
+ * zooms toward the group and the members stay grouped.
+ */
+export const WORLD_DENSE_REVEAL_ZOOM = 3;
+
+export function worldDenseRevealMinZoom(memberCount: number): number {
+  return Number.isFinite(memberCount) && memberCount > WORLD_DENSE_REVEAL_MEMBERS
+    ? WORLD_DENSE_REVEAL_ZOOM
+    : 0;
 }

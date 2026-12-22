@@ -3798,6 +3798,42 @@ test("activating a cluster reveals its real members without changing canonical s
   assert.deepEqual(surface.getCamera(), camera);
 });
 
+test("tapping a cluster too large to fit zooms toward it instead of piling its members", () => {
+  const { calls, runtime, setPickResult } = harness();
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const surface = new DeckWorldSurface({ clientWidth: 320, clientHeight: 100 }, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 0.6,
+    bearing: 0,
+    pitch: 0,
+  });
+  surface.setProjection(overviewProjection());
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  surface.setCamera({ longitude: 18, latitude: 59, zoom: 0, bearing: 0, pitch: 0 });
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  const layer = calls.setProps
+    .at(-1)
+    .layers.find((candidate) => candidate.props.id === DECK_WORLD_LAYER_IDS.entities);
+  const cluster = layer.props.data.find((datum) => datum.kind === "cluster");
+  assert.ok(cluster);
+  const members = Array.from({ length: 40 }, (_, index) => ({ entityId: `m${index}` }));
+  const picked = {
+    object: { ...cluster, clusterMembers: members },
+    layer: { id: DECK_WORLD_LAYER_IDS.entities },
+    x: 1,
+    y: 2,
+  };
+  setPickResult(picked);
+  calls.deckProps.onClick(picked);
+  vi.runOnlyPendingTimers();
+  vi.runOnlyPendingTimers();
+  assert.ok(surface.getCamera().zoom >= 3, "tap zooms to where the group can be revealed");
+});
+
 test("detail zoom restores every member and zooming out recreates the same canonical cluster", () => {
   const { calls, runtime } = harness();
   vi.useFakeTimers();
@@ -4669,4 +4705,73 @@ test("overview keeps five connected representatives and playback restores the re
     edges.length,
   );
   surface.destroy();
+});
+
+test("a large pile of markers still gets its own space (60 within a few metres)", () => {
+  const zoom = 6;
+  const center = { longitude: -87.2, latitude: 14.6 };
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = Array.from({ length: 60 }, (_, index) =>
+    createProjectedWorldInstance({
+      id: worldInstanceId(`e${index}`, `occ-${index}`),
+      canonicalId: `e${index}`,
+      occurrenceId: `occ-${index}`,
+      geographicAnchors: [
+        {
+          placeId: `p${index % 6}`,
+          longitude: -87.2 + (index % 6) * 0.01,
+          latitude: 14.6 + Math.floor(index / 6) * 0.0005,
+          sourceAltitude: 0,
+          influence: 1,
+        },
+      ],
+      temporalWeight: 1,
+      visualWeight: 1,
+      retained: false,
+    }),
+  );
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  const pixels = markerPixels(calls, view);
+  assert.equal(pixels.length, 60);
+  let worst = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < pixels.length; i += 1) {
+    for (let j = i + 1; j < pixels.length; j += 1) {
+      worst = Math.min(
+        worst,
+        Math.hypot(pixels[i].px[0] - pixels[j].px[0], pixels[i].px[1] - pixels[j].px[1]),
+      );
+    }
+  }
+  assert.ok(worst >= 2 * WORLD_ENTITY_MIN_HIT_RADIUS_PX - 1, `closest pair ${worst.toFixed(1)}px`);
+  assert.equal(surface.getPlacementDiagnostics().truncated, false);
+});
+
+test("zoom-in zooms toward the densest place instead of the screen centre", () => {
+  const zoom = 4;
+  const camera = { longitude: -60, latitude: 10, zoom, bearing: 0, pitch: 0 };
+  const { runtime } = mercatorViewportHarness(zoom, camera);
+  const surface = new DeckWorldSurface({}, runtime, camera);
+  const dense = Array.from({ length: 8 }, (_, index) =>
+    createProjectedWorldInstance({
+      id: worldInstanceId(`d${index}`, `occ-d${index}`),
+      canonicalId: `d${index}`,
+      occurrenceId: `occ-d${index}`,
+      geographicAnchors: [
+        { placeId: "dense", longitude: -87.2, latitude: 14.6, sourceAltitude: 0, influence: 1 },
+      ],
+      temporalWeight: 1,
+      visualWeight: 1,
+      retained: false,
+    }),
+  );
+  surface.setProjection(createWorldProjection({ instances: dense, edges: [] }));
+  const before = surface.getCamera();
+  surface.zoomBy(1);
+  const after = surface.getCamera();
+  assert.equal(after.zoom, before.zoom + 1);
+  const gap = (c) => Math.abs(c.longitude - -87.2);
+  assert.ok(gap(after) < gap(before) * 0.6, "the camera moves toward the dense place");
+  surface.zoomBy(-1);
+  assert.equal(surface.getCamera().longitude, after.longitude, "zooming out keeps the centre");
 });
