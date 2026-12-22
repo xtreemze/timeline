@@ -819,7 +819,7 @@ const els = {
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
   storyChart: requiredElement<HTMLElement>("#story-chart"),
   storyChartHub: requiredElement<HTMLElement>("#story-chart-hub"),
-  worldControls: requiredElement<HTMLElement>("[data-world-controls-slot]"),
+  worldControls: requiredElement<HTMLFieldSetElement>("[data-world-controls-slot]"),
   structureControls: requiredElement<HTMLElement>("#structure-view-controls"),
   contextProjectionToggle: requiredElement<HTMLButtonElement>("#context-projection-toggle"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
@@ -2317,6 +2317,8 @@ function syncApplicationSurfaces() {
   }
   const viewControlsDisabled =
     ui.editorOpen || ui.browserOpen || ui.investigationOpen || ui.importReviewOpen;
+  // World controls can mount after a sheet has already opened.
+  els.worldControls.disabled = viewControlsDisabled;
   for (const control of els.appToolDock.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
     "[data-view-control]",
   )) {
@@ -2835,7 +2837,10 @@ function setOccurrenceComposerOpen(open: boolean): void {
     occurrenceComposerReturnFocus = null;
   }
   syncApplicationSurfaces();
-  if (!open && focusToRestore && !els.occurrenceComposer.contains(focusToRestore)) {
+  if (!open && focusToRestore === els.occurrenceComposer) {
+    // The launcher is recreated inside the shadow root when the input closes.
+    els.occurrenceComposer.focusLauncher();
+  } else if (!open && focusToRestore && !els.occurrenceComposer.contains(focusToRestore)) {
     restoreComposerFocus(focusToRestore);
   }
 }
@@ -5683,6 +5688,8 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
   focusCurrentStoryItem(Boolean(options.focusEvent), {
     direction: delta < 0 ? -1 : 1,
   });
+  // A discrete step must survive refresh even before the camera debounce fires.
+  void saveView();
   return true;
 }
 
@@ -8638,6 +8645,7 @@ function openResourceLink(text: string): string | null {
 // Keep navigation outside the canonical document and its undo history.
 let viewGeneration = 0;
 let viewTimer = 0;
+let viewWrite = 0;
 let restoringView = false;
 let waitingForProject = false;
 let lastView = "";
@@ -8684,12 +8692,14 @@ async function saveView(copy = false) {
     return;
   const generation = viewGeneration;
   const view = captureView();
+  const write = ++viewWrite;
   const signature = JSON.stringify(view);
   if (!copy && signature === lastView) return;
   try {
     const key = currentViewKey();
     const hash = await viewFragment(await key, view);
     if (generation !== viewGeneration || restoringView || key !== bookmarkKey) return;
+    if (write !== viewWrite && !copy) return;
     history.replaceState(history.state, "", hash);
     hostedPort?.postMessage(hash);
     lastView = signature;

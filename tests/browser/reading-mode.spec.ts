@@ -113,7 +113,11 @@ test("selecting an event opens a compact read-only detail panel", async ({ page 
 
   await page.goBack();
   await expect(reader).toBeHidden();
-  await expect(page).toHaveURL(/\/lum\/$/);
+  // Back dismisses details while the reader keeps a restorable view bookmark.
+  await expect(page).toHaveURL(/\/lum\/#\/view\/1\/[^/]+$/);
+  await page.reload();
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await expect(reader).toBeHidden();
 });
 
 test("Edit event turns editing on and opens the editor for that event", async ({ page }) => {
@@ -240,8 +244,12 @@ test("reader presents relationship sources beside the corresponding fact", async
   await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText(
     "No relationship source attached",
   );
-  await expect(reader.locator(".occurrence-reader-sources")).toHaveText(
-    "Event sources: event-source",
+  // Named metadata remains actionable and retains its exact evidence ID.
+  const source = reader.locator(".occurrence-reader-sources");
+  await expect(source).toHaveText("Event sources: Event note");
+  await expect(source.getByRole("button", { name: "Event note" })).toHaveAttribute(
+    "title",
+    "event-source",
   );
 });
 
@@ -279,6 +287,8 @@ test("readers can open cited PDFs and images from the occurrence", async ({
   const citations = page
     .getByRole("complementary", { name: "Event details" })
     .locator(".occurrence-reader-sources");
+  await expect(citations.getByRole("button", { name: "Filed exhibit" })).toBeVisible();
+  await expect(citations.getByRole("button", { name: "Original scan" })).toBeVisible();
   const pdfLink = citations.getByRole("link", { name: /Filed exhibit/ });
   await expect(pdfLink).toHaveAttribute("href", pdf.href);
   await expect(pdfLink).toHaveAttribute("rel", "noopener noreferrer");

@@ -507,10 +507,16 @@ export function renderOccurrenceReader(
           button.addEventListener("click", () =>
             actions.openSource(sourceId, model.sourcePages.get(sourceId)),
           );
-          citations.append(button);
-          continue;
+          citations.append(button, " ");
         }
-        const link = element(doc, "a", undefined, `${sourceId} · ${source.title}`);
+        const preview = actions && source.preview;
+        const link = element(
+          doc,
+          "a",
+          undefined,
+          preview ? "Open original" : `${sourceId} · ${source.title}`,
+        );
+        if (preview) link.setAttribute("aria-label", `Open original: ${source.title} (new tab)`);
         link.href = source.url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
