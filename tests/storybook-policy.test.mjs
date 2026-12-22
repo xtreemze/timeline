@@ -28,6 +28,7 @@ test("every reusable component file is catalogued or explicitly exempt", async (
     "capability-host",
     "composer-announcements",
     "composer-async",
+    "listbox-navigation",
     "embed-theme",
     "imperative-surface",
     "project-site-motion",

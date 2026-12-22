@@ -7,6 +7,13 @@ import {
   describeComposerStatus,
   reconcileActiveIndex,
 } from "./composer-async.ts";
+import {
+  clampIndex,
+  firstEnabledIndex,
+  lastEnabledIndex,
+  moveActiveIndex,
+  toggleSelection,
+} from "./listbox-navigation.ts";
 
 export interface ComposerOption {
   readonly id: string;
@@ -146,29 +153,15 @@ export class ReusableComposerElement extends LitElement {
     return this.selected.some((option) => option.id === id);
   }
 
-  private move(delta: number): void {
-    const options = this.options;
-    if (!options.length) return;
-
-    for (let offset = 1; offset <= options.length; offset += 1) {
-      const candidate = (this.activeIndex + delta * offset + options.length * 2) % options.length;
-      if (!options[candidate]?.disabled) {
-        this.activeIndex = candidate;
-        return;
-      }
-    }
+  private move(delta: 1 | -1): void {
+    this.activeIndex = moveActiveIndex(this.options, this.activeIndex, delta);
   }
 
   private choose(option: ComposerOption): void {
     if (option.disabled) return;
-    const exists = this.isSelected(option.id);
-    this.selected = Object.freeze(
-      this.multiple
-        ? exists
-          ? this.selected.filter((entry) => entry.id !== option.id)
-          : [...this.selected, option]
-        : [option],
-    );
+    const toggled = toggleSelection(this.selected, option, this.multiple);
+    const exists = toggled.removed;
+    this.selected = Object.freeze(toggled.selected);
     this.value = this.multiple ? "" : option.label;
     this.activeIndex = 0;
     this.lastActiveId = undefined;
@@ -216,12 +209,10 @@ export class ReusableComposerElement extends LitElement {
       this.move(event.key === "ArrowDown" ? 1 : -1);
     } else if (event.key === "Home" && options.length) {
       event.preventDefault();
-      this.activeIndex = options.findIndex((option) => !option.disabled);
-      if (this.activeIndex < 0) this.activeIndex = 0;
+      this.activeIndex = firstEnabledIndex(options);
     } else if (event.key === "End" && options.length) {
       event.preventDefault();
-      const reverseIndex = [...options].reverse().findIndex((option) => !option.disabled);
-      this.activeIndex = reverseIndex < 0 ? 0 : options.length - 1 - reverseIndex;
+      this.activeIndex = lastEnabledIndex(options);
     } else if (
       event.key === " " &&
       this.multiple &&
@@ -281,7 +272,7 @@ export class ReusableComposerElement extends LitElement {
   protected override updated(changed: Map<PropertyKey, unknown>): void {
     const options = this.options;
     const count = options.length;
-    this.activeIndex = count ? Math.max(0, Math.min(this.activeIndex, count - 1)) : 0;
+    this.activeIndex = clampIndex(this.activeIndex, count);
     if (options[this.activeIndex]?.disabled) this.move(1);
     const current = options[this.activeIndex];
     this.lastActiveId = current && !current.disabled ? current.id : undefined;
