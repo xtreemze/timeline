@@ -3690,7 +3690,7 @@ export class TimelineViewController {
   activateCommittedCluster(cluster: TemporalLayoutCluster, selectedId: string): void {
     if (!cluster.itemIds.includes(selectedId)) return;
     this.closeClusterMembers();
-    this.focusItem(selectedId, { moveViewport: false });
+    this.focusItem(selectedId, { moveViewport: false, transition: false });
     // The group of the chosen member opens into its own cards.
     this.reconcileCommittedLayout();
     this.render();
@@ -4105,6 +4105,10 @@ export class TimelineViewController {
     }
     if (openReader) this.requestOccurrenceReader(id);
     return true;
+  }
+
+  cancelPendingOccurrenceTap(): void {
+    this.lastTouchTap = null;
   }
 
   requestOccurrenceReader(id: string): void {

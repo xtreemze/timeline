@@ -2832,6 +2832,8 @@ function setOccurrenceComposerOpen(open: boolean): void {
     els.occurrenceComposer.beginSession();
     els.occurrenceComposer.show();
   } else {
+    // Back or dismissal can arrive inside the timeline double-tap window.
+    timelineView?.cancelPendingOccurrenceTap();
     els.occurrenceComposer.hide();
     focusToRestore = occurrenceComposerReturnFocus;
     occurrenceComposerReturnFocus = null;
