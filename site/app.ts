@@ -820,7 +820,7 @@ const els = {
   graphLens: requiredElement<HTMLElement>("#graph-lens"),
   storyChart: requiredElement<HTMLElement>("#story-chart"),
   storyChartHub: requiredElement<HTMLElement>("#story-chart-hub"),
-  worldControls: requiredElement<HTMLElement>("[data-world-controls-slot]"),
+  worldControls: requiredElement<HTMLFieldSetElement>("[data-world-controls-slot]"),
   structureControls: requiredElement<HTMLElement>("#structure-view-controls"),
   contextProjectionToggle: requiredElement<HTMLButtonElement>("#context-projection-toggle"),
   presentationStage: requiredElement<HTMLElement>("#presentation-stage"),
@@ -2318,6 +2318,8 @@ function syncApplicationSurfaces() {
   }
   const viewControlsDisabled =
     ui.editorOpen || ui.browserOpen || ui.investigationOpen || ui.importReviewOpen;
+  // World controls can mount after a sheet has already opened.
+  els.worldControls.disabled = viewControlsDisabled;
   for (const control of els.appToolDock.querySelectorAll<HTMLButtonElement | HTMLInputElement>(
     "[data-view-control]",
   )) {
@@ -2831,12 +2833,17 @@ function setOccurrenceComposerOpen(open: boolean): void {
     els.occurrenceComposer.beginSession();
     els.occurrenceComposer.show();
   } else {
+    // Back or dismissal can arrive inside the timeline double-tap window.
+    timelineView?.cancelPendingOccurrenceTap();
     els.occurrenceComposer.hide();
     focusToRestore = occurrenceComposerReturnFocus;
     occurrenceComposerReturnFocus = null;
   }
   syncApplicationSurfaces();
-  if (!open && focusToRestore && !els.occurrenceComposer.contains(focusToRestore)) {
+  if (!open && focusToRestore === els.occurrenceComposer) {
+    // The launcher is recreated inside the shadow root when the input closes.
+    els.occurrenceComposer.focusLauncher();
+  } else if (!open && focusToRestore && !els.occurrenceComposer.contains(focusToRestore)) {
     restoreComposerFocus(focusToRestore);
   }
 }
@@ -5684,6 +5691,8 @@ function stepStory(delta: number, options: { focusEvent?: boolean } = {}): boole
   focusCurrentStoryItem(Boolean(options.focusEvent), {
     direction: delta < 0 ? -1 : 1,
   });
+  // A discrete step must survive refresh even before the camera debounce fires.
+  void saveView();
   return true;
 }
 
@@ -8406,6 +8415,7 @@ els.timelineViewRoot.addEventListener("timelineorientationchange", (event) => {
 els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   const focused = Boolean(event.detail?.focused);
   const cardFocused = focused && event.detail?.presentationSurface === "card";
+  const storyFocus = event.detail?.source === "app";
   const stop = currentWalkthroughStop();
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (stop && panel) {
@@ -8425,13 +8435,18 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
       ) ??
       event.detail?.selection ??
       null;
-    applicationSelection.select(focusSelection, "timeline");
+    applicationSelection.select(focusSelection, storyFocus ? "app" : "timeline");
   }
   if (focused && ui.mode === "edit") {
     requestAnimationFrame(() => timelineView?.closeFocus());
     return;
   }
-  if (focusSelection?.kind === "relationship" && ui.mode !== "edit" && !readingMode) {
+  if (
+    !storyFocus &&
+    focusSelection?.kind === "relationship" &&
+    ui.mode !== "edit" &&
+    !readingMode
+  ) {
     setOccurrenceComposerOpen(true);
   }
   if (focused) {
@@ -8639,6 +8654,7 @@ function openResourceLink(text: string): string | null {
 // Keep navigation outside the canonical document and its undo history.
 let viewGeneration = 0;
 let viewTimer = 0;
+let viewWrite = 0;
 let restoringView = false;
 let waitingForProject = false;
 let lastView = "";
@@ -8685,12 +8701,14 @@ async function saveView(copy = false) {
     return;
   const generation = viewGeneration;
   const view = captureView();
+  const write = ++viewWrite;
   const signature = JSON.stringify(view);
   if (!copy && signature === lastView) return;
   try {
     const key = currentViewKey();
     const hash = await viewFragment(await key, view);
     if (generation !== viewGeneration || restoringView || key !== bookmarkKey) return;
+    if (write !== viewWrite && !copy) return;
     history.replaceState(history.state, "", hash);
     hostedPort?.postMessage(hash);
     lastView = signature;
@@ -9041,6 +9059,21 @@ els.occurrenceReaderBody.addEventListener("pointerup", (event) => {
 });
 
 const READING_HINT_KEY = "lum:reading-hint";
+const shortLandscape = window.matchMedia("(orientation: landscape) and (max-height: 420px)");
+function updateReadingHintText(): void {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  if (shortLandscape.matches) {
+    els.readingHintText.textContent = coarse
+      ? "Tap an event to read. Swipe details to move."
+      : "Click an event to read. Use arrows to move.";
+    return;
+  }
+  els.readingHintText.textContent = coarse
+    ? "Tap any event to read it. Swipe the details left or right to move between events. Choose a story in the title bar."
+    : "Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.";
+}
+shortLandscape.addEventListener("change", updateReadingHintText);
+
 function syncReadingHint(): void {
   let dismissed = false;
   try {
@@ -9048,10 +9081,7 @@ function syncReadingHint(): void {
   } catch {
     dismissed = false;
   }
-  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
-  els.readingHintText.textContent = coarse
-    ? "Tap any event to read it. Swipe the details left or right to move between events. Choose a story in the title bar."
-    : "Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.";
+  updateReadingHintText();
   els.readingHint.hidden = !readingMode || dismissed || state.items.length === 0;
 }
 els.readingHintDismiss.addEventListener("click", () => {

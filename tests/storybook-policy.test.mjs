@@ -27,6 +27,7 @@ test("every reusable component file is catalogued or explicitly exempt", async (
   const exempt = new Set([
     "capability-host",
     "composer-announcements",
+    "composer-async",
     "listbox-navigation",
     "embed-theme",
     "imperative-surface",
