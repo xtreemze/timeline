@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { test, onTestFinished, vi } from "vite-plus/test";
+import { onTestFinished, test, vi } from "vite-plus/test";
 
 import { DeckWorldSurface } from "../site/world/deck-world-surface.ts";
-import { fitWorldCamera } from "../src/layout/world-camera-fit.ts";
+import {
+  COUNTRY_SCALE_MIN_FIT_ZOOM,
+  densestRegionPositions,
+  fitWorldCamera,
+} from "../src/layout/world-camera-fit.ts";
 import { WORLD_CAMERA_MIN_ZOOM } from "../src/layout/world-spatial-mode.ts";
 import {
   createProjectedWorldInstance,
@@ -31,7 +35,10 @@ test("fit centres on content, keeps bearing/pitch, and zooms to its extent", () 
 test("a country fit keeps the airport centred with room for its farthest border", () => {
   const airport = [-79.38, 9.07];
   const phone = { width: 393, height: 500 };
-  const extent = [[-83.05, 8.04, 0], [-77.16, 9.63, 0]];
+  const extent = [
+    [-83.05, 8.04, 0],
+    [-77.16, 9.63, 0],
+  ];
   const camera = fitWorldCamera(extent, phone, CURRENT, 10, airport);
   assert.deepEqual([camera.longitude, camera.latitude], airport);
   const pixelsPerDegree = (512 / 360) * 2 ** camera.zoom;
@@ -355,10 +362,13 @@ test("regional story focus frames a country and its neighbors without changing d
 });
 
 test("regional focus measures a resized stage before ResizeObserver delivery", () => {
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
   const viewport = { clientWidth: 570, clientHeight: 338 };
   const surface = new DeckWorldSurface(viewport, runtime(), CURRENT);
   onTestFinished(() => {
@@ -434,3 +444,44 @@ test.each([false, true])(
     assert.equal(surface.getCamera().longitude, 34, "a real gesture can interrupt startup framing");
   },
 );
+
+// Fictional places on two continents: many on one, few on the other.
+const FAR_APART = [
+  ...Array.from({ length: 12 }, (_, index) => [
+    -87 + (index % 4) * 0.8,
+    14.5 + (index % 3) * 0.7,
+    0,
+  ]),
+  [18, 59.3, 0],
+  [18.4, 59.1, 0],
+  [11.9, 57.7, 0],
+];
+
+test("content spanning several countries opens on the one with the most content", () => {
+  const whole = fitWorldCamera(FAR_APART, VIEWPORT, CURRENT);
+  assert.ok(whole.zoom < COUNTRY_SCALE_MIN_FIT_ZOOM, "the whole set needs a globe-scale frame");
+  const region = densestRegionPositions(FAR_APART);
+  assert.equal(region.length, 12, "only the busiest country is framed");
+  const camera = fitWorldCamera(region, VIEWPORT, CURRENT);
+  assert.ok(camera.zoom >= COUNTRY_SCALE_MIN_FIT_ZOOM, `zoom ${camera.zoom}`);
+  assert.ok(camera.longitude < -80 && camera.longitude > -90);
+});
+
+test("content inside one region is framed whole, and the choice is deterministic", () => {
+  const near = FAR_APART.slice(0, 12);
+  assert.equal(densestRegionPositions(near).length, 12);
+  const key = (list) => list.map((position) => position.join(",")).sort();
+  assert.deepEqual(
+    key(densestRegionPositions(FAR_APART)),
+    key(densestRegionPositions([...FAR_APART].reverse())),
+  );
+  assert.equal(
+    densestRegionPositions([
+      [-87, 14, 0],
+      [18, 59, 0],
+    ]).length,
+    2,
+    "no clear leader keeps everything in frame",
+  );
+  assert.deepEqual(densestRegionPositions([]), []);
+});
