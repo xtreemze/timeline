@@ -8412,6 +8412,7 @@ els.timelineViewRoot.addEventListener("timelineorientationchange", (event) => {
 els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
   const focused = Boolean(event.detail?.focused);
   const cardFocused = focused && event.detail?.presentationSurface === "card";
+  const storyFocus = event.detail?.source === "app";
   const stop = currentWalkthroughStop();
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (stop && panel) {
@@ -8431,13 +8432,18 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
       ) ??
       event.detail?.selection ??
       null;
-    applicationSelection.select(focusSelection, "timeline");
+    applicationSelection.select(focusSelection, storyFocus ? "app" : "timeline");
   }
   if (focused && ui.mode === "edit") {
     requestAnimationFrame(() => timelineView?.closeFocus());
     return;
   }
-  if (focusSelection?.kind === "relationship" && ui.mode !== "edit" && !readingMode) {
+  if (
+    !storyFocus &&
+    focusSelection?.kind === "relationship" &&
+    ui.mode !== "edit" &&
+    !readingMode
+  ) {
     setOccurrenceComposerOpen(true);
   }
   if (focused) {

@@ -1676,7 +1676,7 @@ export class TimelineViewController {
     this.emitViewport(true);
 
     if (requestedFocusItem) {
-      this.focusItem(requestedFocusItem.id, { moveViewport: revealRequestedFocus });
+      this.focusItem(requestedFocusItem.id, { moveViewport: revealRequestedFocus, source: "app" });
     }
   }
 
@@ -5655,6 +5655,7 @@ export class TimelineViewController {
     id: string,
     options: {
       moveViewport?: boolean;
+      source?: "app" | "timeline";
       direction?: number;
       detail?: "auto" | "open";
       momentId?: string;
@@ -5712,6 +5713,7 @@ export class TimelineViewController {
           bubbles: true,
           detail: {
             focused: true,
+            source: options.source ?? "timeline",
             id,
             momentId: options.momentId,
             relationshipId: item.relationshipId,

@@ -459,7 +459,11 @@ test("Browse opens an example story into visible timeline context", async ({ pag
         .count(),
     )
     .toBeGreaterThan(0);
-  await expect(page.locator(`.timeline-event[data-id="${storyItems[0].id}"]`)).toBeVisible();
+  // The event anchor has zero area. Its terminal is the visible hit target.
+  await expect(
+    page.locator(`.timeline-event[data-id="${storyItems[0].id}"] .timeline-event-terminal`),
+  ).toBeInViewport();
+  await expect(page.locator("#occurrence-composer")).not.toHaveAttribute("active", "");
 
   const titlebarStack = await page.locator("#story-next").evaluate((button) => {
     const rect = button.getBoundingClientRect();
@@ -489,7 +493,9 @@ test("Browse opens an example story into visible timeline context", async ({ pag
   await page.locator("#story-next").click();
   await expect(page.locator("#story-focus-position")).toHaveText(`2 / ${storyItems.length}`);
   await expect(page.locator("#story-prev")).toBeEnabled();
-  await expect(page.locator(".timeline-focus-title")).toHaveText(storyItems[1].title);
+  await expect(
+    page.locator(`.timeline-event[data-id="${storyItems[1].id}"] .timeline-event-terminal`),
+  ).toContainText(storyItems[1].title);
 });
 
 test("overflowing occurrence cards stay interactive above the world while world gaps remain interactive", async ({
@@ -582,8 +588,9 @@ test("overflowing occurrence cards stay interactive above the world while world 
   if (!overlap) throw new Error("Expected an occurrence card to overlap the world.");
   await page.mouse.click(overlap.x, overlap.y);
   const focusedCard = page.locator("#timeline-view luum-event-card[data-focused]").first();
-  await expect(focusedCard).toBeVisible();
-  await focusedCard.locator(".timeline-event-terminal").click();
+  // Only the terminal has area. The first activation opens the editor and can
+  // cover this point, so verify that activation before any further input.
+  await expect(focusedCard.locator(".timeline-event-terminal")).toBeInViewport();
   const composer = page.locator("#occurrence-composer");
   await expect(composer).toHaveAttribute("active", "");
   await expect(composer.locator(".composer-occurrence-card")).toBeVisible();
