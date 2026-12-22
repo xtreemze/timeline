@@ -49,6 +49,18 @@ export interface WorldSpreadOptions {
    * dozens, and unchanged markers keep their previous offsets.
    */
   readonly initial?: ReadonlyMap<string, WorldSpreadOffset>;
+  /**
+   * Screen rectangle that markers starting inside it must stay inside (whole
+   * marker, edge included). Markers that start outside it are left alone, so
+   * the solver never drags off-screen content into view. When the rectangle
+   * is too small for its markers they overlap rather than leave it.
+   */
+  readonly bounds?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
 }
 
 export interface WorldSpreadResult {
@@ -109,6 +121,28 @@ export function spreadWorldPixels(
       dy[index] = start.dy * scale;
     }
   }
+  const bounds = options.bounds;
+  const insideStart = nodes.map(
+    (node) =>
+      bounds !== undefined &&
+      node.x >= bounds.left &&
+      node.x <= bounds.right &&
+      node.y >= bounds.top &&
+      node.y <= bounds.bottom,
+  );
+  const clampToBounds = (index: number): void => {
+    const node = nodes[index];
+    if (!bounds || !node || !insideStart[index] || pinned[index]) return;
+    const place = (low: number, high: number, value: number): number =>
+      low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value));
+    dx[index] =
+      place(bounds.left + node.radius, bounds.right - node.radius, node.x + (dx[index] ?? 0)) -
+      node.x;
+    dy[index] =
+      place(bounds.top + node.radius, bounds.bottom - node.radius, node.y + (dy[index] ?? 0)) -
+      node.y;
+  };
+  for (let index = 0; index < count; index += 1) clampToBounds(index);
   const pushX = new Float64Array(count);
   const pushY = new Float64Array(count);
   let maxRadius = 0;
@@ -203,6 +237,7 @@ export function spreadWorldPixels(
       }
       dx[index] = nx;
       dy[index] = ny;
+      clampToBounds(index);
     }
     if (truncated) break;
   }

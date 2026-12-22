@@ -13,6 +13,7 @@ export const WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS = 40;
  * members can be geographically aggregated. */
 export function overviewClusterGroups(
   projection: WorldProjection,
+  maxSubgroupMembers: number = WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS,
 ): ReadonlyMap<WorldInstanceId, WorldInstanceId> {
   const adjacency = new Map(
     projection.instances.map((instance) => [instance.id, new Set<WorldInstanceId>()]),
@@ -81,7 +82,7 @@ export function overviewClusterGroups(
       else byPlace.set(place, [member]);
     }
     for (const bucket of byPlace.values()) {
-      if (bucket.length <= WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
+      if (bucket.length <= maxSubgroupMembers) {
         for (const member of bucket) clustered.set(member, first);
         continue;
       }
@@ -97,7 +98,7 @@ export function overviewClusterGroups(
           }
         };
         expand(lead);
-        while (part.size < WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
+        while (part.size < maxSubgroupMembers) {
           // When the connected part runs out before it can form a cluster, borrow
           // the strongest unassigned member of the same place.
           const next =
@@ -133,11 +134,30 @@ export function overviewClusterGroups(
     if (list) list.push(member);
     else strays.set(place, [member]);
   }
-  for (const list of strays.values()) {
-    if (list.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS) continue;
+  for (const [place, list] of strays) {
+    if (list.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS) {
+      // Too few to form a group: join the smallest real group at the same place
+      // that has room; with none, they stay as a few single markers.
+      let target: WorldInstanceId | undefined;
+      let targetSize = Number.POSITIVE_INFINITY;
+      for (const [member, lead] of clustered) {
+        if (placeOf.get(member) !== place) continue;
+        const size = sizeAtPlace.get(keyOf(member, lead)) ?? 0;
+        if (
+          size >= WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS &&
+          size + list.length <= maxSubgroupMembers &&
+          size < targetSize
+        ) {
+          target = lead;
+          targetSize = size;
+        }
+      }
+      if (target !== undefined) for (const member of list) clustered.set(member, target);
+      continue;
+    }
     list.sort(compare);
-    for (let start = 0; start < list.length; start += WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS) {
-      let chunk = list.slice(start, start + WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS);
+    for (let start = 0; start < list.length; start += maxSubgroupMembers) {
+      let chunk = list.slice(start, start + maxSubgroupMembers);
       // A short tail joins the previous chunk instead of forming a too-small group.
       if (chunk.length < WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS && start > 0) {
         chunk = list.slice(start);

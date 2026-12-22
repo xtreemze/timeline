@@ -143,3 +143,40 @@ test("with that budget, fifty markers settle without overlap", () => {
   assert.equal(overlaps, 0);
   assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);
 });
+
+test("squares are kept further apart than circles so diagonal neighbours do not touch", async () => {
+  const { worldNodeFootprintRadiusPx, worldNodeSpacingRadiusPx } = await import(
+    "../src/layout/world-graph-style.ts"
+  );
+  const square = { type: "organization", visualWeight: 0.5 };
+  const circle = { type: "person", visualWeight: 0.5 };
+  assert.ok(worldNodeSpacingRadiusPx(square) > worldNodeFootprintRadiusPx(square));
+  assert.equal(worldNodeSpacingRadiusPx(circle), worldNodeFootprintRadiusPx(circle));
+});
+
+test("markers that start inside the bounds stay inside them, and outside ones are left alone", async () => {
+  const { spreadWorldPixels } = await import("../src/layout/world-screen-spread.ts");
+  const nodes = [
+    ...Array.from({ length: 12 }, (_, index) => ({
+      id: `in${String(index).padStart(2, "0")}`,
+      x: 200 + (index % 3) * 2,
+      y: 150 + Math.floor(index / 3) * 2,
+      radius: 22,
+    })),
+    { id: "far", x: 900, y: 900, radius: 22 },
+  ];
+  const bounds = { left: 16, top: 128, right: 396, bottom: 517 };
+  const { offsets } = spreadWorldPixels(nodes, {
+    gapPx: 8,
+    maxDisplacementPx: 400,
+    bounds,
+  });
+  for (const node of nodes.filter((candidate) => candidate.id.startsWith("in"))) {
+    const moved = offsets.get(node.id) ?? { dx: 0, dy: 0 };
+    const x = node.x + moved.dx;
+    const y = node.y + moved.dy;
+    assert.ok(x - 22 >= bounds.left - 0.01 && x + 22 <= bounds.right + 0.01, `${node.id} x ${x}`);
+    assert.ok(y - 22 >= bounds.top - 0.01 && y + 22 <= bounds.bottom + 0.01, `${node.id} y ${y}`);
+  }
+  assert.equal(offsets.get("far"), undefined);
+});

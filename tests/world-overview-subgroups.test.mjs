@@ -225,3 +225,17 @@ test("stray members of small groups in a crowded place are clustered together", 
     assert.ok(size <= WORLD_OVERVIEW_SUBGROUP_MAX_MEMBERS);
   }
 });
+
+test("a smaller cap, for a small screen, makes smaller sub-groups and still clusters everyone", () => {
+  const projection = communities([50, 50, 45]);
+  const cap = 24;
+  const map = overviewClusterGroups(projection, cap);
+  assert.equal(map.size, 145 - WORLD_OVERVIEW_VISIBLE_MEMBERS, "nobody is left piled up singly");
+  const sizes = new Map();
+  for (const lead of map.values()) sizes.set(lead, (sizes.get(lead) ?? 0) + 1);
+  for (const [lead, size] of sizes) {
+    // A leftover of fewer than five joins the smallest group, so the cap may be passed by four.
+    assert.ok(size <= cap + 4, `${lead} holds ${size}`);
+  }
+  assert.ok(sizes.size > 3, "more, smaller groups than at the default cap");
+});
