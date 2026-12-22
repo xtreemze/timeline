@@ -113,7 +113,11 @@ test("selecting an event opens a compact read-only detail panel", async ({ page 
 
   await page.goBack();
   await expect(reader).toBeHidden();
-  await expect(page).toHaveURL(/\/lum\/$/);
+  // Back dismisses details while the reader keeps a restorable view bookmark.
+  await expect(page).toHaveURL(/\/lum\/#\/view\/1\/[^/]+$/);
+  await page.reload();
+  await expect(page.locator("#visible-count")).toHaveText("2 shown");
+  await expect(reader).toBeHidden();
 });
 
 test("Edit event turns editing on and opens the editor for that event", async ({ page }) => {
@@ -240,8 +244,12 @@ test("reader presents relationship sources beside the corresponding fact", async
   await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText(
     "No relationship source attached",
   );
-  await expect(reader.locator(".occurrence-reader-sources")).toHaveText(
-    "Event sources: event-source",
+  // Named metadata remains actionable and retains its exact evidence ID.
+  const source = reader.locator(".occurrence-reader-sources");
+  await expect(source).toHaveText("Event sources: Event note");
+  await expect(source.getByRole("button", { name: "Event note" })).toHaveAttribute(
+    "title",
+    "event-source",
   );
 });
 
@@ -279,6 +287,8 @@ test("readers can open cited PDFs and images from the occurrence", async ({
   const citations = page
     .getByRole("complementary", { name: "Event details" })
     .locator(".occurrence-reader-sources");
+  await expect(citations.getByRole("button", { name: "Filed exhibit" })).toBeVisible();
+  await expect(citations.getByRole("button", { name: "Original scan" })).toBeVisible();
   const pdfLink = citations.getByRole("link", { name: /Filed exhibit/ });
   await expect(pdfLink).toHaveAttribute("href", pdf.href);
   await expect(pdfLink).toHaveAttribute("rel", "noopener noreferrer");
@@ -419,4 +429,64 @@ test("a single portable project opens and re-exports its embedded evidence", asy
   expect(roundTrip?.assets).toHaveLength(2);
   expect(await roundTrip?.assets[0]?.blob.text()).toBe(bytes);
   expect(roundTrip?.assets[0]?.sourceIds).toEqual(["p"]);
+});
+
+test("first visit keeps the hint between title and events after phone rotation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/lum/");
+  await expect(page.locator("#reading-hint")).toBeVisible();
+  for (const [width, height] of [
+    [667, 375],
+    [568, 320],
+    [375, 667],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const hint = document.querySelector("#reading-hint")?.getBoundingClientRect();
+            const heading = document
+              .querySelector(".timeline-project-heading")
+              ?.getBoundingClientRect();
+            if (!hint?.height || !heading?.height) return false;
+            const events = [...document.querySelectorAll(".timeline-event-terminal")]
+              .map((node) => node.getBoundingClientRect())
+              .filter((box) => box.width && box.height && box.right > 0 && box.left < innerWidth);
+            return (
+              hint.top >= heading.bottom &&
+              events.length > 0 &&
+              events.every(
+                (box) => box.top >= hint.bottom || box.right <= hint.left || box.left >= hint.right,
+              )
+            );
+          }),
+        { message: `Unobstructed events at ${width} × ${height}` },
+      )
+      .toBe(true);
+  }
+});
+
+test("the project title leaves both rows of events readable on short phones", async ({ page }) => {
+  await page.setViewportSize({ width: 568, height: 320 });
+  await page.goto("/lum/");
+  const cards = page.locator(".timeline-event:not(.is-buffered) .timeline-event-terminal:visible");
+  await expect(cards.nth(2)).toBeVisible();
+  await expect
+    .poll(() =>
+      cards.evaluateAll((nodes) => {
+        const title = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
+        return (
+          title &&
+          nodes.length >= 3 &&
+          nodes.every((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.top >= title.bottom && rect.height >= 44;
+          })
+        );
+      }),
+    )
+    .toBe(true);
 });

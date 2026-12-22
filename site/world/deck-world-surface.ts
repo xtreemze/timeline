@@ -8142,7 +8142,8 @@ export class DeckWorldSurface implements WorldSurface {
    * deck.gl compiles picking shaders lazily on the first pick, which can
    * take hundreds of milliseconds on software GPUs and would land on the
    * user's first tap (delaying a swipe's events until it reads as a long
-   * press). Do one throwaway pick while the browser is idle instead.
+   * press). Warm asynchronously. A synchronous readback blocks timeline input
+   * even when scheduled in a separate task.
    */
   #warmUpPicking(): void {
     if (this.#pickingWarm || this.#pickingWarmScheduled) return;
@@ -8154,11 +8155,17 @@ export class DeckWorldSurface implements WorldSurface {
     if (this.#pickingWarm || !this.#pickingWarmScheduled || this.#destroyed) return;
     this.#pickingWarm = true;
     // Next task, so the throwaway pick never lengthens the frame itself.
-    globalThis.setTimeout(() => {
+    const warm = () => {
       if (this.#destroyed) return;
-      const synchronousPick = this.#tryPick({ x: 1, y: 1 });
-      if (!synchronousPick.supported) void this.#pickAsyncOnly({ x: 1, y: 1 });
-    }, 0);
+      // WebGL can still block inside async buffer readback. Give direct
+      // manipulation priority over speculative shader compilation.
+      if (this.#container.ownerDocument?.querySelector('[data-scene-state="interacting"]')) {
+        globalThis.setTimeout(warm, 100);
+        return;
+      }
+      void this.#pickAsyncOnly({ x: 1, y: 1 }, { depth: false });
+    };
+    globalThis.setTimeout(warm, 0);
   };
 
   #updateLiveRegion(): void {
