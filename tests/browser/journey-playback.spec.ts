@@ -55,7 +55,12 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
             ],
           },
         },
-        { id: "replacement", title: "Replacement departure", time: instant(replacement), attributes: {} },
+        {
+          id: "replacement",
+          title: "Replacement departure",
+          time: instant(replacement),
+          attributes: {},
+        },
         { id: "end", title: "Arrival", time: instant(finish), attributes: {} },
         {
           id: "notice",
@@ -89,7 +94,13 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
         {
           id: "flight",
           name: "Replacement flight",
-          geometry: { type: "LineString", coordinates: [[10, 52], [-12, 55]] },
+          geometry: {
+            type: "LineString",
+            coordinates: [
+              [10, 52],
+              [-12, 55],
+            ],
+          },
           sourceIds: [],
           attributes: { route: { status: "schematic" } },
         },
@@ -99,7 +110,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           { id: "office", name: "Sending office", coordinates: [5, 65] },
           { id: "destination", name: "Destination airport", coordinates: [-12, 55] },
         ].map(({ id, name, coordinates }) => ({
-          id, name, geometry: { type: "Point", coordinates }, sourceIds: [], attributes: {},
+          id,
+          name,
+          geometry: { type: "Point", coordinates },
+          sourceIds: [],
+          attributes: {},
         })),
       ],
       stories: [
@@ -109,17 +124,24 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           occurrenceIds: ["end", "start", "notice", "replacement"],
           placeIds: ["route", "flight", "origin", "airport", "destination"],
           attributes: {
-            playbackLegs: [{
-              routeId: "route", fromPlaceId: "origin", toPlaceId: "airport",
-              travelMode: "road",
-              start: { occurrenceId: "start", momentId: "scheduled" },
-              end: { occurrenceId: "start", momentId: "recorded" },
-            }, {
-              routeId: "flight", fromPlaceId: "airport", toPlaceId: "destination",
-              travelMode: "flight",
-              start: { occurrenceId: "replacement" },
-              end: { occurrenceId: "end" },
-            }],
+            playbackLegs: [
+              {
+                routeId: "route",
+                fromPlaceId: "origin",
+                toPlaceId: "airport",
+                travelMode: "road",
+                start: { occurrenceId: "start", momentId: "scheduled" },
+                end: { occurrenceId: "start", momentId: "recorded" },
+              },
+              {
+                routeId: "flight",
+                fromPlaceId: "airport",
+                toPlaceId: "destination",
+                travelMode: "flight",
+                start: { occurrenceId: "replacement" },
+                end: { occurrenceId: "end" },
+              },
+            ],
             playbackIntervals: [
               {
                 label: "Overnight wait at the airport",
@@ -139,7 +161,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     const flightZooms: number[] = [];
     (globalThis as FlightCameraProbe).testFlightZooms = flightZooms;
     document.addEventListener("worldviewportchange", (event) => {
-      const { camera } = (event as CustomEvent<{camera: {longitude: number; latitude: number; zoom: number}}>).detail;
+      const { camera } = (
+        event as CustomEvent<{ camera: { longitude: number; latitude: number; zoom: number } }>
+      ).detail;
       const step = document.querySelector("#timeline-playback-step > strong")?.textContent;
       const wait = document.querySelector<HTMLElement>("#timeline-playback-interval");
       const dataset = document.documentElement.dataset;
@@ -151,9 +175,16 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
           dataset.testMovedDuringWait = "true";
         }
       }
-      if (step === "Scheduled departure" && camera.longitude < 15 && camera.longitude > 10 && camera.latitude > 52.15) {
+      if (
+        step === "Scheduled departure" &&
+        camera.longitude < 15 &&
+        camera.longitude > 10 &&
+        camera.latitude > 52.15
+      ) {
         dataset.testFollowedBend = "true";
-        dataset.testRoadZoom = String(Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom));
+        dataset.testRoadZoom = String(
+          Math.min(Number(dataset.testRoadZoom ?? Infinity), camera.zoom),
+        );
       }
       if (step === "Scheduled departure" && dataset.testWorldCenter === "15,50") {
         dataset.testOriginZoom ??= String(camera.zoom);
@@ -231,7 +262,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
     const chrome = await progress.evaluate((panel) => {
       const box = panel.getBoundingClientRect();
       const heading = document.querySelector(".timeline-project-heading")?.getBoundingClientRect();
-      const controls = [...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary")];
+      const controls = [
+        ...document.querySelectorAll(".story-focus-controls > button, #journey-routes > summary"),
+      ];
       return {
         fits: box.right <= window.innerWidth && panel.scrollWidth <= panel.clientWidth,
         gap: box.top - (heading?.bottom ?? 0),
@@ -286,7 +319,9 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
       previousZoom = zoom;
     }
     const rampSpan = Math.min(departureZoom, arrivalZoom) - cruiseZoom;
-    expect(maxFrameDelta, "zoom changes gradually across animation frames").toBeLessThan(rampSpan / 4);
+    expect(maxFrameDelta, "zoom changes gradually across animation frames").toBeLessThan(
+      rampSpan / 4,
+    );
   }
   await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
@@ -457,25 +492,50 @@ test("a guided chapter links moment ticks and map edges through journey playback
   await interval.fill("2");
   await interval.press("Tab");
   // Capture the timeline after the camera event's frame has updated both views.
-  type Sample = { longitude: number; zoom: number; center: number; span: number };
+  type Sample = {
+    longitude: number;
+    zoom: number;
+    center: number;
+    span: number;
+    cameraAt: number;
+    viewportReadAt: number;
+  };
+  type Toggle = { at: number; pressed: string | null };
+  type PlaybackTrace = { samples: Sample[]; toggles: Toggle[] };
   await page.evaluate(() => {
-    const samples: Sample[] = [];
+    const trace: PlaybackTrace = { samples: [], toggles: [] };
     const root = document.querySelector<
       HTMLElement & {
-        playbackSamples?: Sample[];
+        playbackTrace?: PlaybackTrace;
         ensureTimelineController(): { getViewport(): { start: number; end: number } };
       }
     >("#timeline-view");
     if (!root) throw new Error("Missing timeline");
-    root.playbackSamples = samples;
+    root.playbackTrace = trace;
+    const toggle = document.querySelector("#timeline-auto-toggle");
+    if (toggle) {
+      new MutationObserver(() => {
+        trace.toggles.push({ at: performance.now(), pressed: toggle.getAttribute("aria-pressed") });
+      }).observe(toggle, { attributeFilter: ["aria-pressed"] });
+    }
     document.addEventListener("worldviewportchange", (event) => {
       const { longitude, zoom } = (event as CustomEvent).detail.camera;
+      const cameraAt = performance.now();
       queueMicrotask(() => {
         const { start, end } = root.ensureTimelineController().getViewport();
-        samples.push({ longitude, zoom, center: (start + end) / 2, span: end - start });
+        trace.samples.push({
+          longitude,
+          zoom,
+          center: (start + end) / 2,
+          span: end - start,
+          cameraAt,
+          viewportReadAt: performance.now(),
+        });
       });
     });
   });
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
   await page.locator("#timeline-auto-toggle").click();
   const progress = page.locator("#timeline-playback-progress");
   await expect(progress).toContainText("1 / 3");
@@ -483,6 +543,7 @@ test("a guided chapter links moment ticks and map edges through journey playback
   const currentMoment = page.locator('.timeline-moment-tick[aria-current="time"]');
   await expect(currentMoment).toHaveAttribute("data-moment-id", "scheduled");
   await expect(currentMoment).toHaveCSS("outline-style", "solid");
+  await page.clock.fastForward(2050);
   await expect(progress).toContainText("Aircraft departure");
   await expect(currentMoment).toHaveAttribute("data-moment-id", "recorded");
   const overlayFits = await progress.evaluate((element) => {
@@ -504,8 +565,13 @@ test("a guided chapter links moment ticks and map edges through journey playback
     await toggle.click();
     await expect(page.locator("#timeline-auto-toggle")).toHaveAttribute("aria-pressed", "true");
   }
+  // Sample the travel segment at fixed virtual times, independent of host RAF cadence.
+  for (let frame = 0; frame < 8; frame++) {
+    await page.clock.fastForward(250);
+  }
   await expect(progress).toContainText("3 / 3");
   await expect(progress).toContainText("Arrival");
+  await page.clock.fastForward(2000);
   await expect(progress).toContainText("Complete");
   {
     const activeLead = page.locator(".timeline-guide-lead-tick.is-current");
@@ -515,11 +581,13 @@ test("a guided chapter links moment ticks and map edges through journey playback
     expect(await progress.textContent()).toContain("Arrival");
     await expect(activeLead).toHaveAttribute("aria-label", "Arrival");
   }
-  const samples = await page
-    .locator("#timeline-view")
-    .evaluate(
-      (root) => (root as HTMLElement & { playbackSamples?: Sample[] }).playbackSamples ?? [],
-    );
+  const { samples, toggles } = await page.locator("#timeline-view").evaluate(
+    (root) =>
+      (root as HTMLElement & { playbackTrace?: PlaybackTrace }).playbackTrace ?? {
+        samples: [],
+        toggles: [],
+      },
+  );
   const inFlight = samples.filter(
     ({ longitude, center }) =>
       longitude > 22 &&
@@ -534,7 +602,18 @@ test("a guided chapter links moment ticks and map edges through journey playback
   if (info.project.use.reducedMotion === "reduce") {
     expect(inFlight).toHaveLength(0);
   } else {
-    expect(inFlight.length, JSON.stringify(inFlight)).toBeGreaterThan(2);
+    const diagnostics =
+      inFlight.length > 2
+        ? undefined
+        : JSON.stringify({
+            rawCount: samples.length,
+            qualifyingCount: inFlight.length,
+            toggles: toggles.slice(-8),
+            // Include excluded readings; a qualifying-only trace hides phase skew.
+            rawSamples:
+              samples.length <= 24 ? samples : [...samples.slice(0, 6), ...samples.slice(-18)],
+          });
+    expect(inFlight.length, diagnostics).toBeGreaterThan(2);
     expect(new Set(inFlight.map(({ span }) => Math.round(span))).size).toBeGreaterThan(2);
     const first = samples.find(({ longitude }) => Math.abs(longitude - 15) < 0.15);
     const last = samples.findLast(({ longitude }) => Math.abs(longitude - 70) < 0.15);
