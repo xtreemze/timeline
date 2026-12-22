@@ -371,7 +371,14 @@ function revealInitialWorldZoom(controls: HTMLElement): void {
     const target = zoom.getBoundingClientRect();
     const bounds = scroller.getBoundingClientRect();
     if (target.left >= bounds.left && target.right <= bounds.right) continue;
-    const delta = (target.left + target.right - bounds.left - bounds.right) / 2;
+    // In the shared phone dock, reveal zoom with the smallest shift so playback
+    // stays in reach. Wider layouts scroll the view group independently.
+    const delta =
+      selector === ".app-footer-bar" && controls.closest('[data-reading="true"]')
+        ? target.right > bounds.right
+          ? Math.ceil(target.right - bounds.right)
+          : Math.floor(target.left - bounds.left)
+        : (target.left + target.right - bounds.left - bounds.right) / 2;
     scroller.scrollBy({ left: delta, behavior: "instant" });
   }
 }
