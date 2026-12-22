@@ -19,7 +19,10 @@ export interface AnonymousParticipantReviewSelection {
   }[];
   readonly unresolvedParticipants: readonly {
     readonly slotId: string;
-    readonly observations: readonly { readonly observationId: string; readonly citationId: string }[];
+    readonly observations: readonly {
+      readonly observationId: string;
+      readonly citationId: string;
+    }[];
     readonly hypothesisIds: readonly string[];
   }[];
 }
@@ -110,13 +113,22 @@ export function presentAnonymousParticipants(
   function availableCitation(citationId: string): Citation | null {
     if (!identifier(citationId)) return null;
     const c = citations.get(citationId);
-    if (!c || c.relation !== "supports" || !identifier(c.assertionId) ||
-      !assertionCitations(c.assertionId).includes(citationId) || !identifier(c.evidenceId) ||
-      !allowedEvidence.has(c.evidenceId) || !c.locator ||
-      typeof c.locator !== "object" || !text(c.excerpt).trim()) return null;
+    if (
+      !c ||
+      c.relation !== "supports" ||
+      !identifier(c.assertionId) ||
+      !assertionCitations(c.assertionId).includes(citationId) ||
+      !identifier(c.evidenceId) ||
+      !allowedEvidence.has(c.evidenceId) ||
+      !c.locator ||
+      typeof c.locator !== "object" ||
+      !text(c.excerpt).trim()
+    )
+      return null;
 
     return {
-      citationId, evidenceId: c.evidenceId,
+      citationId,
+      evidenceId: c.evidenceId,
       locator: structuredClone(c.locator) as Record<string, unknown>,
       excerpt: text(c.excerpt),
     };
@@ -125,17 +137,26 @@ export function presentAnonymousParticipants(
   const countCitationIds = new Set<string>();
   for (const row of selection.countReports) {
     const source = availableCitation(row.citationId);
-    if (!source || !identifier(row.assertionId) || !assertionCitations(row.assertionId).includes(row.citationId) ||
+    if (
+      !source ||
+      !identifier(row.assertionId) ||
+      !assertionCitations(row.assertionId).includes(row.citationId) ||
       citations.get(row.citationId)?.assertionId !== row.assertionId ||
       (row.meaning !== "at-least" && row.meaning !== "exact-reported") ||
-      !Number.isSafeInteger(row.count) || row.count < 0 || countCitationIds.has(row.citationId)) {
+      !Number.isSafeInteger(row.count) ||
+      row.count < 0 ||
+      countCitationIds.has(row.citationId)
+    ) {
       diagnostics.push({ code: "unavailable-count", id: row.citationId });
       continue;
     }
     countCitationIds.add(row.citationId);
     countReports.push({
-      assertionId: row.assertionId, classification: "reported-count",
-      count: row.count, meaning: row.meaning, citation: source,
+      assertionId: row.assertionId,
+      classification: "reported-count",
+      count: row.count,
+      meaning: row.meaning,
+      citation: source,
     });
   }
 
@@ -175,15 +196,24 @@ export function presentAnonymousParticipants(
       const citation = availableCitation(citationId);
       const evidenceIds = idList(o?.evidenceIds);
       // Do not leak an observation that combines approved and unapproved sources.
-      if (!o || !citation || !text(o.text).trim() || !evidenceIds.includes(citation.evidenceId) ||
-        evidenceIds.some((id) => !allowedEvidence.has(id)) || idList(o.entityIds).length > 0) {
+      if (
+        !o ||
+        !citation ||
+        !text(o.text).trim() ||
+        !evidenceIds.includes(citation.evidenceId) ||
+        evidenceIds.some((id) => !allowedEvidence.has(id)) ||
+        idList(o.entityIds).length > 0
+      ) {
         diagnostics.push({ code: "unavailable-observation", id: observationId });
         continue;
       }
       if (anchored.has(observationId)) continue;
       anchored.add(observationId);
       slotObservations.push({
-        observationId, classification: "recorded-description", observationText: text(o.text), citation,
+        observationId,
+        classification: "recorded-description",
+        observationText: text(o.text),
+        citation,
       });
     }
     if (!slotObservations.length) continue;
@@ -194,21 +224,36 @@ export function presentAnonymousParticipants(
       const basis = idList(h?.observationIds);
       // This adapter accepts only direct observation-based general hypotheses.
       // An identity candidate, named entity, or additional basis follows another review path.
-      if (!h || h.hypothesisKind !== "general" || h.unknownEntityId || h.candidateEntityId ||
-        !text(h.text).trim() || !basis.length || !basis.every((id) => anchored.has(id)) ||
-        idList(h.assertionIds).length || idList(h.inputIds).length || idList(h.sourceIds).length) {
+      if (
+        !h ||
+        h.hypothesisKind !== "general" ||
+        h.unknownEntityId ||
+        h.candidateEntityId ||
+        !text(h.text).trim() ||
+        !basis.length ||
+        !basis.every((id) => anchored.has(id)) ||
+        idList(h.assertionIds).length ||
+        idList(h.inputIds).length ||
+        idList(h.sourceIds).length
+      ) {
         diagnostics.push({ code: "unavailable-role", id: hypothesisId });
         continue;
       }
       roleCandidates.push({
-        hypothesisId, classification: "proposed-role", text: text(h.text),
+        hypothesisId,
+        classification: "proposed-role",
+        text: text(h.text),
         assessment: text(h.assessment) || "open",
-        alternativeGroupId: text(h.alternativeGroupId) || null, observationIds: basis,
+        alternativeGroupId: text(h.alternativeGroupId) || null,
+        observationIds: basis,
       });
     }
     participants.push({
-      slotId: row.slotId, label: `Unresolved participant ${participants.length + 1}`,
-      identity: "unresolved", observations: slotObservations, roleCandidates,
+      slotId: row.slotId,
+      label: `Unresolved participant ${participants.length + 1}`,
+      identity: "unresolved",
+      observations: slotObservations,
+      roleCandidates,
     });
   }
 
