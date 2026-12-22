@@ -44,6 +44,8 @@ const overlap = (a: LabelBox, b: LabelBox): boolean =>
 export function chooseLabelSlot(input: LabelClearanceInput): LabelChoice | null {
   const { anchor, footprint, viewport } = input;
   const margin = input.edgeMarginPx ?? 8;
+  const anchorOnScreen =
+    anchor.x >= 0 && anchor.x <= viewport.width && anchor.y >= 0 && anchor.y <= viewport.height;
   for (const slot of input.slots) {
     const box: LabelBox = {
       left: anchor.x + slot[0] - footprint.width / 2,
@@ -58,8 +60,12 @@ export function chooseLabelSlot(input: LabelClearanceInput): LabelChoice | null 
       box.bottom <= viewport.height - margin;
     const anywhere =
       box.right > 0 && box.left < viewport.width && box.bottom > 0 && box.top < viewport.height;
-    // Wholly off screen is the camera's business; partly clipped is hidden.
-    if (!anywhere) return { slot, box: null };
+    // A label that goes with an off-screen marker is the camera's business. A
+    // marker on screen needs a slot on screen.
+    if (!anywhere) {
+      if (anchorOnScreen) continue;
+      return { slot, box: null };
+    }
     if (!inside) continue;
     {
       const covered = input.obstacles.some((obstacle) => {

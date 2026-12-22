@@ -82,3 +82,18 @@ test("a label keeps a small margin from the screen edge instead of touching it",
   const clear = chooseLabelSlot({ ...base, slots: [[0, 0]], anchor: { x: 70, y: 300 } });
   assert.ok(clear, "10px from the edge is allowed");
 });
+
+test("a label whose marker is on screen never escapes to a slot wholly off the screen", () => {
+  const choice = chooseLabelSlot({
+    ...base,
+    anchor: { x: 30, y: 300 },
+    slots: [
+      [-100, 0],
+      [70, 0],
+    ],
+    obstacles: [{ x: 100, y: 300, r: 20 }],
+  });
+  assert.equal(choice, null);
+  const away = chooseLabelSlot({ ...base, slots: [[-100, 0]], anchor: { x: -80, y: 300 } });
+  assert.equal(away?.box, null, "a marker that is itself off screen keeps its label for later");
+});

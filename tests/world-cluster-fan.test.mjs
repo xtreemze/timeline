@@ -67,3 +67,27 @@ test("with a hub, every group leaves the spot and a clear circle stays in the mi
   }
   assert.equal(moved.has("far"), false);
 });
+
+test("two split spots close together share one ring instead of running into each other", () => {
+  const spot = (name, x, count) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: `${name}${index}`,
+      x,
+      y: 300,
+      radius: 38,
+      weight: 10 - index,
+    }));
+  const markers = [...spot("a", 150, 5), ...spot("b", 230, 3), ...spot("lone", 200, 0)];
+  markers.push({ id: "alone", x: 190, y: 420, radius: 38, weight: 4 });
+  const moved = fanSharedMarkers(markers, 8, { hubPx: 60 });
+  const placed = markers.map((marker) => ({ ...marker, ...(moved.get(marker.id) ?? marker) }));
+  for (let i = 0; i < placed.length; i += 1) {
+    for (let j = i + 1; j < placed.length; j += 1) {
+      const gap = Math.hypot(placed[i].x - placed[j].x, placed[i].y - placed[j].y) - 76;
+      assert.ok(gap >= 0, `${placed[i].id} and ${placed[j].id} overlap by ${(-gap).toFixed(1)}px`);
+    }
+  }
+  const apart = [...spot("a", 150, 5), ...spot("b", 900, 3)];
+  const separate = fanSharedMarkers(apart, 8, { hubPx: 60 });
+  assert.ok(separate.get("b0").x > 700, "spots far apart keep their own ring");
+});

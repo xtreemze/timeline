@@ -15,6 +15,7 @@ import {
   createWorldTouchDragArbiter,
   WORLD_TOUCH_HOLD_MS,
 } from "../../src/interaction/world-touch-drag-arbiter.ts";
+import { worldBillboardScale } from "../../src/layout/world-billboard-scale.ts";
 import {
   COUNTRY_SCALE_MIN_FIT_ZOOM,
   densestRegionPositions,
@@ -509,7 +510,7 @@ const WORLD_LEADER_LABEL_COUNT = 3;
 /** Marks the one marker that stands for several groups sharing a spot. */
 const SPOT_ID_PREFIX = "spot:";
 /** Room left in the middle of a split spot for the single markers that belong to it. */
-const WORLD_SPOT_HUB_PX = 56;
+const WORLD_SPOT_HUB_PX = 92;
 
 export const CLUSTER_ZOOM_THRESHOLD = 4.709431618637297;
 const WORLD_CLUSTER_REFERENCE_NODE_RADIUS_PX = WORLD_ENTITY_MIN_HIT_RADIUS_PX;
@@ -3284,11 +3285,18 @@ export class DeckWorldSurface implements WorldSurface {
   #groupObstacles: readonly { readonly x: number; readonly y: number; readonly r: number }[] =
     Object.freeze([]);
   #groupObstacleSignature = "";
+  /** Group markers as drawn, with their real on-screen radius, for taps. */
+  #drawnGroupMarkers: readonly {
+    readonly datum: DeckWorldClusterDatum;
+    readonly radius: number;
+  }[] = Object.freeze([]);
   #groupObstacleRerun = false;
   #groupLeaders: readonly { readonly path: readonly [WorldRenderPosition, WorldRenderPosition] }[] =
     Object.freeze([]);
   /** The camera before the first group was opened, restored by Back. */
   #viewBeforeGroup: WorldCameraState | null = null;
+  /** The camera before a spot was split into its sub-groups. */
+  #viewBeforeSplit: WorldCameraState | null = null;
   #clusterEdgeReleaseTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #clusterSettleTimer: ReturnType<typeof globalThis.setTimeout> | null = null;
   #activeDragPointerId: number | null = null;
@@ -3833,12 +3841,35 @@ export class DeckWorldSurface implements WorldSurface {
     return this.#setUserSelection(toggled);
   }
 
-  readonly #handleDeckClick = (info: DeckRuntimePickingInfo): void => {
+  /**
+   * Edges arc over the ground and can win the pick inside a group ring. The
+   * ring is the larger, deliberate target there, so a tap inside it is the
+   * group's, unless it hit a marker.
+   */
+  #groupMarkerAt(info: DeckRuntimePickingInfo): DeckRuntimePickingInfo {
+    const kind = isRecord(info.object) ? info.object.kind : undefined;
+    if (kind === "cluster" || kind === "entity") return info;
+    const { x, y } = info;
+    if (typeof x !== "number" || typeof y !== "number") return info;
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport) return info;
+    let nearest: { datum: DeckWorldClusterDatum; distance: number } | null = null;
+    for (const { datum, radius } of this.#drawnGroupMarkers) {
+      const [px, py] = viewport.project([...datum.position]);
+      const distance = Math.hypot((px ?? Number.NaN) - x, (py ?? Number.NaN) - y);
+      if (!(distance <= radius)) continue;
+      if (!nearest || distance < nearest.distance) nearest = { datum, distance };
+    }
+    return nearest ? { ...info, object: nearest.datum } : info;
+  }
+
+  readonly #handleDeckClick = (picked: DeckRuntimePickingInfo): void => {
     if (this.#activeDragPointerId !== null) return;
     if (this.#suppressNextDeckClick) {
       this.#suppressNextDeckClick = false;
       return;
     }
+    const info = this.#groupMarkerAt(picked);
     const cluster = clusterPositionFromPicking(info);
     if (cluster) {
       const object = isRecord(info.object) ? info.object : null;
@@ -3862,8 +3893,10 @@ export class DeckWorldSurface implements WorldSurface {
               ? [member.worldInstanceId as WorldInstanceId]
               : [],
         );
+        this.#viewBeforeSplit ??= { ...this.#camera };
         this.#revealedSpotMemberIds = new Set([...this.#revealedSpotMemberIds, ...ids]);
         this.#render(true);
+        this.#bringGroupsIntoView(new Set(ids));
         this.#syncClusterLifecycle();
         this.#syncGroupBackControl();
         void pulseHaptic("selection");
@@ -3915,6 +3948,7 @@ export class DeckWorldSurface implements WorldSurface {
       // viewer had (once, for the whole opened state) so Back can restore it,
       // then frame the group: centre it, and zoom out only as far as needed to
       // fit it on the screen. A group that already fits keeps the current zoom.
+      this.#viewBeforeGroup ??= { ...this.#camera };
       this.#frameOpenedGroup(memberIds);
       this.#syncClusterLifecycle();
       this.#syncGroupBackControl();
@@ -4300,6 +4334,25 @@ export class DeckWorldSurface implements WorldSurface {
 
   #groupBackButton: HTMLElement | null = null;
 
+  /** Where the Back button covers the map, in map pixels; empty while it is hidden. */
+  #groupBackBox(): { left: number; right: number; top: number; bottom: number }[] {
+    const back = this.#groupBackButton;
+    if (!back || !this.hasRevealedClusters()) return [];
+    if (typeof back.getBoundingClientRect !== "function") return [];
+    if (typeof this.#container.getBoundingClientRect !== "function") return [];
+    const box = back.getBoundingClientRect();
+    const map = this.#container.getBoundingClientRect();
+    if (!(box.width > 0) || !(box.height > 0)) return [];
+    return [
+      {
+        left: box.left - map.left,
+        right: box.right - map.left,
+        top: box.top - map.top,
+        bottom: box.bottom - map.top,
+      },
+    ];
+  }
+
   #syncGroupBackControl(): void {
     const back = this.#groupBackButton;
     if (back) back.hidden = !this.hasRevealedClusters();
@@ -4443,6 +4496,42 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   /** Centre an opened group in the visible map and zoom out just enough to fit it; remembers the earlier view for Back. */
+  /** Pans, never zooms, so every group of a freshly split spot is on screen. */
+  #bringGroupsIntoView(memberIds: ReadonlySet<WorldInstanceId>): void {
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport || typeof viewport.unproject !== "function") return;
+    let left = Number.POSITIVE_INFINITY;
+    let right = Number.NEGATIVE_INFINITY;
+    let top = Number.POSITIVE_INFINITY;
+    let bottom = Number.NEGATIVE_INFINITY;
+    for (const { datum, radius } of this.#drawnGroupMarkers) {
+      if (!datum.clusterMembers.some((member) => memberIds.has(member.worldInstanceId))) continue;
+      const [x, y] = viewport.project([...datum.position]);
+      if (typeof x !== "number" || typeof y !== "number") continue;
+      left = Math.min(left, x - radius);
+      right = Math.max(right, x + radius);
+      top = Math.min(top, y - radius);
+      bottom = Math.max(bottom, y + radius);
+    }
+    if (!Number.isFinite(right - left) || !Number.isFinite(bottom - top)) return;
+    const { width, height } = this.#viewportSize();
+    const inset = WORLD_GROUP_VIEW_INSETS_PX;
+    // How far the content must move to sit between two edges; centred when it cannot fit.
+    const shift = (from: number, to: number, low: number, high: number): number => {
+      if (to - from > high - low) return (low + high) / 2 - (from + to) / 2;
+      return from < low ? low - from : to > high ? high - to : 0;
+    };
+    const dx = shift(left, right, inset.left, width - inset.right);
+    const dy = shift(top, bottom, inset.top, height - inset.bottom);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    const [cx, cy] = viewport.project([this.#camera.longitude, this.#camera.latitude, 0]);
+    if (typeof cx !== "number" || typeof cy !== "number") return;
+    const [longitude, latitude] = viewport.unproject([cx - dx, cy - dy]);
+    if (typeof longitude !== "number" || typeof latitude !== "number") return;
+    if (!Number.isFinite(longitude) || Math.abs(latitude) > 90) return;
+    this.setCamera({ ...this.#camera, longitude, latitude });
+  }
+
   #frameOpenedGroup(memberIds: ReadonlySet<WorldInstanceId>): void {
     const anchors: { longitude: number; latitude: number }[] = [];
     for (const instance of this.#projection.instances) {
@@ -4508,7 +4597,6 @@ export class DeckWorldSurface implements WorldSurface {
       frame.centre.y - reach < inset.top ||
       frame.centre.y + reach > size.height - inset.bottom;
     if (zoom === this.#camera.zoom && !off) return;
-    this.#viewBeforeGroup ??= { ...this.#camera };
     this.setCamera({ ...this.#camera, longitude, latitude, zoom });
   }
 
@@ -4814,6 +4902,9 @@ export class DeckWorldSurface implements WorldSurface {
       // One level up: the sub-groups fold back into their single marker.
       if (this.#revealedSpotMemberIds.size === 0) return;
       this.#revealedSpotMemberIds = new Set();
+      const overview = this.#viewBeforeSplit;
+      this.#viewBeforeSplit = null;
+      if (overview) this.setCamera(overview);
       this.#render(true);
       this.#syncClusterLifecycle();
       this.#syncGroupBackControl();
@@ -4905,19 +4996,21 @@ export class DeckWorldSurface implements WorldSurface {
         id: datum.clusterId,
         x: point[0],
         y: point[1],
-        radius: worldClusterMarkerRadiusPx(
-          datum.clusterMembers.reduce(
-            (radius, member) => Math.max(radius, memberRadiusPx(member.worldInstanceId)),
-            0,
+        radius:
+          worldBillboardScale(viewport, datum.position) *
+          worldClusterMarkerRadiusPx(
+            datum.clusterMembers.reduce(
+              (radius, member) => Math.max(radius, memberRadiusPx(member.worldInstanceId)),
+              0,
+            ),
+            datum.clusterMembers.length,
           ),
-          datum.clusterMembers.length,
-        ),
         weight: datum.clusterMembers.length,
       });
     }
     if (markers.length < 2) return clusters;
     const spots = sharedSpots(markers, WORLD_NODE_SCREEN_GAP_PX);
-    if (spots.length === 0) return clusters;
+    if (spots.length === 0 && this.#revealedSpotMemberIds.size === 0) return clusters;
     const byId = new Map<string, DeckWorldClusterDatum>();
     for (const datum of clusters) if (datum.kind === "cluster") byId.set(datum.clusterId, datum);
     const opened = this.#groupIsOpen();
@@ -4931,24 +5024,15 @@ export class DeckWorldSurface implements WorldSurface {
       );
     if (!opened && this.#revealedSpotMemberIds.size > 0 && !spots.some(isSplit)) {
       this.#revealedSpotMemberIds = new Set();
+      this.#viewBeforeSplit = null;
       this.#syncGroupBackControl();
     }
     const folded = new Map<string, DeckWorldClusterDatum | null>();
     const toFan: WorldFanMarker[] = [];
     const leaders: { path: readonly [WorldRenderPosition, WorldRenderPosition] }[] = [];
-    const spotOrigin = new Map<string, WorldRenderPosition>();
-    const spotCentre = new Map<string, WorldFanMarker>();
-    const markerRadius = new Map(markers.map((marker) => [marker.id, marker.radius]));
     for (const spot of spots) {
       if (isSplit(spot)) {
         toFan.push(...spot);
-        const heaviest = byId.get((spot[0] as WorldFanMarker).id);
-        if (heaviest) {
-          for (const marker of spot) {
-            spotOrigin.set(marker.id, heaviest.position);
-            spotCentre.set(marker.id, spot[0] as WorldFanMarker);
-          }
-        }
         continue;
       }
       // Not split: one marker at the true place holds everything in the spot.
@@ -4970,9 +5054,15 @@ export class DeckWorldSurface implements WorldSurface {
       for (const part of parts.slice(1)) folded.set(part.clusterId, null);
     }
     // The middle stays clear for the single markers that belong to the spot.
+    const shared = new Set(spots.flatMap((spot) => spot.map((marker) => marker.id)));
+    toFan.push(...markers.filter((marker) => !shared.has(marker.id) && isSplit([marker])));
+    const { width, height } = this.#viewportSize();
+    const widest = toFan.reduce((radius, marker) => Math.max(radius, marker.radius), 0);
+    const roomPx = Math.min(width, height) / 2 - 2 * widest - 3 * WORLD_NODE_SCREEN_GAP_PX;
     const moved = fanSharedMarkers(toFan, WORLD_NODE_SCREEN_GAP_PX, {
-      hubPx: WORLD_SPOT_HUB_PX,
+      hubPx: Math.max(WORLD_ENTITY_MIN_HIT_RADIUS_PX, Math.min(WORLD_SPOT_HUB_PX, roomPx)),
     });
+    const markerById = new Map(markers.map((marker) => [marker.id, marker]));
     const result: DeckWorldEntityRenderDatum[] = [];
     for (const datum of clusters) {
       if (datum.kind !== "cluster") {
@@ -5000,10 +5090,9 @@ export class DeckWorldSurface implements WorldSurface {
         continue;
       }
       const position: WorldRenderPosition = [ground[0], ground[1], datum.position[2]];
-      const origin = spotOrigin.get(datum.clusterId);
-      const from = spotCentre.get(datum.clusterId);
-      const ring = markerRadius.get(datum.clusterId) ?? 0;
-      if (origin && from) {
+      const from = markerById.get(datum.clusterId);
+      if (from) {
+        const ring = from.radius;
         // The line stops at the edge of the group's ring, short of its count.
         const length = Math.hypot(to.x - from.x, to.y - from.y);
         const edge =
@@ -5023,7 +5112,7 @@ export class DeckWorldSurface implements WorldSurface {
           Number.isFinite(edge[0]) &&
           Number.isFinite(edge[1])
         ) {
-          leaders.push({ path: [origin, [edge[0], edge[1], datum.position[2]]] });
+          leaders.push({ path: [datum.position, [edge[0], edge[1], datum.position[2]]] });
         }
       }
       result.push({ ...datum, position });
@@ -5040,6 +5129,7 @@ export class DeckWorldSurface implements WorldSurface {
     clusters: readonly DeckWorldClusterDatum[],
     memberRadiusPx: (instanceId: WorldInstanceId) => number,
   ): string | null {
+    const drawn: { datum: DeckWorldClusterDatum; radius: number }[] = [];
     const next: { x: number; y: number; r: number }[] = [];
     const viewport = clusters.length > 0 ? this.#deck.getViewports()[0] : undefined;
     if (viewport && typeof viewport.project === "function") {
@@ -5051,19 +5141,20 @@ export class DeckWorldSurface implements WorldSurface {
         ]);
         if (typeof point[0] !== "number" || typeof point[1] !== "number") continue;
         if (!Number.isFinite(point[0]) || !Number.isFinite(point[1])) continue;
-        next.push({
-          x: point[0],
-          y: point[1],
-          r: worldClusterMarkerRadiusPx(
+        const r =
+          worldBillboardScale(viewport, cluster.position) *
+          worldClusterMarkerRadiusPx(
             cluster.clusterMembers.reduce(
               (radius, member) => Math.max(radius, memberRadiusPx(member.worldInstanceId)),
               0,
             ),
             cluster.clusterMembers.length,
-          ),
-        });
+          );
+        drawn.push({ datum: cluster, radius: r });
+        next.push({ x: point[0], y: point[1], r });
       }
     }
+    this.#drawnGroupMarkers = Object.freeze(drawn);
     const signature = next
       .map((o) => `${Math.round(o.x / 4)},${Math.round(o.y / 4)},${Math.round(o.r)}`)
       .join(";");
@@ -6791,11 +6882,14 @@ export class DeckWorldSurface implements WorldSurface {
         base,
         x,
         y,
-        radius: worldNodeSpacingRadiusPx({
-          ...(instance.kind === undefined ? {} : { type: instance.kind }),
-          attributes: instance.style ? { style: instance.style } : undefined,
-          visualWeight: instance.visualWeight,
-        }),
+        // The size deck really draws, not the nominal one.
+        radius:
+          worldBillboardScale(viewport, base) *
+          worldNodeSpacingRadiusPx({
+            ...(instance.kind === undefined ? {} : { type: instance.kind }),
+            attributes: instance.style ? { style: instance.style } : undefined,
+            visualWeight: instance.visualWeight,
+          }),
         pinned:
           instance.id === this.#activeDragInstanceId ||
           (selectedId !== "" && instance.canonicalId === selectedId),
@@ -8263,7 +8357,12 @@ export class DeckWorldSurface implements WorldSurface {
       )
         continue;
       if (x < -80 || x > width + 80 || y < -80 || y > height + 80) continue;
-      markers.push({ x, y, r: radiusPx(entity.worldInstanceId), id: entity.worldInstanceId });
+      markers.push({
+        x,
+        y,
+        r: radiusPx(entity.worldInstanceId) * worldBillboardScale(viewport, entity.position),
+        id: entity.worldInstanceId,
+      });
     }
     // The few most significant members on screen get a name even when the
     // planner dropped it, but only in a clear slot: a name never covers a
@@ -8278,7 +8377,7 @@ export class DeckWorldSurface implements WorldSurface {
       markers.push({
         x: point[0],
         y: point[1],
-        r: group.radius,
+        r: group.radius * worldBillboardScale(viewport, group.position),
         id: `group:${index}` as WorldInstanceId,
         at: group.position,
       });
@@ -8307,7 +8406,8 @@ export class DeckWorldSurface implements WorldSurface {
           emphasized: false,
         }),
       );
-    const accepted: { left: number; right: number; top: number; bottom: number }[] = [];
+    // Names keep out from under the Back button too.
+    const accepted = this.#groupBackBox();
     const result: DeckWorldLabelDatum[] = [];
     for (const datum of [...added, ...datums]) {
       if (datum.emphasized || datum.kind === "relationship-label") {
@@ -8328,18 +8428,22 @@ export class DeckWorldSurface implements WorldSurface {
       }
       const footprint = labelFootprint(datum);
       const own = datum.kind === "entity-label" ? datum.worldInstanceId : null;
-      const ownRadius = own === null ? 0 : (markers.find((m) => m.id === own)?.r ?? 0);
+      const ownRadius = own === null ? 0 : radiusPx(own);
+      // Size and offset are nominal; deck draws both this much larger.
+      const drawn = worldBillboardScale(viewport, datum.position);
       // The planned slot first, then the other slots around the marker.
       const slots: readonly (readonly [number, number])[] = [
-        labelPixelOffset(datum),
+        // Without a planned slot the default one ignores the marker it must clear.
+        ...(datum.kind === "entity-label" && !datum.pixelOffset ? [] : [labelPixelOffset(datum)]),
         ...(datum.kind === "entity-label" || datum.kind === "place-label"
           ? labelOffsetCandidates(datum, footprint.width, footprint.height, ownRadius)
           : []),
       ];
+      const drawnSlots = slots.map(([x, y]) => [x * drawn, y * drawn] as const);
       const choice = chooseLabelSlot({
         anchor: { x: px, y: py },
-        footprint,
-        slots,
+        footprint: { width: footprint.width * drawn, height: footprint.height * drawn },
+        slots: drawnSlots,
         viewport: { width, height },
         obstacles: markers.map((marker) => ({
           x: marker.x,
@@ -8355,7 +8459,7 @@ export class DeckWorldSurface implements WorldSurface {
         })),
         placed: accepted,
       });
-      const chosen = choice?.slot ?? null;
+      const chosen = choice ? (slots[drawnSlots.indexOf(choice.slot)] ?? null) : null;
       const chosenBox = choice?.box ?? null;
       if (!chosen) continue;
       if (chosenBox) accepted.push(chosenBox);

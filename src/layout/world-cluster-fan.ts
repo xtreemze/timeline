@@ -69,6 +69,57 @@ export interface WorldFanOptions {
   readonly hubPx?: number;
 }
 
+interface Fan {
+  readonly markers: readonly WorldFanMarker[];
+  readonly x: number;
+  readonly y: number;
+  /** Radius of the circle the marker centres stand on. */
+  readonly ring: number;
+  /** Radius of everything the fan covers. */
+  readonly reach: number;
+}
+
+function fanAround(
+  markers: readonly WorldFanMarker[],
+  x: number,
+  y: number,
+  gapPx: number,
+  hub: number | undefined,
+): Fan {
+  const centre = markers[0] as WorldFanMarker;
+  const around = hub === undefined ? markers.slice(1) : markers;
+  const widest = around.reduce((radius, marker) => Math.max(radius, marker.radius), 0);
+  const ring = Math.max(
+    (hub === undefined ? centre.radius : hub) + widest + gapPx,
+    ((2 * widest + gapPx) * around.length) / (2 * Math.PI),
+  );
+  return { markers: around, x, y, ring, reach: ring + widest };
+}
+
+/** Two rings that would run into each other become one, around their common middle. */
+function mergeOverlappingFans(fans: Fan[], gapPx: number, hub: number): Fan[] {
+  for (let i = 0; i < fans.length; i += 1) {
+    for (let j = i + 1; j < fans.length; j += 1) {
+      const a = fans[i] as Fan;
+      const b = fans[j] as Fan;
+      if (Math.hypot(a.x - b.x, a.y - b.y) >= a.reach + b.reach + gapPx) continue;
+      const markers = [...a.markers, ...b.markers];
+      const total = markers.reduce((sum, marker) => sum + marker.weight, 0) || 1;
+      const x = markers.reduce((sum, marker) => sum + marker.x * marker.weight, 0) / total;
+      const y = markers.reduce((sum, marker) => sum + marker.y * marker.weight, 0) / total;
+      // Around the ring in the order of their own places, so the leader lines do not tangle.
+      const bearing = (marker: WorldFanMarker): number =>
+        (Math.atan2(marker.y - y, marker.x - x) + 2.5 * Math.PI) % (2 * Math.PI);
+      markers.sort(
+        (m, n) => bearing(m) - bearing(n) || n.weight - m.weight || (m.id < n.id ? -1 : 1),
+      );
+      const rest = fans.filter((fan) => fan !== a && fan !== b);
+      return mergeOverlappingFans([fanAround(markers, x, y, gapPx, hub), ...rest], gapPx, hub);
+    }
+  }
+  return fans;
+}
+
 export function fanSharedMarkers(
   markers: readonly WorldFanMarker[],
   gapPx: number,
@@ -76,19 +127,32 @@ export function fanSharedMarkers(
 ): ReadonlyMap<string, WorldFanPosition> {
   const result = new Map<string, WorldFanPosition>();
   const hub = options.hubPx;
-  for (const set of sharedSpots(markers, gapPx)) {
+  const spots = sharedSpots(markers, gapPx);
+  let fans = spots.map((set) => {
     const centre = set[0] as WorldFanMarker;
-    const around = hub === undefined ? set.slice(1) : set;
-    const widest = around.reduce((radius, marker) => Math.max(radius, marker.radius), 0);
-    const ring = Math.max(
-      (hub === undefined ? centre.radius : hub) + widest + gapPx,
-      ((2 * widest + gapPx) * around.length) / (2 * Math.PI),
-    );
-    around.forEach((marker, index) => {
-      const angle = -Math.PI / 2 + (2 * Math.PI * index) / around.length;
+    return fanAround(set, centre.x, centre.y, gapPx, hub);
+  });
+  if (hub !== undefined) {
+    // A marker alone at its place stays there unless a ring would run into it.
+    const fanned = new Set(spots.flatMap((set) => set.map((marker) => marker.id)));
+    const alone = markers
+      .filter((marker) => !fanned.has(marker.id))
+      .map((marker) => ({
+        markers: [marker],
+        x: marker.x,
+        y: marker.y,
+        ring: 0,
+        reach: marker.radius,
+      }));
+    fans = mergeOverlappingFans([...fans, ...alone], gapPx, hub);
+  }
+  for (const fan of fans) {
+    if (fan.ring === 0) continue;
+    fan.markers.forEach((marker, index) => {
+      const angle = -Math.PI / 2 + (2 * Math.PI * index) / fan.markers.length;
       result.set(marker.id, {
-        x: centre.x + Math.cos(angle) * ring,
-        y: centre.y + Math.sin(angle) * ring,
+        x: fan.x + Math.cos(angle) * fan.ring,
+        y: fan.y + Math.sin(angle) * fan.ring,
       });
     });
   }
