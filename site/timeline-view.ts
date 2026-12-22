@@ -1030,7 +1030,9 @@ export class TimelineViewController {
         tap.cancelled = true;
         tap.interactive = true;
         this.lastTouchTap = null;
-        if (this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
+        // An empty hold consumes the tap, but the same contact can still pan.
+        // A busy renderer can delay the next move past the hold timer.
+        if (target && this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
         void motion.pulseHaptic("selection");
         // Hold a card: pick it, without opening its details or moving the view, so events far
         // apart in time can be picked one by one and shown together on the map.
