@@ -420,3 +420,41 @@ test("a single portable project opens and re-exports its embedded evidence", asy
   expect(await roundTrip?.assets[0]?.blob.text()).toBe(bytes);
   expect(roundTrip?.assets[0]?.sourceIds).toEqual(["p"]);
 });
+
+test("first visit keeps the hint between title and events after phone rotation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto("/lum/");
+  await expect(page.locator("#reading-hint")).toBeVisible();
+  for (const [width, height] of [
+    [667, 375],
+    [568, 320],
+    [375, 667],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const hint = document.querySelector("#reading-hint")?.getBoundingClientRect();
+            const heading = document
+              .querySelector(".timeline-project-heading")
+              ?.getBoundingClientRect();
+            if (!hint?.height || !heading?.height) return false;
+            const events = [...document.querySelectorAll(".timeline-event-terminal")]
+              .map((node) => node.getBoundingClientRect())
+              .filter((box) => box.width && box.height && box.right > 0 && box.left < innerWidth);
+            return (
+              hint.top >= heading.bottom &&
+              events.length > 0 &&
+              events.every(
+                (box) => box.top >= hint.bottom || box.right <= hint.left || box.left >= hint.right,
+              )
+            );
+          }),
+        { message: `Unobstructed events at ${width} × ${height}` },
+      )
+      .toBe(true);
+  }
+});

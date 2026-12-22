@@ -3540,7 +3540,7 @@ export class TimelineViewController {
     record.node.style.setProperty("--event-color", first.color || "var(--accent)");
     record.terminal.setAttribute(
       "aria-label",
-      `Choose among ${items.length} nearby timeline occurrences, led by ${first.title || first.id}`,
+      `${first.title || first.id} +${items.length - 1} nearby · choose among ${items.length} timeline occurrences`,
     );
 
     const tiles = document.createElement("span");

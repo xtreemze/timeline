@@ -9033,6 +9033,21 @@ els.occurrenceReaderBody.addEventListener("pointerup", (event) => {
 });
 
 const READING_HINT_KEY = "lum:reading-hint";
+const shortLandscape = window.matchMedia("(orientation: landscape) and (max-height: 420px)");
+function updateReadingHintText(): void {
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  if (shortLandscape.matches) {
+    els.readingHintText.textContent = coarse
+      ? "Tap an event to read. Swipe details to move."
+      : "Click an event to read. Use arrows to move.";
+    return;
+  }
+  els.readingHintText.textContent = coarse
+    ? "Tap any event to read it. Swipe the details left or right to move between events. Choose a story in the title bar."
+    : "Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.";
+}
+shortLandscape.addEventListener("change", updateReadingHintText);
+
 function syncReadingHint(): void {
   let dismissed = false;
   try {
@@ -9040,10 +9055,7 @@ function syncReadingHint(): void {
   } catch {
     dismissed = false;
   }
-  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches;
-  els.readingHintText.textContent = coarse
-    ? "Tap any event to read it. Swipe the details left or right to move between events. Choose a story in the title bar."
-    : "Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.";
+  updateReadingHintText();
   els.readingHint.hidden = !readingMode || dismissed || state.items.length === 0;
 }
 els.readingHintDismiss.addEventListener("click", () => {
