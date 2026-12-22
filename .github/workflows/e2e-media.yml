@@ -1,44 +1,7 @@
 name: E2E media showcase
 
 on:
-  pull_request:
-    paths:
-      - 'site/**'
-      - 'src/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'vite.config.ts'
-      - 'playwright.config.ts'
-      - 'playwright.highlight.config.ts'
-      - 'tests/highlight/**'
-      - 'scripts/render-e2e-highlight.mjs'
-      - 'tests/playwright-certification-config.test.mjs'
-      - 'docs/E2E-HIGHLIGHT-REEL.md'
-      - 'docs/FORMAL-PRESENTATION.md'
-      - 'README.md'
-      - '.github/workflows/e2e-media.yml'
-      - '.github/xorg-dummy-60.conf'
-      - '.github/workflows/pages.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'site/**'
-      - 'src/**'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'vite.config.ts'
-      - 'playwright.config.ts'
-      - 'playwright.highlight.config.ts'
-      - 'tests/highlight/**'
-      - 'scripts/render-e2e-highlight.mjs'
-      - 'tests/playwright-certification-config.test.mjs'
-      - 'docs/E2E-HIGHLIGHT-REEL.md'
-      - 'docs/FORMAL-PRESENTATION.md'
-      - 'README.md'
-      - '.github/workflows/e2e-media.yml'
-      - '.github/xorg-dummy-60.conf'
-      - '.github/workflows/pages.yml'
-  workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: e2e-media-${{ github.event.pull_request.number || github.ref }}
@@ -53,9 +16,11 @@ jobs:
   showcase:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
 
@@ -75,8 +40,9 @@ jobs:
 
       - name: Start native 60 Hz virtual display
         run: |
+          # shellcheck disable=SC2024
           sudo Xorg :99 -ac -noreset -nolisten tcp -config "$GITHUB_WORKSPACE/.github/xorg-dummy-60.conf" >"$RUNNER_TEMP/xorg-showcase.log" 2>&1 &
-          for attempt in {1..30}; do
+          for _ in {1..30}; do
             if DISPLAY=:99 xdpyinfo >/dev/null 2>&1; then
               break
             fi
@@ -85,9 +51,11 @@ jobs:
           DISPLAY=:99 xdpyinfo >/dev/null
           DISPLAY=:99 xrandr --current
           DISPLAY=:99 xrandr --current | grep -E '1920x1080_60\.00.*60\.00\*'
-          echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          echo "SHOWCASE_X11_WIDTH=1920" >> "$GITHUB_ENV"
-          echo "SHOWCASE_X11_HEIGHT=1080" >> "$GITHUB_ENV"
+          {
+            echo "DISPLAY=:99"
+            echo "SHOWCASE_X11_WIDTH=1920"
+            echo "SHOWCASE_X11_HEIGHT=1080"
+          } >> "$GITHUB_ENV"
 
       - name: Record source-native showcase media
         run: pnpm test:e2e:showcase
@@ -125,7 +93,7 @@ jobs:
 
       - name: Upload E2E media evidence
         if: always() && hashFiles('artifacts/e2e-media/**') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: lum-e2e-showcase
           path: artifacts/e2e-media/
