@@ -4103,7 +4103,7 @@ export class DeckWorldSurface implements WorldSurface {
     zoomControl.setAttribute("role", "group");
     zoomControl.setAttribute("aria-label", "World zoom");
 
-    const zoomOut = button("Zoom out", "zoom-out", () => this.#zoomBy(-1));
+    const zoomOut = button("Zoom out", "zoom-out", () => this.zoomBy(-1));
     zoomOut.classList.add("toolbar-zoom-endpoint-button", "world-zoom-endpoint-button");
 
     const slider = doc.createElement("input");
@@ -4122,7 +4122,7 @@ export class DeckWorldSurface implements WorldSurface {
       this.setCamera({ ...this.#camera, zoom });
     });
 
-    const zoomIn = button("Zoom in", "zoom-in", () => this.#zoomBy(1));
+    const zoomIn = button("Zoom in", "zoom-in", () => this.zoomBy(1));
     zoomIn.classList.add("toolbar-zoom-endpoint-button", "world-zoom-endpoint-button");
 
     this.#zoomSlider = slider;
@@ -4245,14 +4245,59 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
-  #zoomBy(delta: number): void {
+  /**
+   * Zoom buttons. Zooming in anchors on the densest place in the scene (the
+   * place with the most entities, at least three) so a large cluster that sits
+   * off-centre grows toward the reader instead of sliding off the screen, like
+   * a pointer-anchored zoom. Zooming out, and scenes without a dense place,
+   * zoom about the centre.
+   */
+  zoomBy(delta: number): void {
+    this.#assertAlive();
+    const zoom = Math.min(
+      WORLD_CAMERA_MAX_ZOOM,
+      Math.max(WORLD_CAMERA_MIN_ZOOM, this.#camera.zoom + delta),
+    );
+    const anchor = delta > 0 ? this.#densestPlaceAnchor() : null;
+    if (!anchor || zoom === this.#camera.zoom) {
+      this.setCamera({ ...this.#camera, zoom });
+      return;
+    }
+    const keep = 1 - 2 ** (this.#camera.zoom - zoom);
+    let dLongitude = anchor.longitude - this.#camera.longitude;
+    if (dLongitude > 180) dLongitude -= 360;
+    if (dLongitude < -180) dLongitude += 360;
     this.setCamera({
       ...this.#camera,
-      zoom: Math.min(
-        WORLD_CAMERA_MAX_ZOOM,
-        Math.max(WORLD_CAMERA_MIN_ZOOM, this.#camera.zoom + delta),
-      ),
+      zoom,
+      longitude: ((((this.#camera.longitude + dLongitude * keep + 180) % 360) + 360) % 360) - 180,
+      latitude: this.#camera.latitude + (anchor.latitude - this.#camera.latitude) * keep,
     });
+  }
+
+  #densestPlaceAnchor(): { readonly longitude: number; readonly latitude: number } | null {
+    const places = new Map<string, { count: number; longitude: number; latitude: number }>();
+    for (const instance of this.#projection.instances) {
+      const anchor = instance.geographicAnchors[0];
+      if (!anchor) continue;
+      const entry = places.get(anchor.placeId);
+      if (entry) entry.count += 1;
+      else
+        places.set(anchor.placeId, {
+          count: 1,
+          longitude: anchor.longitude,
+          latitude: anchor.latitude,
+        });
+    }
+    let best: { count: number; longitude: number; latitude: number } | null = null;
+    let bestId = "";
+    for (const [id, entry] of places) {
+      if (!best || entry.count > best.count || (entry.count === best.count && id < bestId)) {
+        best = entry;
+        bestId = id;
+      }
+    }
+    return best && best.count >= 3 ? best : null;
   }
 
   /**
@@ -6228,7 +6273,10 @@ export class DeckWorldSurface implements WorldSurface {
       })),
       {
         gapPx: WORLD_NODE_SCREEN_GAP_PX,
-        maxDisplacementPx: this.#viewportGraphRadiusLimitPx(),
+        // Zoom adds a little room, as it does for the local graph radius.
+        maxDisplacementPx:
+          this.#viewportGraphRadiusLimitPx() *
+          (worldFloatingGraphRadiusPx(zoom) / WORLD_LOCAL_GRAPH_RADIUS_PX),
         pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
       },
     );

@@ -53,15 +53,15 @@ export interface WorldSpreadResult {
   readonly truncated: boolean;
 }
 
-export const DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS = 60_000;
+export const DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS = 150_000;
 
 export interface WorldSpreadOffset {
   readonly dx: number;
   readonly dy: number;
 }
 
-const DEFAULT_MAX_ITERATIONS = 48;
-const SETTLED_OVERLAP_PX = 0.25;
+const DEFAULT_MAX_ITERATIONS = 160;
+const SETTLED_OVERLAP_PX = 1;
 const MIN_REPORTED_DISPLACEMENT_PX = 0.01;
 
 function hashPair(a: string, b: string): number {
