@@ -3,11 +3,11 @@ import { css, html, LitElement, nothing } from "lit";
 
 import { describeSelection, describeSuggestions } from "./composer-announcements.ts";
 import {
+  activeDescendantId,
   clampIndex,
   firstEnabledIndex,
-  lastEnabledIndex,
-  activeDescendantId,
   isListboxExpanded,
+  lastEnabledIndex,
   moveActiveIndex,
   toggleSelection,
 } from "./listbox-navigation.ts";

@@ -43,8 +43,8 @@ import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
 import {
-  centeredScrollTop,
   activeDescendantId,
+  centeredScrollTop,
   clampIndex,
   revealDelta,
   wheelStep,
