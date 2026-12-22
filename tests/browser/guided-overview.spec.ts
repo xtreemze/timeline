@@ -340,6 +340,29 @@ test.describe("returning to the project overview", () => {
     await expect(page.locator("#guide-panel")).toBeVisible();
   });
 
+  test("closing a bookmarked chapter keeps the Guide closed across history cleanup and reload", async ({
+    page,
+  }) => {
+    const guide = page.locator("#guide-panel");
+    await expect(page).toHaveURL(/#\/view\/1\//);
+    const overview = page.url();
+    await guide.getByRole("button", { name: /Decline/ }).click();
+    await expect(page.locator("#timeline-view")).toHaveAttribute("data-scene-state", "focused");
+    await expect(page).not.toHaveURL(overview);
+    await page.evaluate(() => {
+      window.addEventListener("popstate", () => (document.body.dataset.popped = "yes"), {
+        once: true,
+      });
+    });
+    await guide.getByRole("button", { name: "Close guide" }).click();
+    await expect(page.locator("body")).toHaveAttribute("data-popped", "yes");
+    await expect(page).not.toHaveURL(overview);
+    await expect(guide).toBeHidden();
+    await page.reload();
+    await expect(page.locator("#guide-toggle")).toHaveAttribute("aria-expanded", "false");
+    await expect(guide).toBeHidden();
+  });
+
   test("closing a guide from inside a chapter restores the full timeline and World", async ({
     page,
   }) => {
@@ -548,6 +571,10 @@ test("walkthrough comparisons retain the stop when exploring and restoring recor
   await guide.getByText("Records", { exact: true }).click();
   await guide.getByRole("button", { name: "Vote record" }).click();
   await expect.poll(focus).toMatchObject({ eventId: "b" });
+  await expect(guide.locator(".step-text")).toContainText("Vote record · 1999-09-14");
+  await expect(
+    page.locator("[aria-live]").filter({ hasText: "Vote record · 1999-09-14" }),
+  ).toHaveCount(1);
   await expect(guide).toHaveAttribute("current-index", "0");
   await expect(guide.getByRole("button", { name: "Vote record" })).toHaveAttribute(
     "aria-pressed",
@@ -702,4 +729,77 @@ test("a hub-focused guide step uses structure, permits map override, and restore
   await expect(guide.getByText("Funding vote")).toBeVisible();
   await expect(chart).toBeHidden();
   await expect(toggle).toBeHidden();
+});
+
+test("a moment never borrows the parent date or another moment's label", async ({ page }) => {
+  await page.goto("/lum/");
+  const guide = page.locator("#guide-panel");
+  await guide.evaluate(async (host) => {
+    await customElements.whenDefined(host.localName);
+    Object.assign(host, {
+      hidden: false,
+      chaptersOpen: false,
+      plan: {
+        path: [{ chapterId: "one", eventId: "a" }],
+        chapters: [
+          {
+            id: "one",
+            axis: { start: 0, end: 1 },
+            from: 0,
+            to: 1,
+            title: "Inquiry",
+            walkthrough: {
+              records: [
+                { eventId: "a", momentId: "first", label: "Dispatch" },
+                { eventId: "a", momentId: "second", label: "Response" },
+              ],
+              explore: [],
+            },
+          },
+        ],
+      },
+      currentIndex: 0,
+      labels: { a: { title: "Letter", when: "2001-01-01" } },
+      activeRecord: { eventId: "a", momentId: "second" },
+    });
+  });
+  await expect(guide.locator(".step-text span")).toHaveText("Response");
+  await page.setViewportSize({ width: 844, height: 390 });
+  await expect(guide.getByText("Summary and records", { exact: true })).toBeVisible();
+});
+
+test("the address restores the guide waypoint and map coordinates", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => {
+    document.addEventListener("worldviewportchange", (event) => {
+      const c = (event as CustomEvent).detail.camera;
+      if (c)
+        document.documentElement.dataset.savedCamera = JSON.stringify([
+          c.longitude,
+          c.latitude,
+          c.zoom,
+        ]);
+    });
+  });
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => "TimelineAgentAPI" in window);
+  await page.locator("#import-json").setInputFiles({
+    name: "regional.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: /Decline/ }).click();
+  const camera = () => page.locator("html").getAttribute("data-saved-camera");
+  await expect
+    .poll(async () => Math.abs(JSON.parse((await camera()) || "[0]")[0] - 18.0686))
+    .toBeLessThan(1);
+  await page.locator("#project-menu-toggle").click();
+  await page.locator("#copy-view-link").click();
+  await expect(page).toHaveURL(/#\/view\/1\//);
+  const saved = await camera();
+  await page.reload();
+  await expect(guide).toHaveAttribute("current-index", "0");
+  await expect.poll(camera).toBe(saved);
 });

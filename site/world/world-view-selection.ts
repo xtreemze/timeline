@@ -1,7 +1,7 @@
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
-import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import type { ApplicationSelection } from "../../src/application/selection.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
+import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type { StoryRoute } from "../../src/projection/story-routes.ts";
 
 export interface CompatibleSpatialView {
   setModel(model: unknown): void;
@@ -22,6 +22,7 @@ export interface CompatibleSpatialView {
   focusEntity?(id: string): void;
   refreshLayout?(): void;
   getCamera?(): WorldCameraState;
+  restoreCamera?(camera: Pick<WorldCameraState, "longitude" | "latitude" | "zoom">): void;
   destroy?(): void;
 }
 
@@ -41,7 +42,5 @@ export function selectPrimarySpatialViewFactory(
   const world = compatibleFactory(worldFactory);
   if (world) return world;
 
-  throw new Error(
-    "A deck.gl WorldView factory must be available before app startup.",
-  );
+  throw new Error("A deck.gl WorldView factory must be available before app startup.");
 }

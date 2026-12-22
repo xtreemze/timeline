@@ -18,6 +18,9 @@
   --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
   --radius: 1rem;
   --size-control: 2.75rem;
+  --size-precision-hatch-stroke: 1px;
+  --size-precision-hatch-stroke-hires: 0.75px;
+  --size-precision-hatch-period: 5px;
   --radius-control: 0.62rem;
   --radius-button: 0.58rem;
 }

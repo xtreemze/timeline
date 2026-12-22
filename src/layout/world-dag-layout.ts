@@ -34,6 +34,7 @@ export type WorldDagLayoutOrientation = "top-to-bottom" | "left-to-right";
 export type WorldDagLayoutAlgorithm = "sugiyama" | "zherebko" | "grid";
 export type WorldDagCoordinateStrategy = "greedy" | "simplex" | "quad" | "center";
 export type WorldDagEdgeStyle = "routed" | "curved" | "straight" | "orthogonal";
+export const DEFAULT_WORLD_DAG_EDGE_STYLE: WorldDagEdgeStyle = "straight";
 
 export type WorldDagLayoutStrategy =
   | "auto"
@@ -1292,7 +1293,7 @@ function runLayoutCandidate(
   rootSize: readonly [number, number] = Object.freeze([1, 1]),
   algorithm: WorldDagLayoutAlgorithm = "sugiyama",
   coordinate: WorldDagCoordinateStrategy = "greedy",
-  edgeStyle: WorldDagEdgeStyle = "routed",
+  edgeStyle: WorldDagEdgeStyle = DEFAULT_WORLD_DAG_EDGE_STYLE,
 ): CandidateLayout {
   const rootId = "__lum-layout-root__";
   const indegree = new Map<WorldInstanceId, number>(nodeIds.map((id) => [id, 0] as const));
@@ -1446,9 +1447,8 @@ function runLayoutCandidate(
   }
 
   const styledRoutes = applyEdgeStyle(routes, orientation, edgeStyle);
-  // "Straight" is an explicit exploratory route mode, so do not reintroduce
-  // port doglegs after collapsing the D3 route to its endpoints. Curved routes
-  // smooth the port-aware D3 geometry so parallel-edge separation is retained.
+  // Straight routes connect the endpoints directly. Curved routes smooth
+  // the port-aware geometry and keep parallel edges separated.
   const portRouted =
     edgeStyle === "straight"
       ? styledRoutes
@@ -1531,7 +1531,7 @@ function chooseCandidate(
   algorithm: WorldDagLayoutAlgorithm = "sugiyama",
   strategy: WorldDagLayoutStrategy = "longest-auto-greedy",
   coordinate: WorldDagCoordinateStrategy = "greedy",
-  edgeStyle: WorldDagEdgeStyle = "routed",
+  edgeStyle: WorldDagEdgeStyle = DEFAULT_WORLD_DAG_EDGE_STYLE,
   previousAlgorithm?: string,
   placeObstacles: readonly DagPlaceObstacle[] = Object.freeze([]),
   rootSize: readonly [number, number] = Object.freeze([1, 1]),
@@ -1667,7 +1667,7 @@ function layoutPlace(
   const explicitAlgorithm = placeOverride?.algorithm ?? options.algorithm;
   const strategy = placeOverride?.strategy ?? options.strategy ?? "longest-auto-greedy";
   const coordinate = placeOverride?.coordinate ?? options.coordinate ?? "greedy";
-  const edgeStyle = placeOverride?.edgeStyle ?? options.edgeStyle ?? "routed";
+  const edgeStyle = placeOverride?.edgeStyle ?? options.edgeStyle ?? DEFAULT_WORLD_DAG_EDGE_STYLE;
   const reorganize = options.reorganize === true || options.reorganizePlaceId === placeId;
   const nodeIds = instances.map((instance) => instance.id);
   const nodeIdSet = new Set(nodeIds);
@@ -1905,7 +1905,8 @@ function layoutCrossPlaceTopology(
   const explicitAlgorithm = selectedOverride?.algorithm ?? options.algorithm;
   const strategy = selectedOverride?.strategy ?? options.strategy ?? "longest-auto-greedy";
   const coordinate = selectedOverride?.coordinate ?? options.coordinate ?? "greedy";
-  const edgeStyle = selectedOverride?.edgeStyle ?? options.edgeStyle ?? "routed";
+  const edgeStyle =
+    selectedOverride?.edgeStyle ?? options.edgeStyle ?? DEFAULT_WORLD_DAG_EDGE_STYLE;
   const reorganize = options.reorganize === true || options.reorganizePlaceId !== undefined;
   const connectedIds = layoutNeighborhoodNodeIds(index, options);
   if (connectedIds.size === 0) {

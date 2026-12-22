@@ -27,6 +27,7 @@ export interface TimelineEventCardItem {
  */
 export class LuumEventCardElement extends LitElement {
   item: TimelineEventCardItem | null = null;
+  private compactMomentCount = 0;
 
   override createRenderRoot(): HTMLElement {
     return this;
@@ -56,6 +57,22 @@ export class LuumEventCardElement extends LitElement {
     this.dataset.expanded = String(expanded);
     this.terminal?.setAttribute("aria-expanded", String(expanded));
     if (this.detailHost) this.detailHost.hidden = !expanded;
+  }
+
+  setCompactMomentCount(count: number): void {
+    if (this.compactMomentCount === count) return;
+    const terminal = this.terminal;
+    const cue = terminal?.querySelector<HTMLElement>(".timeline-event-moment-count");
+    if (!(terminal && cue)) return;
+    const text = count ? `${count} ${count === 1 ? "moment" : "moments"}` : "";
+    if (cue.textContent !== text) cue.textContent = text;
+    if (cue.hidden === Boolean(count)) cue.hidden = !count;
+    if (text) {
+      if (terminal.getAttribute("aria-description") !== text)
+        terminal.setAttribute("aria-description", text);
+    } else if (terminal.hasAttribute("aria-description")) {
+      terminal.removeAttribute("aria-description");
+    }
   }
 
   get terminal(): HTMLButtonElement | null {
@@ -116,7 +133,10 @@ export class LuumEventCardElement extends LitElement {
         </span>
         <span class="timeline-event-copy">
           <strong>${item.title || item.id}</strong>
-          <span>${detail}</span>
+          <span class="timeline-event-meta">
+            <span>${detail}</span>
+            <span class="timeline-event-moment-count" hidden aria-hidden="true"></span>
+          </span>
         </span>
       </button>
       <section

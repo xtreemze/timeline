@@ -6,6 +6,25 @@ authority inside the existing local-first renderer or a GitHub Pages feature.
 It does not register a service worker, hydrate IndexedDB, change the open
 workspace, or automatically publish local changes.
 
+## Saved projects and interactive reading
+
+From the public Lūm client, **Project actions → Account** opens a private
+workspace URL provided by the reader or their administrator. The public app
+does not send credentials, load private data, or embed a default case URL.
+Readers can explicitly remember or forget that URL on their device.
+
+Install or bookmark the **private** `/hosted/` workspace, not the public example app. Its manifest launches that same HTTPS URL. Each fresh launch or reload checks Keycloak for an existing browser session, then requests the account's accessible hosted projects and opens the last explicitly chosen one (or the only available project). If there are multiple projects and no previous choice, choose one from **Saved projects**. An expired session still requires sign-in. No JSON import is needed.
+
+The server owns the last-opened preference, keyed by the authenticated issuer and subject. It exposes only accepted projects with a current export grant. Apply the documented additive account-catalog schema on existing databases before rolling out the matching backend and browser build. `LUM_DEFAULT_PROJECT_KEY` remains a compatibility fallback for older API deployments; no preference provisions a project, assigns access, or overwrites a revision.
+
+For interactive deployments build the trusted renderer at the same commit with `pnpm build`, then pass its `dist` directory as `LUM_INTERACTIVE_DIST` to the prepare command below. Private snapshots are fetched online and verified before rendering. Foregrounding an active interactive window checks its authorized revision; the visible window also rechecks once per minute. A newer revision opens only after its full digest is verified. An unchanged revision does not download the document again. A failed authorization check, logout or leaving the page removes the frame.
+
+**Project actions → Copy view link** creates an explicitly digest-bound view: a copied link never silently opens a different revision. Reloading a view navigated within the same tab can open the latest accepted revision and drop the stale position. If a link was intended for another saved project, select that project at the picker. **Workspace** returns to the project picker and transfer controls.
+
+The PWA manifest contains no private data and the private workspace registers no service worker, persists no case snapshots, keeps no browser-local account project preferences, and provides no offline case reading. The trusted renderer does not use the local editor database, authoring, or agent tools and receives no bearer token. Only deploy reviewed assets on this host. Physical device install and the actual identity/database deployment still need live checks.
+
+To exercise the packaged reader, run `node tests/hosted-interactive.browser.mjs` after the production build, Chromium installation and hosted client dependency installation. It uses synthetic authentication and data.
+
 ## Deployment
 
 The operator deploys the exact HTTPS origin and Keycloak realm configured for
@@ -59,13 +78,13 @@ Serve the prepared output at `/hosted/` (including its exact trailing slash)
 on the private HTTPS app host. Forward same-origin `/v1/*` unchanged to
 the hosted API. Serve `.mjs` as JavaScript and `config.json` as JSON.
 The generated `config.json` contains only the non-secret app origin, issuer and
-optional workspace path. There is no browser-configurable API URL, database
+optional workspace path and interactive mode flag. There is no browser-configurable API URL, database
 host, client secret, or arbitrary query endpoint. The adapter is served
 locally, with no third-party runtime script/CDN.
 
 Configure the reverse proxy to provide `Cache-Control: no-store` for the
 hosted route and API responses and a response header containing
-`Content-Security-Policy: frame-ancestors 'none'` to prevent framing. The
+`Content-Security-Policy: frame-ancestors 'none'` to prevent framing outside the renderer. Only the private renderer subtree permits same-origin framing. Use the policy in `infra/local/Caddyfile` for that subtree. The
 prepared index has a restrictive additional meta CSP limited to same-origin
 scripts/styles/API and the exact TLS identity origin. Avoid service workers
 with broad scope on this origin that could intercept the hosted route/API.
@@ -100,9 +119,26 @@ configuration, repository, or browser storage.
 
 ## Explicit transfer workflow
 
-1. Sign in, enter a known project key, and load its current central snapshot.
+1. Sign in and open a saved project (or enter a project key on a legacy deployment).
    The database revision and document's independent interchange revision are
    not interchangeable.
+   After verification, the in-memory read-only preview shows ordered walkthrough stops first, then other stories
+   followed by all entries in file order. It displays five entries per page and
+   record IDs, original clocks, attributed bases and up to three directly referenced source titles per entry. Long text ends in
+   an ellipsis. Use the full project to assess evidence, dates and provenance.
+   Copy the browser address to share the current section and page. The fragment
+   contains only section and page offsets and a SHA-256 selector bound to the
+   verified document digest and story ID. Treat it as sensitive navigation
+   metadata. It grants no permissions and contains no project key or tokens.
+   On refresh or another device, sign in and choose from the authorized project list when prompted.
+   The reader restores the position only after a fresh authorized snapshot
+   load and digest verification. A mismatch opens the first section with
+   a warning. A sign-in redirect carries only the validated fragment in
+   tab session storage. If storage is disabled, reopen the link after login.
+   Clear preview discards the loaded project and any staged candidate. Logout,
+   a change of key, page exit or a rejected save also clears the preview.
+   This uses the existing export grant. Presentation limits do not restrict
+   which fields reach the browser or replace access controls.
 2. The browser verifies the project identity and SHA-256 of canonical JSON
    (recursively lexicographically sorted object keys, preserved array order)
    before making a download available. The file is the original interchange

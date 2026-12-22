@@ -105,34 +105,49 @@ function cleanupDelete(project: JsonRecord, collection: string, id: string): voi
     }
   }
 
-  if (collection === "entities") {
+  const removedEdges = new Set<string>();
+  if (collection === "relationships") removedEdges.add(id);
+  if (collection === "entities" || collection === "stories") {
     project["relationships"] = records(project["relationships"]).filter((raw) => {
-      const relationship = record(raw);
-      return (
-        !relationship ||
-        (String(relationship["subjectId"] ?? "") !== id &&
-          String(relationship["objectId"] ?? "") !== id)
-      );
+      const edge = record(raw);
+      if (!edge || (edge["subjectId"] !== id && edge["objectId"] !== id)) return true;
+      if (typeof edge["id"] === "string") removedEdges.add(edge["id"]);
+      return false;
     });
   }
 
   if (collection === "places") {
     for (const raw of records(project["relationships"])) {
       const relationship = record(raw);
-      if (relationship && String(relationship["placeId"] ?? "") === id) {
-        relationship["placeId"] = "";
+      if (relationship?.["placeId"] === id) relationship["placeId"] = "";
+    }
+    for (const raw of records(project["stories"])) {
+      const story = record(raw);
+      if (Array.isArray(story?.["placeIds"])) {
+        story["placeIds"] = story["placeIds"].filter((place) => place !== id);
       }
     }
   }
 
-  if (collection === "relationships") {
+  if (removedEdges.size || collection === "places" || collection === "entities") {
     for (const raw of records(project["items"])) {
       const item = record(raw);
       if (!item) continue;
-      item["relationChanges"] = records(item["relationChanges"]).filter((rawChange) => {
-        const change = record(rawChange);
-        return !change || String(change["relationshipId"] ?? "") !== id;
-      });
+      if (removedEdges.size && Array.isArray(item["relationChanges"])) {
+        item["relationChanges"] = item["relationChanges"].filter(
+          (change) => !removedEdges.has(String(record(change)?.["relationshipId"] ?? "")),
+        );
+      }
+      const placement = record(record(item["extensions"])?.["lumProject"]);
+      if (!placement) continue;
+      if (collection === "places" && placement["placeId"] === id) {
+        Reflect.deleteProperty(placement, "placeId");
+      }
+      if (collection === "entities" && Array.isArray(placement["participantEntityIds"])) {
+        placement["participantEntityIds"] = placement["participantEntityIds"].filter(
+          (participant) => participant !== id,
+        );
+      }
     }
   }
 

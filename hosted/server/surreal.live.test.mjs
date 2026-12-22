@@ -221,8 +221,39 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
-    return { status: response.status, body: await response.json() };
+    return {
+      status: response.status,
+      body: response.status === 204 ? null : await response.json(),
+    };
   }
+  const catalogPath = "../projects";
+  const acceptedOwner = "acceptance-owner";
+  assert.deepEqual((await req(catalogPath, "GET", undefined, acceptedOwner)).body, {
+    projects: [{ projectKey: acceptanceKey }],
+    lastProjectKey: null,
+  });
+  assert.equal(
+    (await req("last-opened", "PUT", { projectKey: acceptanceKey }, acceptedOwner)).status,
+    204,
+  );
+  assert.deepEqual((await req(catalogPath, "GET", undefined, acceptedOwner)).body, {
+    projects: [{ projectKey: acceptanceKey }],
+    lastProjectKey: acceptanceKey,
+  });
+  assert.deepEqual((await req(catalogPath, "GET", undefined, "acceptance-reader")).body, {
+    projects: [],
+    lastProjectKey: null,
+  });
+  const revision = await req(acceptanceKey + "/revision", "GET", undefined, acceptedOwner);
+  assert.equal(revision.status, 200);
+  assert.equal(revision.body.projectKey, acceptanceKey);
+  assert.equal(revision.body.revision, 2);
+  assert.match(revision.body.digest, /^[a-f0-9]{64}$/);
+  assert.equal(Object.hasOwn(revision.body, "document"), false);
+  assert.equal(
+    (await req(acceptanceKey + "/revision", "GET", undefined, "acceptance-reader")).status,
+    404,
+  );
   const doc = JSON.parse(
     createEmptyProjectInterchange({ projectKey: key, savedAt: "2026-12-18T12:00:00.000Z" }),
   );
@@ -505,7 +536,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     name: "Fictional entity " + i,
     alternateNames: [],
     sourceIds: [],
-    attributes: {},
+    attributes: { synthetic: "fictional 📚".repeat(2800) },
   }));
   volume.project.relationships = Array.from({ length: 346 }, (_, i) => ({
     id: "action-" + i,
@@ -526,6 +557,7 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
     attributes: {},
   }));
   const size = Buffer.byteLength(JSON.stringify(volume));
+  assert.ok(size > 4 * 1024 * 1024);
   const writeStart = performance.now();
   const written = await req(volumeKey + "/snapshot", "PUT", {
     expectedRevision: 0,
@@ -571,6 +603,14 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
   const restarted = runtimeDriver({ ...cfg, username: "lum_backend", password: backendPassword });
   t.after(() => restarted.close?.());
   repository = new SurrealRepository(restarted);
+  assert.equal(await repository.loadLastProject({ issuer, subject: acceptedOwner }), acceptanceKey);
+  assert.equal(
+    await repository.loadLastProject({
+      issuer: "https://another.synthetic.invalid/realms/lum",
+      subject: acceptedOwner,
+    }),
+    null,
+  );
   assert.equal((await repository.loadHead(key)).revision, 3);
   assert.equal((await repository.loadSnapshot(key, 1)).digest, documentDigest(doc));
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
@@ -707,6 +747,35 @@ test("SurrealDB 4 live schema, authenticated CAS, native graph, revocation and r
       checkedProjectCount: 3,
     }),
   );
+  const bulkKey = "synthetic-bulk";
+  const bulk = {
+    projectKey: bulkKey,
+    extraPayload: "x".repeat(1100000),
+    project: {
+      entities: Array.from({ length: 600 }, (_, i) => ({ id: "n" + i, name: "person " + i })),
+      relationships: Array.from({ length: 500 }, (_, i) => ({
+        id: "r" + i,
+        subjectId: "n" + i,
+        objectId: "n" + (i + 1),
+        predicate: "links",
+      })),
+      sources: [{ id: "bulk-source", note: "synthetic" }],
+    },
+  };
+  const bulkSnapshot = {
+    ...next,
+    projectKey: bulkKey,
+    revision: 1,
+    document: bulk,
+    digest: documentDigest(bulk),
+  };
+  await repository.save(bulkSnapshot, 0, buildProjection(bulkKey, 1, bulk));
+  assert.equal((await repository.loadSnapshot(bulkKey, 1)).digest, bulkSnapshot.digest);
+  const [bulkEdges] = await restarted.query(
+    "SELECT count() AS total FROM lum_graph_action WHERE project_key=$key GROUP ALL;",
+    { key: JSON.stringify(bulkKey) },
+  );
+  assert.equal(bulkEdges[0].total, 500);
 });
 
 test("native SurrealDB MCP tools work in isolated synthetic in-memory scope", {

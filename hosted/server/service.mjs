@@ -440,22 +440,121 @@ function send(res, status, data, extra = {}) {
 }
 export function createHandler({
   repository,
+  defaultProjectKey = "",
   authenticate,
   authorize,
   ranked,
+  preparePublication,
   now = () => new Date().toISOString(),
   onFailure = () => {},
 }) {
+  if (
+    typeof defaultProjectKey !== "string" ||
+    (defaultProjectKey && !PROJECT_KEY.test(defaultProjectKey))
+  )
+    throw new TypeError("Invalid default project key");
   const cursorSecret = randomBytes(32);
-  const proposals = createProposalService({ repository, authorize, now });
+  const publish = (next, expected, projection, principal, verifyGrant) =>
+    repository.save(next, expected, projection, principal, {
+      beforeCommit: async () => {
+        if (preparePublication) await verifyGrant();
+        const artifacts = await preparePublication?.(next, expected, projection);
+        await verifyGrant();
+        return artifacts ?? [];
+      },
+    });
+  // Preferences never grant access. Use the same export boundary as snapshots and
+  // conceal both an unavailable and an unauthorized key at these entry points.
+  const canExport = async (principal, key) => {
+    try {
+      await authorize(principal, key, "export");
+      return true;
+    } catch (error) {
+      if (error?.status === 403) return false;
+      throw error;
+    }
+  };
+  const requireExport = async (principal, key) => {
+    if (!(await canExport(principal, key))) throw new HttpError(404, "not_found");
+  };
+  const acceptedHead = async (key) => {
+    const head = await repository.loadHead(key);
+    if (head && head.projectKey !== key) throw new HttpError(503, "snapshot_integrity_failure");
+    return head;
+  };
+  const accountCatalog = async (principal) => {
+    const limit = 128;
+    const candidates = await repository.listProjectGrantKeys(principal, limit + 1);
+    if (candidates.length > limit) throw new HttpError(422, "project_catalog_too_large");
+    const keys = [
+      ...new Set(candidates.filter((key) => typeof key === "string" && PROJECT_KEY.test(key))),
+    ].sort();
+    const last = keys.length ? await repository.loadLastProject(principal) : null;
+    const projects = [];
+    // Bound parallel remote queries; recheck the export grant after the metadata read.
+    for (let offset = 0; offset < keys.length; offset += 8) {
+      const current = await Promise.all(
+        keys
+          .slice(offset, offset + 8)
+          .map(async (key) =>
+            (await canExport(principal, key)) &&
+            (await acceptedHead(key)) &&
+            (await canExport(principal, key))
+              ? { projectKey: key }
+              : null,
+          ),
+      );
+      projects.push(...current.filter(Boolean));
+    }
+    return {
+      projects,
+      lastProjectKey: projects.some(({ projectKey }) => projectKey === last) ? last : null,
+    };
+  };
+  const proposals = createProposalService({ repository, authorize, now, publish });
   return async (req, res) => {
     try {
       if (req.url === "/healthz" && req.method === "GET") {
         await repository.health();
         return send(res, 200, { status: "ok" });
       }
+      if (req.url === "/v1/default-project") {
+        if (req.method !== "GET") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        if (!defaultProjectKey) throw new HttpError(404, "not_found");
+        try {
+          await authorize(principal, defaultProjectKey, "export");
+        } catch (error) {
+          // A denied default must look the same as an unconfigured one.
+          if (error?.status === 403) throw new HttpError(404, "not_found");
+          throw error;
+        }
+        // No project list, access token or snapshot. The normal snapshot route
+        // independently rechecks the grant when the client requests the file.
+        return send(res, 200, { projectKey: defaultProjectKey });
+      }
+      if (req.url === "/v1/projects") {
+        if (req.method !== "GET") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        return send(res, 200, await accountCatalog(principal));
+      }
+      if (req.url === "/v1/projects/last-opened") {
+        if (req.method !== "PUT") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        const body = await jsonBody(req, 1024);
+        assertKeys(body, ["projectKey"]);
+        const key = body.projectKey;
+        if (typeof key !== "string" || !PROJECT_KEY.test(key)) invalid("invalid_project_key");
+        await requireExport(principal, key);
+        if (!(await acceptedHead(key))) throw new HttpError(404, "not_found");
+        await requireExport(principal, key);
+        await repository.saveLastProject(principal, key);
+        await requireExport(principal, key);
+        res.writeHead(204, { "cache-control": "no-store", "x-content-type-options": "nosniff" });
+        return res.end();
+      }
       const match =
-        /^\/v1\/projects\/([^/?]+)\/(snapshot|query|ranked|task|proposal\/(?:base|validate|approve))$/.exec(
+        /^\/v1\/projects\/([^/?]+)\/(snapshot|revision|query|ranked|task|proposal\/(?:base|validate|approve))$/.exec(
           req.url ?? "",
         );
       if (!match) throw new HttpError(404, "not_found");
@@ -468,6 +567,15 @@ export function createHandler({
       if (!PROJECT_KEY.test(key)) invalid("invalid_project_key");
       const route = match[2],
         method = req.method;
+      if (route === "revision") {
+        if (method !== "GET") throw new HttpError(405, "method_not_allowed");
+        const principal = await authenticate(req.headers.authorization);
+        await requireExport(principal, key);
+        const head = await acceptedHead(key);
+        if (!head) throw new HttpError(404, "not_found");
+        await requireExport(principal, key);
+        return send(res, 200, publicHead(head));
+      }
       if (route === "ranked") {
         if (!ranked) throw new HttpError(404, "not_found");
         if (method !== "POST") throw new HttpError(405, "method_not_allowed");
@@ -585,7 +693,9 @@ export function createHandler({
       };
       const projection = buildProjection(key, revision, body.document);
       await authorize(principal, key, action);
-      await repository.save(snapshot, body.expectedRevision, projection, principal);
+      await publish(snapshot, body.expectedRevision, projection, principal, () =>
+        authorize(principal, key, action),
+      );
       return send(res, 200, snapshot);
     } catch (error) {
       const status =
