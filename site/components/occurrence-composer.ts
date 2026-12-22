@@ -42,6 +42,13 @@ import {
 import { suggestionsForItemScope } from "../occurrence-composer-selection.ts";
 import { occurrenceContextDeckFrames } from "../occurrence-context-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./occurrence-media-deck.ts";
+import {
+  centeredScrollTop,
+  clampIndex,
+  revealDelta,
+  wheelStep,
+  wrapIndex,
+} from "./reusable/listbox-navigation.ts";
 
 export interface ComposerIdentityEvidenceAssessment {
   readonly unknownEntityId: string;
@@ -1795,10 +1802,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
 
       const containerRect = container.getBoundingClientRect();
       const choiceRect = choice.getBoundingClientRect();
-      const choiceCenter =
-        choiceRect.top - containerRect.top + container.scrollTop + choiceRect.height / 2;
-      const maximum = Math.max(0, container.scrollHeight - container.clientHeight);
-      const target = Math.max(0, Math.min(maximum, choiceCenter - container.clientHeight / 2));
+      const target = centeredScrollTop({
+        choiceTop: choiceRect.top - containerRect.top,
+        choiceHeight: choiceRect.height,
+        scrollTop: container.scrollTop,
+        clientHeight: container.clientHeight,
+        scrollHeight: container.scrollHeight,
+      });
       container.scrollTo({ top: target, behavior: "auto" });
 
       const panel =
@@ -1808,12 +1818,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       if (!panel || panel === container) return;
       const panelRect = panel.getBoundingClientRect();
       const visibleChoiceRect = choice.getBoundingClientRect();
-      const delta =
-        visibleChoiceRect.top < panelRect.top
-          ? visibleChoiceRect.top - panelRect.top
-          : visibleChoiceRect.bottom > panelRect.bottom
-            ? visibleChoiceRect.bottom - panelRect.bottom
-            : 0;
+      const delta = revealDelta(visibleChoiceRect, panelRect);
       if (delta === 0) return;
       const panelMaximum = Math.max(0, panel.scrollHeight - panel.clientHeight);
       panel.scrollTo({
@@ -1844,8 +1849,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
   ): void {
     if (!suggestions.length) return;
     this.activeSuggestion = wrap
-      ? (index + suggestions.length) % suggestions.length
-      : Math.max(0, Math.min(suggestions.length - 1, index));
+      ? wrapIndex(index, suggestions.length)
+      : clampIndex(index, suggestions.length);
     this.previewSuggestion = suggestions[this.activeSuggestion] ?? null;
     this.requestUpdate();
     this.centerActiveChoice("suggestion");
@@ -1854,25 +1859,18 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private selectCandidate(index: number, candidates: readonly unknown[], wrap = true): void {
     if (!candidates.length) return;
     this.activeCandidate = wrap
-      ? (index + candidates.length) % candidates.length
-      : Math.max(0, Math.min(candidates.length - 1, index));
+      ? wrapIndex(index, candidates.length)
+      : clampIndex(index, candidates.length);
     this.requestUpdate();
     this.centerActiveChoice("candidate");
   }
 
   private wheelNavigationStep(event: WheelEvent): -1 | 0 | 1 | null {
-    const vertical = Math.abs(event.deltaY);
-    const horizontal = Math.abs(event.deltaX);
-    if (event.ctrlKey || vertical === 0 || vertical <= horizontal * 1.25) return null;
-
+    const result = wheelStep(event, this.choiceWheelLastStepAt);
+    if (!result.handled) return null;
     event.preventDefault();
-    const now = event.timeStamp;
-    if (this.choiceWheelLastStepAt > 0 && now - this.choiceWheelLastStepAt < 48) {
-      return 0;
-    }
-
-    this.choiceWheelLastStepAt = now;
-    return event.deltaY > 0 ? 1 : -1;
+    this.choiceWheelLastStepAt = result.stepAt;
+    return result.step;
   }
 
   private onSuggestionWheel(event: WheelEvent): void {

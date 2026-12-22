@@ -158,9 +158,9 @@ test("composer keeps active suggestions and investigation candidates visibly cen
 
   assert.match(composer, /private centerActiveChoice\(kind: "suggestion" \| "candidate"\)/);
   assert.match(composer, /kind === "suggestion" \? "\.listbox" : "\.candidate-matrix"/);
-  assert.match(composer, /choiceCenter[\s\S]*container\.clientHeight \/ 2/);
+  assert.match(composer, /centeredScrollTop\(\{[\s\S]*clientHeight: container\.clientHeight/);
   assert.match(composer, /container\.scrollTo\(\{ top: target, behavior: "auto" \}\)/);
-  assert.match(composer, /visibleChoiceRect[\s\S]*panel\.scrollTo\(\{/);
+  assert.match(composer, /revealDelta\(visibleChoiceRect, panelRect\)[\s\S]*panel\.scrollTo\(\{/);
   assert.match(
     composer,
     /private resetSuggestionSelection\(\)[\s\S]*centerActiveChoice\("suggestion"\)/,
@@ -170,10 +170,8 @@ test("composer keeps active suggestions and investigation candidates visibly cen
     /private resetCandidateSelection\(\)[\s\S]*centerActiveChoice\("candidate"\)/,
   );
   assert.match(composer, /@wheel=\$\{\(event: WheelEvent\) => this\.onSuggestionWheel\(event\)\}/);
-  assert.match(composer, /vertical <= horizontal \* 1\.25/);
+  assert.match(composer, /wheelStep\(event, this\.choiceWheelLastStepAt\)/);
   assert.doesNotMatch(composer, /choiceWheelDelta|choiceWheelLastAt/);
-  assert.match(composer, /choiceWheelLastStepAt > 0[\s\S]*< 48/);
-  assert.match(composer, /return event\.deltaY > 0 \? 1 : -1/);
   assert.match(composer, /selectSuggestion\(this\.activeSuggestion \+ step, suggestions, false\)/);
   assert.match(composer, /selectCandidate\(this\.activeCandidate \+ step, candidates, false\)/);
   assert.match(composer, /occurrence-composer-candidate-\$\{index\}/);
