@@ -2,6 +2,13 @@ import { expect, test } from "@playwright/test";
 
 const composer = "component-lab-async-composer";
 
+interface TestHost extends HTMLElement {
+  suggestions: readonly { id: string; label: string }[];
+  selected: unknown[];
+  value: string;
+  updateComplete: Promise<boolean>;
+}
+
 test.beforeEach(async ({ page }) => {
   await page.goto("/component-lab.html");
 });
@@ -42,9 +49,8 @@ test("active option is retained by id and activedescendant always resolves", asy
   await expect(page.locator(`${composer} #${activeBefore}`)).toHaveText(/Adjacency matrix/);
   // Host pushes a reordered, longer list while focus stays in the input.
   await page.evaluate((tag) => {
-    const host = document.querySelector(tag) as unknown as {
-      suggestions: readonly { id: string; label: string }[];
-    };
+    const host = document.querySelector<TestHost>(tag);
+    if (!host) throw new Error("composer missing");
     host.suggestions = [
       { id: "new", label: "Newly arrived" },
       ...host.suggestions.slice().reverse(),
@@ -56,9 +62,8 @@ test("active option is retained by id and activedescendant always resolves", asy
   await expect(input).toBeFocused();
   // Removing the active option moves to the nearest enabled one.
   await page.evaluate((tag) => {
-    const host = document.querySelector(tag) as unknown as {
-      suggestions: readonly { id: string; label: string }[];
-    };
+    const host = document.querySelector<TestHost>(tag);
+    if (!host) throw new Error("composer missing");
     host.suggestions = host.suggestions.filter((option) => option.id !== "adjacency-matrix");
   }, composer);
   await expect(options).toHaveCount(2);
@@ -69,12 +74,8 @@ test("active option is retained by id and activedescendant always resolves", asy
 
 test("programmatic selected and value changes emit no user events", async ({ page }) => {
   const emitted = await page.evaluate(async (tag) => {
-    const host = document.querySelector(tag) as unknown as {
-      selected: unknown[];
-      value: string;
-      updateComplete: Promise<boolean>;
-      addEventListener: HTMLElement["addEventListener"];
-    };
+    const host = document.querySelector<TestHost>(tag);
+    if (!host) throw new Error("composer missing");
     let count = 0;
     host.addEventListener("composer-input", () => count++);
     host.addEventListener("composer-selection-change", () => count++);
