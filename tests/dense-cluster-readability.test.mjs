@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { spreadWorldPixels } from "../src/layout/world-screen-spread.ts";
+import { spreadWorldPixels, worldSpreadBudgetPx } from "../src/layout/world-screen-spread.ts";
 
 // Fictional fixture: a tight pile of equal markers, most with two edges and four
 // hubs with fourteen each. Measures what a viewer sees: how much of the edge
@@ -55,10 +55,11 @@ function fixture(count) {
   return { nodes, edges };
 }
 
-function measure(count, budget = BUDGET_PX) {
+function measure(count, budget = BUDGET_PX, gapPx = GAP_PX, bounds = undefined) {
   const { nodes, edges } = fixture(count);
   const result = spreadWorldPixels(nodes, {
-    gapPx: GAP_PX,
+    gapPx,
+    ...(bounds ? { bounds } : {}),
     maxDisplacementPx: budget,
     maxIterations: 160,
     maxPairChecks: 150_000,
@@ -91,7 +92,7 @@ function measure(count, budget = BUDGET_PX) {
   for (let i = 0; i < points.length; i += 1) {
     for (let j = i + 1; j < points.length; j += 1) {
       const gap = Math.hypot(points[i].x - points[j].x, points[i].y - points[j].y);
-      if (gap < points[i].radius + points[j].radius + GAP_PX - 1.5) overlaps += 1;
+      if (gap < points[i].radius + points[j].radius + gapPx - 1.5) overlaps += 1;
     }
   }
   return { result, overlaps, hiddenShare: hidden / length };
@@ -124,4 +125,105 @@ test("given room, plain spacing keeps edges visible even for a hundred markers",
   assert.equal(result.truncated, false);
   assert.equal(overlaps, 0);
   assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);
+});
+
+test("the spacing budget grows with the number of markers, up to a ceiling", () => {
+  const base = 205;
+  const ceiling = 373;
+  assert.equal(worldSpreadBudgetPx(10, 22, GAP_PX, base, ceiling), base);
+  assert.equal(worldSpreadBudgetPx(20, 22, GAP_PX, base, ceiling), base);
+  assert.ok(worldSpreadBudgetPx(50, 22, GAP_PX, base, ceiling) > base);
+  assert.equal(worldSpreadBudgetPx(500, 22, GAP_PX, base, ceiling), ceiling);
+  assert.equal(worldSpreadBudgetPx(Number.NaN, 22, GAP_PX, base, ceiling), base);
+});
+
+test("with that budget, fifty markers settle without overlap", () => {
+  const budget = worldSpreadBudgetPx(50, 22, GAP_PX, 205, 373);
+  const { result, overlaps, hiddenShare } = measure(50, budget);
+  assert.equal(result.truncated, false);
+  assert.equal(overlaps, 0);
+  assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);
+});
+
+test("squares are kept further apart than circles so diagonal neighbours do not touch", async () => {
+  const { worldNodeFootprintRadiusPx, worldNodeSpacingRadiusPx } = await import(
+    "../src/layout/world-graph-style.ts"
+  );
+  const square = { type: "organization", visualWeight: 0.5 };
+  const circle = { type: "person", visualWeight: 0.5 };
+  assert.ok(worldNodeSpacingRadiusPx(square) > worldNodeFootprintRadiusPx(square));
+  assert.equal(worldNodeSpacingRadiusPx(circle), worldNodeFootprintRadiusPx(circle));
+});
+
+test("markers that start inside the bounds stay inside them, and outside ones are left alone", async () => {
+  const { spreadWorldPixels } = await import("../src/layout/world-screen-spread.ts");
+  const nodes = [
+    ...Array.from({ length: 12 }, (_, index) => ({
+      id: `in${String(index).padStart(2, "0")}`,
+      x: 200 + (index % 3) * 2,
+      y: 150 + Math.floor(index / 3) * 2,
+      radius: 22,
+    })),
+    { id: "far", x: 900, y: 900, radius: 22 },
+  ];
+  const bounds = { left: 16, top: 128, right: 396, bottom: 517 };
+  const { offsets } = spreadWorldPixels(nodes, {
+    gapPx: 8,
+    maxDisplacementPx: 400,
+    bounds,
+  });
+  for (const node of nodes.filter((candidate) => candidate.id.startsWith("in"))) {
+    const moved = offsets.get(node.id) ?? { dx: 0, dy: 0 };
+    const x = node.x + moved.dx;
+    const y = node.y + moved.dy;
+    assert.ok(x - 22 >= bounds.left - 0.01 && x + 22 <= bounds.right + 0.01, `${node.id} x ${x}`);
+    assert.ok(y - 22 >= bounds.top - 0.01 && y + 22 <= bounds.bottom + 0.01, `${node.id} y ${y}`);
+  }
+  assert.equal(offsets.get("far"), undefined);
+});
+
+// Evidence for the phone sub-group size and the wider gap while a group is open:
+// the same fictional fixture (hubs with fourteen links) packed into the visible
+// area of a 412 x 533 phone, before (22 markers, 8 px gap) and after (fewer,
+// with a 14 px gap).
+const PHONE_AREA = { left: 16, top: 128, right: 396, bottom: 517 };
+
+test("on a phone, fewer markers with a wider gap hide fewer edges than the earlier group size", () => {
+  const before = measure(22, 400, 8, PHONE_AREA);
+  const after = measure(14, 400, 14, PHONE_AREA);
+  assert.equal(after.overlaps, 0);
+  assert.equal(after.result.truncated, false);
+  assert.ok(
+    after.hiddenShare < before.hiddenShare,
+    `hidden edge length ${(after.hiddenShare * 100).toFixed(1)}% should drop below ${(before.hiddenShare * 100).toFixed(1)}%`,
+  );
+  assert.ok(after.hiddenShare < 0.1, `${(after.hiddenShare * 100).toFixed(1)}% hidden`);
+});
+
+test("a marker anchored on the edge of the view is pulled fully inside it", async () => {
+  const { spreadWorldPixels: spread } = await import("../src/layout/world-screen-spread.ts");
+  const nodes = [
+    { id: "a", x: 200, y: 530, radius: 22 },
+    { id: "b", x: 395, y: 300, radius: 22 },
+    { id: "c", x: 200, y: 20, radius: 22 },
+  ];
+  const { offsets } = spread(nodes, {
+    gapPx: 8,
+    maxDisplacementPx: 400,
+    bounds: PHONE_AREA,
+    boundsStart: { left: 0, top: 0, right: 412, bottom: 533 },
+  });
+  for (const node of nodes) {
+    const moved = offsets.get(node.id) ?? { dx: 0, dy: 0 };
+    const x = node.x + moved.dx;
+    const y = node.y + moved.dy;
+    assert.ok(
+      x - 22 >= PHONE_AREA.left - 0.01 && x + 22 <= PHONE_AREA.right + 0.01,
+      `${node.id} x`,
+    );
+    assert.ok(
+      y - 22 >= PHONE_AREA.top - 0.01 && y + 22 <= PHONE_AREA.bottom + 0.01,
+      `${node.id} y ${y}`,
+    );
+  }
 });
