@@ -29,3 +29,11 @@ export default meta;
 export const Multiple: StoryObj = {};
 export const Single: StoryObj = { args: { multiple: false } };
 export const Disabled: StoryObj = { args: { disabled: true } };
+
+export const Loading: StoryObj = {
+  render: () => html`<story-composer .suggestions=${[]} status="loading" filter="none" value="a"></story-composer>`,
+};
+export const ErrorState: StoryObj = {
+  render: () =>
+    html`<story-composer .suggestions=${[]} status="error" status-message="Search is offline" filter="none" value="a"></story-composer>`,
+};

@@ -1,7 +1,12 @@
 import { announce } from "@ui-sdk/core";
 import { css, html, LitElement, nothing } from "lit";
 
-import { describeSelection, describeSuggestions } from "./composer-announcements.ts";
+import { describeSelection } from "./composer-announcements.ts";
+import {
+  type ComposerStatus,
+  describeComposerStatus,
+  reconcileActiveIndex,
+} from "./composer-async.ts";
 
 export interface ComposerOption {
   readonly id: string;
@@ -23,6 +28,9 @@ export class ReusableComposerElement extends LitElement {
     multiple: { type: Boolean, reflect: true },
     selectOnSpace: { type: Boolean, attribute: "select-on-space" },
     wheelSelection: { type: Boolean, attribute: "wheel-selection" },
+    filter: { type: String },
+    status: { type: String, reflect: true },
+    statusMessage: { type: String, attribute: "status-message" },
     suggestions: { attribute: false },
     selected: { attribute: false },
     activeIndex: { state: true },
@@ -67,7 +75,9 @@ export class ReusableComposerElement extends LitElement {
     .label,.detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
     .label { font-weight:650 }
     .detail,.empty { color:var(--composer-muted,GrayText); font-size:.78em }
-    .empty { padding:.72rem }
+    .empty,.status { padding:.72rem }
+    .status { border-block-start:1px solid color-mix(in srgb,CanvasText 10%,transparent) }
+    .status[data-status="error"] { color:var(--composer-error,var(--composer-muted,GrayText)) }
     @media (pointer:coarse) { .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
   `;
 
@@ -77,9 +87,19 @@ export class ReusableComposerElement extends LitElement {
   declare multiple: boolean;
   declare selectOnSpace: boolean;
   declare wheelSelection: boolean;
+  /** "local" filters `suggestions` by `value`; "none" trusts the host to have filtered already. */
+  declare filter: "local" | "none";
+  /** Host-owned loading/error state. Never fabricates options. */
+  declare status: ComposerStatus;
+  declare statusMessage: string;
   declare suggestions: readonly ComposerOption[];
   declare selected: readonly ComposerOption[];
   declare activeIndex: number;
+
+  private lastActiveId: string | undefined;
+  private announceArmed = false;
+  private announceTimer: ReturnType<typeof setTimeout> | undefined;
+  private lastAnnouncement = "";
 
   private readonly instanceId = `composer-${++composerInstanceSequence}`;
 
@@ -91,6 +111,9 @@ export class ReusableComposerElement extends LitElement {
     this.multiple = false;
     this.selectOnSpace = false;
     this.wheelSelection = true;
+    this.filter = "local";
+    this.status = "ready";
+    this.statusMessage = "";
     this.suggestions = Object.freeze([]);
     this.selected = Object.freeze([]);
     this.activeIndex = 0;
@@ -98,7 +121,7 @@ export class ReusableComposerElement extends LitElement {
 
   private get options(): readonly ComposerOption[] {
     const query = this.value.trim().toLocaleLowerCase();
-    if (!query) return this.suggestions;
+    if (this.filter === "none" || !query) return this.suggestions;
     return this.suggestions.filter((option) =>
       [option.label, option.detail ?? "", ...(option.keywords ?? [])]
         .join(" ")
@@ -148,6 +171,7 @@ export class ReusableComposerElement extends LitElement {
     );
     this.value = this.multiple ? "" : option.label;
     this.activeIndex = 0;
+    this.lastActiveId = undefined;
     announce(
       describeSelection(option, {
         multiple: this.multiple,
@@ -159,7 +183,7 @@ export class ReusableComposerElement extends LitElement {
       new CustomEvent("composer-selection-change", {
         bubbles: true,
         composed: true,
-        detail: Object.freeze({ option, selected: this.selected }),
+        detail: Object.freeze({ option, selected: this.selected, source: "user" }),
       }),
     );
   }
@@ -169,12 +193,13 @@ export class ReusableComposerElement extends LitElement {
     if (!(input instanceof HTMLInputElement)) return;
     this.value = input.value;
     this.activeIndex = 0;
-    announce(describeSuggestions(this.options.length));
+    this.lastActiveId = undefined;
+    this.announceArmed = true;
     this.dispatchEvent(
       new CustomEvent("composer-input", {
         bubbles: true,
         composed: true,
-        detail: Object.freeze({ value: this.value }),
+        detail: Object.freeze({ value: this.value, source: "user" }),
       }),
     );
   }
@@ -227,11 +252,43 @@ export class ReusableComposerElement extends LitElement {
     this.move(event.deltaY > 0 ? 1 : -1);
   }
 
-  protected override updated(): void {
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    clearTimeout(this.announceTimer);
+    this.announceTimer = undefined;
+  }
+
+  protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
+    // Host-pushed results (including streaming) keep the active option by id instead of
+    // snapping back to the first row; user typing resets `lastActiveId` in `onInput`.
+    if (changed.has("suggestions") || (changed.has("value") && this.lastActiveId !== undefined)) {
+      this.activeIndex = reconcileActiveIndex(this.options, this.lastActiveId, this.activeIndex);
+    }
+  }
+
+  private scheduleAnnouncement(): void {
+    clearTimeout(this.announceTimer);
+    this.announceTimer = setTimeout(() => {
+      const message = describeComposerStatus(this.status, this.options.length, this.statusMessage);
+      if (message === this.lastAnnouncement) return;
+      this.lastAnnouncement = message;
+      announce(message);
+    }, 400);
+  }
+
+  protected override updated(changed: Map<PropertyKey, unknown>): void {
     const options = this.options;
     const count = options.length;
     this.activeIndex = count ? Math.max(0, Math.min(this.activeIndex, count - 1)) : 0;
     if (options[this.activeIndex]?.disabled) this.move(1);
+    const current = options[this.activeIndex];
+    this.lastActiveId = current && !current.disabled ? current.id : undefined;
+    if (
+      this.announceArmed &&
+      (changed.has("status") || changed.has("suggestions") || changed.has("statusMessage"))
+    ) {
+      this.scheduleAnnouncement();
+    }
     this.renderRoot
       .querySelector<HTMLElement>('.option[data-active="true"]')
       ?.scrollIntoView({ block: "center", inline: "nearest" });
@@ -242,7 +299,7 @@ export class ReusableComposerElement extends LitElement {
     const active = options[this.activeIndex];
     const activeId = active && !active.disabled ? this.optionDomId(this.activeIndex) : nothing;
     return html`
-      <div class="control" part="control">
+      <div class="control" part="control" data-status=${this.status}>
         <div class="field" part="field" @wheel=${this.onWheel}>
           <slot name="prefix"></slot>
           ${this.selected.map(
@@ -262,9 +319,10 @@ export class ReusableComposerElement extends LitElement {
           <slot name="suffix"></slot>
         </div>
         ${
-          !this.disabled && (this.value.length > 0 || options.length > 0)
+          !this.disabled &&
+          (this.value.length > 0 || options.length > 0 || this.status !== "ready")
             ? html`
-          <div id=${this.listboxDomId} class="listbox" part="listbox" role="listbox" aria-multiselectable=${String(this.multiple)}>
+          <div id=${this.listboxDomId} class="listbox" part="listbox" role="listbox" aria-multiselectable=${String(this.multiple)} aria-busy=${String(this.status === "loading")}>
             ${
               options.length
                 ? options.map(
@@ -282,7 +340,16 @@ export class ReusableComposerElement extends LitElement {
               </button>
             `,
                   )
-                : html`<div class="empty" part="empty">No matching suggestions</div>`
+                : this.status === "ready"
+                  ? html`<div class="empty" part="empty">No matching suggestions</div>`
+                  : nothing
+            }
+            ${
+              this.status === "ready"
+                ? nothing
+                : html`<div class="status" part="status" data-status=${this.status}>${
+                    this.status === "loading" ? "Loading…" : this.statusMessage || "Suggestions failed to load"
+                  }</div>`
             }
           </div>
         `

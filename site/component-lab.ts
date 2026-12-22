@@ -3,11 +3,15 @@ import { ReusableComposerElement } from "./components/reusable/composer.ts";
 import { ReusableMediaViewerElement } from "./components/reusable/media-viewer.ts";
 import { RetainedTimelineElement } from "./components/reusable/retained-timeline.ts";
 import { SemanticHueElement } from "./components/reusable/semantic-hue.ts";
+import { attachAsyncProvider } from "./component-lab-async-provider.ts";
 import "./components/occurrence-media-deck.ts";
 import "./embed-entry.ts";
 
 class LabComposerElement extends ReusableComposerElement {}
 customElements.define("component-lab-composer", LabComposerElement);
+
+class LabAsyncComposerElement extends ReusableComposerElement {}
+customElements.define("component-lab-async-composer", LabAsyncComposerElement);
 
 class LabHueElement extends SemanticHueElement {}
 customElements.define("component-lab-hue", LabHueElement);
@@ -107,6 +111,14 @@ if (composer) {
       output.textContent = labels.length ? labels.join(" · ") : "No selections";
     }
   });
+}
+
+const asyncComposer = document.querySelector<LabAsyncComposerElement>(
+  "component-lab-async-composer",
+);
+if (asyncComposer) {
+  asyncComposer.filter = "none";
+  attachAsyncProvider(asyncComposer);
 }
 
 const mediaViewer = document.querySelector<LabMediaViewerElement>("component-lab-media-viewer");
