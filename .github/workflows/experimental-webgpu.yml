@@ -19,9 +19,11 @@ jobs:
   world-webgpu-certification-browser:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -32,7 +34,8 @@ jobs:
         run: |
           # Make Mesa lavapipe available to the Vulkan compositor. Chromium
           # may still choose SwiftShader for WebGPU; the probe reports which.
-          export VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
+          export VK_DRIVER_FILES
+          VK_DRIVER_FILES="$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)"
           test -f "$VK_DRIVER_FILES"
           export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
           xvfb-run -a pnpm exec playwright test --config=playwright.config.ts \
@@ -40,7 +43,7 @@ jobs:
             --project="Desktop Chrome" --headed
       - name: Preserve native and fallback renderer evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: world-webgpu-certification-evidence
           path: test-results/browser-world-webgpu-*/

@@ -76,7 +76,7 @@ export interface ProjectCapabilityErrorDetail {
   readonly error: unknown;
 }
 
-export declare const PROJECT_SITE_KIT_VERSION: "0.6.0";
+export declare const PROJECT_SITE_KIT_VERSION: "0.7.0";
 
 export declare function defineProjectSite<const T extends ProjectSiteDefinition>(definition: T): T;
 
