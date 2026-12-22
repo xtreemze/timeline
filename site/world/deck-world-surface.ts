@@ -53,7 +53,7 @@ import {
   overviewClusterGroups,
   WORLD_OVERVIEW_MIN_CLUSTER_MEMBERS,
 } from "../../src/layout/world-overview-clusters.ts";
-import { spreadWorldPixels } from "../../src/layout/world-screen-spread.ts";
+import { spreadWorldPixels, worldSpreadBudgetPx } from "../../src/layout/world-screen-spread.ts";
 import {
   directedEdgePathArrowhead,
   edgePathMidpoint,
@@ -480,6 +480,7 @@ function releasingRelationshipSegments(
  * screen-space entity footprint. The numeric threshold preserves the previous
  * production radius→zoom curve after removing the historical 16px reference.
  */
+const EMPTY_INSTANCE_SET: ReadonlySet<WorldInstanceId> = new Set();
 export const CLUSTER_ZOOM_THRESHOLD = 4.709431618637297;
 const WORLD_CLUSTER_REFERENCE_NODE_RADIUS_PX = WORLD_ENTITY_MIN_HIT_RADIUS_PX;
 /** Preserve the established bounded threshold range while changing the reference radius. */
@@ -3844,6 +3845,31 @@ export class DeckWorldSurface implements WorldSurface {
       } else {
         this.#revealClusterPlaces(placeIds);
       }
+      // An opened group needs room around it. If its centre is already near the
+      // middle of the view the camera stays put (the viewer keeps their place);
+      // otherwise pan, without zooming, so the whole group is on screen.
+      // The members sit around their own places, not at the cluster marker, so
+      // centre on where they are.
+      let sumSin = 0;
+      let sumCos = 0;
+      let sumLat = 0;
+      let counted = 0;
+      for (const instance of this.#projection.instances) {
+        if (!memberIds.has(instance.id)) continue;
+        const anchor = instance.geographicAnchors[0];
+        if (!anchor) continue;
+        sumSin += Math.sin(anchor.longitude * (Math.PI / 180));
+        sumCos += Math.cos(anchor.longitude * (Math.PI / 180));
+        sumLat += anchor.latitude;
+        counted += 1;
+      }
+      if (counted > 0) {
+        const lng = Math.atan2(sumSin, sumCos) * (180 / Math.PI);
+        const lat = sumLat / counted;
+        if (this.#groupIsOffCentre(lng, lat)) {
+          this.setCamera({ ...this.#camera, longitude: lng, latitude: lat });
+        }
+      }
       this.#syncClusterLifecycle();
       this.#syncGroupBackControl();
       void pulseHaptic("selection");
@@ -4201,14 +4227,23 @@ export class DeckWorldSurface implements WorldSurface {
     this.#syncZoomControls();
     zoomControl.append(zoomOut, slider, zoomIn);
 
-    const back = button("Back to the whole group", "chevron-left", () =>
-      this.collapseRevealedClusters(),
-    );
+    // A labelled chip over the map, not part of the camera bar: the bar moves
+    // into the scrolling footer on narrow screens, where this would be out of sight.
+    const back = doc.createElement("button");
+    back.type = "button";
+    back.className = "world-group-back";
+    back.dataset.viewControl = "";
     back.hidden = true;
+    back.setAttribute("aria-label", "Back to the whole group");
+    back.append(createIcon("chevron-left", { size: 18 }), "Back to the whole group");
+    back.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.collapseRevealedClusters();
+    });
     this.#groupBackButton = back;
+    this.#container.appendChild?.(back);
 
     bar.append(
-      back,
       zoomControl,
       button("Fit to content", "fit", () => this.fitToContent()),
       button("Show whole world", "world", () => this.showWholeGlobe()),
@@ -4359,6 +4394,20 @@ export class DeckWorldSurface implements WorldSurface {
       longitude: ((((this.#camera.longitude + dLongitude * keep + 180) % 360) + 360) % 360) - 180,
       latitude: this.#camera.latitude + (anchor.latitude - this.#camera.latitude) * keep,
     });
+  }
+
+  /** True when a point sits far enough from the view centre that an opened group there could run off screen. */
+  #groupIsOffCentre(longitude: number, latitude: number): boolean {
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport || typeof viewport.project !== "function") return false;
+    const { width, height } = this.#viewportSize();
+    const projected = viewport.project([longitude, latitude, 0]);
+    const x = projected[0];
+    const y = projected[1];
+    if (typeof x !== "number" || typeof y !== "number") return false;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const room = Math.min(width, height) * 0.12;
+    return Math.hypot(x - width / 2, y - height / 2) > room;
   }
 
   #densestPlaceAnchor(): { readonly longitude: number; readonly latitude: number } | null {
@@ -4634,6 +4683,26 @@ export class DeckWorldSurface implements WorldSurface {
       if (available.has(placeId)) next.add(placeId);
     }
     this.#revealedClusterPlaceIds = next;
+  }
+
+  /** Instances shown because the viewer opened a place or sub-group (their edges are drawn stronger). */
+  #openedGroupInstanceIds(): ReadonlySet<WorldInstanceId> {
+    if (this.#revealedClusterPlaceIds.size === 0 && this.#revealedClusterMemberIds.size === 0) {
+      return EMPTY_INSTANCE_SET;
+    }
+    const groups = this.#overviewGroupIds();
+    const opened = new Set<WorldInstanceId>(this.#revealedClusterMemberIds);
+    for (const instance of this.#projection.instances) {
+      const place = instance.geographicAnchors[0]?.placeId;
+      if (
+        place !== undefined &&
+        groups.has(instance.id) &&
+        this.#revealedClusterPlaceIds.has(place)
+      ) {
+        opened.add(instance.id);
+      }
+    }
+    return opened;
   }
 
   /** Step back: close every opened place and sub-group so the whole group is clustered again. */
@@ -6414,9 +6483,14 @@ export class DeckWorldSurface implements WorldSurface {
       {
         gapPx: WORLD_NODE_SCREEN_GAP_PX,
         // Zoom adds a little room, as it does for the local graph radius.
-        maxDisplacementPx:
+        maxDisplacementPx: worldSpreadBudgetPx(
+          candidates.length,
+          WORLD_ENTITY_MIN_HIT_RADIUS_PX,
+          WORLD_NODE_SCREEN_GAP_PX,
           this.#viewportGraphRadiusLimitPx() *
-          (worldFloatingGraphRadiusPx(zoom) / WORLD_LOCAL_GRAPH_RADIUS_PX),
+            (worldFloatingGraphRadiusPx(zoom) / WORLD_LOCAL_GRAPH_RADIUS_PX),
+          Math.max(width, height) * 0.7,
+        ),
         pinned: new Set(candidates.filter((c) => c.pinned).map((c) => String(c.instance.id))),
         initial,
       },
@@ -6838,10 +6912,15 @@ export class DeckWorldSurface implements WorldSurface {
     const renderedEntityRadiusPx = (instanceId: WorldInstanceId): number =>
       visibleEntityRadiusPx(instanceId) *
       (this.#dragFlashInstanceId === instanceId ? WORLD_DRAG_PICKUP_FLASH_SCALE : 1);
+    const openedGroup = this.#openedGroupInstanceIds();
     const edgeAlpha = (edge: DeckWorldRelationshipDatum): number =>
       !edge.selected && edge.emphasized && this.#contextRelationshipIds.has(edge.relationshipId)
         ? 242
-        : deckGraphEdgeAlpha(edge.selected, edge.emphasized);
+        : deckGraphEdgeAlpha(
+            edge.selected,
+            edge.emphasized,
+            openedGroup.has(edge.sourceInstanceId) && openedGroup.has(edge.targetInstanceId),
+          );
     const visibleDirectionRelationships = relationships.filter(
       (relationship) =>
         edgeHasVisibleEndpoints(relationship) &&
@@ -7188,6 +7267,7 @@ export class DeckWorldSurface implements WorldSurface {
             this.#relationshipStyleRevision,
             this.#contextRelationshipIds,
             clusterPhase,
+            openedGroup.size,
           ],
         },
         parameters: { cullMode: "none" },
@@ -7375,7 +7455,7 @@ export class DeckWorldSurface implements WorldSurface {
           ),
         updateTriggers: {
           getWidth: [this.#palette, clusterPhase, this.#dragPresentationRevision],
-          getColor: [this.#palette, clusterPhase, this.#contextRelationshipIds],
+          getColor: [this.#palette, clusterPhase, this.#contextRelationshipIds, openedGroup.size],
         },
         parameters: { cullMode: "none" },
       }),

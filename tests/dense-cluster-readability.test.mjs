@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
-import { spreadWorldPixels } from "../src/layout/world-screen-spread.ts";
+import { spreadWorldPixels, worldSpreadBudgetPx } from "../src/layout/world-screen-spread.ts";
 
 // Fictional fixture: a tight pile of equal markers, most with two edges and four
 // hubs with fourteen each. Measures what a viewer sees: how much of the edge
@@ -121,6 +121,24 @@ test("a hundred markers cannot fit the phone budget and the solver says so", () 
 // blob that more edges cross. The lever is how many markers are revealed at once.
 test("given room, plain spacing keeps edges visible even for a hundred markers", () => {
   const { result, overlaps, hiddenShare } = measure(100, 500);
+  assert.equal(result.truncated, false);
+  assert.equal(overlaps, 0);
+  assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);
+});
+
+test("the spacing budget grows with the number of markers, up to a ceiling", () => {
+  const base = 205;
+  const ceiling = 373;
+  assert.equal(worldSpreadBudgetPx(10, 22, GAP_PX, base, ceiling), base);
+  assert.equal(worldSpreadBudgetPx(20, 22, GAP_PX, base, ceiling), base);
+  assert.ok(worldSpreadBudgetPx(50, 22, GAP_PX, base, ceiling) > base);
+  assert.equal(worldSpreadBudgetPx(500, 22, GAP_PX, base, ceiling), ceiling);
+  assert.equal(worldSpreadBudgetPx(Number.NaN, 22, GAP_PX, base, ceiling), base);
+});
+
+test("with that budget, fifty markers settle without overlap", () => {
+  const budget = worldSpreadBudgetPx(50, 22, GAP_PX, 205, 373);
+  const { result, overlaps, hiddenShare } = measure(50, budget);
   assert.equal(result.truncated, false);
   assert.equal(overlaps, 0);
   assert.ok(hiddenShare < 0.12, `${(hiddenShare * 100).toFixed(1)}% hidden`);

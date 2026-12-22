@@ -217,3 +217,25 @@ export function spreadWorldPixels(
   }
   return { offsets: result, iterations: iterationsRun, pairChecks, truncated };
 }
+
+/**
+ * Displacement budget that grows with the number of markers to place. A fixed
+ * viewport-sized budget fits about 34 markers; beyond that the markers cannot all
+ * keep their own space and overlap (measured in
+ * `tests/dense-cluster-readability.test.mjs`). The budget is the radius of a disc
+ * that packs the markers at about 35% density (what the solver reaches in practice), never below `baseBudgetPx` and
+ * never above `ceilingPx`, so the work and the drift from the true position stay
+ * bounded.
+ */
+export function worldSpreadBudgetPx(
+  count: number,
+  radiusPx: number,
+  gapPx: number,
+  baseBudgetPx: number,
+  ceilingPx: number,
+): number {
+  if (!Number.isFinite(count) || count < 1) return baseBudgetPx;
+  const pitch = radiusPx + gapPx / 2;
+  const needed = Math.sqrt((count * pitch * pitch) / 0.35);
+  return Math.min(Math.max(baseBudgetPx, ceilingPx), Math.max(baseBudgetPx, needed));
+}

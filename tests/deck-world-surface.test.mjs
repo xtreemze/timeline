@@ -3747,7 +3747,7 @@ test("zooming out groups nearby entities without losing canonical identity", () 
   ]);
 });
 
-test("activating a cluster reveals its real members without changing canonical selection or camera", () => {
+test("activating a cluster reveals its real members and only pans to an off-centre group", () => {
   const { calls, runtime, setPickResult } = harness();
   vi.useFakeTimers();
   onTestFinished(() => vi.useRealTimers());
@@ -3795,7 +3795,15 @@ test("activating a cluster reveals its real members without changing canonical s
       .sort(),
   );
   assert.equal(surface.getAccessibleSnapshot().selection, selection);
-  assert.deepEqual(surface.getCamera(), camera);
+  const after = surface.getCamera();
+  assert.equal(after.zoom, camera.zoom, "opening a group never zooms");
+  assert.equal(after.bearing, camera.bearing);
+  assert.equal(after.pitch, camera.pitch);
+  assert.deepEqual(
+    [after.longitude, after.latitude],
+    [cluster.position[0], cluster.position[1]],
+    "an off-centre group is brought to the centre",
+  );
 });
 
 function crowdedOverviewProjection(count = 130) {

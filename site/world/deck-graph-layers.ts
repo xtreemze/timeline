@@ -53,8 +53,13 @@ export function deckGraphLabel(
 }
 
 /** Shared opacity, not part of canonical state. */
-export function deckGraphEdgeAlpha(selected: boolean, emphasized: boolean): number {
-  return selected ? 255 : emphasized ? 106 : 72;
+/** Ambient edge alpha inside an opened group: its relations are what the viewer opened it to read. */
+export const DECK_GRAPH_OPENED_EDGE_ALPHA = 150;
+
+export function deckGraphEdgeAlpha(selected: boolean, emphasized: boolean, opened = false): number {
+  if (selected) return 255;
+  const base = emphasized ? 106 : 72;
+  return opened ? Math.max(base, DECK_GRAPH_OPENED_EDGE_ALPHA) : base;
 }
 
 export function deckGraphMarkerAlpha(selected: boolean, emphasized: boolean): number {
