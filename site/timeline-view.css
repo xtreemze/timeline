@@ -6558,3 +6558,23 @@ luum-occurrence-deck {
     display: none;
   }
 }
+
+/* Keep both event rows below the story strip on short landscape phones.
+   Retain the full two-line title and the 44px minimum touch target. */
+@media (orientation: landscape) and (max-height: 344px) {
+  .timeline-surface.is-landscape {
+    --timeline-rail-offset: 23px;
+  }
+
+  .is-landscape .timeline-event .timeline-event-terminal {
+    padding-block: 0;
+  }
+
+  .is-landscape .timeline-event-copy strong {
+    line-height: 1.06;
+  }
+
+  .is-landscape .timeline-event-copy span {
+    margin-top: 0;
+  }
+}
