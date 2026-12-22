@@ -19,6 +19,7 @@ export function configureRankedComponents(env, rpc, repository) {
   if (
     enabledProjects.some((key) => !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(key)) ||
     new Set(enabledProjects).size !== enabledProjects.length ||
+    ![undefined, "0", "1"].includes(env.LUM_VECTOR_MEMORY) ||
     ![undefined, "0", "1"].includes(env.LUM_SEMANTIC_ENABLED) ||
     !Number.isInteger(maxRecords) ||
     maxRecords < 1 ||
@@ -35,10 +36,18 @@ export function configureRankedComponents(env, rpc, repository) {
           dimensions: Number(env.LUM_OLLAMA_DIMENSIONS),
         })
       : undefined;
-  return rankedComponents({ rpc, repository, enabledProjects, maxRecords, model });
+  return rankedComponents({
+    memory: env.LUM_VECTOR_MEMORY === "1",
+    rpc,
+    repository,
+    enabledProjects,
+    maxRecords,
+    model,
+  });
 }
 
 function rankedComponents({
+  memory = false,
   rpc,
   repository,
   enabledProjects,
@@ -51,7 +60,7 @@ function rankedComponents({
     model &&
     createSemanticService({
       source,
-      store: createSurrealSemanticStore(rpc),
+      store: createSurrealSemanticStore(rpc, { memory }),
       enabledProjects,
       model,
       maxRecords,
