@@ -8,6 +8,17 @@ function recordSort(a, b) {
 
 export class MemoryRepository {
   #revisions = new Map();
+  #accountPreferences = new Map();
+  async listProjectGrantKeys() {
+    // This synthetic repository has no grant storage. API test fixtures may supply candidates.
+    return [];
+  }
+  async loadLastProject({ issuer, subject }) {
+    return this.#accountPreferences.get(JSON.stringify([issuer, subject])) ?? null;
+  }
+  async saveLastProject({ issuer, subject }, key) {
+    this.#accountPreferences.set(JSON.stringify([issuer, subject]), key);
+  }
   async health() {}
   async loadHead(key) {
     const list = this.#revisions.get(key);

@@ -69,3 +69,11 @@ npm --prefix hosted/server run check:earth
 With a single `LUM_RANKED_PROJECTS` key, the check also reads the current
 hosted revision. Its receipt contains connection status, compatibility,
 role and optional revision. It uses the official JavaScript SDK over HTTPS.
+
+## Optional exact vector cache
+
+Set `LUM_VECTOR_MEMORY=1` in the ranked service environment and restart it. Leave the flag unset or use `0` for database cosine. Keep the environment outside replaceable release directories. The service retains one immutable generation of normalized vectors in process memory, up to 2,000,000 components. Only use this on hosts authorized to hold embeddings. Stop the service to clear the cache immediately.
+
+The first search reads ordered pages of 128 rows. A new generation or scope triggers another load. Oversize, legacy and incomplete generations use database cosine. Project authorization, head and manifest checks still run for each request. The cache optimizes scoring only. Measure cold and warm latency separately.
+
+Run `node --test hosted/server/semantic-memory.test.mjs` and `node hosted/server/semantic-memory.bench.mjs`. The latter compares sorted IDs and scores for 32 seeded synthetic queries against independent CPU cosine. It excludes network, database and model latency. CI enforces correctness without a machine-dependent timing threshold.
