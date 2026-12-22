@@ -148,6 +148,7 @@ import {
   readPortableProjectFile,
 } from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
+import { mirrorRootFlags, mirrorShownState } from "./shown-state.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -873,6 +874,9 @@ function populateSemanticIconSuggestions() {
   );
 }
 populateSemanticIconSuggestions();
+// Panels the stylesheet tests inside :has() carry data-shown (see site/shown-state.ts).
+mirrorShownState(document);
+mirrorRootFlags(document);
 
 const privateReader = location.pathname === "/hosted/interactive/lum/";
 let hostedPort: MessagePort | undefined;
