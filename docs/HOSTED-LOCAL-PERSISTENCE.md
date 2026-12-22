@@ -197,6 +197,9 @@ in this browser’s origin-local storage. Nothing is written to the server or Ea
 A later launch matches the identifier against a freshly authorized catalog before
 loading a snapshot; the snapshot independently rechecks access and verifies its
 digest. Sign-out, account changes, and loss of access clear the remembered selection.
+A definitive project denial clears only the matching saved identifier, not a
+different choice saved in another tab. Temporary request failures leave the
+preference intact without granting access.
 No private project content is added to offline storage. Browsers can share storage
 between tabs and an installed app of the same origin; other profiles and devices
 do not sync this preference.

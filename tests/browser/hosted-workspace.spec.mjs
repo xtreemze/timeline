@@ -315,3 +315,132 @@ test("reader links survive refresh and a sign-in redirect without granting acces
   await expect(page).toHaveURL(origin + "/hosted/");
   expect(calls.map((entry) => entry.method)).toEqual(["GET", "GET", "GET"]);
 });
+
+const resumeStorage = "lum:hosted:device-resume:v1";
+const rememberedId = "a".repeat(64);
+const otherId = "b".repeat(64);
+const otherKey = "another-fixture";
+
+async function resumeFixture(page) {
+  await fixture(page);
+  const control = { revisionStatus: 200, snapshotStatus: 200, snapshotReads: 0 };
+  const central = await snapshot(12, document("Synthetic resume case"));
+  await page.route(origin + "/hosted/config.json", (route) =>
+    route.fulfill({ json: { appOrigin: origin, issuer, interactive: true } }),
+  );
+  await page.route(origin + "/hosted/interactive/lum/", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<title>Fixture renderer</title>" }),
+  );
+  await page.route(origin + "/v1/projects", (route) =>
+    route.fulfill({
+      json: {
+        projects: [
+          { projectKey, resumeId: rememberedId },
+          { projectKey: otherKey, resumeId: otherId },
+        ],
+      },
+    }),
+  );
+  await page.route(origin + "/v1/projects/" + projectKey + "/snapshot", (route) => {
+    control.snapshotReads++;
+    return route.fulfill({ status: control.snapshotStatus, json: central });
+  });
+  const otherDocument = { ...document("Synthetic second case"), projectKey: otherKey };
+  const otherSnapshot = {
+    ...central,
+    projectKey: otherKey,
+    document: otherDocument,
+    digest: await documentDigest(otherDocument),
+  };
+  await page.route(origin + "/v1/projects/" + otherKey + "/snapshot", (route) =>
+    route.fulfill({ json: otherSnapshot }),
+  );
+  await page.route(origin + "/v1/projects/" + projectKey + "/revision", (route) =>
+    route.fulfill({
+      status: control.revisionStatus,
+      json: {
+        projectKey,
+        revision: central.revision,
+        savedAt: central.savedAt,
+        digest: central.digest,
+      },
+    }),
+  );
+  return control;
+}
+
+async function startResumeFixture(page) {
+  const control = await resumeFixture(page);
+  await page.goto(origin + "/hosted/");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  return control;
+}
+
+async function openSaved(page, key) {
+  await page.locator("#saved-project").selectOption(key);
+  await page.locator("#open-saved-project").click();
+  await expect(page.locator("#central-key")).toHaveText(key);
+}
+
+async function storedResume(page) {
+  return page.evaluate((key) => localStorage.getItem(key), resumeStorage);
+}
+
+test("definitive revision denial forgets the project even if access returns before reload", async ({
+  page,
+}) => {
+  const control = await startResumeFixture(page);
+  await openSaved(page, projectKey);
+  expect(await storedResume(page)).toBe(rememberedId);
+
+  control.revisionStatus = 404;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.locator("#interactive-reader")).toHaveCount(0);
+  expect(await storedResume(page)).toBeNull();
+
+  control.revisionStatus = 200;
+  await page.reload();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("status")).toContainText("Choose a saved project");
+  expect(control.snapshotReads).toBe(1);
+});
+
+test("snapshot denial after catalog discovery forgets only the denied selection", async ({
+  page,
+}) => {
+  const control = await startResumeFixture(page);
+  await openSaved(page, projectKey);
+
+  control.snapshotStatus = 403;
+  await page.reload();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("status")).toContainText("not permitted for your project grant");
+  expect(await storedResume(page)).toBeNull();
+});
+
+test("transient revision failure and another tab's newer choice keep the saved selection", async ({
+  page,
+  context,
+}) => {
+  const control = await startResumeFixture(page);
+  await openSaved(page, projectKey);
+  control.revisionStatus = 503;
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.locator("#interactive-reader")).toHaveCount(0);
+  expect(await storedResume(page)).toBe(rememberedId);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.locator("#interactive-reader")).toBeVisible();
+  const otherTab = await context.newPage();
+  await startResumeFixture(otherTab);
+  await otherTab.locator("#back-workspace").click();
+  await openSaved(otherTab, otherKey);
+  expect(await storedResume(otherTab)).toBe(otherId);
+
+  control.revisionStatus = 403;
+  await page.bringToFront();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.locator("#interactive-reader")).toHaveCount(0);
+  expect(await storedResume(page)).toBe(otherId);
+});

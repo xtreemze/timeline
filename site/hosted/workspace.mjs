@@ -35,11 +35,28 @@ function rememberedProject() {
     return undefined;
   }
 }
-function rememberProject(key) {
-  const match = catalog?.projects.find(({ projectKey }) => projectKey === key);
-  if (!match) return true;
+function resumeIdFor(key) {
+  return catalog?.projects.find(({ projectKey }) => projectKey === key)?.resumeId;
+}
+function forgetDeniedResume(resumeId, error) {
+  if (
+    !resumeId ||
+    !(error instanceof HostedError) ||
+    (error.status !== 403 && error.status !== 404)
+  )
+    return;
   try {
-    localStorage.setItem(RESUME_STORAGE, match.resumeId);
+    // Another tab may have saved a different project while the request was pending.
+    if (localStorage.getItem(RESUME_STORAGE) === resumeId) localStorage.removeItem(RESUME_STORAGE);
+  } catch {
+    // Storage may be disabled; access remains denied.
+  }
+}
+function rememberProject(key) {
+  const resumeId = resumeIdFor(key);
+  if (!resumeId) return true;
+  try {
+    localStorage.setItem(RESUME_STORAGE, resumeId);
     return true;
   } catch {
     return false;
@@ -110,6 +127,7 @@ async function recheckActive() {
   const active = frame;
   const snapshot = preview;
   if (!active || !snapshot || !auth?.isAuthenticated() || rechecking || busy) return;
+  const resumeId = resumeIdFor(snapshot.projectKey);
   rechecking = true;
   try {
     if (!catalog) {
@@ -133,6 +151,7 @@ async function recheckActive() {
     await action(() => openProject(snapshot.projectKey));
   } catch (error) {
     if (frame !== active) return;
+    forgetDeniedResume(resumeId, error);
     clearTransfer();
     el("project-key").value = "";
     catalog = null;
@@ -153,7 +172,11 @@ async function openProject(key, { remember = false } = {}) {
   const target = interactivePattern.exec(hash);
   const localView = history.state?.lumHostedResumeHash === hash;
   status("Verifying central snapshot…");
-  const snapshot = await transfer.load(key);
+  const resumeId = resumeIdFor(key);
+  const snapshot = await transfer.load(key).catch((error) => {
+    forgetDeniedResume(resumeId, error);
+    throw error;
+  });
   if (target && target[1] !== snapshot.digest && !localView) {
     clearTransfer(true);
     status(
