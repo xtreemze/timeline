@@ -126,7 +126,7 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
       // eight samples still make p95 effectively the slowest observed frame
       // while leaving enough of the 300 s test budget for first-frame,
       // incremental-update, picking, and navigation certification.
-      const sustainedFrame: ScaleReport["sustainedFrame"] = await page.evaluate(
+      const sustainedFrameSamples = await page.evaluate(
         async ({ entityCount }) => {
           const harness = window.__worldPerfHarness;
           const camera = harness.surface.getCamera();
@@ -226,7 +226,10 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
         samples.sort((a, b) => a - b);
         return samples[Math.floor(samples.length / 2)] ?? null;
       });
-      sustainedFrame.controlMedianMs = controlMedianMs;
+      const sustainedFrame: ScaleReport["sustainedFrame"] = {
+        ...sustainedFrameSamples,
+        controlMedianMs,
+      };
 
       let inputToPaintMs: number | null = null;
       let pickingLatencyMs: number | null = null;
