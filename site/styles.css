@@ -1280,6 +1280,48 @@ geolocation {
   padding: 0.58rem 0.65rem;
   font-size: 0.76rem;
 }
+.viewer-graph-search {
+  display: grid;
+  gap: 0.4rem;
+  padding-block: 0.45rem 0.75rem;
+  border-block-end: 1px solid var(--line);
+  margin-block-end: 0.7rem;
+}
+.viewer-graph-search .search-field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.78rem;
+}
+.viewer-graph-search input[type="search"] {
+  min-block-size: 44px;
+  min-inline-size: 0;
+  font-size: 1rem;
+}
+.viewer-graph-results {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.viewer-graph-hit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.55rem;
+  min-block-size: 44px;
+  overflow-wrap: anywhere;
+}
+.viewer-graph-hit > small {
+  flex: none;
+}
+.viewer-graph-hit[aria-current="true"] {
+  border-color: var(--focus);
+}
+.viewer-graph-status {
+  margin: 0;
+  font-size: 0.75rem;
+}
 .project-title-field input:focus {
   box-shadow: inset 0 -2px 0 var(--focus);
 }
@@ -4584,6 +4626,17 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   line-height: 1.45;
 }
 
+@media (orientation: landscape) and (max-height: 420px) {
+  .reading-hint {
+    top: calc(env(safe-area-inset-top, 0px) + 62px);
+    inset-inline: max(10px, env(safe-area-inset-left)) auto;
+    max-inline-size: min(290px, 50%);
+    align-items: center;
+    padding-block: 1px;
+    line-height: 1.25;
+  }
+}
+
 .reading-hint[hidden] {
   display: none;
 }
@@ -4746,4 +4799,71 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   margin: 4px 0 0;
   font-size: 0.75rem;
   color: var(--muted);
+}
+
+/* Public shell entry; the private host owns all authentication. */
+.hosted-account-dialog {
+  inline-size: min(28rem, calc(100% - 1.5rem));
+  max-block-size: calc(100dvb - 1.5rem);
+  padding: 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+}
+
+.hosted-account-dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+.hosted-account-dialog form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.hosted-account-dialog form > :is(h2, p) {
+  margin: 0;
+}
+
+.hosted-account-dialog input[type="url"],
+.hosted-account-dialog button {
+  min-block-size: var(--size-control);
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+.hosted-account-dialog input[type="url"] {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.hosted-account-dialog :focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.hosted-account-dialog .hosted-account-remember,
+.hosted-account-dialog .hosted-account-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hosted-account-dialog .hosted-account-remember {
+  min-block-size: var(--size-control);
+}
+
+.hosted-account-dialog .hosted-account-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.hosted-account-dialog #hosted-account-launch {
+  background: var(--ink);
+  color: var(--paper);
 }

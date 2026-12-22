@@ -98,6 +98,7 @@ label {
   margin-bottom: 0.35rem;
 }
 input,
+select,
 button {
   min-height: 2.75rem;
   max-width: 100%;
@@ -112,7 +113,8 @@ button {
   width: 100%;
   flex-basis: 100%;
 }
-.field-row input {
+.field-row input,
+.field-row select {
   flex: 1 1 100%;
   min-width: 0;
 }
@@ -204,7 +206,8 @@ input[type="checkbox"] {
     width: auto;
     flex-basis: auto;
   }
-  .field-row input {
+  .field-row input,
+  .field-row select {
     flex: 1 1 15rem;
   }
   .facts {
