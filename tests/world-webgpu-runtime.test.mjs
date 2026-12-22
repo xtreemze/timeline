@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test, vi, onTestFinished } from "vite-plus/test";
+import { onTestFinished, test, vi } from "vite-plus/test";
 
 import { worldDeviceProps } from "../site/world/deck-world-bindings.ts";
 import { DECK_WORLD_LAYER_IDS, DeckWorldSurface } from "../site/world/deck-world-surface.ts";
@@ -25,14 +25,17 @@ test("production default remains WebGL2 until WebGPU certification is complete",
   assert.deepEqual(worldDeviceProps(), { type: "webgl" });
 });
 
-function asyncPickingSurfaceHarness() {
+function asyncPickingSurfaceHarness(ownerDocument) {
   const listeners = new Map();
   const dataset = {};
   const scatterLayers = [];
   const iconLayers = [];
+  let afterRender;
+  const picks = [];
   let asyncPickResult = null;
 
   const container = {
+    ownerDocument,
     dataset,
     dispatchEvent(event) {
       if (event.type === "worldcontextrequest") event.preventDefault();
@@ -59,13 +62,16 @@ function asyncPickingSurfaceHarness() {
       return layer;
     },
     createPathLayer: (props) => ({ props }),
-    createDeck() {
+    createDeck(props) {
+      afterRender = props.onAfterRender;
       return {
         setProps() {},
         pickObject() {
+          picks.push("sync");
           throw new Error("synchronous picking unavailable on WebGPU");
         },
         async pickObjectAsync() {
+          picks.push("async");
           return asyncPickResult;
         },
         getViewports: () => [
@@ -132,6 +138,8 @@ function asyncPickingSurfaceHarness() {
 
   return {
     surface,
+    afterRender,
+    picks,
     dataset,
     begins,
     setAsyncPickEntity() {
@@ -206,4 +214,29 @@ test("WebGPU async non-entity picks do not retain the touch hold", async () => {
   );
   vi.advanceTimersByTime(WORLD_TOUCH_HOLD_MS + 1);
   assert.deepEqual(harness.begins, []);
+});
+
+test("first-frame warmup never forces a synchronous GPU readback", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  const { afterRender, picks } = asyncPickingSurfaceHarness();
+  afterRender();
+  afterRender();
+  await vi.advanceTimersByTimeAsync(1);
+  assert.deepEqual(picks, ["async"]);
+});
+
+test("world warmup yields to active timeline gestures and resumes once", async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
+  let active = true;
+  const { afterRender, picks } = asyncPickingSurfaceHarness({
+    querySelector: () => (active ? {} : null),
+  });
+  afterRender();
+  await vi.advanceTimersByTimeAsync(200);
+  assert.deepEqual(picks, []);
+  active = false;
+  await vi.advanceTimersByTimeAsync(200);
+  assert.deepEqual(picks, ["async"]);
 });

@@ -4,141 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
-    paths:
-      - 'tests/project-transaction.test.mjs'
-      - '.mcp.json'
-      - 'mcp.json'
-      - 'plugin.json'
-      - 'tests/local-llm-agent.test.mjs'
-      - 'tests/mcp-relay.test.mjs'
-      - 'tests/mcp-plugin-config.test.mjs'
-      - 'mcp/**'
-      - 'mcp.public.template.json'
-      - 'skills/document-to-lum-story/**'
-      - 'tests/public-mcp.test.mjs'
-      - 'docs/PUBLIC-MCP-STORY-GENERATION.md'
-      - 'site/**/*.ts'
-      - 'site/**/*.css'
-      - 'src/**/*.ts'
-      - 'biome.json'
-      - 'biome.strict.json'
-      - 'jsconfig.json'
-      - 'config/architecture-lint-baseline.json'
-      - 'scripts/lint-architecture.mjs'
-      - 'scripts/check-quality-changed.mjs'
-      - 'scripts/check-test-accompaniment.mjs'
-      - 'scripts/check-world-interaction-report.mjs'
-      - 'tests/architecture-lint-policy.test.mjs'
-      - 'tests/quality-tooling-policy.test.mjs'
-      - 'tests/tdd-policy.test.mjs'
-      - 'site/index.html'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'tests/project-site-kit.test.mjs'
-      - 'tests/embed-release-contract.test.mjs'
-      - '.github/workflows/release-embed.yml'
-      - 'src/leaflet-entry.js'
-      - 'src/domain/**'
-      - 'src/application/**'
-      - 'src/projection/**'
-      - 'src/layout/**'
-      - 'src/interaction/**'
-      - 'tsconfig.architecture.json'
-      - 'tsconfig.migrated.json'
-      - 'site/timeline-view.js'
-      - 'site/presentation-layout.js'
-      - 'site/timeline-clustering.js'
-      - 'site/timeline-motion.js'
-      - 'site/timeline-navigation.js'
-      - 'site/timeline-graph.js'
-      - 'site/temporal-graph-view.js'
-      - 'site/timeline-view.css'
-      - 'site/time-scale.js'
-      - 'site/interchange-adapter.js'
-      - 'site/date-range-picker.js'
-      - 'site/event-presentation.js'
-      - 'site/evidence-store.js'
-      - 'site/case-reasoning.js'
-      - 'site/sample-case.js'
-      - 'site/temporal-standards.js'
-      - 'site/timeline-migration.js'
-      - 'site/spatial.js'
-      - 'site/location-map.js'
-      - 'tests/temporal-spatial.test.mjs'
-      - 'tests/location-map-camera.test.mjs'
-      - 'tests/interchange-adapter.test.mjs'
-      - 'tests/event-focus-form.test.mjs'
-      - 'tests/evidence-store.test.mjs'
-      - 'tests/lum-evidence-range-pilot.node.mjs'
-      - 'scripts/lib/lum-evidence-range-pilot.mjs'
-      - 'tests/evidence-inference-runtime.test.mjs'
-      - 'src/evidence-extraction-core.js'
-      - 'tests/evidence-extraction.test.mjs'
-      - 'tests/browser/evidence-media-viewer.spec.ts'
-      - 'tests/case-reasoning.test.mjs'
-      - 'tests/sample-case.test.mjs'
-      - 'schemas/interchange-v1.schema.json'
-      - 'tests/timeline-view-geometry.test.mjs'
-      - 'tests/timeline-interaction.test.mjs'
-      - 'tests/timeline-recovered-affordances-runtime.test.mjs'
-      - 'tests/retained-structural-composition-runtime.test.mjs'
-      - 'tests/browser/retained-structural-composition.spec.ts'
-      - 'tests/browser/semantic-chronology.spec.ts'
-      - 'tests/playwright/graph-touch.spec.ts'
-      - 'tests/playwright/interaction.spec.ts'
-      - 'tests/playwright/layout.spec.ts'
-      - 'tests/retained-timeline-metrics-runtime.test.mjs'
-      - 'tests/browser/retained-performance.spec.ts'
-      - 'tests/browser/timeline-geometric-continuity.spec.ts'
-      - 'tests/browser/world-interaction-coverage.spec.ts'
-      - 'tests/browser/contextual-authoring.spec.ts'
-      - 'tests/browser/guided-overview.spec.ts'
-      - 'tests/browser/context-projection-fantasy.spec.ts'
-      - 'tests/browser/event-composition.spec.ts'
-      - 'tests/browser/journey-playback.spec.ts'
-      - 'tests/browser/anchored-viewport-dates.spec.ts'
-      - 'tests/browser/deep-zoom-labels.spec.ts'
-      - 'tests/browser/colour-scheme-contrast.spec.ts'
-      - 'tests/browser/viewer-search.spec.ts'
-      - 'tests/timeline-ambient-context.test.mjs'
-      - 'tests/axis-accent-clearance.test.mjs'
-      - 'tests/timeline-temporal-context-runtime.test.mjs'
-      - 'tests/guided-overview.test.mjs'
-      - 'tests/playwright-certification-config.test.mjs'
-      - 'tests/browser/project-import-review.spec.ts'
-      - 'tests/browser/world-app-visibility.spec.ts'
-      - 'tests/browser/world-renderer-health.spec.ts'
-      - 'tests/browser/world-performance-certification.spec.ts'
-      - 'tests/browser/fixtures/world-performance-baseline.json'
-      - 'site/world-perf-harness.html'
-      - 'site/world-fixture-generator.mjs'
-      - 'site/world-test-helpers.mjs'
-      - 'src/performance/retained-timeline-metrics.ts'
-      - 'benchmarks/retained-timeline.mjs'
-      - 'benchmarks/graph-data.mjs'
-      - 'benchmarks/world-force.mjs'
-      - 'AGENTS.md'
-      - 'docs/CONTRIBUTOR-ARCHITECTURE.md'
-      - 'docs/RETAINED-TIMELINE-PERFORMANCE.md'
-      - 'tests/temporal-layout-runtime.test.mjs'
-      - 'tests/timeline-touch-runtime-contracts.test.mjs'
-      - 'tests/timeline-temporal-context-runtime.test.mjs'
-      - 'tests/semantic-hierarchy-runtime.test.mjs'
-      - 'tests/retained-temporal-context-runtime.test.mjs'
-      - 'tests/timeline-runtime-contracts.test.mjs'
-      - 'tests/timeline-motion-popover-regression.test.mjs'
-      - 'tests/timeline-navigation.test.mjs'
-      - 'tests/temporal-graph-view.test.mjs'
-      - 'tests/temporal-graph-runtime-contracts.test.mjs'
-      - 'tests/timeline-projection-runtime.test.mjs'
-      - 'tests/graph-editor.test.mjs'
-      - 'tests/graph-surface-contracts.test.mjs'
-      - 'tests/graph-simulation-coordinator.test.mjs'
-      - '.github/workflows/timeline-view.yml'
 
 concurrency:
   group: timeline-view-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -149,26 +18,30 @@ jobs:
     env:
       QUALITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:quality
+      - run: pnpm exec vp test run --config vitest.config.ts tests/delivery.test.mjs tests/world-webgpu-runtime.test.mjs
+      - run: node scripts/verify-sdk.mjs
 
   test-accompaniment:
     runs-on: ubuntu-latest
     env:
       QUALITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -177,9 +50,11 @@ jobs:
   types:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -188,9 +63,11 @@ jobs:
   architecture-types:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -199,9 +76,11 @@ jobs:
   unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -210,9 +89,11 @@ jobs:
   architecture-unit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -222,9 +103,11 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -236,9 +119,11 @@ jobs:
   reference-world-force:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -247,9 +132,11 @@ jobs:
   runtime-contracts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -277,9 +164,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -291,7 +180,7 @@ jobs:
         timeout-minutes: 5
       - name: Upload benchmark evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: world-force-performance
           path: /tmp/world-force-performance.log
@@ -302,9 +191,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -316,7 +207,7 @@ jobs:
         timeout-minutes: 2
       - name: Upload benchmark evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: world-dag-performance
           path: /tmp/world-dag-performance.log
@@ -327,9 +218,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -341,7 +234,7 @@ jobs:
         timeout-minutes: 2
       - name: Upload benchmark evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: dense-world-force-performance
           path: /tmp/dense-world-force-performance.log
@@ -353,9 +246,11 @@ jobs:
     name: Production D3 force performance
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -366,7 +261,7 @@ jobs:
         timeout-minutes: 5
       - name: Upload production D3 performance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: production-d3-world-force
           path: /tmp/production-d3-world-force.json
@@ -377,9 +272,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -411,9 +308,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -431,9 +330,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -457,9 +358,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -484,9 +387,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -515,9 +420,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -531,9 +438,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -545,9 +454,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -570,9 +481,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -593,9 +506,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -610,9 +525,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -624,9 +541,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -646,9 +565,11 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
@@ -676,7 +597,7 @@ jobs:
         run: node scripts/check-world-interaction-report.mjs /tmp/world-interaction-report.json
       - name: Upload WorldSurface interaction evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: world-surface-interaction-report
           path: /tmp/world-interaction-report.json
@@ -702,7 +623,7 @@ jobs:
           NODE
       - name: Upload WorldSurface performance evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: world-surface-performance-report
           path: tests/browser/world-performance-report.json
@@ -713,11 +634,67 @@ jobs:
     runs-on: ubuntu-latest
     needs: [syntax, test-accompaniment, types, architecture-types]
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:graph-touch-browser
+
+  hosted:
+    uses: ./.github/workflows/hosted-local.yml
+
+  kernel:
+    uses: ./.github/workflows/time-scale.yml
+
+  media:
+    uses: ./.github/workflows/e2e-media.yml
+
+  package-sdk:
+    uses: ./.github/workflows/release-embed.yml
+
+  certified:
+    needs: [syntax, test-accompaniment, types, architecture-types, unit, architecture-unit, build, reference-world-force, runtime-contracts, world-force-performance, world-dag-performance, dense-world-force-performance, production-d3-performance, structural-composition-browser, pages-runtime-browser, guided-overview-browser, viewport-date-browser, application-shell-browser, reusable-components-browser, interaction-browser, contextual-authoring-browser, project-import-review-browser, retained-performance-browser, project-persistence-browser, timeline-continuity-browser, world-surface-certification-browser, graph-touch-browser, hosted, kernel, media, package-sdk]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Require every result from this run
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'length == 31 and all(.[]; .result == "success")' <<<"$RESULTS"
+
+  publish:
+    needs: certified
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+
+  sdk:
+    needs: certified
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # actions/download-artifact@v8
+        with:
+          name: sdk
+          path: release
+      - name: Publish immutable SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-sdk.sh
