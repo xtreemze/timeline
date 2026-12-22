@@ -24,6 +24,10 @@ import {
 } from "../src/application/selection.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
+import {
+  createViewerGraphSearch,
+  type ViewerGraphHit,
+} from "../src/application/viewer-graph-search.ts";
 import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import {
   composerKeyboardInsetPx,
@@ -109,6 +113,7 @@ import type {
 import { createIcon } from "./event-presentation.ts";
 import { TimelineEvidence } from "./evidence-store.ts";
 import { TimelineGraphInference } from "./graph-inference.ts";
+import { wireHostedAccount } from "./hosted-account-entry.ts";
 import { TimelineInterchangeAdapter } from "./interchange-adapter.ts";
 import { createLocalLlmAgent } from "./local-llm-agent.ts";
 import { createMcpRelayBridge, type McpRelayConnectOptions } from "./mcp-relay.ts";
@@ -592,6 +597,11 @@ const els = {
   shareProject: requiredElement<HTMLButtonElement>("#share-project"),
   browserSheet: requiredElement<HTMLElement>("#timeline-browser-sheet"),
   browserToggle: requiredElement<HTMLButtonElement>("#timeline-browser-toggle"),
+  viewerSearchForm: requiredElement<HTMLFormElement>("#viewer-graph-search"),
+  viewerSearchQuery: requiredElement<HTMLInputElement>("#viewer-graph-query"),
+  viewerSearchStatus: requiredElement<HTMLElement>("#viewer-graph-status"),
+  viewerSearchResults: requiredElement<HTMLUListElement>("#viewer-graph-results"),
+  viewerSearchOpenEvent: requiredElement<HTMLButtonElement>("#viewer-graph-open-event"),
   browserClose: requiredElement<HTMLButtonElement>("#timeline-browser-close"),
   browserStoryList: requiredElement<HTMLElement>("#browser-story-list"),
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
@@ -870,6 +880,7 @@ let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
 let state = await loadState();
+let viewerGraphSearch: ReturnType<typeof createViewerGraphSearch> | undefined;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -3052,6 +3063,7 @@ function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   if (open && !ui.browserOpen) ui.resumeComposerAfterBrowse = els.occurrenceComposer.active;
   ui.browserOpen = open;
   if (ui.browserOpen) {
+    renderViewerGraphSearch();
     els.occurrenceComposer.hide();
     closeLargeUtilitySurfaces("browser");
     closeProjectMenu();
@@ -3064,10 +3076,14 @@ function setBrowserSurfaceOpen(open: boolean, restoreContext = false) {
   syncApplicationSurfaces();
   if (ui.browserOpen) {
     requestAnimationFrame(() => {
-      const firstStory = els.browserStoryList?.querySelector<HTMLElement>(".browser-story-card");
-      const firstCategory = els.list?.querySelector<HTMLElement>(".timeline-category-summary");
-      (firstStory || firstCategory || els.search)?.focus({ preventScroll: true });
+      if (!ui.browserOpen) return;
+      const target = matchMedia("(pointer: coarse)").matches
+        ? els.browserClose
+        : els.viewerSearchQuery;
+      target.focus({ preventScroll: true });
     });
+  } else if (restoreContext && !resumeComposer) {
+    els.browserToggle.focus({ preventScroll: true });
   }
 }
 
@@ -6461,6 +6477,9 @@ function retainCurrentApplicationSelection(): void {
 function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
+  viewerGraphSearch = undefined;
+  els.viewerSearchQuery.value = "";
+  renderViewerGraphSearch();
   renderProjectMeta();
   syncOccurrenceComposerData();
   renderCategoryOptions();
@@ -7103,6 +7122,14 @@ els.autoSeconds.addEventListener("change", () => {
 
 function closeProjectMenu() {
   if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
+}
+
+if (!privateReader && window.top === window) {
+  wireHostedAccount(
+    closeProjectMenu,
+    () => els.projectMenuToggle.focus({ preventScroll: true }),
+    safeLocalStorage,
+  );
 }
 
 els.importJsonTrigger?.addEventListener("click", async () => {
@@ -8186,6 +8213,94 @@ els.categoryList.addEventListener("click", (event) => {
   if (button.dataset.action === "delete-category") removeCategory(row.dataset.id);
 });
 
+function renderViewerGraphSearch(): void {
+  const query = els.viewerSearchQuery.value.trim();
+  const results = els.viewerSearchResults;
+  const status = els.viewerSearchStatus;
+  const openEvent = els.viewerSearchOpenEvent;
+  results.replaceChildren();
+  results.hidden = true;
+  status.hidden = !query;
+  openEvent.hidden = true;
+  openEvent.onclick = null;
+  openEvent.textContent = "";
+  if (!query) {
+    status.textContent = "";
+    return;
+  }
+  if (query.length < 2) {
+    status.textContent = "Type at least two characters.";
+    return;
+  }
+  viewerGraphSearch ??= createViewerGraphSearch(state);
+  const hits = viewerGraphSearch(query);
+  results.hidden = !hits.length;
+  status.textContent = hits.length
+    ? `Top matches · ${hits.length} shown`
+    : "No matching nodes or edges in this project.";
+
+  function select(hit: ViewerGraphHit, control: HTMLButtonElement): void {
+    const relationship =
+      hit.kind === "relationship" ? state.relationships.find(({ id }) => id === hit.id) : undefined;
+    const itemId = relationship
+      ? timelineItemIdForRelationshipSelection(relationship, state.items)
+      : null;
+    applicationSelection.select(
+      { kind: hit.kind, id: hit.id, ...(itemId ? { itemId } : {}) },
+      "app",
+    );
+    results.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
+    control.setAttribute("aria-current", "true");
+    const item = itemId ? getItem(itemId) : null;
+    openEvent.hidden = !item;
+    openEvent.onclick = null;
+    if (item) {
+      openEvent.textContent = `View ${item.title}`;
+      openEvent.onclick = () => {
+        // Keep one overlay in history throughout the handoff so closing the reader
+        // does not traverse past this workspace.
+        openOccurrenceReader(item.id, { readOnly: true });
+        setBrowserSurfaceOpen(false);
+        els.occurrenceReaderClose.focus({ preventScroll: true });
+      };
+    }
+  }
+
+  for (const hit of hits) {
+    const row = document.createElement("li");
+    const control = document.createElement("button");
+    control.type = "button";
+    control.className = "browser-story-card viewer-graph-hit";
+    const text = document.createElement("span");
+    const label = document.createElement("strong");
+    label.textContent = hit.label;
+    text.append(label);
+    if (hit.caption) {
+      const caption = document.createElement("span");
+      caption.className = "browser-story-meta";
+      caption.textContent = hit.caption;
+      text.append(caption);
+    }
+    const kind = document.createElement("small");
+    kind.textContent = hit.kind === "entity" ? "Node" : "Edge";
+    control.append(text, kind);
+    control.addEventListener("click", () => select(hit, control));
+    row.append(control);
+    results.append(row);
+  }
+}
+
+els.viewerSearchQuery.addEventListener("input", (event) => {
+  if (!(event instanceof InputEvent && event.isComposing)) renderViewerGraphSearch();
+});
+els.viewerSearchQuery.addEventListener("compositionend", renderViewerGraphSearch);
+els.viewerSearchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const first = els.viewerSearchResults.querySelector<HTMLButtonElement>("button");
+  first?.focus({ preventScroll: true });
+  first?.click();
+});
+
 els.search.addEventListener("input", () => {
   ui.search = els.search.value;
   renderTimeline();
@@ -8345,6 +8460,7 @@ els.timelineViewRoot.addEventListener("timelinefocuschange", (event) => {
 });
 
 let readerItemId: string | null = null;
+let readerReadOnly = false;
 
 function safeLocalStorage(): Storage | null {
   if (privateReader) return null;
@@ -8380,10 +8496,12 @@ function readerSequence(): TimelineItemRecord[] {
   return getVisibleItems();
 }
 
-function openOccurrenceReader(id: string): void {
+function openOccurrenceReader(id: string, options: { readOnly?: boolean } = {}): void {
   const item = getItem(id);
   if (!item) return;
   readerItemId = id;
+  readerReadOnly = privateReader || Boolean(options.readOnly);
+  els.occurrenceReaderEdit.hidden = readerReadOnly;
   const recordedRange =
     item.kind === "range"
       ? [
@@ -8446,7 +8564,7 @@ function stepOccurrenceReader(delta: number): void {
   const next = sequence[index + delta];
   if (!next) return;
   timelineView?.focusItem?.(next.id, { direction: delta < 0 ? -1 : 1 });
-  openOccurrenceReader(next.id);
+  openOccurrenceReader(next.id, { readOnly: readerReadOnly });
 }
 
 els.occurrenceReaderClose.addEventListener("click", () => closeOccurrenceReader());
@@ -8717,6 +8835,7 @@ function openResourceLinkFromAddress(): void {
 window.addEventListener("hashchange", openResourceLinkFromAddress);
 
 els.occurrenceReaderEdit.addEventListener("click", () => {
+  if (readerReadOnly || privateReader) return;
   const id = readerItemId;
   if (!id || !getItem(id)) return;
   closeOccurrenceReader();

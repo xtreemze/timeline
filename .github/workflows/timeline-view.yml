@@ -99,6 +99,7 @@ on:
       - 'tests/browser/anchored-viewport-dates.spec.ts'
       - 'tests/browser/deep-zoom-labels.spec.ts'
       - 'tests/browser/colour-scheme-contrast.spec.ts'
+      - 'tests/browser/viewer-search.spec.ts'
       - 'tests/timeline-ambient-context.test.mjs'
       - 'tests/axis-accent-clearance.test.mjs'
       - 'tests/timeline-temporal-context-runtime.test.mjs'
@@ -473,6 +474,11 @@ jobs:
           pnpm exec playwright test --config=playwright.config.ts
           tests/browser/anchored-viewport-dates.spec.ts tests/browser/deep-zoom-labels.spec.ts
           tests/browser/colour-scheme-contrast.spec.ts --project="Mobile Chrome"
+      - name: Certify read-only project graph search
+        run: >-
+          pnpm exec playwright test --config=playwright.config.ts
+          tests/browser/viewer-search.spec.ts
+          --project="Desktop Chrome" --project="Mobile Chrome" --project="Mobile Chrome Landscape"
 
   application-shell-browser:
     runs-on: ubuntu-latest

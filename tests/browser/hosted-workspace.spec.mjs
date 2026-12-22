@@ -66,6 +66,10 @@ async function fixture(
       });
       return;
     }
+    if (pathname === "/v1/projects") {
+      await route.fulfill({ status: 404, json: {} });
+      return;
+    }
     if (pathname === "/v1/projects/" + projectKey + "/snapshot") {
       const request = route.request();
       calls.push({
