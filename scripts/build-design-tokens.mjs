@@ -34,6 +34,7 @@ export function buildTokenCss(tokens) {
   const { light, dark } = tokens.color;
   const fixed = [
     ...Object.entries(tokens.size ?? {}).map(([k, v]) => `--size-${k}: ${v};`),
+    ...Object.entries(tokens.text ?? {}).map(([k, v]) => `--text-${k}: ${v};`),
     ...Object.entries(tokens.font ?? {}).map(([k, v]) => `--font-${k}: ${v};`),
     ...Object.entries(tokens.shape ?? {}).map(([k, v]) => `--${k}: ${v};`),
   ]
