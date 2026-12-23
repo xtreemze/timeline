@@ -397,7 +397,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inset-block-end: calc(100% + 1px);
       inset-inline-start: 0.1rem;
       color: var(--focus);
-      font: 650 0.5rem/1 system-ui, sans-serif;
+      font: 650 0.5rem/1 var(--font-ui);
       letter-spacing: 0.04em;
       pointer-events: none;
       text-transform: uppercase;

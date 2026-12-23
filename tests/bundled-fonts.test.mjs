@@ -46,5 +46,11 @@ test("stylesheets name typefaces through the font tokens", async () => {
     if (/Monaspace|Inter,|Geist|ui-monospace|@font-face|raw\.githubusercontent/.test(css))
       findings.push(path);
   }
+  // Lit components inherit the interface font or read the tokens; embeds use the host's fonts.
+  for await (const path of glob("components/**/*.ts", { cwd: root })) {
+    if (/\/embed-/.test(path)) continue;
+    const text = await readFile(`${root}${path}`, "utf8");
+    if (/font[^;]*(?:ui-monospace|system-ui, sans-serif)/.test(text)) findings.push(path);
+  }
   assert.deepEqual(findings, []);
 });

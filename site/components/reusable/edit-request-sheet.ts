@@ -88,7 +88,7 @@ export class ReusableEditRequestSheetElement extends LitElement {
     .files li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:.85rem }
     .error { color:var(--danger); margin:0; font-size:.85rem }
     .warn { color:var(--muted,GrayText); margin:0; font-size:.85rem }
-    output { display:block; white-space:pre-wrap; word-break:break-word; font:.78rem/1.4 ui-monospace,monospace; max-block-size:14rem; overflow:auto;
+    output { display:block; white-space:pre-wrap; word-break:break-word; font:.78rem/1.4 var(--font-figure,monospace); max-block-size:14rem; overflow:auto;
       padding:.6rem; border:1px solid var(--line,GrayText); border-radius:.5rem; background:var(--paper-2,var(--paper,Canvas)) }
   `;
 
