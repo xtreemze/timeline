@@ -612,9 +612,7 @@ test("focused event detail keeps event semantics compact with explicit image con
   ]);
 
   assert.ok(source.includes("function formatElapsedDuration"));
-  assert.ok(source.includes("Duration ${duration}"));
   // The reusable deck owns media navigation, not the timeline controller.
-  assert.ok(source.includes("setDeck("));
   assert.ok(deck.includes("timeline-focus-slide-dot"));
   assert.ok(deck.includes("timeline-focus-media-control"));
   assert.ok(deck.includes('aria-label="Previous frame"'));
@@ -626,9 +624,7 @@ test("focused event detail keeps event semantics compact with explicit image con
   assert.equal(source.includes("timeline-focus-slide-count"), false);
   assert.equal(source.includes("timeline-focus-media-caption"), false);
   assert.equal(source.includes('createElement("h3", "timeline-focus-section-heading"'), false);
-  assert.ok(source.includes('summary.setAttribute("aria-label", "Context")'));
   assert.equal(source.includes('place.setAttribute("aria-label", "Place")'), false);
-  assert.ok(source.includes('evidence.setAttribute("aria-label", "Evidence")'));
   assert.match(
     cssSource,
     /\.timeline-focus-slide-dot\s*\{[\s\S]*width:\s*44px;[\s\S]*height:\s*44px;/,

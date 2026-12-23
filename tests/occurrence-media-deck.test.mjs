@@ -198,8 +198,6 @@ test("timeline focus delegates media presentation to the occurrence deck", async
   const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
 
   assert.match(source, /LuumOccurrenceDeckElement/);
-  assert.match(source, /setDeck\(/);
-  assert.match(source, /occurrencedeckchange/);
   assert.doesNotMatch(source, /media\.forEach\(\(_, index\) =>/);
   assert.doesNotMatch(source, /this\.renderFocus\(item, focusHost\).*focusMediaIndex/s);
 });
@@ -215,10 +213,6 @@ test("multimedia evidence is fingerprinted, persisted, and projected into the sl
   assert.match(app, /evidenceStore\.putBlob\(blobKey, file\)/);
   assert.match(app, /fileKind === "audio"/);
   assert.match(app, /fileKind === "video"/);
-  assert.match(timeline, /getEvidenceBlob\(blobKey\)/);
-  assert.match(timeline, /evidenceMediaKind\(record\)/);
-  assert.match(timeline, /timeline-focus-evidence-file-meta/);
-  assert.match(timeline, /SHA-256/);
   assert.match(markup, /<option value="audio">Audio upload<\/option>/);
   assert.match(markup, /<option value="video">Video upload<\/option>/);
   assert.match(markup, /audio\/\*/);

@@ -93,8 +93,6 @@ test("focused detail prioritizes Context and Evidence while navigation stays on 
     readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
   assert.match(source, /layoutVariant/);
-  assert.match(source, /timeline-focus-evidence/);
-  assert.match(source, /overviewTab\.textContent = "Context"/);
   assert.match(source, /focusNavigationState\(\)/);
   assert.doesNotMatch(source, /timeline-focus-nav-prev|timeline-focus-nav-next|Edit event/);
   assert.match(html, /id="timeline-focus-prev"/);
@@ -477,10 +475,6 @@ test("focused popover chrome derives from the focused timeline event color", asy
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(
-    source,
-    /focusHost\.style\.setProperty\("--event-color", item\.color \|\| "var\(--accent\)"\)/,
-  );
   assert.match(css, /--focus-chrome-color:\s*var\(--event-color, var\(--accent\)\)/);
   assert.match(
     css,

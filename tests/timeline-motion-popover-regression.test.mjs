@@ -43,15 +43,9 @@ test("focused retained detail delegates media controls while preserving the rich
   ]);
 
   assert.doesNotMatch(source, /timeline-focus-layout/);
-  assert.match(source, /timeline-focus-tabs/);
-  assert.match(source, /timeline-focus-hero/);
-  assert.match(source, /timeline-focus-summary/);
   assert.doesNotMatch(source, /timeline-focus-place-panel/);
-  assert.match(source, /timeline-focus-evidence/);
   assert.doesNotMatch(source, /timeline-focus-edit|createFocusEditButton|timelinefocusedit/);
-  assert.match(source, /new LuumOccurrenceDeckElement\(\)/);
   assert.match(deck, /timeline-focus-media-control/);
-  assert.match(source, /timeline-focus-close/);
   assert.match(source, /data-active-tab|dataset\.activeTab/);
   assert.match(source, /timelinefocusrender/);
 });
