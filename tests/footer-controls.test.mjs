@@ -398,7 +398,10 @@ test("every persistent toolbar button family has an executable interaction path"
     readFile(new URL("../site/ui/investigation-workspace.ts", import.meta.url), "utf8"),
   ]);
 
-  assert.match(index, /id="project-menu-toggle"[^>]*popovertarget="project-menu"/);
+  assert.match(
+    index,
+    /<lum-menu-trigger for="project-menu-root">\s*<button id="project-menu-toggle"/,
+  );
   assert.match(app, /editorToggle\?\.addEventListener\("click"[\s\S]*setEditorSurfaceOpen/);
   assert.match(app, /browserToggle\?\.addEventListener\("click"[\s\S]*setBrowserSurfaceOpen/);
   assert.match(app, /focusPrev\.addEventListener\("click"[\s\S]*focusAdjacent\(-1/);
@@ -418,7 +421,7 @@ test("every persistent toolbar button family has an executable interaction path"
     /function presentationFullscreenAvailable\([\s\S]*document\.fullscreenEnabled[\s\S]*requestFullscreen/,
   );
   assert.match(app, /Full-screen presentation unavailable/);
-  assert.match(app, /projectMenu\?\.addEventListener\("toggle"[\s\S]*Close project actions/);
+  assert.match(app, /onMenuOpenChange\(els\.projectMenu[\s\S]*Close project actions/);
   assert.match(app, /autoToggle\.addEventListener\("click"[\s\S]*toggle-auto/);
   assert.match(timeline, /orientationToggle\?\.addEventListener\("click"[\s\S]*setOrientation/);
   assert.match(world, /world-camera-control[\s\S]*addEventListener\("click"[\s\S]*action\(\)/);

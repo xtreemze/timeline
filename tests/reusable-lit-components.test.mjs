@@ -9,17 +9,15 @@ test("reusable composer stays domain-neutral and exposes interaction contracts",
   );
 
   assert.match(source, /class ReusableComposerElement extends LitElement/);
-  assert.match(source, /role="combobox"/);
-  assert.match(source, /role="listbox"/);
+  // Roles, ids, arrow keys and scrolling belong to the UI SDK combobox.
+  assert.match(source, /import "@ui-sdk\/web\/combobox"/);
+  assert.match(source, /<ui-combobox-list/);
+  assert.doesNotMatch(source, /role="(?:combobox|listbox|option)"|aria-activedescendant/);
   assert.match(source, /composer-selection-change/);
   assert.match(source, /composer-commit/);
-  assert.match(source, /scrollIntoView\(\{\s*block:\s*"center",\s*inline:\s*"nearest"\s*\}\)/);
-  assert.match(source, /event\.key === "ArrowDown"/);
   assert.match(source, /event\.key === " "/);
   assert.match(source, /onWheel/);
   assert.match(source, /event\.isComposing/);
-  assert.match(source, /composerInstanceSequence/);
-  assert.match(source, /aria-multiselectable/);
   assert.match(source, /event\.key === "Home"/);
   assert.match(source, /event\.key === "End"/);
   assert.doesNotMatch(

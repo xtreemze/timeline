@@ -24,14 +24,14 @@
   font-weight: 800;
   letter-spacing: 0.02em;
 }
-.tab:last-child {
+:where(lum-tab:last-child) > .tab {
   border-inline-end: 0;
 }
 .tab:is(:hover, :focus-visible) {
   color: var(--ink);
   background: var(--hover);
 }
-.tab.is-active {
+.tab[aria-selected="true"] {
   color: var(--ink);
   box-shadow: inset 0 -3px 0 var(--ink);
 }
@@ -48,11 +48,11 @@
   color: var(--muted);
   font-weight: 500;
 }
-.field input:not([type="color"]),
+.search-field input,
+.compact-field select,
 .field select,
 .field textarea,
-.search-field input,
-.compact-field select {
+.field input:not([type="color"]) {
   width: 100%;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
@@ -73,6 +73,10 @@
 .compact-field select:focus {
   border-color: var(--focus);
   box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.field :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 .button {
@@ -144,10 +148,6 @@ a:focus-visible {
   inline-size: 1.25rem;
   block-size: 1.25rem;
 }
-.workspace-icon-button:is(:hover, :focus-visible):not(:disabled) {
-  background: var(--panel);
-  color: var(--ink);
-}
 .workspace-icon-button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -3px;
@@ -155,6 +155,10 @@ a:focus-visible {
 .workspace-icon-button:disabled {
   opacity: 0.4;
   cursor: default;
+}
+.workspace-icon-button:is(:hover, :focus-visible):not(:disabled) {
+  background: var(--panel);
+  color: var(--ink);
 }
 
 @media (pointer: coarse) {
@@ -166,4 +170,45 @@ a:focus-visible {
   .field select {
     min-block-size: var(--size-control);
   }
+}
+
+/*
+ * Chips with a leading icon or dot. The icon's centre sits at half the chip's
+ * height from the left, which is the centre of a round left end, so the gap is
+ * the same above, below and beside it. A context sets only --chip-size and
+ * --chip-lead; padding and radius follow. A chip whose text wraps keeps the
+ * icon at the centre of its top left corner.
+ */
+.event-tag,
+.timeline-focus-precision-flag,
+.occurrence-reader-precision,
+.category,
+.story-strip-chip,
+.world-group-back {
+  --chip-size: 1.75rem;
+  --chip-lead: 1rem;
+  --chip-inset: calc((var(--chip-size) - var(--chip-lead)) / 2 - 1px); /* 1px border */
+  box-sizing: border-box;
+  min-block-size: var(--chip-size);
+  max-inline-size: 100%;
+  padding-block: 0;
+  padding-inline: var(--chip-inset) calc(var(--chip-size) * 0.36);
+  border-radius: calc(var(--chip-size) / 2);
+}
+:is(
+    .event-tag,
+    .timeline-focus-precision-flag,
+    .occurrence-reader-precision,
+    .story-strip-chip,
+    .world-group-back
+  )
+  > .semantic-icon,
+.category::before {
+  flex: none;
+  align-self: flex-start;
+  inline-size: var(--chip-lead);
+  block-size: var(--chip-lead);
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin-block: var(--chip-inset);
 }

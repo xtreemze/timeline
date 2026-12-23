@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { expectFocusStaysInside } from "./focus-containment.ts";
 
 interface TimelineAgentApi {
   getProject(): Record<string, unknown>;
@@ -171,4 +172,14 @@ test("repair-state generated proposal cannot be approved or mutate canonical sta
   await page.keyboard.press("Escape");
   await expect(review).toBeHidden();
   expect(await currentProject(page)).toEqual(before);
+});
+
+test("the review is a modal dialog that keeps focus inside", async ({ page }) => {
+  await uploadProposal(page, proposal(await currentProject(page)));
+  const review = page.getByRole("dialog", { name: "Review generated project" });
+  await expect(review).toBeVisible();
+  await expectFocusStaysInside(page, review);
+  await page.keyboard.press("Escape");
+  await expect(review).toBeHidden();
+  await expect(page.locator("#project-menu-toggle")).toBeFocused();
 });

@@ -49,9 +49,39 @@ test("composer keeps active suggestion visible during navigation", async ({ page
   await input.press("ArrowDown");
   await input.press("ArrowDown");
 
-  const active = page.locator('component-lab-composer [part="option"][data-active="true"]');
+  const active = page.locator('component-lab-composer [part="option"][data-highlighted]');
   await expect(active).toBeVisible();
   await expect(active).toBeInViewport();
+});
+
+test("composer keeps its list closed until asked, and closes on Escape or a press outside", async ({
+  page,
+}) => {
+  await page.goto("/component-lab.html");
+  const composer = page.locator("component-lab-composer");
+  const input = composer.getByRole("combobox");
+  const list = composer.locator('[part="listbox"]');
+  await expect(list).toBeHidden();
+  await input.press("ArrowDown");
+  await expect(list).toBeVisible();
+  await expect(input).toHaveAttribute("aria-expanded", "true");
+  await input.press("Escape");
+  await expect(list).toBeHidden();
+  await expect(input).toBeFocused();
+  await input.press("ArrowDown");
+  await expect(list).toBeVisible();
+  await page.mouse.click(2, 2);
+  await expect(list).toBeHidden();
+});
+
+test("a selected chip can be removed with its own button", async ({ page }) => {
+  await page.goto("/component-lab.html");
+  const composer = page.locator("component-lab-composer");
+  await composer.getByRole("combobox").fill("Ada");
+  await composer.getByRole("option", { name: /Ada Lovelace/ }).click();
+  await composer.getByRole("button", { name: "Remove Ada Lovelace" }).click();
+  await expect(composer.locator('[part="chip"]')).toHaveCount(0);
+  await expect(page.locator("[data-composer-output]")).not.toContainText("Ada Lovelace");
 });
 
 test("multiple composer instances own unique ARIA relationships", async ({ page }) => {
@@ -71,7 +101,12 @@ test("multiple composer instances own unique ARIA relationships", async ({ page 
 
   const firstInput = composers.nth(0).getByRole("combobox");
   const secondInput = composers.nth(1).getByRole("combobox");
+  // The list is named only while it is open, so the reference never dangles.
+  await firstInput.press("ArrowDown");
+  await expect(firstInput).toHaveAttribute("aria-controls", /./);
   const firstControls = await firstInput.getAttribute("aria-controls");
+  await secondInput.press("ArrowDown");
+  await expect(secondInput).toHaveAttribute("aria-controls", /./);
   const secondControls = await secondInput.getAttribute("aria-controls");
 
   expect(firstControls).toBeTruthy();
@@ -136,14 +171,16 @@ test("keyboard navigation skips disabled suggestions and supports boundaries", a
 
   const input = composer.getByRole("combobox");
   await input.focus();
+  await input.press("ArrowDown"); // opens on the first option
+  await expect(composer.locator('[part="option"][data-highlighted]')).toContainText("First");
   await input.press("ArrowDown");
-  await expect(composer.locator('[part="option"][data-active="true"]')).toContainText("Last");
+  await expect(composer.locator('[part="option"][data-highlighted]')).toContainText("Last");
 
   await input.press("Home");
-  await expect(composer.locator('[part="option"][data-active="true"]')).toContainText("First");
+  await expect(composer.locator('[part="option"][data-highlighted]')).toContainText("First");
 
   await input.press("End");
-  await expect(composer.locator('[part="option"][data-active="true"]')).toContainText("Last");
+  await expect(composer.locator('[part="option"][data-highlighted]')).toContainText("Last");
 });
 
 test("retained timeline controller populates the host without Lit scene reconciliation", async ({
