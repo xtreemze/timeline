@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 await import("../site/temporal-standards-shim.ts");
 await import("../site/timeline-clustering-shim.ts");
@@ -423,7 +424,7 @@ test("release momentum is bounded and comes to rest without a release-speed jump
 });
 
 test("timeline drag release uses the shared brief momentum horizon", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /const duration = motion\.INERTIA_TAU_MS/);
   assert.match(
     source,
@@ -603,7 +604,7 @@ test("coarse-pointer timeline controls and ranges retain a 44 CSS px interaction
 
 test("focused event detail keeps event semantics compact with explicit image controls", async () => {
   const [source, deck, cssSource, fictionDocs, architectureDocs] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/components/occurrence-media-deck.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
     readFile(new URL("../docs/NARRATIVE-FICTION-MODE.md", import.meta.url), "utf8"),

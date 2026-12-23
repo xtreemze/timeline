@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 test("retained timeline tracks drag directly and settles with bounded release inertia", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /TimelineMotion as motion/);
   assert.match(source, /samples:\s*Array<\{ coordinate: number; time: number \}>/);
@@ -11,13 +12,19 @@ test("retained timeline tracks drag directly and settles with bounded release in
     source,
     /motion\.appendPointerSamples\(this\.pointerDrag\.samples, event, this\.orientation\)/,
   );
-  assert.match(source, /this\.viewport = target;\s*const pointerVelocity = motion\.estimatePointerVelocity\(drag\.samples\)/);
+  assert.match(
+    source,
+    /this\.viewport = target;\s*const pointerVelocity = motion\.estimatePointerVelocity\(drag\.samples\)/,
+  );
   assert.match(source, /motion\.estimatePointerVelocity\(drag\.samples\)/);
   assert.match(
     source,
     /Math\.abs\(releaseVelocity\) >= motion\.STOP_VELOCITY_PX_PER_MS\) \{\s*this\.startInertia\(releaseVelocity, drag\.usableLength\)/,
   );
-  const inertia = source.slice(source.indexOf("  startInertia("), source.indexOf("  interactionRect("));
+  const inertia = source.slice(
+    source.indexOf("  startInertia("),
+    source.indexOf("  interactionRect("),
+  );
   assert.match(inertia, /motion\.releaseMomentumDistance\(releaseVelocity, duration\)/);
   assert.match(inertia, /const remainingVelocity = releaseVelocity \* \(1 - progress\)/);
   assert.match(inertia, /this\.scheduleInteractionRender\(\)/);
@@ -31,7 +38,7 @@ test("retained timeline tracks drag directly and settles with bounded release in
 
 test("focused retained detail delegates media controls while preserving the rich presentation contract", async () => {
   const [source, deck] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/components/occurrence-media-deck.ts", import.meta.url), "utf8"),
   ]);
 
@@ -50,7 +57,7 @@ test("focused retained detail delegates media controls while preserving the rich
 });
 
 test("empty timeline resets retained camera authority before later content loads", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(
     source,
@@ -65,7 +72,7 @@ test("empty timeline resets retained camera authority before later content loads
 
 test("focused detail attaches to the retained card while location stays in the world view", async () => {
   const [timeline, shell] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/spatial-shell.css", import.meta.url), "utf8"),
   ]);
 

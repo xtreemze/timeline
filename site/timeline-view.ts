@@ -20,7 +20,7 @@ import {
   projectTimelineSelection,
   selectionForTimelineItemEmphasis,
 } from "../src/application/timeline-selection.ts";
-import { describePrecisionReasons, type PrecisionReason } from "../src/domain/precision-audit.ts";
+import { describePrecisionReasons } from "../src/domain/precision-audit.ts";
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import {
   geometryMeasurementKey,
@@ -38,8 +38,6 @@ import {
   packRelationshipRail,
   planRelationshipOverflowChips,
   type RelationshipOverflowChip,
-  type RelationshipRailKind,
-  type RelationshipRailMark,
   type RelationshipRailPlan,
   visibleRelationshipRailIds,
 } from "../src/layout/temporal-relationship-rail.ts";
@@ -68,7 +66,6 @@ import {
   type OccurrenceDeckChangeDetail,
 } from "./components/occurrence-media-deck.ts";
 import { LuumEventCardElement } from "./components/timeline-event-card.ts";
-import { TimelinePresentation } from "./event-presentation.ts";
 import { getBlob as getEvidenceBlob } from "./evidence-store.ts";
 import { composerEditableSections } from "./occurrence-composer-model.ts";
 import {
@@ -82,608 +79,88 @@ import {
   setPresentation,
   switchOccurrenceSelection,
 } from "./occurrence-interaction-session.ts";
-import { TimelineScale } from "./time-scale.ts";
 import { TimelineClustering as clustering } from "./timeline-clustering.ts";
 import { TimelineMotion as motion } from "./timeline-motion.ts";
+import {
+  CLICK_SUPPRESSION_MS,
+  CLUSTER_DEFAULT_CROSS_SIZE_PX,
+  CLUSTER_DEFAULT_PRIMARY_SIZE_PX,
+  CLUSTER_ENTER_PX,
+  CLUSTER_EXIT_PX,
+  CONNECTOR_ROUTE_OFFSET_PX,
+  DEFAULT_SPAN_MS,
+  DOUBLE_TAP_ZOOM_FACTOR,
+  GEOMETRY_EPSILON_PX,
+  HORIZONTAL_CARD_ANCHOR_INSET_PX,
+  KEYBOARD_ZOOM_IN_FACTOR,
+  KEYBOARD_ZOOM_OUT_FACTOR,
+  LAYOUT_CORRECTION_DURATION_MS,
+  LAYOUT_CORRECTION_EPSILON_PX,
+  MAX_COMMITTED_LANES,
+  MIN_SPAN_MS,
+  OVERSCAN_RATIO,
+  POINTER_PREDICTION_HORIZON_MS,
+  presentation,
+  scale,
+  TEMPORAL_LABEL_GAP_PX,
+  TIMELINE_CARD_AXIS_OFFSET_PX,
+  TIMELINE_CARD_DEFAULT_HORIZONTAL_CROSS_SIZE_PX,
+  TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX,
+  TIMELINE_CARD_LANE_GAP_PX,
+  TIMELINE_CARD_ROUTING_SLACK_PX,
+  TOUCH_DOUBLE_TAP_DISTANCE_PX,
+  TOUCH_DOUBLE_TAP_MS,
+  TOUCH_LONG_PRESS_MS,
+  TOUCH_TAP_MOVE_TOLERANCE_PX,
+  WHEEL_COMMIT_DELAY_MS,
+  WHEEL_PAN_RELEASE_DELAY_MS,
+} from "./timeline-view/constants.ts";
+import {
+  adjacentTimelineItem,
+  axisCrossFromCss,
+  axisCrossFromRects,
+  clamp,
+  committedLaneLimit,
+  connectorRouteOffset,
+  connectorSegment,
+  evidenceMediaKind,
+  evidenceMediaRevision,
+  fallbackLaneIndex,
+  formatElapsedDuration,
+  isRecord,
+  itemOverlapsViewport,
+  labelBeforeForPosition,
+  loadViewPreferences,
+  normalizedViewport,
+  normalizeWheelDelta,
+  recordString,
+  saveViewPreferences,
+  selectEdgeAccents,
+  timelineViewportCenter,
+  timelineWheelInput,
+  wheelZoomFactor,
+} from "./timeline-view/helpers.ts";
+import type {
+  CachedGeometryMeasurement,
+  ClusterSceneRecord,
+  LastTouchTap,
+  Orientation,
+  PinchState,
+  PointerDragState,
+  PositionedDetailTick,
+  RailLabelCandidate,
+  RelationshipBandPresentation,
+  SceneRecord,
+  SemanticTickSpec,
+  SetItemsOptions,
+  TimelineItem,
+  TimelineOccurrenceIdentity,
+  TimelineRelationshipBand,
+  TouchPointerState,
+  TouchTapState,
+  WheelGestureMode,
+} from "./timeline-view/types.ts";
 import { TimelineViewportDates } from "./timeline-viewport-dates.ts";
-
-const scale = TimelineScale;
-const presentation = TimelinePresentation;
-
-const VIEW_STORAGE_KEY = "timeline:view:v1";
-const DEFAULT_SPAN_MS = 86_400_000;
-const MIN_SPAN_MS = 1;
-const KEYBOARD_ZOOM_IN_FACTOR = 0.9;
-const KEYBOARD_ZOOM_OUT_FACTOR = 1 / KEYBOARD_ZOOM_IN_FACTOR;
-const MAX_WHEEL_EXPONENT = 0.045;
-const WHEEL_ZOOM_SENSITIVITY = 0.00065;
-const OVERSCAN_RATIO = 0.6;
-const POINTER_PREDICTION_HORIZON_MS = 260;
-const WHEEL_COMMIT_DELAY_MS = 150;
-const WHEEL_PAN_RELEASE_DELAY_MS = 48;
-const DOUBLE_TAP_ZOOM_FACTOR = 0.5;
-const TOUCH_DOUBLE_TAP_MS = 320;
-const TOUCH_DOUBLE_TAP_DISTANCE_PX = 28;
-const TOUCH_TAP_MOVE_TOLERANCE_PX = 12;
-const CLICK_SUPPRESSION_MS = 450;
-/** A stationary touch held this long is a long press. */
-const TOUCH_LONG_PRESS_MS = 480;
-const CONNECTOR_ROUTE_OFFSET_PX = 22;
-const CONNECTOR_ROUTE_EDGE_INSET_PX = 32;
-const TIMELINE_CARD_AXIS_OFFSET_PX = 34;
-const TIMELINE_CARD_LANE_GAP_PX = 8;
-const TIMELINE_CARD_ROUTING_SLACK_PX = CONNECTOR_ROUTE_OFFSET_PX * 2;
-// Fallback geometry is used by overscan/retained records that are deliberately
-// materialized before they participate in the committed layout plan. A single
-// 240 px fallback treated horizontal card height like portrait card width and
-// could push a buffered third lane more than 600 px away from the axis.
-const TIMELINE_CARD_DEFAULT_HORIZONTAL_CROSS_SIZE_PX = 48;
-const TIMELINE_CARD_DEFAULT_VERTICAL_CROSS_SIZE_PX = 200;
-const MAX_COMMITTED_LANES = 3;
-const COMPACT_HORIZONTAL_RAIL_MAX_PX = 300;
-const COMPACT_HORIZONTAL_MAX_LANES = 2;
-/** Distance from a horizontal card's near edge to its time anchor. */
-const HORIZONTAL_CARD_ANCHOR_INSET_PX = 24;
-const CLUSTER_ENTER_PX = 80;
-const CLUSTER_EXIT_PX = 120;
-const CLUSTER_DEFAULT_PRIMARY_SIZE_PX = 180;
-const CLUSTER_DEFAULT_CROSS_SIZE_PX = 56;
-const TEMPORAL_LABEL_GAP_PX = 10;
-const GEOMETRY_EPSILON_PX = 0.75;
-const LAYOUT_CORRECTION_DURATION_MS = 140;
-const LAYOUT_CORRECTION_EPSILON_PX = 0.75;
-const EDGE_ACCENT_HORIZONTAL_MIN_GAP_PX = 96;
-const EDGE_ACCENT_VERTICAL_MIN_GAP_PX = 72;
-const EDGE_ACCENT_HYSTERESIS_PX = 12;
-
-type Orientation = "horizontal" | "vertical";
-type WheelGestureMode = "pan" | "zoom";
-
-interface TimelineWheelInput {
-  mode: WheelGestureMode;
-  deltaPixels: number;
-}
-
-interface TimelineItem {
-  id: string;
-  relationshipId?: string;
-  composition?: string;
-  kind?: string;
-  title?: string;
-  description?: string;
-  categoryName?: string;
-  color?: string;
-  start: number;
-  end?: number | null;
-  startLabel?: string;
-  endLabel?: string;
-  recordedStartLabel?: string;
-  recordedEndLabel?: string;
-  terminalShape?: string;
-  connectorStyle?: string;
-  connectorRouting?: string;
-  connectorWeight?: string;
-  connectorEndpoint?: string;
-  lane?: number | null;
-  media?: Array<{ src?: string; alt?: string; caption?: string }>;
-  tags?: Array<string | { label?: string; icon?: string; hue?: number }>;
-  layoutVariant?: string;
-  locationName?: string;
-  location?: unknown;
-  evidence?: unknown[];
-  relations?: unknown[];
-  relationChanges?: unknown[];
-  graphContext?: unknown;
-  editable?: boolean;
-  precisionReasons?: PrecisionReason[];
-  /** Entities taking part in an occurrence that has no relationship of its own. */
-  participantIds?: string[];
-  /** Authored group id from the project file; members collapse into one tile. */
-  group?: string;
-  /** Declared lead of its authored group (a compound event's parent, or clusterLead). */
-  lead?: boolean;
-  groupLabel?: string;
-  /** 1 (minor) to 5 (defining); ranks the members of a cluster. */
-  significance?: number;
-  /** Dated sub-moments of a compound event, ticked on its range when there is room. */
-  moments?: FlatItem["moments"];
-}
-
-interface RailLabelCandidate {
-  label: HTMLElement;
-  position: number;
-  inset: number;
-  end: number;
-  current?: boolean;
-}
-
-interface PositionedDetailTick {
-  tick: HTMLElement;
-  position: number;
-}
-
-interface SemanticTickSpec {
-  unit: string;
-  step: number;
-  approxMs: number;
-}
-
-interface TimelineOccurrenceIdentity {
-  id: string;
-  start: number;
-  end: number;
-}
-
-interface TimelineRelationshipBand extends TimelineOccurrenceIdentity {
-  predicate?: string;
-  subjectId?: string;
-  title?: string;
-  mark?: RelationshipRailMark;
-  context?: string;
-  recordedStartLabel?: string;
-  recordedEndLabel?: string;
-  sourceTitles?: string[];
-  color?: string;
-}
-
-interface RelationshipBandPresentation {
-  title: string;
-  name: string;
-  notation: string;
-  meaning: string;
-  color: string | null;
-  kind: RelationshipRailKind;
-  context?: string;
-  recordedStartLabel?: string;
-  recordedEndLabel?: string;
-  sourceTitles?: string[];
-}
-
-interface SetItemsOptions {
-  focusId?: string | null;
-  allCoordinates?: number[];
-  relationships?: TimelineRelationshipBand[];
-  /**
-   * Canonical chronology identities used for shared Timeline/World activation.
-   * When omitted, relationship bands remain the compatibility fallback.
-   */
-  occurrences?: TimelineOccurrenceIdentity[];
-}
-
-interface SceneRecord {
-  item: TimelineItem;
-  node: LuumEventCardElement;
-  terminal: HTMLButtonElement;
-  connector: HTMLElement | null;
-  connectorTurn: HTMLElement | null;
-  range: HTMLButtonElement | null;
-  rangeLabel: HTMLElement | null;
-  momentTicks: Map<string, HTMLButtonElement>;
-  contentRevision: string;
-  contentEpoch: number;
-  selected: boolean | null;
-  connectorGeometryDirty: boolean;
-  labelBefore: boolean | null;
-  crossPosition: number | null;
-  visibilityAnimations?: Animation[];
-}
-
-interface ClusterSceneRecord {
-  cluster: TemporalLayoutCluster;
-  node: HTMLDivElement;
-  terminal: HTMLButtonElement;
-  connector: HTMLElement;
-  connectorTurn: HTMLElement;
-  lane: number;
-  connectorGeometryDirty: boolean;
-  labelBefore: boolean | null;
-  crossPosition: number | null;
-}
-
-interface CachedGeometryMeasurement {
-  key: string;
-  measurement: TemporalLayoutMeasurement;
-}
-
-interface PointerDragState {
-  pointerId: number;
-  coordinate: number;
-  usableLength: number;
-  lastTime: number;
-  viewport: TemporalWindow;
-  samples: Array<{ coordinate: number; time: number }>;
-}
-
-interface TouchPointerState {
-  pointerId: number;
-  x: number;
-  y: number;
-}
-
-interface PinchState {
-  distance: number;
-  viewport: TemporalWindow;
-  anchorTime: number;
-}
-
-interface TouchTapState {
-  pointerId: number;
-  startX: number;
-  startY: number;
-  cancelled: boolean;
-  interactive: boolean;
-  zoomable: boolean;
-  occurrenceId?: string;
-}
-
-interface LastTouchTap {
-  occurrenceId?: string;
-  time: number;
-  x: number;
-  y: number;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
-function axisCrossFromCss(value: string, crossExtent: number, fallbackRatio: number): number {
-  const extent = Math.max(1, Number(crossExtent) || 1);
-  const fallback = extent * clamp(Number(fallbackRatio) || 0, 0, 1);
-  const normalized = String(value || "").trim();
-  if (!normalized) return fallback;
-
-  const parsed = Number.parseFloat(normalized);
-  if (!Number.isFinite(parsed)) return fallback;
-  if (normalized.endsWith("%")) return clamp((parsed * extent) / 100, 0, extent);
-  if (normalized.endsWith("px") || /^-?\d+(?:\.\d+)?$/.test(normalized)) {
-    return clamp(parsed, 0, extent);
-  }
-  return fallback;
-}
-
-function axisCrossFromRects(
-  surfaceRect: Pick<DOMRectReadOnly, "left" | "top" | "width" | "height">,
-  axisRect: Pick<DOMRectReadOnly, "left" | "top">,
-  orientation: Orientation,
-): number | null {
-  const extent =
-    orientation === "horizontal" ? Number(surfaceRect.height) : Number(surfaceRect.width);
-  const surfaceStart =
-    orientation === "horizontal" ? Number(surfaceRect.top) : Number(surfaceRect.left);
-  const axisStart = orientation === "horizontal" ? Number(axisRect.top) : Number(axisRect.left);
-  const cross = axisStart - surfaceStart;
-  if (!Number.isFinite(extent) || extent <= 0 || !Number.isFinite(cross)) return null;
-  if (cross < -GEOMETRY_EPSILON_PX || cross > extent + GEOMETRY_EPSILON_PX) return null;
-  return clamp(cross, 0, extent);
-}
-
-function committedLaneLimit(
-  orientation: Orientation,
-  crossExtent: number,
-  primaryExtent: number,
-): number {
-  if (
-    orientation === "horizontal" &&
-    Number.isFinite(crossExtent) &&
-    Number.isFinite(primaryExtent) &&
-    primaryExtent < 700 &&
-    crossExtent < COMPACT_HORIZONTAL_RAIL_MAX_PX
-  ) {
-    return COMPACT_HORIZONTAL_MAX_LANES;
-  }
-  return MAX_COMMITTED_LANES;
-}
-
-function fallbackLaneIndex(id: string, maxLanes: number): number {
-  const capacity = Math.max(1, Math.trunc(Number(maxLanes)) || 1);
-  const stableIndex = Math.max(0, Math.abs(stableLane(id, null)) - 1);
-  return Math.min(capacity - 1, stableIndex);
-}
-
-function normalizeWheelAxisDelta(
-  deltaValue: unknown,
-  deltaMode: number,
-  pageLength: number,
-): number {
-  let delta = Number(deltaValue) || 0;
-  if (deltaMode === 1) delta *= 16;
-  if (deltaMode === 2) delta *= Math.max(1, pageLength);
-  return delta;
-}
-
-function normalizeWheelDelta(
-  event: Pick<WheelEvent, "deltaY" | "deltaMode" | "ctrlKey">,
-  pageLength: number,
-): number {
-  let delta = Number(event.deltaY) || 0;
-  if (event.deltaMode === 1) delta *= 16;
-  if (event.deltaMode === 2) delta *= Math.max(1, pageLength);
-  // Browser trackpad pinch is commonly exposed as a Ctrl-modified wheel
-  // gesture. Match d3-zoom's normalization here, then let Lūm's existing
-  // exponent cap keep the actual zoom response deliberately conservative.
-  if (event.ctrlKey) delta *= 10;
-  return delta;
-}
-
-function timelineWheelInput(
-  event: Pick<WheelEvent, "deltaX" | "deltaY" | "deltaMode" | "ctrlKey">,
-  orientation: Orientation,
-  pageLength: number,
-  lockedMode: WheelGestureMode | null,
-): TimelineWheelInput | null {
-  // A browser trackpad pinch is semantically zoom regardless of timeline
-  // orientation; Chromium exposes it as a Ctrl-modified vertical wheel delta.
-  if (event.ctrlKey) {
-    const deltaPixels = normalizeWheelDelta(event, pageLength);
-    return Math.abs(deltaPixels) > Number.EPSILON ? { mode: "zoom", deltaPixels } : null;
-  }
-
-  const deltaX = normalizeWheelAxisDelta(event.deltaX, event.deltaMode, pageLength);
-  const deltaY = normalizeWheelAxisDelta(event.deltaY, event.deltaMode, pageLength);
-  const primary = orientation === "horizontal" ? deltaX : deltaY;
-  const perpendicular = orientation === "horizontal" ? deltaY : deltaX;
-  const mode =
-    lockedMode ??
-    (Math.abs(primary) >= Math.abs(perpendicular) ? ("pan" as const) : ("zoom" as const));
-  const deltaPixels = mode === "pan" ? primary : perpendicular;
-  return Math.abs(deltaPixels) > Number.EPSILON ? { mode, deltaPixels } : null;
-}
-
-function loadViewPreferences(): { orientation: Orientation } {
-  try {
-    const raw = globalThis.localStorage?.getItem(VIEW_STORAGE_KEY);
-    if (!raw) return { orientation: "horizontal" };
-    const parsed = JSON.parse(raw) as { orientation?: unknown };
-    return {
-      orientation: parsed.orientation === "vertical" ? "vertical" : "horizontal",
-    };
-  } catch {
-    return { orientation: "horizontal" };
-  }
-}
-
-function saveViewPreferences(preferences: { orientation: Orientation }): void {
-  try {
-    globalThis.localStorage?.setItem(VIEW_STORAGE_KEY, JSON.stringify(preferences));
-  } catch {
-    // View preferences are optional and must never block chronology interaction.
-  }
-}
-
-function connectorSegment(axisCoordinate: number, terminalCoordinate: number) {
-  const delta = Number(axisCoordinate) - Number(terminalCoordinate);
-  if (!Number.isFinite(delta)) throw new TypeError("Connector coordinates must be finite.");
-  return {
-    offset: Math.min(0, delta),
-    length: Math.abs(delta),
-  };
-}
-
-function connectorRouteOffset(
-  routing: string,
-  position: number,
-  extent: number,
-  index = 0,
-): number {
-  if (routing !== "orthogonal") return 0;
-  const anchor = Number(position);
-  const available = Number(extent);
-  if (!Number.isFinite(anchor) || !Number.isFinite(available) || available <= 0) return 0;
-  const inset = Math.min(CONNECTOR_ROUTE_EDGE_INSET_PX, available / 2);
-  const min = inset;
-  const max = Math.max(inset, available - inset);
-  const direction = index % 2 === 0 ? 1 : -1;
-  const preferred = clamp(anchor + direction * CONNECTOR_ROUTE_OFFSET_PX, min, max);
-  if (Math.abs(preferred - anchor) >= 1) return preferred - anchor;
-  return clamp(anchor - direction * CONNECTOR_ROUTE_OFFSET_PX, min, max) - anchor;
-}
-
-function wheelZoomFactor(deltaPixels: number): number {
-  const exponent = clamp(
-    Number(deltaPixels) * WHEEL_ZOOM_SENSITIVITY,
-    -MAX_WHEEL_EXPONENT,
-    MAX_WHEEL_EXPONENT,
-  );
-  return Math.exp(exponent);
-}
-
-function labelBeforeForPosition(
-  previous: boolean | null,
-  primary: number,
-  padding: number,
-  usable: number,
-  interacting: boolean,
-): boolean {
-  const ratio = clamp((primary - padding) / Math.max(1, usable), 0, 1);
-  if (previous !== null && interacting) return previous;
-  return ratio > 0.5;
-}
-
-function selectEdgeAccents<T extends { label?: string; position?: number }>(
-  accents: readonly T[],
-  limit: number,
-  orientation: Orientation,
-  previousCount = 1,
-): T[] {
-  const maximum = clamp(Math.trunc(limit) || 1, 1, 2);
-  const ordered = [...accents].sort(
-    (left, right) => Number(left.position) - Number(right.position),
-  );
-  let selected =
-    ordered.length <= maximum
-      ? ordered
-      : maximum === 1
-        ? ordered.slice(0, 1)
-        : [ordered[0], ordered.at(-1)].filter((accent): accent is T => Boolean(accent));
-
-  if (selected.length === 2) {
-    const first = selected[0];
-    const last = selected[1];
-    if (first && last) {
-      const labelLength = Math.max(
-        String(first.label || "").length,
-        String(last.label || "").length,
-      );
-      const baseGap =
-        orientation === "horizontal"
-          ? EDGE_ACCENT_HORIZONTAL_MIN_GAP_PX
-          : EDGE_ACCENT_VERTICAL_MIN_GAP_PX;
-      const glyphGap = labelLength * (orientation === "horizontal" ? 11 : 8);
-      const projectedGap = Math.abs(Number(last.position) - Number(first.position));
-      const requiredGap =
-        Math.max(baseGap, glyphGap) +
-        (previousCount >= 2 ? -EDGE_ACCENT_HYSTERESIS_PX : EDGE_ACCENT_HYSTERESIS_PX);
-      if (projectedGap < requiredGap) {
-        selected = [first];
-      }
-    }
-  }
-
-  return selected;
-}
-
-function itemOverlapsViewport(
-  item: Pick<TimelineItem, "start" | "end">,
-  viewport: TemporalWindow,
-): boolean {
-  return itemOverlapsWindow(item, viewport);
-}
-
-function stableLane(id: string, explicit: number | null | undefined): number {
-  if (Number.isInteger(explicit)) return Number(explicit);
-  let hash = 0;
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) | 0;
-  }
-  const magnitude = Math.abs(hash);
-  const distance = (magnitude % 3) + 1;
-  return magnitude % 2 === 0 ? distance : -distance;
-}
-
-function normalizedViewport(start: number, end: number): TemporalWindow {
-  if (!Number.isFinite(start) || !Number.isFinite(end)) return { start: 0, end: DEFAULT_SPAN_MS };
-  if (end > start) return { start, end };
-  return { start: start - DEFAULT_SPAN_MS / 2, end: start + DEFAULT_SPAN_MS / 2 };
-}
-
-function timelineViewportCenter(viewport: TemporalWindow): number {
-  return viewport.start + (viewport.end - viewport.start) / 2;
-}
-
-function adjacentTimelineItem<T extends Pick<TimelineItem, "id" | "start">>(
-  items: readonly T[],
-  direction: number,
-  referenceTime: number,
-  focusedId: string | null = null,
-  options: { wrap?: boolean } = {},
-): T | null {
-  if (!items.length) return null;
-  const ordered = [...items].sort(
-    (left, right) => left.start - right.start || left.id.localeCompare(right.id),
-  );
-  const step = direction < 0 ? -1 : 1;
-  const currentIndex = focusedId ? ordered.findIndex((item) => item.id === focusedId) : -1;
-
-  if (currentIndex >= 0) {
-    let nextIndex = currentIndex + step;
-    if (options.wrap) nextIndex = (nextIndex + ordered.length) % ordered.length;
-    return ordered[nextIndex] ?? null;
-  }
-
-  const reference = Number.isFinite(referenceTime)
-    ? referenceTime
-    : (ordered[0]?.start ?? Number.NaN);
-  if (!Number.isFinite(reference)) return null;
-
-  if (step < 0) {
-    for (let index = ordered.length - 1; index >= 0; index -= 1) {
-      const candidate = ordered[index];
-      if (candidate && candidate.start < reference) return candidate;
-    }
-    return options.wrap ? (ordered.at(-1) ?? null) : null;
-  }
-
-  const candidate = ordered.find((item) => item.start > reference);
-  return candidate ?? (options.wrap ? (ordered[0] ?? null) : null);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
-}
-
-function recordString(record: Record<string, unknown> | null, key: string): string {
-  const value = record?.[key];
-  return typeof value === "string" ? value : "";
-}
-
-function evidenceMediaKind(record: Record<string, unknown>): OccurrenceContextMediaKind | null {
-  const file = isRecord(record.file) ? record.file : null;
-  if (!file) return null;
-  const type = recordString(record, "type").toLowerCase();
-  const mimeType = recordString(file, "mimeType").toLowerCase();
-  const name = recordString(file, "name").toLowerCase();
-  if (
-    type === "video" ||
-    mimeType.startsWith("video/") ||
-    /\.(?:mp4|webm|ogv|mov|m4v)$/.test(name)
-  ) {
-    return "video";
-  }
-  if (
-    type === "audio" ||
-    mimeType.startsWith("audio/") ||
-    /\.(?:mp3|m4a|aac|wav|ogg|oga|flac|opus)$/.test(name)
-  ) {
-    return "audio";
-  }
-  if (
-    type === "image" ||
-    mimeType.startsWith("image/") ||
-    /\.(?:png|jpe?g|webp|gif|avif)$/.test(name)
-  ) {
-    return "image";
-  }
-  return null;
-}
-
-function evidenceMediaRevision(records: readonly unknown[]): string {
-  return records
-    .filter(isRecord)
-    .map((record) => {
-      const file = isRecord(record.file) ? record.file : null;
-      return [
-        recordString(record, "id"),
-        recordString(record, "type"),
-        recordString(file, "blobKey"),
-        recordString(file, "mimeType"),
-        recordString(file, "sha256"),
-      ].join("\u0001");
-    })
-    .join("\u0002");
-}
-
-function formatElapsedDuration(durationMs: number): string {
-  if (!Number.isFinite(durationMs) || durationMs < 0) return "";
-  const units: Array<readonly [string, number]> = [
-    ["year", 365.2425 * 86_400_000],
-    ["month", 30.4375 * 86_400_000],
-    ["day", 86_400_000],
-    ["hour", 3_600_000],
-    ["minute", 60_000],
-    ["second", 1_000],
-  ];
-  let remaining = durationMs;
-  const parts: string[] = [];
-  for (const [label, size] of units) {
-    const amount = label === "second" ? Math.round(remaining / size) : Math.floor(remaining / size);
-    if (amount <= 0) continue;
-    parts.push(`${amount} ${label}${amount === 1 ? "" : "s"}`);
-    remaining = Math.max(0, remaining - amount * size);
-    if (parts.length >= 2) break;
-  }
-  return parts.length ? parts.join(" ") : "0 seconds";
-}
 
 export class TimelineViewController {
   root: HTMLElement;
