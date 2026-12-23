@@ -265,17 +265,22 @@ a:focus-visible {
     transparent 100%
   );
 }
-@media (max-width: 699.98px) {
+/* Mobile first: the phone dock is the scroller; from 700px the view group scrolls instead. */
+#app-shell > .app-tool-dock.app-footer-bar {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black var(--scroll-fade-start),
+    black calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+  animation: scroll-edge-fade linear both;
+  animation-timeline: scroll(self inline);
+  overflow-anchor: none;
+}
+@media (min-width: 700px) {
   #app-shell > .app-tool-dock.app-footer-bar {
-    mask-image: linear-gradient(
-      to right,
-      transparent 0,
-      black var(--scroll-fade-start),
-      black calc(100% - var(--scroll-fade-end)),
-      transparent 100%
-    );
-    animation: scroll-edge-fade linear both;
-    animation-timeline: scroll(self inline);
-    overflow-anchor: none;
+    mask-image: none;
+    animation: none;
   }
 }
