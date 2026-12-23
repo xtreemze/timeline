@@ -46,6 +46,17 @@ function escapeAttribute(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
+const PIN_HEAD_RATIO = 0.66;
+const PIN_CHORD_HALF = 0.82;
+const PIN_CHORD_DROP = 0.12;
+
+// The pin head is a circle of radius PIN_HEAD_RATIO * radius. Its centre sits above the marker
+// centre by this distance, and the place glyph is centred on exactly that point.
+export function pinHeadCenterOffset(radius: number): number {
+  const head = radius * PIN_HEAD_RATIO;
+  return head * Math.sqrt(1 - PIN_CHORD_HALF ** 2) - radius * PIN_CHORD_DROP;
+}
+
 function shapePath(shape: WorldNodeStyle["shape"], center: number, radius: number): string {
   switch (shape) {
     case "square": {
@@ -66,8 +77,8 @@ function shapePath(shape: WorldNodeStyle["shape"], center: number, radius: numbe
       // Keep the entire teardrop inside the nominal radius. The previous arc
       // extended ~45% beyond the atlas top and could be visibly clipped even
       // when the marker itself was correctly lifted above the globe.
-      const head = radius * 0.66;
-      return `<path d="M${center} ${center + radius}L${center - head * 0.82} ${center + radius * 0.12}A${head} ${head} 0 1 1 ${center + head * 0.82} ${center + radius * 0.12}Z"/>`;
+      const head = radius * PIN_HEAD_RATIO;
+      return `<path d="M${center} ${center + radius}L${center - head * PIN_CHORD_HALF} ${center + radius * PIN_CHORD_DROP}A${head} ${head} 0 1 1 ${center + head * PIN_CHORD_HALF} ${center + radius * PIN_CHORD_DROP}Z"/>`;
     }
     default:
       return `<circle cx="${center}" cy="${center}" r="${radius}"/>`;
@@ -105,7 +116,7 @@ export function worldNodeMarker(style: WorldNodeStyle): WorldNodeMarker {
   const glyphSize = isPin ? glyphRadius * 1.1 : glyphRadius * 1.15;
   const glyphOrigin = center - glyphSize / 2;
   const glyphStroke = clampIconStrokeWidth(isPin ? PIN_GLYPH_STROKE_WIDTH : undefined);
-  const glyphOriginY = isPin ? glyphOrigin - bodyRadius * 0.26 : glyphOrigin;
+  const glyphOriginY = isPin ? glyphOrigin - pinHeadCenterOffset(bodyRadius) : glyphOrigin;
   const inner = style.image
     ? `<clipPath id="c">${shapePath(style.shape, center, Math.max(0, bodyRadius - 0.5))}</clipPath><image href="${escapeAttribute(style.image)}" x="${center - bodyRadius}" y="${center - bodyRadius}" width="${bodyRadius * 2}" height="${bodyRadius * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/>`
     : iconName
