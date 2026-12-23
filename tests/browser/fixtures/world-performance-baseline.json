@@ -4,7 +4,13 @@
     "1k": {
       "maxFirstUsableFrameMs": 5000,
       "maxSustainedFrameP95Ms": 500,
-      "maxSingleNodeSyncP95Ms": 100
+      "maxSingleNodeSyncP95Ms": 100,
+      "normalizedSustainedFrame": {
+        "referenceScale": "10k",
+        "referenceMedianMs": 1367.8,
+        "maxNormalizedP95Ms": 480,
+        "maxAbsoluteP95Ms": 800
+      }
     },
     "10k": {
       "maxFirstUsableFrameMs": 10000,
