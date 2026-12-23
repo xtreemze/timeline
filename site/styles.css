@@ -3134,11 +3134,6 @@ body {
   padding: 0 0 0.75rem;
 }
 
-/* The sheet already insets its content, so the header adds none: its title shares the fields' left edge. */
-.app-browser-sheet .app-surface-header {
-  padding-inline: 0;
-}
-
 .app-surface-header {
   position: sticky;
   z-index: 8;
@@ -3165,14 +3160,19 @@ body {
 .graph-lens > summary strong {
   font-size: var(--text-sm);
 }
-.app-browser-sheet .app-surface-header-actions {
-  /* The close icon is 20px in a 44px target: pull the target out so the glyph meets the fields' right edge. */
-  margin-inline-end: -0.75rem;
-}
 .app-surface-header-actions {
   display: flex;
   align-items: center;
   gap: 0.45rem;
+}
+/* The sheet already insets its content, so the header adds none: its title shares the fields' left edge. */
+.app-browser-sheet .app-surface-header {
+  padding-inline: 0;
+}
+
+.app-browser-sheet .app-surface-header-actions {
+  /* The close icon is 20px in a 44px target: pull the target out so the glyph meets the fields' right edge. */
+  margin-inline-end: -0.75rem;
 }
 
 .app-editor-sheet .tabs {
