@@ -7,7 +7,7 @@ import { buildTokenCss, contrastRatio } from "../scripts/build-design-tokens.mjs
 const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const tokens = JSON.parse(await read("site/design/tokens.json"));
 
-const TEXT_ROLES = ["ink", "muted", "accent", "danger", "focus", "story"];
+const TEXT_ROLES = ["ink", "muted", "accent", "danger", "success", "focus", "story"];
 const SURFACES = ["paper", "paper-2", "panel"];
 
 test("contrastRatio follows WCAG 2.x", () => {

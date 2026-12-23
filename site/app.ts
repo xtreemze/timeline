@@ -3,6 +3,11 @@
  * Main entry point coordinating all modules, UI state, and persistence
  */
 
+import type { UiCalendarElement } from "@ui-sdk/web/calendar";
+import "@ui-sdk/web/dialog";
+import type { UiDialogElement } from "@ui-sdk/web/dialog";
+import "@ui-sdk/web/popover";
+import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   authorOccurrence,
@@ -84,6 +89,7 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { setFormError as setError } from "./ui/form-error.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -148,6 +154,7 @@ import {
   readPortableProjectFile,
 } from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
+import { mirrorRootFlags, mirrorShownState } from "./shown-state.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -195,6 +202,8 @@ import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { TimelineView } from "./timeline-view.ts";
+import { type LumMenuElement, onMenuOpenChange } from "./ui/lum-menu.ts";
+import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
 
@@ -587,7 +596,7 @@ const els = {
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
   panelOpeners: requiredElements<HTMLElement>("[data-open-panel]"),
   semanticIconTargets: requiredElements<HTMLElement>("[data-semantic-icon]"),
-  projectMenu: requiredElement<HTMLElement>("#project-menu"),
+  projectMenu: requiredElement<LumMenuElement>("#project-menu-root"),
   projectMenuTitle: requiredElement<HTMLElement>("#project-menu-title"),
   projectMenuToggle: requiredElement<HTMLButtonElement>("#project-menu-toggle"),
   importJsonTrigger: requiredElement<HTMLButtonElement>("#import-json-trigger"),
@@ -606,7 +615,7 @@ const els = {
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
   browserStructureList: requiredElement<HTMLElement>("#browser-structure-list"),
   browserStructureCount: requiredElement<HTMLElement>("#browser-structure-count"),
-  projectImportReviewSheet: requiredElement<HTMLElement>("#project-import-review-sheet"),
+  projectImportReview: requiredElement<UiDialogElement>("#project-import-review"),
   projectImportReviewStatus: requiredElement<HTMLElement>("#project-import-review-status"),
   projectImportReviewSummary: requiredElement<HTMLElement>("#project-import-review-summary"),
   projectImportReviewFingerprint: requiredElement<HTMLElement>(
@@ -635,8 +644,7 @@ const els = {
   exportInterchange: requiredElement<HTMLButtonElement>("#export-interchange"),
   exportMarkdown: requiredElement<HTMLButtonElement>("#export-markdown"),
   clear: requiredElement<HTMLButtonElement>("#clear-timeline"),
-  tabs: requiredElements<HTMLElement>(".tab"),
-  panels: requiredElements<HTMLElement>(".editor-section"),
+  editorTabs: requiredElement<LumTabsElement>("#editor-tabs"),
 
   itemForm: requiredElement<HTMLFormElement>("#item-form"),
   itemId: requiredElement<HTMLInputElement>("#item-id"),
@@ -655,12 +663,9 @@ const els = {
   itemConnectorEndpoint: requiredElement<HTMLSelectElement>("#item-connector-endpoint"),
   itemLane: requiredElement<HTMLInputElement>("#item-lane"),
   itemDateRange: requiredElement<HTMLInputElement>("#item-date-range"),
-  itemCalendarPopover: requiredElement<HTMLElement>("#item-calendar-popover"),
-  itemCalendarGrid: requiredElement<HTMLElement>("#item-calendar-grid"),
-  itemCalendarMonth: requiredElement<HTMLElement>("#item-calendar-month"),
+  itemCalendar: requiredElement<UiPopoverElement>("#item-calendar"),
+  itemCalendarBody: requiredElement<UiCalendarElement>("#item-calendar ui-calendar"),
   itemCalendarYear: requiredElement<HTMLInputElement>("#item-calendar-year"),
-  itemCalendarPrev: requiredElement<HTMLButtonElement>("#item-calendar-prev"),
-  itemCalendarNext: requiredElement<HTMLButtonElement>("#item-calendar-next"),
   itemCalendarClear: requiredElement<HTMLButtonElement>("#item-calendar-clear"),
   itemStartDate: requiredElement<HTMLInputElement>("#item-start-date"),
   itemStartTime: requiredElement<HTMLInputElement>("#item-start-time"),
@@ -802,12 +807,9 @@ const els = {
   graphEdgeTimeKind: requiredElement<HTMLSelectElement>("#graph-edge-time-kind"),
   graphEdgeDateField: requiredElement<HTMLLabelElement>("#graph-edge-date-field"),
   graphEdgeDateRange: requiredElement<HTMLInputElement>("#graph-edge-date-range"),
-  graphEdgeCalendarPopover: requiredElement<HTMLElement>("#graph-edge-calendar-popover"),
-  graphEdgeCalendarGrid: requiredElement<HTMLElement>("#graph-edge-calendar-grid"),
-  graphEdgeCalendarMonth: requiredElement<HTMLElement>("#graph-edge-calendar-month"),
+  graphEdgeCalendar: requiredElement<UiPopoverElement>("#graph-edge-calendar"),
+  graphEdgeCalendarBody: requiredElement<UiCalendarElement>("#graph-edge-calendar ui-calendar"),
   graphEdgeCalendarYear: requiredElement<HTMLInputElement>("#graph-edge-calendar-year"),
-  graphEdgeCalendarPrev: requiredElement<HTMLButtonElement>("#graph-edge-calendar-prev"),
-  graphEdgeCalendarNext: requiredElement<HTMLButtonElement>("#graph-edge-calendar-next"),
   graphEdgeCalendarClear: requiredElement<HTMLButtonElement>("#graph-edge-calendar-clear"),
   graphEdgeStartDate: requiredElement<HTMLInputElement>("#graph-edge-start-date"),
   graphEdgeEndDate: requiredElement<HTMLInputElement>("#graph-edge-end-date"),
@@ -873,6 +875,9 @@ function populateSemanticIconSuggestions() {
   );
 }
 populateSemanticIconSuggestions();
+// Panels the stylesheet tests inside :has() carry data-shown (see site/shown-state.ts).
+mirrorShownState(document);
+mirrorRootFlags(document);
 
 const privateReader = location.pathname === "/hosted/interactive/lum/";
 let hostedPort: MessagePort | undefined;
@@ -1185,12 +1190,9 @@ applicationSelection.subscribe((change) => {
 });
 const dateRangePicker = dateRangeFactory.create({
   input: els.itemDateRange,
-  popover: els.itemCalendarPopover,
-  grid: els.itemCalendarGrid,
-  heading: els.itemCalendarMonth,
+  popover: els.itemCalendar,
+  calendar: els.itemCalendarBody,
   yearInput: els.itemCalendarYear,
-  previousButton: els.itemCalendarPrev,
-  nextButton: els.itemCalendarNext,
   clearButton: els.itemCalendarClear,
   startInput: els.itemStartDate,
   endInput: els.itemEndDate,
@@ -1198,12 +1200,9 @@ const dateRangePicker = dateRangeFactory.create({
 });
 const graphEdgeDatePicker = dateRangeFactory.create({
   input: els.graphEdgeDateRange,
-  popover: els.graphEdgeCalendarPopover,
-  grid: els.graphEdgeCalendarGrid,
-  heading: els.graphEdgeCalendarMonth,
+  popover: els.graphEdgeCalendar,
+  calendar: els.graphEdgeCalendarBody,
   yearInput: els.graphEdgeCalendarYear,
-  previousButton: els.graphEdgeCalendarPrev,
-  nextButton: els.graphEdgeCalendarNext,
   clearButton: els.graphEdgeCalendarClear,
   startInput: els.graphEdgeStartDate,
   endInput: els.graphEdgeEndDate,
@@ -2268,11 +2267,6 @@ function getVisibleItems() {
   return items;
 }
 
-function setError(element, message = "") {
-  element.textContent = message;
-  element.hidden = !message;
-}
-
 function syncApplicationSurfaces() {
   if (ui.mode !== "edit") ui.editorOpen = false;
   const editing = ui.mode === "edit";
@@ -2296,8 +2290,7 @@ function syncApplicationSurfaces() {
     els.browserSheet.hidden = !ui.browserOpen;
     els.browserSheet.setAttribute("aria-hidden", String(!ui.browserOpen));
   }
-  els.projectImportReviewSheet.hidden = !ui.importReviewOpen;
-  els.projectImportReviewSheet.setAttribute("aria-hidden", String(!ui.importReviewOpen));
+  els.projectImportReview.open = ui.importReviewOpen;
   if (els.presentationStage) {
     els.presentationStage.inert = Boolean(
       ui.browserOpen || ui.investigationOpen || ui.editorOpen || ui.importReviewOpen,
@@ -3114,13 +3107,7 @@ function setActivePanel(name, { open = true } = {}) {
     graph: "Edit graph data",
   };
   if (els.editorSurfaceTitle) els.editorSurfaceTitle.textContent = editorLabels[name] || "Edit";
-  for (const tab of els.tabs) {
-    const active = tab.dataset.panel === name;
-    tab.classList.toggle("is-active", active);
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-  }
-  for (const panel of els.panels) panel.hidden = panel.id !== `panel-${name}`;
+  els.editorTabs.api.select(name);
   if (open) setEditorSurfaceOpen(true);
 }
 
@@ -7121,7 +7108,7 @@ els.autoSeconds.addEventListener("change", () => {
 });
 
 function closeProjectMenu() {
-  if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
+  if (els.projectMenu.api.isOpen()) els.projectMenu.api.close();
 }
 
 if (!privateReader && window.top === window) {
@@ -7149,152 +7136,10 @@ els.importInterchangeTrigger?.addEventListener("click", () => {
   if (ui.mode !== "edit") return;
   els.importInterchange?.click();
 });
-function projectMenuViewport() {
-  const visualViewport = window.visualViewport;
-  const width = Math.max(
-    1,
-    visualViewport?.width || document.documentElement.clientWidth || window.innerWidth || 1,
-  );
-  const height = Math.max(
-    1,
-    visualViewport?.height || document.documentElement.clientHeight || window.innerHeight || 1,
-  );
-  return {
-    width,
-    height,
-    left: Math.max(0, visualViewport?.offsetLeft || 0),
-    top: Math.max(0, visualViewport?.offsetTop || 0),
-  };
-}
 
-function positionProjectMenu() {
-  if (!els.projectMenu || !els.projectMenuToggle) return;
-  const rect = els.projectMenuToggle.getBoundingClientRect();
-  const viewport = projectMenuViewport();
-  const gap = 8;
-  const edge = 8;
-  const minLeft = viewport.left + edge;
-  const minTop = viewport.top + edge;
-  const maxRight = viewport.left + viewport.width - edge;
-  const maxBottom = viewport.top + viewport.height - edge;
-  const availableWidth = Math.max(1, maxRight - minLeft);
-  const availableHeight = Math.max(1, maxBottom - minTop);
-
-  const menuWidth = Math.min(340, availableWidth);
-  let menuHeight = Math.min(620, availableHeight);
-  let left = minLeft;
-  let top = minTop;
-  let placement = "";
-
-  const roomAbove = Math.max(0, rect.top - gap - minTop);
-  const roomBelow = Math.max(0, maxBottom - rect.bottom - gap);
-  const opensUpward = roomAbove >= roomBelow;
-  const verticalRoom = Math.max(1, opensUpward ? roomAbove : roomBelow);
-  menuHeight = Math.min(menuHeight, verticalRoom);
-  const preferredLeft = rect.left + rect.width / 2 - menuWidth / 2;
-  left = Math.min(Math.max(minLeft, preferredLeft), Math.max(minLeft, maxRight - menuWidth));
-  const preferredTop = opensUpward ? rect.top - gap - menuHeight : rect.bottom + gap;
-  top = Math.min(Math.max(minTop, preferredTop), Math.max(minTop, maxBottom - menuHeight));
-  placement = opensUpward ? "above" : "below";
-
-  els.projectMenu.style.setProperty("--project-menu-max-width", `${Math.floor(availableWidth)}px`);
-  els.projectMenu.style.setProperty("--project-menu-max-height", `${Math.floor(verticalRoom)}px`);
-
-  els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(left)}px`);
-  els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(top)}px`);
-  els.projectMenu.dataset.anchorPlacement = placement;
-
-  if (els.projectMenu.matches(":popover-open")) {
-    const menuRect = els.projectMenu.getBoundingClientRect();
-    const clampedLeft = Math.min(
-      Math.max(minLeft, menuRect.left),
-      Math.max(minLeft, maxRight - menuRect.width),
-    );
-    const clampedTop = Math.min(
-      Math.max(minTop, menuRect.top),
-      Math.max(minTop, maxBottom - menuRect.height),
-    );
-    els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(clampedLeft)}px`);
-    els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(clampedTop)}px`);
-  }
-}
-
-function repositionOpenProjectMenu() {
-  if (!els.projectMenu?.matches(":popover-open")) return;
-  positionProjectMenu();
-}
-
-els.projectMenu?.addEventListener("beforetoggle", (event) => {
-  if (event.newState === "open") positionProjectMenu();
-});
-function projectMenuItems(): HTMLElement[] {
-  if (!els.projectMenu) return [];
-  return [...els.projectMenu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-    (item) => !item.hidden && item.getClientRects().length > 0 && !item.matches(":disabled"),
-  );
-}
-
-/** Roving tabindex: exactly one menu item is a tab stop and it is the one that has focus. */
-function focusProjectMenuItem(target: HTMLElement | undefined) {
-  if (!target) return;
-  for (const item of els.projectMenu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []) {
-    item.tabIndex = item === target ? 0 : -1;
-  }
-  target.focus({ preventScroll: true });
-}
-
-els.projectMenu?.addEventListener("toggle", (event) => {
-  const open = event.newState === "open";
+onMenuOpenChange(els.projectMenu, (open) => {
   // The accessible name stays stable; aria-expanded carries the open state.
-  els.projectMenuToggle?.setAttribute("aria-expanded", String(open));
-  if (els.projectMenuToggle) {
-    els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
-  }
-  if (!open) return;
-  // Focus must not wait for a frame: hidden or throttled pages never run requestAnimationFrame,
-  // and the popover is already rendered when "toggle" fires.
-  focusProjectMenuItem(projectMenuItems()[0]);
-  requestAnimationFrame(positionProjectMenu);
-});
-els.projectMenu?.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === "Tab") {
-    // A menu is one composite widget: Tab leaves it, and focus returns to its trigger.
-    event.preventDefault();
-    closeProjectMenu();
-    els.projectMenuToggle?.focus({ preventScroll: true });
-    return;
-  }
-  const items = projectMenuItems();
-  if (!items.length) return;
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  const last = items.length - 1;
-  const next =
-    event.key === "ArrowDown"
-      ? current >= last
-        ? 0
-        : current + 1
-      : event.key === "ArrowUp"
-        ? current <= 0
-          ? last
-          : current - 1
-        : event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? last
-            : -1;
-  if (next < 0) return;
-  event.preventDefault();
-  focusProjectMenuItem(items[next]);
-});
-window.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("scroll", repositionOpenProjectMenu);
-
-els.projectMenu?.addEventListener("click", (event) => {
-  const action = eventTargetElement(event)?.closest("[data-project-menu-close]");
-  if (!action) return;
-  queueMicrotask(closeProjectMenu);
+  els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
 });
 
 els.editorToggle?.addEventListener("click", () => {
@@ -7330,15 +7175,16 @@ els.projectImportReviewApprove.addEventListener("click", () => {
     );
   }
 });
-els.projectImportReviewCancel.addEventListener("click", () => {
+function discardProjectImportReview(): void {
   pendingProjectImportReview = null;
   setProjectImportReviewOpen(false);
   showStatus("Generated project proposal discarded · current project unchanged.");
-});
-els.projectImportReviewClose.addEventListener("click", () => {
-  pendingProjectImportReview = null;
-  setProjectImportReviewOpen(false);
-  showStatus("Generated project proposal discarded · current project unchanged.");
+}
+els.projectImportReviewCancel.addEventListener("click", discardProjectImportReview);
+els.projectImportReviewClose.addEventListener("click", discardProjectImportReview);
+// Escape or Android's back gesture closed it; closing from here fires no event.
+els.projectImportReview.addEventListener("openchange", (event) => {
+  if (!event.detail.value) discardProjectImportReview();
 });
 els.focusPrev.addEventListener("click", () => {
   timelineView?.focusAdjacent(-1, { reference: "viewport" });
@@ -7404,19 +7250,14 @@ document.addEventListener("keydown", (event) => {
   if (
     event.key !== "Escape" ||
     event.isComposing ||
+    // A menu, calendar or dialog on top already took this Escape.
+    event.defaultPrevented ||
     document.querySelector(".media-explorer[open]")
   )
     return;
   if (!els.occurrenceReader.hidden) {
     event.preventDefault();
     closeOccurrenceReader();
-    return;
-  }
-  if (ui.importReviewOpen) {
-    event.preventDefault();
-    pendingProjectImportReview = null;
-    setProjectImportReviewOpen(false);
-    showStatus("Generated project proposal discarded · current project unchanged.");
     return;
   }
   if (ui.editorOpen) {
@@ -7431,18 +7272,8 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-els.tabs.forEach((tab) => {
-  tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
-  tab.addEventListener("keydown", (event) => {
-    if (![/ArrowLeft/, /ArrowRight/].some((pattern) => pattern.test(event.key))) return;
-    event.preventDefault();
-    const current = els.tabs.indexOf(tab);
-    const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next = els.tabs[(current + delta + els.tabs.length) % els.tabs.length];
-    if (!next) return;
-    setActivePanel(next.dataset.panel);
-    next.focus();
-  });
+onTabSelect(els.editorTabs, (name) => {
+  if (name !== ui.activePanel) setActivePanel(name);
 });
 
 els.graphNodeIcon.addEventListener("input", syncGraphNodeIconPreview);
@@ -7455,14 +7286,12 @@ els.graphNodeForm.addEventListener("submit", (event) => {
   const name = els.graphNodeName.value.trim();
   const type = els.graphNodeType.value.trim() || "entity";
   if (!name) {
-    setError(els.graphNodeError, "A node name is required.");
-    els.graphNodeName.focus();
+    setError(els.graphNodeError, "A node name is required.", els.graphNodeName);
     return;
   }
   const nodeValidation = graph.validateEntityNode({ name, type });
   if (!nodeValidation.valid) {
-    setError(els.graphNodeError, nodeValidation.message);
-    els.graphNodeType.focus();
+    setError(els.graphNodeError, nodeValidation.message, els.graphNodeType);
     return;
   }
   const alternateNames = parseLineList(els.graphNodeAlternateNames.value, {
@@ -7623,14 +7452,13 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
     setError(
       els.graphEdgeError,
       "Choose two different entities. An edge cannot originate from and target the same node.",
+      els.graphEdgeObject,
     );
-    els.graphEdgeObject.focus();
     return;
   }
   const predicateValidation = graph.validateActionPredicate(predicate);
   if (!predicateValidation.valid) {
-    setError(els.graphEdgeError, predicateValidation.message);
-    els.graphEdgePredicate.focus();
+    setError(els.graphEdgeError, predicateValidation.message, els.graphEdgePredicate);
     return;
   }
   const itemIds = [...els.graphEdgeItemIds.selectedOptions].map((option) => option.value);
@@ -7638,8 +7466,7 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
   const confidenceText = els.graphEdgeConfidence.value.trim();
   const confidence = confidenceText === "" ? null : Number(confidenceText);
   if (confidence !== null && (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)) {
-    setError(els.graphEdgeError, "Confidence must be between 0 and 1.");
-    els.graphEdgeConfidence.focus();
+    setError(els.graphEdgeError, "Confidence must be between 0 and 1.", els.graphEdgeConfidence);
     return;
   }
   let attributes: ReturnType<typeof parseJsonObject>;
@@ -7838,6 +7665,7 @@ els.itemForm.addEventListener("submit", async (event) => {
   let tags: ReturnType<typeof collectTagForm>;
   let relationChanges: ReturnType<typeof collectRelationChangeForm>;
   let evidenceRecords: Awaited<ReturnType<typeof collectEvidenceForm>>;
+  let fieldAtFault: HTMLElement | undefined = els.itemDateRange;
   try {
     if (!els.itemStartDate.value) throw new Error("Choose a calendar date.");
     if (kind === "range" && !els.itemEndDate.value)
@@ -7847,6 +7675,7 @@ els.itemForm.addEventListener("submit", async (event) => {
     if (endEndpoint && temporal.sortKey(endEndpoint) < temporal.sortKey(startEndpoint)) {
       throw new Error("The range end cannot be earlier than its start.");
     }
+    fieldAtFault = undefined;
     media = collectMediaForm();
     tags = collectTagForm();
     relationChanges = collectRelationChangeForm();
@@ -7857,14 +7686,13 @@ els.itemForm.addEventListener("submit", async (event) => {
       error instanceof Error
         ? error.message
         : "Check the temporal, media, tag, or evidence values.",
+      fieldAtFault,
     );
-    els.itemDateRange.focus();
     return;
   }
 
   if (!title) {
-    setError(els.itemFormError, "A title is required.");
-    els.itemTitle.focus();
+    setError(els.itemFormError, "A title is required.", els.itemTitle);
     return;
   }
 
@@ -7874,8 +7702,8 @@ els.itemForm.addEventListener("submit", async (event) => {
     setError(
       els.itemFormError,
       "Lane must be a whole number from 0 through 31, or left blank for automatic placement.",
+      els.itemLane,
     );
-    els.itemLane.focus();
     return;
   }
 
@@ -8106,8 +7934,7 @@ els.storyForm.addEventListener("submit", (event) => {
   setError(els.storyFormError);
   const title = els.storyTitle.value.trim();
   if (!title) {
-    setError(els.storyFormError, "A story title is required.");
-    els.storyTitle.focus();
+    setError(els.storyFormError, "A story title is required.", els.storyTitle);
     return;
   }
   if (!storyDraftIds.length) {
@@ -8169,8 +7996,7 @@ els.categoryForm.addEventListener("submit", (event) => {
   setError(els.categoryFormError);
   const name = els.categoryName.value.trim();
   if (!name) {
-    setError(els.categoryFormError, "A category name is required.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "A category name is required.", els.categoryName);
     return;
   }
   const editingId = els.categoryId.value;
@@ -8179,8 +8005,7 @@ els.categoryForm.addEventListener("submit", (event) => {
       category.id !== editingId && category.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
   );
   if (duplicate) {
-    setError(els.categoryFormError, "Category names must be unique.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "Category names must be unique.", els.categoryName);
     return;
   }
   const category = {
@@ -9602,9 +9427,7 @@ function setProjectImportReviewOpen(open: boolean): void {
     closeProjectMenu();
   }
   syncApplicationSurfaces();
-  if (ui.importReviewOpen) {
-    requestAnimationFrame(() => els.projectImportReviewClose.focus({ preventScroll: true }));
-  } else {
+  if (!ui.importReviewOpen) {
     requestAnimationFrame(() => els.projectMenuToggle.focus({ preventScroll: true }));
   }
 }
@@ -10312,7 +10135,9 @@ if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
 // Only the authenticated same-origin shell can deliver a verified document.
 // The dedicated route neither starts from nor updates the local editor snapshot.
 if (privateReader) {
-  for (const action of document.querySelectorAll<HTMLElement>("#project-menu [role=menuitem]")) {
+  for (const action of document.querySelectorAll<HTMLElement>(
+    "#project-menu .project-menu-action",
+  )) {
     if (action.id !== "copy-view-link") action.hidden = true;
   }
   window.addEventListener("message", async (event) => {

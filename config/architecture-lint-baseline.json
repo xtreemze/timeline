@@ -5,11 +5,6 @@
       "asAny": 0,
       "nonNull": 7
     },
-    "site/date-range-picker.ts": {
-      "any": 9,
-      "asAny": 8,
-      "nonNull": 0
-    },
     "site/event-presentation.ts": {
       "any": 10,
       "asAny": 10,

@@ -10,17 +10,22 @@
   --line-strong: #aaa195;
   --accent: #b7472a;
   --danger: #a92f2f;
+  --success: #18794e;
   --focus: #1d64d8;
   --story: #5b4ab8;
   --hover: rgba(255, 255, 255, 0.4);
   --focus-ring: rgba(29, 100, 216, 0.35);
   --field-label: #403d38;
+  --shade: #261f17;
+  --scrim: #000000;
   --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
   --radius: 1rem;
   --size-control: 2.75rem;
   --size-precision-hatch-stroke: 1px;
   --size-precision-hatch-stroke-hires: 0.75px;
   --size-precision-hatch-period: 5px;
+  --font-ui: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-figure: "Monaspace Krypton Timeline", ui-monospace, monospace;
   --radius-control: 0.62rem;
   --radius-button: 0.58rem;
 }
@@ -36,11 +41,14 @@
     --line-strong: #57514b;
     --accent: #df7658;
     --danger: #ee7c7c;
+    --success: #6cc79a;
     --focus: #78a9ff;
     --story: #a79bf4;
     --hover: rgba(255, 255, 255, 0.06);
     --focus-ring: rgba(120, 169, 255, 0.5);
     --field-label: #d6d0c7;
+    --shade: #000000;
+    --scrim: #000000;
     --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
   }
 }
@@ -56,11 +64,14 @@
   --line-strong: #aaa195;
   --accent: #b7472a;
   --danger: #a92f2f;
+  --success: #18794e;
   --focus: #1d64d8;
   --story: #5b4ab8;
   --hover: rgba(255, 255, 255, 0.4);
   --focus-ring: rgba(29, 100, 216, 0.35);
   --field-label: #403d38;
+  --shade: #261f17;
+  --scrim: #000000;
   --shadow: 0 12px 36px rgba(38, 31, 23, 0.055);
 }
 
@@ -75,11 +86,14 @@
   --line-strong: #57514b;
   --accent: #df7658;
   --danger: #ee7c7c;
+  --success: #6cc79a;
   --focus: #78a9ff;
   --story: #a79bf4;
   --hover: rgba(255, 255, 255, 0.06);
   --focus-ring: rgba(120, 169, 255, 0.5);
   --field-label: #d6d0c7;
+  --shade: #000000;
+  --scrim: #000000;
   --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
 }
 
@@ -94,10 +108,15 @@
   --color-line-strong: var(--line-strong);
   --color-accent: var(--accent);
   --color-danger: var(--danger);
+  --color-success: var(--success);
   --color-focus: var(--focus);
   --color-story: var(--story);
   --color-hover: var(--hover);
   --color-focus-ring: var(--focus-ring);
   --color-field-label: var(--field-label);
+  --color-shade: var(--shade);
+  --color-scrim: var(--scrim);
   --radius-lum: var(--radius);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-figure);
 }
