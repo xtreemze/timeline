@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 test("timeline detail promotion is retired in favor of the composer deck", async () => {
   const [view, presentation] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/occurrence-interaction-session.ts", import.meta.url), "utf8"),
   ]);
 
@@ -32,7 +33,7 @@ test("timeline detail promotion is retired in favor of the composer deck", async
 test("rendered timeline occurrence carries the canonical relationship identity used by its composer context", async () => {
   const [app, view] = await Promise.all([
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
   ]);
 
   assert.match(
