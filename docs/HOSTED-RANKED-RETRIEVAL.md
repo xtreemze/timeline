@@ -9,6 +9,16 @@ The hosted API can rank an approved Lūm projection using BM25, exact cosine sim
 - **Hybrid.** SurrealDB fuses up to 20 candidates from each rank list with reciprocal rank fusion. Equal fused scores are ordered by canonical collection and ID. Results are limited to 20 hits, with up to eight verified source IDs per hit and a truncation flag. Scores measure retrieval relevance. [SurrealDB rank fusion](https://surrealdb.com/docs/reference/query-language/functions/database-functions/search#searchrrf)
 - **Publication.** On an enabled writer, snapshot uploads and approved typed proposals prepare the candidate's lexical and configured semantic indexes before switching the canonical head. Current-revision queries continue during preparation. The writer rechecks the publication grant, then the final compare-and-swap checks the prepared manifests. A failed build leaves the current revision searchable. Queries pin the semantic generation for the duration of a read and resolve evidence against the same revision. The reviewed interchange remains the canonical mutation boundary.
 
+## Follow a ranked hit into the graph
+
+The full hosted API already has two separate, bounded operations; no new graph or embedding index is needed to follow an entity hit. This composition does not add a route to the ranked-only loopback process.
+
+1. With an approved project-wide `read` + `ranked-read` grant, call `/ranked` with the expected revision and digest. Use only a returned canonical entity ID for the neighborhood seed. Keep other hits as citations/reference candidates, not graph vertices.
+2. On the full API at the same project key, call `POST /v1/projects/{projectKey}/query` with `kind: "neighborhood"`, `entityId`, `expectedRevision` from the ranked response, and an explicit depth, page limit, and field allowlist. Use depth 1 by default. Compare the returned project key, revision **and digest** with the ranked response before combining results; discard both on mismatch or conflict. An authorization denial is not a reason to fall back to a database operator credential.
+3. Preserve edge and source IDs without asserting that neighborhood relevance corroborates the hit. Respect pagination and only retrieve further approved records when necessary. Fixed task-view accounts still use `/task`: receiving a ranked hit or graph ID out of band does not grant those accounts access to either route.
+
+The optional native `hosted/server/semantic.live.test.mjs` check exercises both API requests against one isolated SurrealDB projection, including a same-ID decoy in another project, a valid fixed-task grant, and a stale revision. Synthetic local only; it is not a certification of production retrieval quality or PDF provenance.
+
 ## Enable and build
 
 Set `LUM_RANKED_PROJECTS` to an explicit comma-separated list of project keys for the hosted runtime. Leave it unset to disable the endpoint. To enable semantic and hybrid modes, configure `LUM_SEMANTIC_ENABLED=1` and the local model settings described in [semantic retrieval](HOSTED-SEMANTIC-RETRIEVAL.md). Issue a project-scoped service grant with both `read` and `ranked-read` for approved callers. Fixed task-view accounts retain their separate record and field scope.
