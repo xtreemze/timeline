@@ -550,9 +550,11 @@ test("keeps chronological event order available as a semantic keyboard-accessibl
     app,
     /function renderTimelineList\([\s\S]*document\.createElement\("ol"\)[\s\S]*items\.map\(\(item\) => renderItem\(item, null\)\)/,
   );
+  const card = await readFile(new URL("../site/timeline-item-card.ts", import.meta.url), "utf8");
+  assert.match(app, /function renderItem\([\s\S]*renderTimelineItemCard\(item, activeStory/);
   assert.match(
-    app,
-    /function renderItem\([\s\S]*document\.createElement\("li"\)[\s\S]*actionButton\("Focus", "focus-item"/,
+    card,
+    /export function renderTimelineItemCard\([\s\S]*document\.createElement\("li"\)[\s\S]*actionButton\("Focus", "focus-item"/,
   );
 });
 
