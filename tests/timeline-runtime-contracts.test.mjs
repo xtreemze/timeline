@@ -16,8 +16,7 @@ test("timeline controller implements every focus command used by app orchestrati
 });
 
 test("focused ranges recover duration and delegate retained media controls to the deck", async () => {
-  const [view, deck, css] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+  const [deck, css] = await Promise.all([
     readFile(new URL("../site/components/occurrence-media-deck.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
   ]);

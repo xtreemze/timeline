@@ -23,8 +23,7 @@ test("expanded occurrence offers a sentence and routes editing through the share
 });
 
 test("card field selection opens the shared composer at the matching sentence section", async () => {
-  const [view, app, composer] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+  const [app, composer] = await Promise.all([
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/components/occurrence-composer.ts", import.meta.url), "utf8"),
   ]);
