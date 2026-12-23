@@ -107,7 +107,4 @@ test("the focused occurrence shows a precision flag with a single outline icon",
     app,
     /precisionReasons:\s*\[\s*\.\.\.\(auditTimelinePrecision\(\{ items: \[item\] \}\)\.flags\[0\]\?\.reasons \?\? \[\]\),?\s*\]/,
   );
-  assert.match(view, /describePrecisionReasons\(item\.precisionReasons \?\? \[\]\)/);
-  assert.match(view, /timeline-focus-precision-flag/);
-  assert.match(view, /createIcon\("search"/);
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 test("timeline controller implements every focus command used by app orchestration", async () => {
   const [app, view] = await Promise.all([
@@ -21,9 +22,6 @@ test("focused ranges recover duration and delegate retained media controls to th
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
   ]);
 
-  assert.match(view, /formatElapsedDuration/);
-  assert.match(view, /Duration \$\{duration\}/);
-  assert.match(view, /new LuumOccurrenceDeckElement\(\)/);
   assert.match(deck, /timeline-focus-hero-image/);
   assert.match(deck, /timeline-focus-slideshow-controls/);
   assert.match(deck, /timeline-focus-slide-dot/);
@@ -108,7 +106,7 @@ test("retained event cards use Lit for semantic content but not interaction geom
     view,
     /if \(record\.contentRevision !== revision\)[\s\S]*node\.setSemanticItem\(item\)/,
   );
-  const positionStart = view.search(/\n  positionRecord\(\s*record: SceneRecord/);
+  const positionStart = view.search(/\n {2}positionRecord\(\s*record: SceneRecord/);
   const positionEnd = view.indexOf("\n  animateEntry(", positionStart);
   assert.ok(
     positionStart >= 0 && positionEnd > positionStart,
@@ -164,4 +162,9 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
     /activateOccurrence\(id: string, \{ openReader = true \} = \{\}\): boolean[\s\S]*focusItem\(id, \{ moveViewport: false, transition: false \}\)[\s\S]*const selectOccurrence[\s\S]*this\.activateOccurrence\(record\.item\.id\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
+});
+
+test("the timeline controller no longer carries the retired focus renderer", async () => {
+  const view = await readTimelineViewSource();
+  assert.doesNotMatch(view, /\brenderFocus\b|\bcreateFocusHero\b/);
 });

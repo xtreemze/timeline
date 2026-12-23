@@ -11,9 +11,7 @@ test("expanded occurrence offers a sentence and routes editing through the share
     readFile(new URL("../site/components/occurrence-composer.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/occurrence-context-deck.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(view, /timeline-occurrence-sentence/);
   assert.match(view, /timelineoccurrenceeditrequest/);
-  assert.match(view, /occurrenceContextDeckFrames\(item\.media, item\.description\)/);
   assert.match(composer, /occurrenceContextDeckFrames/);
   assert.match(composer, /<luum-occurrence-deck class="composer-context-deck">/);
   assert.match(contextDeck, /kind: "context"/);
@@ -30,7 +28,6 @@ test("card field selection opens the shared composer at the matching sentence se
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/components/occurrence-composer.ts", import.meta.url), "utf8"),
   ]);
-  assert.match(view, /detail: \{ id: item\.id, relationshipId: item\.relationshipId, field \}/);
   assert.match(app, /occurrenceComposer\.focusSection\(field\)/);
   assert.match(composer, /composerEditableSections\(this\.value\)/);
   assert.match(
