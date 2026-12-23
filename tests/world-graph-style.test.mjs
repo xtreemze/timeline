@@ -261,7 +261,7 @@ test("places use node-like shape, icon, border, fill, and readable footprint", (
   const fallback = worldPlaceStyle({}, false, WORLD_LIGHT_PALETTE);
   assert.equal(fallback.shape, "pin");
   assert.equal(fallback.icon, "place");
-  assert.equal(fallback.radius, 12);
+  assert.equal(fallback.radius, 18);
   assert.ok(fallback.radius < WORLD_ENTITY_MIN_HIT_RADIUS_PX);
 });
 

@@ -1208,7 +1208,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     };
     const before = await page.screenshot({ clip });
 
-    const labelled = await setScene(true);
+    await setScene(true);
     await expect
       .poll(async () => Buffer.compare(await page.screenshot({ clip }), before) !== 0, {
         message: "entity label text should become visible beside its world instance",
@@ -1232,11 +1232,25 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       "Label target",
     ]);
 
-    if (!labelled.apex) throw new Error("Direction marker apex did not project on screen.");
-    const hit = await page.evaluate(
-      (point) => window.__worldPerfHarness.surface.pick(point),
-      labelled.apex,
-    );
+    // Place pins are obstacles for the screen spacing, so the two markers may stand a little off
+    // their anchors: the arrowhead is measured between where they are actually drawn.
+    const apex = await page.evaluate(async () => {
+      const helpersModulePath = "/world-test-helpers.mjs";
+      const { directedEdgeArrowhead } = await import(helpersModulePath);
+      const surface = window.__worldPerfHarness.surface;
+      const rendered = surface.getRenderedInstancePositions();
+      const positionOf = (id: string) => [...rendered].find(([key]) => String(key) === id)?.[1];
+      const from = positionOf("source::meeting");
+      const to = positionOf("target::meeting");
+      if (!from || !to) return null;
+      const [, tip] = directedEdgeArrowhead(
+        [from.longitude, from.latitude, from.altitudeMeters],
+        [to.longitude, to.latitude, to.altitudeMeters],
+      );
+      return surface.project({ longitude: tip[0], latitude: tip[1], altitudeMeters: tip[2] });
+    });
+    if (!apex) throw new Error("Direction marker apex did not project on screen.");
+    const hit = await page.evaluate((point) => window.__worldPerfHarness.surface.pick(point), apex);
     expect(hit).toEqual({ kind: "relationship", relationshipId: "meeting" });
     expect(errors, "no WebGL/deck.gl errors while rendering labels and markers").toEqual([]);
   });
