@@ -286,7 +286,7 @@ main > * {
 .section-heading h2,
 .timeline-heading-row h2 {
   margin: 0;
-  font-size: clamp(1.2rem, 2vw, 1.55rem);
+  font-size: clamp(var(--text-lg), 2vw, 1.55rem);
   letter-spacing: -0.035em;
 }
 
@@ -801,7 +801,7 @@ geolocation {
   border-radius: 0.5rem;
   background: color-mix(in srgb, var(--paper) 88%, transparent);
   color: var(--ink);
-  font-size: clamp(0.7rem, 1.4vw, 0.84rem);
+  font-size: clamp(var(--text-2xs), 1.4vw, var(--text-sm));
   font-weight: 760;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -2827,7 +2827,7 @@ body {
   padding: 0.45rem 0.55rem;
   border: 0;
   background: transparent;
-  font-size: clamp(0.9rem, 2.6vw, 1.05rem);
+  font-size: clamp(var(--text-sm), 2.6vw, var(--text-md));
   font-weight: 760;
   letter-spacing: -0.025em;
   text-overflow: ellipsis;
@@ -3601,7 +3601,7 @@ body {
   .app-command-bar .project-title-field input {
     min-height: 38px;
     padding: 0.32rem 0.38rem;
-    font-size: clamp(0.78rem, 3.8vw, 0.92rem);
+    font-size: clamp(var(--text-xs), 3.8vw, var(--text-sm));
   }
 
   .app-tool-dock {
@@ -3731,7 +3731,7 @@ body {
 @media (max-width: 460px) {
   .app-command-bar .project-title-field input {
     padding-inline: 0.28rem;
-    font-size: clamp(0.78rem, 4vw, 0.9rem);
+    font-size: clamp(var(--text-xs), 4vw, var(--text-sm));
   }
 }
 
