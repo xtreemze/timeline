@@ -27,7 +27,7 @@ export interface LuumEmbedSelectDetail {
   readonly id: string;
 }
 
-export declare const LUUM_EMBED_VERSION: "0.6.1";
+export declare const LUUM_EMBED_VERSION: "0.6.2";
 
 export declare class LuumEmbedTimelineElement extends HTMLElement {
   items: readonly EmbedTimelineItem[];
