@@ -668,10 +668,7 @@
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font:
-    700 0.72rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 700 0.72rem / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }

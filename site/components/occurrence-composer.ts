@@ -180,7 +180,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .compact-prompt {
-      font: 700 0.72rem/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 700 0.72rem/1 var(--font-figure);
       color: currentColor;
     }
 
@@ -322,7 +322,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       overflow: hidden;
       pointer-events: none;
       color: transparent;
-      font: 500 0.88rem/1.3 ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 500 0.88rem/1.3 var(--font-figure);
       white-space: pre;
     }
 
@@ -470,7 +470,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       background: transparent;
       color: var(--ink);
       caret-color: var(--ink);
-      font: 500 0.88rem/1.3 ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 500 0.88rem/1.3 var(--font-figure);
     }
 
     input::placeholder {
@@ -588,7 +588,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
     .metadata-chip[data-chip-kind="source"],
     .source-chip {
-      font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font-family: var(--font-figure);
       font-weight: 620;
     }
     .card-status-chip {
@@ -835,7 +835,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-block-size: 44px;
       place-items: center;
       color: var(--ink);
-      font: 700 0.68rem/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 700 0.68rem/1 var(--font-figure);
     }
     .composer-context-deck .timeline-occurrence-deck-zoom-controls {
       position: absolute;
@@ -862,7 +862,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .composer-context-deck .timeline-occurrence-deck-zoom-level {
       min-inline-size: 3.2rem;
       color: var(--ink);
-      font: 700 0.66rem/1 ui-monospace, "SFMono-Regular", Consolas, monospace;
+      font: 700 0.66rem/1 var(--font-figure);
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
