@@ -255,6 +255,20 @@ export function worldNodeVisualFootprintRadiusPx(input: WorldNodeStyleInput): nu
   return worldNodeStyleFootprintRadiusPx(metrics);
 }
 
+/**
+ * Radius the spacing solver keeps clear around a node. Squares reach further
+ * at their corners than their picking circle does, so two of them placed
+ * diagonally would touch; other shapes already fit inside their footprint.
+ */
+export function worldNodeSpacingRadiusPx(input: WorldNodeStyleInput): number {
+  const metrics = worldNodeDisplayMetrics(input);
+  const footprint = worldNodeStyleFootprintRadiusPx(metrics);
+  return metrics.shape === "square" ? footprint * WORLD_SQUARE_CORNER_REACH : footprint;
+}
+
+/** Rounded squares reach about this far beyond their equal-area footprint circle. */
+const WORLD_SQUARE_CORNER_REACH = 1.12;
+
 /** Collision and picking use the exact same radius as the rendered node. */
 export function worldNodeFootprintRadiusPx(input: WorldNodeStyleInput): number {
   return worldNodeVisualFootprintRadiusPx(input);

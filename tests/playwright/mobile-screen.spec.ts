@@ -74,6 +74,10 @@ test.describe("Narrow mobile screen contracts", () => {
             { message: "World zoom endpoints and slider must fit the initial visible footer" },
           )
           .toBe(true);
+        if (editing === "off") {
+          await expect(dock.locator("#timeline-auto-toggle")).toBeInViewport({ ratio: 1 });
+          await expect(dock.locator("#timeline-auto-seconds")).toBeInViewport({ ratio: 1 });
+        }
         await expectNoPageScroll(page, viewport);
       });
     }

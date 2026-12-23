@@ -9,6 +9,8 @@ interface DateSlot {
   readonly field: HTMLSpanElement;
   readonly current: HTMLSpanElement;
   readonly outgoing: HTMLSpanElement;
+  /** Animations this slot started. Element.getAnimations() would force a style recalculation. */
+  animations: Animation[];
 }
 
 export class TimelineViewportDates {
@@ -38,7 +40,7 @@ export class TimelineViewportDates {
         outgoing.hidden = true;
         field.append(current, outgoing);
         anchor.append(field);
-        this.slots.set(`${edge}:${unit}`, { field, current, outgoing });
+        this.slots.set(`${edge}:${unit}`, { field, current, outgoing, animations: [] });
       }
       this.root.append(anchor);
     }
@@ -79,9 +81,10 @@ export class TimelineViewportDates {
     const { current, outgoing } = slot;
     const previous = current.textContent ?? "";
     if (previous === next) return;
-    for (const layer of [current, outgoing]) {
-      for (const animation of layer.getAnimations()) animation.cancel();
-    }
+    // Cancel what this slot started rather than asking the document (getAnimations flushes
+    // style, which costs tens of milliseconds in a drag frame).
+    for (const animation of slot.animations) animation.cancel();
+    slot.animations = [];
     current.textContent = next;
     outgoing.hidden = true;
     outgoing.textContent = "";
@@ -112,6 +115,7 @@ export class TimelineViewportDates {
       ],
       timing,
     );
+    slot.animations = [incoming, leaving];
     leaving.addEventListener(
       "finish",
       () => {
