@@ -1177,7 +1177,8 @@ test("same-place overview preserves hidden topology in the canonical snapshot an
     false,
   );
   assert.ok(
-    labels.some((datum) => datum.kind === "cluster-label" && datum.text.includes("7 nodes")),
+    labels.some((datum) => datum.kind === "cluster-label" && datum.text === "Clustered edge place"),
+    "the meaningful place name remains without duplicating the centered node count",
   );
   surface.destroy();
 });

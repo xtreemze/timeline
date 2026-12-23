@@ -2669,32 +2669,28 @@ function labelDatums(input: {
       clustersAtPlace.set(placeId, (clustersAtPlace.get(placeId) ?? 0) + 1);
     }
   }
-  const clusterLabelText = (cluster: DeckWorldClusterDatum): string => {
+  // The marker's independent centered count is the sole visible numeric summary.
+  // Keep meaningful place/sub-group names, but never emit a second aggregate label.
+  const clusterLabelText = (cluster: DeckWorldClusterDatum): string | undefined => {
     const placeIds = cluster.placeIds ?? [];
-    const memberCount = cluster.clusterMembers.length;
-    const siblingGroup =
-      placeIds.length === 1 && (clustersAtPlace.get(placeIds[0] as PlaceId) ?? 0) > 1;
+    if (placeIds.length !== 1) return undefined;
+    const [placeId] = placeIds;
+    const siblingGroup = (clustersAtPlace.get(placeId as PlaceId) ?? 0) > 1;
     const lead = siblingGroup ? input.clusterLeadLabel?.(cluster) : undefined;
-    // Several sub-groups share one place: name each by its leading member.
-    if (lead) return `${lead} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-    if (placeIds.length === 1) {
-      const [placeId] = placeIds;
-      const place = placeId ? placeById.get(placeId) : undefined;
-      if (place?.label) {
-        return `${place.label} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-      }
-    }
-    if (placeIds.length > 1) return `${placeIds.length} places · ${memberCount} nodes`;
-    return `${memberCount} node${memberCount === 1 ? "" : "s"}`;
+    return lead || (placeId ? placeById.get(placeId)?.label : undefined) || undefined;
   };
-  const clusters = selectPrioritizedLabels(input.clusters, {
-    budget,
-    isPinned: () => false,
-    importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
-    key: (cluster) => cluster.clusterId,
-  });
+  const clusters = selectPrioritizedLabels(
+    input.clusters.filter((cluster) => clusterLabelText(cluster)),
+    {
+      budget,
+      isPinned: () => false,
+      importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
+      key: (cluster) => cluster.clusterId,
+    },
+  );
   for (const cluster of clusters) {
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const emphasized = clusterInteracted(cluster);
     const key = `cluster:${cluster.clusterId}`;
     markerRadiusByKey.set(key, input.clusterMarkerRadiusPx(cluster));
@@ -2870,6 +2866,7 @@ function labelDatums(input: {
     const key = `cluster:${cluster.clusterId}`;
     if (placedByKey.has(key)) continue;
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const prior = input.previous.get(key);
     const datum =
       prior && labelDatumUnchanged(prior, text, cluster.position, true)
