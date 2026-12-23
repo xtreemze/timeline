@@ -33,7 +33,11 @@ const item = {
   tags: [{ label: "Release", icon: "gate", hue: 0 }],
   evidenceIds: ["E-0017"],
   media: [
-    { src: "data:image/png;base64,AAAA", alt: "Front page", caption: "The Daily Ledger, 6 May 2012" },
+    {
+      src: "data:image/png;base64,AAAA",
+      alt: "Front page",
+      caption: "The Daily Ledger, 6 May 2012",
+    },
   ],
 };
 

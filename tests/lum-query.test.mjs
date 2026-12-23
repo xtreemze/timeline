@@ -506,7 +506,9 @@ test("batch runs many calls in one request and isolates failures", () => {
 test("story draft review is a read-only query tool with guidance", async () => {
   const { createToolRunner } = await import("../src/application/project-query-tools.ts");
   const run = createToolRunner(fixture(), { projectKey: "case-a" });
-  assert.ok(String(run("lum_review_story_draft", { guidance: true }).guidance).includes("lum-story-draft"));
+  assert.ok(
+    String(run("lum_review_story_draft", { guidance: true }).guidance).includes("lum-story-draft"),
+  );
   const review = run("lum_review_story_draft", { draft: { format: "nope" } });
   assert.equal(review.ok, false);
   assert.equal(review.proposal, null);
@@ -515,35 +517,58 @@ test("story draft review is a read-only query tool with guidance", async () => {
 test("story draft query is bound to the authoritative envelope revision", () => {
   const draft = { format: "lum-story-draft", version: 1, title: "Test", fragments: [], claims: [] };
   const reviewed = createToolRunner({}, { projectKey: "case-a", revision: 17 })(
-    "lum_review_story_draft", { draft, revision: 99 },
+    "lum_review_story_draft",
+    { draft, revision: 99 },
   );
   assert.equal(reviewed.proposal?.projectKey, "case-a");
   assert.equal(reviewed.proposal?.expectedRevision, 17);
-  for (const meta of [{ projectKey: "case-a" }, { projectKey: "case-a", revision: -1 }, { revision: 17 }]) {
+  for (const meta of [
+    { projectKey: "case-a" },
+    { projectKey: "case-a", revision: -1 },
+    { revision: 17 },
+  ]) {
     const rejected = createToolRunner({}, meta)("lum_review_story_draft", { draft, revision: 17 });
     assert.equal(rejected.proposal, null);
   }
   const spoofed = createToolRunner({ projectKey: "spoof", revision: 2 }, {})(
-    "lum_review_story_draft", { draft },
+    "lum_review_story_draft",
+    { draft },
   );
   assert.equal(spoofed.proposal, null);
 });
 
 test("story review query cannot elevate model-supplied fragment verification", () => {
   const fragment = { id: "f1", sourceId: "s1", text: "Ada greets Ben", locator: "page 1" };
-  const draft = { format: "lum-story-draft", version: 1, title: "Test", fragments: [fragment], claims: [
-    { id: "c1", fragmentId: "f1", quote: "Ada greets Ben", subject: "Ada", predicate: "greets", object: "Ben" },
-  ] };
+  const draft = {
+    format: "lum-story-draft",
+    version: 1,
+    title: "Test",
+    fragments: [fragment],
+    claims: [
+      {
+        id: "c1",
+        fragmentId: "f1",
+        quote: "Ada greets Ben",
+        subject: "Ada",
+        predicate: "greets",
+        object: "Ben",
+      },
+    ],
+  };
   const project = { sources: [{ id: "s1" }] };
   const meta = { projectKey: "test", revision: 3 };
   const untrusted = createToolRunner(project, meta)("lum_review_story_draft", {
-    draft, verifiedFragments: [fragment],
+    draft,
+    verifiedFragments: [fragment],
   });
   assert.equal(untrusted.claims[0].verdict, "candidate");
   assert.equal(untrusted.proposal.operations.length, 0);
   const hostResolved = createToolRunner(project, meta, { verifiedFragments: [fragment] })(
-    "lum_review_story_draft", { draft },
+    "lum_review_story_draft",
+    { draft },
   );
   assert.equal(hostResolved.claims[0].verdict, "supported");
-  assert.ok(hostResolved.proposal.operations.some((operation) => operation.collection === "relationships"));
+  assert.ok(
+    hostResolved.proposal.operations.some((operation) => operation.collection === "relationships"),
+  );
 });

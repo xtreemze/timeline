@@ -68,7 +68,10 @@ const stable = (key, extra = {}) => ({
 test("project identity is persisted, never derived from the title", () => {
   assert.equal(projectKeyOf({ title: "Case" }), null);
   assert.equal(projectKeyOf({ title: "Case", projectKey: "" }), null);
-  assert.equal(projectKeyOf({ projectKey: "sample-family-master", title: "x" }), "sample-family-master");
+  assert.equal(
+    projectKeyOf({ projectKey: "sample-family-master", title: "x" }),
+    "sample-family-master",
+  );
   assert.equal(projectKeyOf(stable("kept-key")), "kept-key");
 });
 
@@ -101,10 +104,22 @@ test("resolution is explicit about stale links and every supported kind", () => 
   const open = projectKeyOf(project);
   assert.deepEqual(
     resolveResourceLink({ project: "case", kind: "occurrence", id: "EV-1" }, open, project),
-    { status: "found", ref: { project: "case", kind: "occurrence", id: "EV-1" }, label: "Report filed" },
+    {
+      status: "found",
+      ref: { project: "case", kind: "occurrence", id: "EV-1" },
+      label: "Report filed",
+    },
   );
-  for (const [kind, id] of [["source", "S-1"], ["story", "st-1"], ["entity", "ana"]]) {
-    assert.equal(resolveResourceLink({ project: "case", kind, id }, open, project).status, "found", kind);
+  for (const [kind, id] of [
+    ["source", "S-1"],
+    ["story", "st-1"],
+    ["entity", "ana"],
+  ]) {
+    assert.equal(
+      resolveResourceLink({ project: "case", kind, id }, open, project).status,
+      "found",
+      kind,
+    );
   }
   assert.equal(
     resolveResourceLink({ project: "case", kind: "entity", id: "nobody" }, open, project).status,
@@ -121,7 +136,8 @@ test("an imported canonical project resolves by canonical collections too", () =
     sources: [{ id: "S-9", title: "Memo" }],
   };
   assert.equal(
-    resolveResourceLink({ project: "canon", kind: "occurrence", id: "O-1" }, "canon", canonical).status,
+    resolveResourceLink({ project: "canon", kind: "occurrence", id: "O-1" }, "canon", canonical)
+      .status,
     "found",
   );
 });

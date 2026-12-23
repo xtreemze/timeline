@@ -16,7 +16,9 @@ const person = (id, name, extra = {}) => ({
 const link = (id, a, b) => ({ id, subjectId: a, objectId: b, predicate: "knows" });
 
 function audit(entities) {
-  const relationships = entities.slice(1).map((entity, index) => link(`r${index}`, entities[0].id, entity.id));
+  const relationships = entities
+    .slice(1)
+    .map((entity, index) => link(`r${index}`, entities[0].id, entity.id));
   return graph.auditGraphStructure({ entities, relationships });
 }
 
@@ -43,7 +45,11 @@ test("one-letter spelling differences are flagged, different people are not", ()
   const typo = audit([person("a", "Riverbend Colonia"), person("b", "Riverbnd Colonia")]);
   assert.equal(typo.nearDuplicateEntityGroups[0].reason, "similar-spelling");
   const labelled = audit([person("a", "Armed group A"), person("b", "Armed group B")]);
-  assert.deepEqual(labelled.nearDuplicateEntityGroups, [], "single-letter labels are distinct nodes");
+  assert.deepEqual(
+    labelled.nearDuplicateEntityGroups,
+    [],
+    "single-letter labels are distinct nodes",
+  );
   const different = audit([
     person("a", "Gustavo Almeida Duarte"),
     person("b", "Gustavo Eduardo Almeida Costa"),
@@ -79,7 +85,10 @@ test("validation reports each near-duplicate group so it runs automatically", ()
     relationships: [link("r", "a", "b")],
   });
   assert.ok(
-    errors.some((message) => /look like one entity/.test(message) && /\ba\b/.test(message) && /\bb\b/.test(message)),
+    errors.some(
+      (message) =>
+        /look like one entity/.test(message) && /\ba\b/.test(message) && /\bb\b/.test(message),
+    ),
     errors.join("; "),
   );
 });
@@ -98,7 +107,9 @@ test("numbers and years are never one-letter spelling variants", () => {
 });
 
 test("a large project is checked in well under a second", () => {
-  const entities = Array.from({ length: 4000 }, (_, index) => person(`n${index}`, `Person ${index} Smith Jones`));
+  const entities = Array.from({ length: 4000 }, (_, index) =>
+    person(`n${index}`, `Person ${index} Smith Jones`),
+  );
   const started = performance.now();
   assert.deepEqual(graph.findNearDuplicateEntities(entities), []);
   assert.ok(performance.now() - started < 1000, "near-duplicate check stays near-linear");
