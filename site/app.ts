@@ -79,6 +79,10 @@ import {
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
 import { renderInferenceProposal } from "./inference-draft-view.ts";
+import {
+  collectPortableEvidenceEntries,
+  reconcilePortableEvidence,
+} from "./portable-project-evidence.ts";
 import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
@@ -87,6 +91,7 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { renderTimelineItemCard } from "./timeline-item-card.ts";
 import { setFormError as setError } from "./ui/form-error.ts";
 import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
@@ -147,7 +152,6 @@ import {
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
 import {
-  assertPortableSourceChecksum,
   createPortableProjectFile,
   PORTABLE_PROJECT_MIME,
   readPortableProjectFile,
@@ -3497,124 +3501,14 @@ function renderTimeline() {
 }
 
 function renderItem(item, activeStory) {
-  const category = getCategory(item.categoryId);
-  const li = document.createElement("li");
-  li.className = `timeline-item${item.kind === "range" ? " is-range" : ""}`;
-  li.dataset.id = item.id;
-  li.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-
-  let storyIndex = -1;
-  if (activeStory) {
-    storyIndex = activeStory.itemIds.indexOf(item.id);
-    const currentId = activeStory.itemIds[ui.storyCursor];
-    li.classList.toggle("is-current", item.id === currentId);
-    li.classList.toggle("story-dimmed", item.id !== currentId);
-  }
-
-  const dateWrap = document.createElement("div");
-  dateWrap.className = "timeline-date";
-  const start = formatDateParts(item.start);
-  const startDate = document.createElement("strong");
-  startDate.textContent = start.date;
-  dateWrap.append(startDate);
-  const detail = document.createElement("span");
-  if (item.kind === "range") {
-    detail.textContent = `${start.time ? `${start.time} · ` : ""}→ ${formatDateInline(item.end)}`;
-    detail.className = "range-end";
-  } else {
-    detail.textContent = start.time;
-  }
-  if (detail.textContent) dateWrap.append(detail);
-
-  const marker = document.createElement("div");
-  marker.className = "timeline-marker";
-  marker.setAttribute("aria-hidden", "true");
-
-  const card = document.createElement("article");
-  card.className = "timeline-card";
-
-  const top = document.createElement("div");
-  top.className = "timeline-card-top";
-  const heading = document.createElement("h3");
-  heading.textContent = item.title;
-  const actions = document.createElement("div");
-  actions.className = "card-actions";
-
-  if (activeStory && storyIndex !== ui.storyCursor) {
-    const focus = actionButton("Focus", "story-focus", `Focus ${item.title}`);
-    focus.dataset.storyIndex = String(storyIndex);
-    actions.append(focus);
-  }
-  actions.append(actionButton("Focus", "focus-item", `Focus ${item.title}`));
-  top.append(heading, actions);
-
-  const firstMedia = item.media?.[0];
-  if (firstMedia) {
-    const thumb = document.createElement("img");
-    thumb.className = "timeline-card-media";
-    thumb.src = firstMedia.src;
-    thumb.alt = firstMedia.alt || "";
-    thumb.loading = "lazy";
-    card.append(thumb);
-  }
-  card.append(top);
-
-  if (item.description) {
-    const description = document.createElement("p");
-    description.textContent = item.description;
-    card.append(description);
-  }
-
-  const meta = document.createElement("div");
-  meta.className = "card-meta";
-  const categoryBadge = document.createElement("span");
-  categoryBadge.className = "category";
-  categoryBadge.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-  categoryBadge.textContent = category.name;
-  const kindBadge = document.createElement("span");
-  kindBadge.className = "kind-badge";
-  kindBadge.textContent = item.kind;
-  meta.append(categoryBadge, kindBadge);
-
-  const itemPlace = placeForItem(item.id);
-  const locationLabel = itemPlace?.name || itemPlace?.geographicIdentifier;
-  if (locationLabel) {
-    const placeBadge = document.createElement("span");
-    placeBadge.className = "location-badge";
-    placeBadge.textContent = locationLabel;
-    meta.append(placeBadge);
-  }
-
-  for (const tag of item.tags || []) {
-    const tagElement = presentation.createTag(tag);
-    if (tagElement) meta.append(tagElement);
-  }
-
-  const evidenceCount = item.evidenceIds?.length || 0;
-  if (evidenceCount) {
-    const evidenceBadge = document.createElement("span");
-    evidenceBadge.className = "evidence-count-badge";
-    evidenceBadge.textContent = `${evidenceCount} ${evidenceCount === 1 ? "source" : "sources"}`;
-    meta.append(evidenceBadge);
-  }
-
-  if (activeStory && storyIndex >= 0) {
-    const step = document.createElement("span");
-    step.className = "story-step";
-    step.textContent = `Story step ${storyIndex + 1}`;
-    meta.append(step);
-  } else {
-    const memberships = storyMembershipCount(item.id);
-    if (memberships) {
-      const membership = document.createElement("span");
-      membership.className = "story-membership";
-      membership.textContent = `In ${memberships} ${memberships === 1 ? "story" : "stories"}`;
-      meta.append(membership);
-    }
-  }
-  card.append(meta);
-  li.append(dateWrap, marker, card);
-  return li;
+  return renderTimelineItemCard(item, activeStory, ui.storyCursor, {
+    getCategory,
+    placeForItem,
+    storyMembershipCount,
+    formatDateParts,
+    formatDateInline,
+    actionButton,
+  });
 }
 
 function actionButton(label, action, ariaLabel, extraClass = "") {
@@ -9007,45 +8901,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       return false;
     }
     if (portable) {
-      const records = new Map(
-        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
-      );
-      const blobs = new Map<string, Blob>();
-      for (const asset of portable.assets) {
-        const blobKey = `evidence:sha256:${asset.sha256}`;
-        blobs.set(blobKey, asset.blob);
-        const file = {
-          blobKey,
-          name: asset.name,
-          size: asset.blob.size,
-          mimeType: asset.blob.type,
-          sha256: asset.sha256,
-        };
-        if (!asset.sourceIds.length) {
-          const id = `portable-${asset.sha256}`;
-          if (records.has(id))
-            throw new Error("A portable evidence file conflicts with a project source ID.");
-          const type = file.mimeType.startsWith("image/")
-            ? "image"
-            : file.mimeType === "application/pdf"
-              ? "pdf"
-              : "document";
-          const record = evidenceStore.normalizeRecord({
-            id,
-            title: asset.name || asset.sha256,
-            type,
-            file,
-          });
-          if (record) records.set(id, record);
-        }
-        for (const id of asset.sourceIds) {
-          const record = records.get(id);
-          if (!record)
-            throw new Error(`The portable project references an unknown evidence source (${id}).`);
-          assertPortableSourceChecksum(record, asset.sha256);
-          records.set(id, { ...record, file });
-        }
-      }
+      const { records, blobs } = reconcilePortableEvidence(imported, portable);
       // Validate the graph before writing any package files, then commit the files together.
       const candidate = normalizeTimeline(
         { ...imported, evidence: [...records.values()] },
@@ -9125,18 +8981,9 @@ function canonicalProjectFilename(): string {
 
 async function portableProjectDownload(): Promise<File | null> {
   const project = state;
-  const entries = new Map<string, { blob: Blob; name: string; sourceIds: string[] }>();
-  for (const { id, file } of project.evidence) {
-    if (!file?.blobKey) continue;
-    const existing = entries.get(file.blobKey);
-    if (existing) {
-      existing.sourceIds.push(id);
-      continue;
-    }
-    const blob = await evidenceStore.getBlob(file.blobKey);
-    if (!blob) throw new Error(`The evidence file for ${id} is missing from this browser.`);
-    entries.set(file.blobKey, { blob, name: file.name || id, sourceIds: [id] });
-  }
+  const entries = await collectPortableEvidenceEntries(project.evidence, (key) =>
+    evidenceStore.getBlob(key),
+  );
   if (!entries.size) return null;
   const bytes = await createPortableProjectFile(project, [...entries.values()]);
   return new File([bytes], `${slug(project.title)}.lum`, { type: PORTABLE_PROJECT_MIME });
