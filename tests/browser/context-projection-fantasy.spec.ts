@@ -29,6 +29,8 @@ for (const colorScheme of ["light", "dark"] as const) {
           };
           return timeline.ensureTimelineController().focusItem(id, { transition: false });
         }, id);
+      // The bundled sample is already on screen, so wait for the import to replace it.
+      await expect(page.locator("#status")).toContainText("Imported");
       await expect(page.locator("#visible-count")).not.toHaveText("0 shown");
       await focus("cinderella-coach-created");
       const chart = page.locator("#story-chart");
