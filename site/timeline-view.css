@@ -5154,7 +5154,7 @@ luum-occurrence-deck {
 }
 
 .timeline-view[data-orientation="landscape"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5183,7 +5183,7 @@ luum-occurrence-deck {
   #presentation-stage[data-event-focused="true"][data-has-context-graph="true"][data-timeline-orientation="horizontal"]:has(
     .timeline-focus-view:popover-open
   )
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5784,21 +5784,21 @@ luum-occurrence-deck {
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  .timeline-project-heading:has(.story-focus[data-shown]) {
   inline-size: min(var(--workspace-story-chrome-max-inline-size), calc(100% - 1rem));
 }
 
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title {
   flex: 0 1 28%;
   min-inline-size: 0;
 }
 
 #app-shell[data-reading="true"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   > .timeline-project-title {
   display: none;
 }
@@ -5860,7 +5860,7 @@ luum-occurrence-deck {
   gap: 0;
 }
 
-#presentation-stage:has(#timeline-playback-progress:not([hidden])) #story-focus-position {
+#presentation-stage:has(#timeline-playback-progress[data-shown]) #story-focus-position {
   display: none;
 }
 
@@ -5873,12 +5873,11 @@ luum-occurrence-deck {
 }
 
 /* Keep the editable project title reachable above the story at narrow widths. */
-:root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
+:root[data-title-over-story] {
   --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
 }
 
-#app-shell[data-reading="false"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+#app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
   flex-wrap: wrap;
 }
 
@@ -5889,13 +5888,13 @@ luum-occurrence-deck {
 #app-shell[data-reading="false"]
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   > .timeline-project-title {
   flex: 1 0 100%;
 }
 
 #app-shell[data-reading="false"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   min-block-size: var(--size-control);
@@ -5903,12 +5902,11 @@ luum-occurrence-deck {
 }
 
 @media (width > 600px) {
-  :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
+  :root[data-title-over-story] {
     --workspace-title-block-size: calc(var(--size-control) + 2px);
   }
 
-  #app-shell[data-reading="false"]
-    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
     flex-wrap: wrap;
   }
   #app-shell[data-reading="false"]
@@ -5916,14 +5914,13 @@ luum-occurrence-deck {
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
     :is(
       .story-focus-header:not([hidden], [data-structure]),
-      .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
-        > .timeline-project-title
+      .timeline-project-heading:has(.story-focus[data-shown]) > .timeline-project-title
     ) {
     flex: 1 0 100%;
   }
 
   #app-shell[data-reading="false"]
-    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+    .timeline-project-heading:has(.story-focus[data-shown])
     .timeline-project-title
     input {
     min-block-size: var(--size-control);
@@ -6304,11 +6301,11 @@ luum-occurrence-deck {
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-strip:not([hidden])) {
+  .timeline-project-heading:has(.story-strip[data-shown]) {
   inline-size: min(72rem, calc(100% - 1rem));
 }
 
-.timeline-project-heading:has(.story-strip:not([hidden])) .timeline-project-title {
+.timeline-project-heading:has(.story-strip[data-shown]) .timeline-project-title {
   flex: 0 1 clamp(7rem, 27vw, 24rem);
 }
 
@@ -6504,7 +6501,7 @@ luum-occurrence-deck {
    shared world stacking layer. Overflowing timeline cards must remain above
    every map/structure renderer and own their usual pointer targets. */
 #app-shell[data-graph-open="true"]
-  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
+  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual][data-shown])
   > .graph-lens:not([hidden]) {
   inset-block-start: calc(
     max(0.5rem, env(safe-area-inset-top)) +
@@ -6517,12 +6514,12 @@ luum-occurrence-deck {
 }
 @media (orientation: landscape) and (max-height: 500px) {
   #app-shell
-    > .timeline-panel:has(> .guide-panel:not([hidden])):has(
-      .story-chart[data-contextual]:not([hidden])
+    > .timeline-panel:has(> .guide-panel[data-shown]):has(
+      .story-chart[data-contextual][data-shown]
     ) {
     grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
   }
-  .timeline-panel:has(.story-chart[data-contextual]:not([hidden])) > .guide-panel:not([hidden]) {
+  .timeline-panel:has(.story-chart[data-contextual][data-shown]) > .guide-panel:not([hidden]) {
     align-self: start;
     max-block-size: calc(100dvh - var(--workspace-footer-block-size) - 0.5rem);
     margin-inline-end: 0;
@@ -6531,10 +6528,10 @@ luum-occurrence-deck {
 
 /* The reading onboarding remains available in the map view, but must not
    float over the focused relation chart and intercept its nodes. */
-.app-shell:has(.story-chart[data-contextual]:not([hidden])) .reading-hint {
+.app-shell:has(.story-chart[data-contextual][data-shown]) .reading-hint {
   display: none;
 }
-.story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+.story-chart[data-contextual]:has(> .story-chart-hub[data-shown]) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.125rem;
@@ -6551,7 +6548,7 @@ luum-occurrence-deck {
   text-overflow: ellipsis;
 }
 @media (min-width: 900px) {
-  .story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+  .story-chart[data-contextual]:has(> .story-chart-hub[data-shown]) {
     display: block;
   }
   .story-chart-hub:not([hidden]) {
