@@ -60,8 +60,8 @@ import {
   worldNodeStyle,
   worldNodeVisualFootprintRadiusPx,
   worldPlaceFootprintRadiusPx,
-  worldPlaceVisualFootprintRadiusPx,
   worldPlaceStyle,
+  worldPlaceVisualFootprintRadiusPx,
 } from "../../src/layout/world-graph-style.ts";
 import {
   frameWorldGroup,
