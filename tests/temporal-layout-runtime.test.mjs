@@ -559,7 +559,10 @@ test("committed clusters keep occurrence DOM alive and restore mature tile affor
   assert.doesNotMatch(source, /clustering\.clusterExpansionViewport/);
   const activateStart = source.indexOf("  activateCommittedCluster(");
   const activateBody = source.slice(activateStart, source.indexOf("  clusterTapAt", activateStart));
-  assert.match(activateBody, /this\.focusItem\(selectedId, \{ moveViewport: false \}\)/);
+  assert.match(
+    activateBody,
+    /this\.focusItem\(selectedId, \{ moveViewport: false, transition: false \}\)/,
+  );
   assert.doesNotMatch(activateBody, /this\.viewport\s*=/);
   assert.match(source, /openClusterMembers\(/);
   assert.match(source, /node\.hidden = hiddenByCluster/);

@@ -276,6 +276,11 @@ export function editTargetFromSelection(
   return null;
 }
 
+/** Events picked with a long press (#1265), in the order given, as occurrence targets. */
+export function editTargetsFromPicks(ids: Iterable<string>): readonly EditTarget[] {
+  return [...ids].filter(Boolean).map((id) => ({ kind: "occurrence", id }) as EditTarget);
+}
+
 const sameTarget = (left: EditTarget, right: EditTarget): boolean =>
   left.kind === right.kind &&
   left.id === right.id &&

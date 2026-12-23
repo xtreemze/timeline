@@ -422,6 +422,26 @@ export class SurrealRepository {
       throw error;
     }
   }
+  async listProjectGrantKeys({ issuer, subject }, limit) {
+    const [rows] = await this.rpc.query(
+      "SELECT project_key FROM lum_project_grant WHERE issuer = $issuer AND subject = $subject LIMIT $limit;",
+      { issuer: identityText(issuer), subject: identityText(subject), limit },
+    );
+    return rows.map(({ project_key }) => identityValue(project_key));
+  }
+  async loadLastProject({ issuer, subject }) {
+    const [rows] = await this.rpc.query(
+      'SELECT project_key FROM type::record("lum_account_preference", $id);',
+      { id: documentDigest([issuer, subject]) },
+    );
+    return rows[0] ? identityValue(rows[0].project_key) : null;
+  }
+  async saveLastProject({ issuer, subject }, key) {
+    await this.rpc.query(
+      'UPSERT type::record("lum_account_preference", $id) SET project_key = $key RETURN NONE;',
+      { id: documentDigest([issuer, subject]), key: identityText(key) },
+    );
+  }
   async resolveGrant({ issuer, subject, projectKey }) {
     const [rows] = await this.rpc.query(
       'SELECT issuer, subject, project_key, role, actions, task_scope_json FROM type::record("lum_project_grant", $id);',

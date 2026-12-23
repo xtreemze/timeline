@@ -128,22 +128,37 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
         async ({ entityCount }) => {
           const harness = window.__worldPerfHarness;
           const camera = harness.surface.getCamera();
-          const samples: number[] = [];
           const steps = entityCount >= 100000 ? 5 : entityCount >= 50000 ? 8 : 60;
-          for (let i = 0; i < steps; i++) {
-            const start = performance.now();
-            harness.surface.setCamera({
-              ...camera,
-              longitude: camera.longitude + Math.sin(i / 10) * 5,
-              bearing: (i * 6) % 360,
-            });
-            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-            samples.push(performance.now() - start);
+          // The cheap scales repeat the whole orbit within one attempt and
+          // certify the median of the per-round percentiles, so one stalled
+          // round on a busy runner cannot decide the verdict. The budget is
+          // unchanged, and a genuinely slower renderer is slow in every round.
+          const rounds = entityCount <= 1000 ? 3 : 1;
+          const roundP50: number[] = [];
+          const roundP95: number[] = [];
+          let total = 0;
+          for (let round = 0; round < rounds; round++) {
+            const samples: number[] = [];
+            for (let i = 0; i < steps; i++) {
+              const start = performance.now();
+              harness.surface.setCamera({
+                ...camera,
+                longitude: camera.longitude + Math.sin(i / 10) * 5,
+                bearing: (i * 6) % 360,
+              });
+              await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+              samples.push(performance.now() - start);
+            }
+            samples.sort((a, b) => a - b);
+            roundP50.push(samples[Math.floor(samples.length * 0.5)] ?? 0);
+            roundP95.push(samples[Math.floor(samples.length * 0.95)] ?? 0);
+            total += samples.length;
           }
-          samples.sort((a, b) => a - b);
-          const p50 = samples[Math.floor(samples.length * 0.5)] ?? 0;
-          const p95 = samples[Math.floor(samples.length * 0.95)] ?? 0;
-          return { p50Ms: p50, p95Ms: p95, samples: samples.length };
+          const median = (values: number[]) => {
+            const sorted = [...values].sort((a, b) => a - b);
+            return sorted[Math.floor(sorted.length / 2)] ?? 0;
+          };
+          return { p50Ms: median(roundP50), p95Ms: median(roundP95), samples: total };
         },
         { entityCount: scale.entityCount },
       );

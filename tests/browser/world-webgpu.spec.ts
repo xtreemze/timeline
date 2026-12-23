@@ -18,9 +18,11 @@ test.use({
       "--enable-unsafe-webgpu",
       "--enable-unsafe-swiftshader",
       "--enable-gpu",
-      "--use-angle=vulkan",
-      "--enable-features=Vulkan",
-      "--disable-vulkan-surface",
+      // On macOS, forcing the Linux compositor selects SwiftShader and
+      // produces an invalid canvas texture even in the independent probe.
+      ...(process.platform === "darwin"
+        ? ["--use-angle=metal"]
+        : ["--use-angle=vulkan", "--enable-features=Vulkan", "--disable-vulkan-surface"]),
       "--ignore-gpu-blocklist",
     ],
   },
