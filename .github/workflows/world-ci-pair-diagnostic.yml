@@ -1,0 +1,81 @@
+name: WorldSurface paired CI diagnostic
+on:
+  push:
+    branches: [dot/world-ci-pair-20261223]
+permissions:
+  contents: read
+jobs:
+  compare-1k:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: b6a19ba5ac74d2c47808bd41b27a4cf602259c9c
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c413c38be2edd28b12ec1778386f57f5222c8bce
+          path: head
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.5.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - run: |
+          set -eu
+          mkdir -p reports
+          for label in base head; do
+            (cd "$label" && git rev-parse HEAD && pnpm install --frozen-lockfile)
+          done
+          (cd base && pnpm exec playwright install --with-deps chromium)
+          { date -u; uname -a; lscpu; free -m; node --version; pnpm --version; } > reports/runner.txt
+          (cd base && node --input-type=module <<'NODE'
+          import { chromium } from "@playwright/test";
+          const browser = await chromium.launch();
+          const page = await browser.newPage();
+          console.log(JSON.stringify({version: browser.version(), webgl2: await page.evaluate(() => {
+            const gl = document.createElement("canvas").getContext("webgl2");
+            if (!gl) return null;
+            const ext = gl.getExtension("WEBGL_debug_renderer_info");
+            return {renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)};
+          })}));
+          await browser.close();
+          NODE
+          ) > reports/browser.json
+      - name: Run unchanged focused 1k gate on the same runner, ABBA
+        run: |
+          set -eu
+          failed=0
+          i=0
+          for label in base head head base; do
+            i=$((i + 1))
+            export RECORD_ID="$i-$label"
+            echo "ABBA $RECORD_ID"
+            (
+              cd "$label"
+              # Test outputs in isolated immutable-commit workspaces, never a user's files.
+              rm -f tests/browser/world-performance-report.json
+              set +e
+              CI=true pnpm exec playwright test --config=playwright.config.ts tests/browser/world-performance-certification.spec.ts --project="Desktop Chrome" --grep 'scale 1k \(' --workers=1 --retries=0 --reporter=line
+              rc=$?
+              set -e
+              printf '%s\n' "$rc" > "../reports/$RECORD_ID.exit"
+              test -f tests/browser/world-performance-report.json
+              cp tests/browser/world-performance-report.json "../reports/$RECORD_ID.json"
+              node --input-type=module -e 'import {readFileSync} from "node:fs";const r=JSON.parse(readFileSync("tests/browser/world-performance-report.json","utf8"));if(r.scales.length!==1||r.scales[0].label!=="1k"||r.scales[0].sustainedFrame.samples!==180)throw Error("missing original 1k sample budget");console.log(JSON.stringify(r.scales[0].sustainedFrame));'
+            ) || failed=1
+            if ! test -f "reports/$RECORD_ID.exit" || ! test "$(cat "reports/$RECORD_ID.exit")" = 0; then failed=1; fi
+          done
+          exit "$failed"
+      - name: Upload paired diagnostic results (not full certification)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: world-ci-pair-abba
+          path: reports/
+          if-no-files-found: error
+          retention-days: 7
