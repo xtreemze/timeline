@@ -1,3 +1,4 @@
+import "@ui-sdk/web/dialog";
 import { css, html, LitElement, nothing } from "lit";
 
 export interface EditRequestDraft {
@@ -56,16 +57,16 @@ export class ReusableEditRequestSheetElement extends LitElement {
   }
 
   static override styles = css`
-    :host { display:none; position:fixed; inset:0; z-index:2300; font:inherit; color:var(--ink,CanvasText) }
-    :host([open]) { display:grid; align-items:end; justify-items:center }
-    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--scrim) 45%,transparent) }
+    :host { display:none; position:fixed; inset:0; font:inherit; color:var(--ink,CanvasText) }
+    :host([open]) { display:block }
+    .scrim { position:fixed; inset:0; inline-size:auto; block-size:auto; margin:0; padding:0; border:0; background:color-mix(in srgb,var(--scrim) 45%,transparent) }
     .sheet {
-      position:relative; box-sizing:border-box; inline-size:min(100%,38rem); max-block-size:92dvh; overflow:auto;
+      position:fixed; inset:auto 0 0; margin:0 auto; box-sizing:border-box; inline-size:min(100%,38rem); max-block-size:92dvh; overflow:auto;
       display:grid; gap:.7rem; padding:1rem; border-radius:1rem 1rem 0 0;
       background:var(--panel,Canvas); color:var(--ink,CanvasText); border:1px solid var(--line,GrayText);
       box-shadow:var(--shadow); overscroll-behavior:contain;
     }
-    @media (min-width:700px) { :host([open]) { align-items:center } .sheet { border-radius:1rem } }
+    @media (min-width:700px) { .sheet { inset:0; margin:auto; block-size:fit-content; border-radius:1rem } }
     header { display:flex; align-items:center; justify-content:space-between; gap:.5rem }
     h2 { margin:0; font-size:1.05rem }
     .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none }
@@ -92,30 +93,13 @@ export class ReusableEditRequestSheetElement extends LitElement {
       padding:.6rem; border:1px solid var(--line,GrayText); border-radius:.5rem; background:var(--paper-2,var(--paper,Canvas)) }
   `;
 
-  override connectedCallback(): void {
-    super.connectedCallback();
-    this.addEventListener("keydown", this.onKey);
-  }
-
-  override disconnectedCallback(): void {
-    this.removeEventListener("keydown", this.onKey);
-    super.disconnectedCallback();
-  }
-
-  override updated(changed: Map<string, unknown>): void {
-    if (changed.has("open") && this.open) {
-      this.renderRoot.querySelector<HTMLTextAreaElement>("textarea[name=note]")?.focus();
-    }
-  }
-
-  private readonly onKey = (event: KeyboardEvent): void => {
-    if (event.key !== "Escape" || event.isComposing) return;
-    event.preventDefault();
-    event.stopPropagation();
-    this.close();
+  /** Escape, Android's back gesture or a press outside closed the dialog. */
+  private readonly onOpenChange = (event: CustomEvent<{ value: boolean }>): void => {
+    if (!event.detail.value) this.close();
   };
 
   close(): void {
+    if (!this.open) return;
     this.open = false;
     this.dispatchEvent(new CustomEvent("sheet-close", { bubbles: true, composed: true }));
   }
@@ -166,8 +150,9 @@ export class ReusableEditRequestSheetElement extends LitElement {
 
   override render() {
     return html`
-      <div class="scrim" @click=${() => this.close()}></div>
-      <section class="sheet" role="dialog" aria-modal="true" aria-label=${this.heading}>
+      <ui-dialog .open=${this.open} @openchange=${this.onOpenChange}>
+      <ui-dialog-backdrop class="scrim" hidden></ui-dialog-backdrop>
+      <ui-dialog-content class="sheet" aria-label=${this.heading} initial-focus="textarea[name=note]" keep-mounted hidden>
         <header>
           <h2>${this.heading}</h2>
           <button type="button" aria-label="Close" @click=${() => this.close()}>✕</button>
@@ -217,7 +202,8 @@ export class ReusableEditRequestSheetElement extends LitElement {
               </div>`
             : nothing
         }
-      </section>
+      </ui-dialog-content>
+      </ui-dialog>
     `;
   }
 }

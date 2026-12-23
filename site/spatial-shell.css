@@ -1171,9 +1171,8 @@
 
 /* Generated/source-derived project proposals are staged outside canonical state
    until the user explicitly approves the exact fingerprinted candidate. */
-#app-shell[data-import-review-open="true"] > .project-import-review-sheet {
+.project-import-review-sheet {
   position: fixed;
-  z-index: 1550;
   inset: 0 0 var(--workspace-footer-block-size, 64px);
   display: grid;
   place-items: center;
@@ -1187,10 +1186,6 @@
   background: color-mix(in srgb, var(--ink) 30%, transparent);
   backdrop-filter: blur(7px);
   isolation: isolate;
-}
-
-#app-shell[data-import-review-open="false"] > .project-import-review-sheet {
-  display: none;
 }
 
 .project-import-review-panel {

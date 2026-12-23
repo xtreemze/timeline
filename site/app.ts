@@ -4,6 +4,8 @@
  */
 
 import type { UiCalendarElement } from "@ui-sdk/web/calendar";
+import "@ui-sdk/web/dialog";
+import type { UiDialogElement } from "@ui-sdk/web/dialog";
 import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
@@ -610,7 +612,7 @@ const els = {
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
   browserStructureList: requiredElement<HTMLElement>("#browser-structure-list"),
   browserStructureCount: requiredElement<HTMLElement>("#browser-structure-count"),
-  projectImportReviewSheet: requiredElement<HTMLElement>("#project-import-review-sheet"),
+  projectImportReview: requiredElement<UiDialogElement>("#project-import-review"),
   projectImportReviewStatus: requiredElement<HTMLElement>("#project-import-review-status"),
   projectImportReviewSummary: requiredElement<HTMLElement>("#project-import-review-summary"),
   projectImportReviewFingerprint: requiredElement<HTMLElement>(
@@ -2287,8 +2289,7 @@ function syncApplicationSurfaces() {
     els.browserSheet.hidden = !ui.browserOpen;
     els.browserSheet.setAttribute("aria-hidden", String(!ui.browserOpen));
   }
-  els.projectImportReviewSheet.hidden = !ui.importReviewOpen;
-  els.projectImportReviewSheet.setAttribute("aria-hidden", String(!ui.importReviewOpen));
+  els.projectImportReview.open = ui.importReviewOpen;
   if (els.presentationStage) {
     els.presentationStage.inert = Boolean(
       ui.browserOpen || ui.investigationOpen || ui.editorOpen || ui.importReviewOpen,
@@ -7173,15 +7174,16 @@ els.projectImportReviewApprove.addEventListener("click", () => {
     );
   }
 });
-els.projectImportReviewCancel.addEventListener("click", () => {
+function discardProjectImportReview(): void {
   pendingProjectImportReview = null;
   setProjectImportReviewOpen(false);
   showStatus("Generated project proposal discarded · current project unchanged.");
-});
-els.projectImportReviewClose.addEventListener("click", () => {
-  pendingProjectImportReview = null;
-  setProjectImportReviewOpen(false);
-  showStatus("Generated project proposal discarded · current project unchanged.");
+}
+els.projectImportReviewCancel.addEventListener("click", discardProjectImportReview);
+els.projectImportReviewClose.addEventListener("click", discardProjectImportReview);
+// Escape or Android's back gesture closed it; closing from here fires no event.
+els.projectImportReview.addEventListener("openchange", (event) => {
+  if (!event.detail.value) discardProjectImportReview();
 });
 els.focusPrev.addEventListener("click", () => {
   timelineView?.focusAdjacent(-1, { reference: "viewport" });
@@ -7247,19 +7249,14 @@ document.addEventListener("keydown", (event) => {
   if (
     event.key !== "Escape" ||
     event.isComposing ||
+    // A menu, calendar or dialog on top already took this Escape.
+    event.defaultPrevented ||
     document.querySelector(".media-explorer[open]")
   )
     return;
   if (!els.occurrenceReader.hidden) {
     event.preventDefault();
     closeOccurrenceReader();
-    return;
-  }
-  if (ui.importReviewOpen) {
-    event.preventDefault();
-    pendingProjectImportReview = null;
-    setProjectImportReviewOpen(false);
-    showStatus("Generated project proposal discarded · current project unchanged.");
     return;
   }
   if (ui.editorOpen) {
@@ -9435,9 +9432,7 @@ function setProjectImportReviewOpen(open: boolean): void {
     closeProjectMenu();
   }
   syncApplicationSurfaces();
-  if (ui.importReviewOpen) {
-    requestAnimationFrame(() => els.projectImportReviewClose.focus({ preventScroll: true }));
-  } else {
+  if (!ui.importReviewOpen) {
     requestAnimationFrame(() => els.projectMenuToggle.focus({ preventScroll: true }));
   }
 }
