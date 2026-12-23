@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 test("timeline pinch keeps the gesture midpoint anchored in time", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /touchPointers = new Map<number, TouchPointerState>\(\)/);
   assert.match(source, /const beginPinch = \(\): boolean =>/);
   assert.match(source, /anchorTime: this\.viewport\.start \+ span \* geometry\.ratio/);
@@ -13,7 +14,7 @@ test("timeline pinch keeps the gesture midpoint anchored in time", async () => {
 });
 
 test("double tap zooms around the tapped temporal coordinate", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /DOUBLE_TAP_ZOOM_FACTOR\s*=\s*0\.5/);
   assert.match(source, /TOUCH_DOUBLE_TAP_MS\s*=\s*320/);
   assert.match(source, /TOUCH_DOUBLE_TAP_DISTANCE_PX\s*=\s*28/);
@@ -35,7 +36,7 @@ test("double tap zooms around the tapped temporal coordinate", async () => {
 });
 
 test("card double-tap is identity-bound and centers the occurrence rather than its card geometry", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /previous\.occurrenceId === tap\.occurrenceId/);
   assert.match(source, /zoomTimelineAtClientPoint\(point\.x, point\.y, tap\.occurrenceId\)/);
   assert.match(
@@ -58,7 +59,7 @@ test("card double-tap is identity-bound and centers the occurrence rather than i
 });
 
 test("one-finger pan caches surface geometry instead of forcing layout on every pointer move", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   const moveStart = source.indexOf('this.surface.addEventListener("pointermove"');
   const finishStart = source.indexOf("const finishPointer", moveStart);
   const pointerMoveBody = source.slice(moveStart, finishStart);
@@ -69,14 +70,14 @@ test("one-finger pan caches surface geometry instead of forcing layout on every 
 });
 
 test("pinch can hand off continuously to one-finger pan", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /const remaining = Array\.from\(this\.touchPointers\.values\(\)\)\[0\]/);
   assert.match(source, /beginSurfaceDrag\(remaining\.pointerId, remaining\)/);
   assert.match(source, /releasePointerCapture\(event\.pointerId\)/);
 });
 
 test("interrupted touch gestures clear capture state and commit the retained epoch", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   assert.match(source, /const abortSurfaceGesture = \(\): void =>/);
   assert.match(source, /this\.touchPointers\.clear\(\)/);
   assert.match(source, /this\.pinch = null/);
