@@ -7,6 +7,7 @@
 import {
   normalizeSemanticIconName,
   SEMANTIC_ICON_NAMES,
+  semanticIconForPlaceKind,
 } from "../src/presentation/semantic-icons.ts";
 
 type UnknownRecord = Record<string, unknown>;
@@ -334,7 +335,10 @@ export function normalizePlace(raw: unknown, index: number = 0): Place | null {
   }
 
   const iconCandidate = text(raw.icon || marker.icon || attributes.icon, 48);
-  const icon = normalizeSemanticIconName(iconCandidate) ?? "place";
+  const icon =
+    normalizeSemanticIconName(iconCandidate) ??
+    semanticIconForPlaceKind(raw.kind ?? attributes.kind) ??
+    "place";
   const markerShapeCandidate = text(raw.markerShape || marker.shape || attributes.markerShape, 24);
   const markerShape = PLACE_MARKER_SHAPES.has(markerShapeCandidate) ? markerShapeCandidate : "pin";
   const style = normalizePlaceStyle(raw.style || raw.mapStyle || attributes.style);
