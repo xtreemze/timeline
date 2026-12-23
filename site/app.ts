@@ -69,7 +69,6 @@ import {
   guidedTimelinePlayback,
   PLAYBACK_DWELL_FRACTION,
   type PlaybackInterval,
-  type PlaybackPoint,
   type PlaybackStep,
   playbackEase,
   playbackIntervals,
@@ -78,6 +77,7 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { evidenceFileKind, openEvidenceSource } from "./evidence-source-opener.ts";
 import { renderInferenceProposal } from "./inference-draft-view.ts";
 import {
   collectPortableEvidenceEntries,
@@ -92,6 +92,7 @@ import {
   viewPrefix,
 } from "./reader-view-link.ts";
 import { renderTimelineItemCard } from "./timeline-item-card.ts";
+import { authoredPlaybackMoments, playbackOccurrences } from "./timeline-playback-data.ts";
 import { setFormError as setError } from "./ui/form-error.ts";
 import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
@@ -3793,18 +3794,6 @@ function evidenceRowParts(row) {
   };
 }
 
-function evidenceFileKind(file) {
-  if (!file) return null;
-  const mime = String(file.type || "").toLowerCase();
-  const name = "name" in file ? String(file.name || "").toLowerCase() : "";
-  if (mime === "application/pdf" || /\.pdf$/i.test(name)) return "pdf";
-  if (mime.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|avif)$/i.test(name)) return "image";
-  if (mime.startsWith("audio/") || /\.(?:mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i.test(name))
-    return "audio";
-  if (mime.startsWith("video/") || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(name)) return "video";
-  return null;
-}
-
 function extractableEvidenceFile(file) {
   const kind = evidenceFileKind(file);
   return kind === "pdf" || kind === "image";
@@ -5834,19 +5823,6 @@ function playbackScope(): string {
   ]);
 }
 
-function playbackPoint(value: unknown): PlaybackPoint | null {
-  if (!value || typeof value !== "object" || !("value" in value) || typeof value.value !== "string")
-    return null;
-  const point = value as PlaybackPoint;
-  return { ...point, sortKey: temporal.sortKey(value) };
-}
-
-function authoredPlaybackMoments(item: TimelineItemRecord): unknown[] {
-  const composition = item.extensions?.eventComposition;
-  if (!composition || typeof composition !== "object" || !("moments" in composition)) return [];
-  return Array.isArray(composition.moments) ? composition.moments : [];
-}
-
 function prepareTimelinePlayback(): boolean {
   const activeStory = getStory(ui.activeStoryId);
   const selectedId = timelineView?.focusedItemId();
@@ -5871,28 +5847,7 @@ function prepareTimelinePlayback(): boolean {
   if (!activeStory && !waypoints?.length && selected && authoredPlaybackMoments(selected).length)
     items = [selected];
 
-  const occurrences = items.flatMap((item) => {
-    const point = playbackPoint(item.time?.start);
-    if (!point) return [];
-    const moments = authoredPlaybackMoments(item).flatMap((moment) => {
-      if (
-        !moment ||
-        typeof moment !== "object" ||
-        !("time" in moment) ||
-        !("id" in moment) ||
-        !("name" in moment)
-      )
-        return [];
-      const start =
-        moment.time && typeof moment.time === "object" && "start" in moment.time
-          ? playbackPoint(moment.time.start)
-          : null;
-      return start && typeof moment.id === "string" && typeof moment.name === "string"
-        ? [{ id: moment.id, name: moment.name, point: start }]
-        : [];
-    });
-    return [{ id: item.id, title: item.title, point, moments }];
-  });
+  const occurrences = playbackOccurrences(items);
   const steps = waypoints?.length
     ? guidedTimelinePlayback(occurrences, waypoints)
     : timelinePlayback(occurrences);
@@ -8380,58 +8335,15 @@ async function openEvidenceRecord(id: string, page?: number) {
     showStatus(`Evidence ${id} is not available in this project.`);
     return;
   }
-  if (record.file?.blobKey) {
-    try {
-      const blob = await evidenceStore.getBlob(record.file.blobKey);
-      if (!blob) {
-        showStatus("The local evidence file is not available in this browser.");
-        return;
-      }
-      const kind = evidenceFileKind({
-        type: record.file.mimeType || blob.type,
-        name: record.file.name,
-      });
-      if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({
-          kind,
-          blob,
-          title: record.title,
-          fileName: record.file.name,
-          ...(page ? { initialPage: page } : {}),
-        });
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const locator = page && record.file.mimeType === "application/pdf" ? `#page=${page}` : "";
-      window.open(url + locator, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return;
-    } catch (error) {
-      console.warn("Could not open local evidence:", error);
-      showStatus("Could not open the local evidence file.");
-      return;
-    }
-  }
-  if (record.url) {
-    const kind =
-      record.type === "pdf" || record.type === "image"
-        ? record.type
-        : evidenceFileKind({ name: new URL(record.url).pathname });
-    if (kind === "pdf" || kind === "image") {
-      openMediaExplorer({ kind, src: record.url, title: record.title });
-      return;
-    }
-    window.open(record.url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  const linkedItem = state.items.find((item) => item.evidenceIds?.includes(id));
-  if (linkedItem) {
-    setInvestigationSurfaceOpen(false);
-    timelineView?.focusItem(linkedItem.id);
-    showStatus(`Focused ${linkedItem.title || linkedItem.id} for source ${record.title}.`);
-    return;
-  }
-  showStatus(`Source ${record.title} has metadata only; no local file or URL is available.`);
+  await openEvidenceSource(record, page, {
+    getBlob: (blobKey) => evidenceStore.getBlob(blobKey),
+    showStatus,
+    findLinkedItem: () => state.items.find((item) => item.evidenceIds?.includes(id)),
+    focusLinkedItem: (item) => {
+      setInvestigationSurfaceOpen(false);
+      timelineView?.focusItem(item.id);
+    },
+  });
 }
 
 els.timelineViewRoot.addEventListener("timelineevidenceopen", async (event) => {
