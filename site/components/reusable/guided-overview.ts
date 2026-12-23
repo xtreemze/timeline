@@ -68,12 +68,12 @@ export class GuidedOverviewElement extends LitElement {
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: var(--radius-lum, 0.75rem);
-      font: 400 0.875rem/1.35 var(--font-ui, system-ui);
+      font: 400 var(--text-sm, 0.875rem)/1.35 var(--font-ui, system-ui);
       container-type: inline-size;
     }
     header, footer { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; flex-shrink: 0; }
     header { justify-content: space-between; border-bottom: 1px solid var(--line); }
-    h2 { margin: 0; font-size: 1rem; }
+    h2 { margin: 0; font-size: var(--text-md, 1rem); }
     .totals { margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
     ol[hidden] { display: none; }
     ol { display: grid; gap: 0.5rem; margin: 0; padding: 0.5rem; list-style: none; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
@@ -85,6 +85,7 @@ export class GuidedOverviewElement extends LitElement {
     }
     button:disabled { color: var(--muted); cursor: default; }
     button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    button.edition { flex: 0 0 auto; white-space: nowrap; }
     .chapter { display: grid; gap: 0.25rem; inline-size: 100%; text-align: start; }
     .chapter[aria-current="true"] { border-color: var(--story); box-shadow: inset 3px 0 0 var(--story); }
     .chapter strong { font-weight: 700; }
@@ -197,7 +198,7 @@ export class GuidedOverviewElement extends LitElement {
             ${plan.totals.events} events · ${plan.totals.chapters} chapters · ${yearsOf(plan.span.from, plan.span.to)}
           </p>
         </div>
-        ${this.editionLabel ? html`<button type="button" @click=${() => this.emitAction("guide-edition")}>${this.editionLabel}</button>` : nothing}
+        ${this.editionLabel ? html`<button class="edition" type="button" @click=${() => this.emitAction("guide-edition")}>${this.editionLabel}</button>` : nothing}
       </header>`
           : nothing
       }

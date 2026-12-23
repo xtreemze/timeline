@@ -44,7 +44,7 @@ export class ReusableComposerElement extends LitElement {
     .field:focus-within { border-color:var(--composer-focus,Highlight); outline:2px solid color-mix(in srgb,var(--composer-focus,Highlight) 35%,transparent); outline-offset:-2px }
     :host([disabled]) .field { opacity:.6; cursor:not-allowed }
     .chip {
-      --chip-size:28px; display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:var(--chip-size);
+      --chip-size:var(--size-chip-m, 2rem); display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:var(--chip-size);
       max-inline-size:min(16rem,65%); box-sizing:border-box; padding-inline-start:calc((var(--chip-size) - .62rem) / 2 - 1px); overflow:hidden;
       border:1px solid color-mix(in srgb,var(--chip-accent,CanvasText) 34%,transparent);
       border-radius:999px; background:color-mix(in srgb,var(--chip-accent,CanvasText) 8%,Canvas);
@@ -83,7 +83,7 @@ export class ReusableComposerElement extends LitElement {
     .empty,.status { padding:.72rem }
     .status { border-block-start:1px solid color-mix(in srgb,CanvasText 10%,transparent) }
     .status[data-status="error"] { color:var(--composer-error,var(--composer-muted,GrayText)) }
-    @media (pointer:coarse) { .chip { --chip-size:40px } .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
+    @media (pointer:coarse) { .chip { --chip-size:var(--size-chip-l, 2.75rem) } .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
   `;
 
   declare value: string;
