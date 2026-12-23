@@ -7661,6 +7661,7 @@ els.itemForm.addEventListener("submit", async (event) => {
   let tags: ReturnType<typeof collectTagForm>;
   let relationChanges: ReturnType<typeof collectRelationChangeForm>;
   let evidenceRecords: Awaited<ReturnType<typeof collectEvidenceForm>>;
+  let fieldAtFault: HTMLElement | undefined = els.itemDateRange;
   try {
     if (!els.itemStartDate.value) throw new Error("Choose a calendar date.");
     if (kind === "range" && !els.itemEndDate.value)
@@ -7670,6 +7671,7 @@ els.itemForm.addEventListener("submit", async (event) => {
     if (endEndpoint && temporal.sortKey(endEndpoint) < temporal.sortKey(startEndpoint)) {
       throw new Error("The range end cannot be earlier than its start.");
     }
+    fieldAtFault = undefined;
     media = collectMediaForm();
     tags = collectTagForm();
     relationChanges = collectRelationChangeForm();
@@ -7680,7 +7682,7 @@ els.itemForm.addEventListener("submit", async (event) => {
       error instanceof Error
         ? error.message
         : "Check the temporal, media, tag, or evidence values.",
-      els.itemDateRange,
+      fieldAtFault,
     );
     return;
   }

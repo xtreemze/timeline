@@ -4,14 +4,16 @@ interface MarkedField {
   readonly clear: () => void;
 }
 
+/** What a person's change to a field fires; `daterangechange` comes from the date picker. */
+const CHANGE_EVENTS = ["input", "change", "daterangechange"] as const;
+
 const marked = new WeakMap<HTMLElement, MarkedField>();
 
 function unmark(message: HTMLElement): void {
   const field = marked.get(message);
   if (!field) return;
   marked.delete(message);
-  field.control.removeEventListener("input", field.clear);
-  field.control.removeEventListener("change", field.clear);
+  for (const type of CHANGE_EVENTS) field.control.removeEventListener(type, field.clear);
   field.control.removeAttribute("aria-invalid");
   if (field.describedBy === null) field.control.removeAttribute("aria-describedby");
   else field.control.setAttribute("aria-describedby", field.describedBy);
@@ -25,13 +27,14 @@ export function setFormError(message: HTMLElement, text = "", control?: HTMLElem
   unmark(message);
   message.textContent = text;
   message.hidden = !text;
-  if (!(text && control)) return;
+  if (!text) return;
+  message.scrollIntoView?.({ block: "nearest" });
+  if (!control) return;
   const describedBy = control.getAttribute("aria-describedby");
   const clear = () => setFormError(message);
   marked.set(message, { control, describedBy, clear });
   control.setAttribute("aria-invalid", "true");
   control.setAttribute("aria-describedby", [message.id, describedBy].filter(Boolean).join(" "));
-  control.addEventListener("input", clear);
-  control.addEventListener("change", clear);
+  for (const type of CHANGE_EVENTS) control.addEventListener(type, clear);
   control.focus();
 }

@@ -319,7 +319,7 @@ main > * {
   pointer-events: none;
 }
 .form-error {
-  margin: -0.1rem 0 0.8rem;
+  margin: 0.6rem 0 0.8rem;
   padding: 0.65rem 0.75rem;
   border-inline-start: 3px solid var(--danger);
   background: color-mix(in srgb, var(--danger) 7%, transparent);
