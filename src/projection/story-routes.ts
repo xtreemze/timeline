@@ -5,6 +5,7 @@ export interface StoryRoute {
   readonly name: string;
   readonly status: "route" | "estimated" | "schematic" | "missed" | "observed";
   readonly paths: readonly (readonly RouteCoordinate[])[];
+  readonly untrackedConnector?: boolean;
 }
 
 interface RoutePlace {
@@ -34,7 +35,7 @@ export function storyRoutes(
 ): StoryRoute[] {
   const members = new Set(selectedIds);
   return places.flatMap(({ id, name, geometry, attributes }) => {
-    if (!members.has(id) || !geometry) return [];
+    if (!(members.has(id) && geometry)) return [];
     const coordinates =
       geometry.type === "LineString"
         ? [geometry.coordinates]
@@ -46,13 +47,18 @@ export function storyRoutes(
       .map((positions) => positions.map(([longitude, latitude]) => [longitude, latitude] as const));
     if (!paths.length) return [];
 
-    const route = attributes?.["route"] as { readonly status?: unknown } | undefined;
+    const route = attributes?.["route"] as
+      | { readonly status?: unknown; readonly coverage?: unknown }
+      | undefined;
     const status = route?.status;
     return [
       {
         id,
         name,
         paths,
+        ...(status === "estimated" && route?.coverage === "untracked-connector"
+          ? { untrackedConnector: true }
+          : {}),
         status:
           status === "estimated" ||
           status === "schematic" ||
