@@ -272,7 +272,13 @@ export function createInvestigationWorkspace(
     "investigation-method-count",
     `${reasoningApi.ANALYTIC_METHODS.length} methods`,
   );
-  const close = createElement("button", "button ghost compact-button", "Close");
+  // The same close control as the reader and the browser: an icon in a 44px target.
+  const close = createElement(
+    "button",
+    createIcon ? "workspace-icon-button" : "button ghost compact-button",
+    createIcon ? "" : "Close",
+  );
+  if (createIcon) close.append(createIcon("close", { size: 22 }));
   close.type = "button";
   close.id = "investigation-workspace-close";
   close.setAttribute("aria-label", "Close investigation methodology");

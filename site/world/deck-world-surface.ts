@@ -2170,15 +2170,35 @@ const LABEL_FALLBACK_FONT_FAMILY = 'ui-monospace, "SF Mono", Menlo, Consolas, mo
 const GRATICULE = worldGraticule();
 const LABEL_MARKER_GAP_PX = 8;
 
+const labelSizeCache = new Map<string, number>();
+
+/** Pixel size of a `--text-*` design token, so canvas labels use the same scale as the interface. */
+function textTokenPx(name: "2xs" | "xs", fallback: number): number {
+  const cached = labelSizeCache.get(name);
+  if (cached !== undefined) return cached;
+  let px = fallback;
+  if (typeof document !== "undefined" && typeof getComputedStyle === "function") {
+    const raw = getComputedStyle(document.documentElement)
+      .getPropertyValue(`--text-${name}`)
+      .trim();
+    const value = Number.parseFloat(raw);
+    if (Number.isFinite(value) && value > 0) {
+      px = raw.endsWith("rem") ? value * 16 : value;
+    }
+    // Cache only a real reading, so a call before the stylesheet loads does not pin the fallback.
+    if (raw) labelSizeCache.set(name, px);
+  }
+  return px;
+}
+
 export function worldGraphLabelSize(
   datum: Pick<DeckWorldLabelDatum, "kind" | "emphasized">,
 ): number {
-  // Match the surrounding interface's compact 10–12px type scale. Semantic
-  // kind may establish hierarchy, but interaction state never changes metrics,
-  // so hover/selection cannot trigger declutter relocation.
-  if (datum.kind === "place-label" || datum.kind === "cluster-label") return 12;
-  if (datum.kind === "entity-label") return 11;
-  return 10;
+  // Place and cluster labels use the interface's xs step (12px); entity and relationship
+  // labels use 2xs (11px), the smallest step. Semantic kind may establish hierarchy, but
+  // interaction state never changes metrics, so hover/selection cannot trigger declutter relocation.
+  if (datum.kind === "place-label" || datum.kind === "cluster-label") return textTokenPx("xs", 12);
+  return textTokenPx("2xs", 11);
 }
 
 export function worldLabelCollisionPriority(

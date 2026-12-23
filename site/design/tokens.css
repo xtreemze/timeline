@@ -24,6 +24,16 @@
   --size-precision-hatch-stroke: 1px;
   --size-precision-hatch-stroke-hires: 0.75px;
   --size-precision-hatch-period: 5px;
+  --size-gutter: 1rem;
+  --size-chip-s: 1.5rem;
+  --size-chip-m: 2rem;
+  --size-chip-l: 2.75rem;
+  --text-2xs: 0.6875rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
   --font-ui: "Atkinson Hyperlegible Next", system-ui, sans-serif;
   --font-figure: "Monaspace Krypton Timeline", ui-monospace, monospace;
   --radius-control: 0.62rem;
