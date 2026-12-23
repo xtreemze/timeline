@@ -5615,3 +5615,91 @@ test("zoom-in zooms toward the densest place instead of the screen centre", () =
   surface.zoomBy(-1);
   assert.equal(surface.getCamera().longitude, after.longitude, "zooming out keeps the centre");
 });
+
+test("geographic marker spacing survives a full layer refresh during camera drag and inertia", () => {
+  const zoom = 7.5;
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  runtime.createTextLayer = (props) => ({ type: "text", props });
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = pileInstances(2, center.longitude, center.latitude).map((instance) =>
+    createProjectedWorldInstance({ ...instance, label: instance.canonicalId }),
+  );
+  const edge = createProjectedWorldEdge({
+    id: "shared-place-edge",
+    sourceInstanceId: instances[0].id,
+    targetInstanceId: instances[1].id,
+    temporalWeight: 1,
+    visible: true,
+    retained: false,
+  });
+  const data = createWorldProjection({ instances, edges: [edge] });
+  surface.setProjection(data);
+  const placement = () => [...surface.getRenderedInstancePositions()];
+  const sceneGeometry = () => {
+    const markers = renderedLayer(calls, DECK_WORLD_LAYER_IDS.entities).props.data;
+    const relationships = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationships).props;
+    const path = relationships.getPath(relationships.data[0]);
+    const arrow = renderedLayer(calls, DECK_WORLD_LAYER_IDS.relationshipDirections).props.data[0];
+    const labels = renderedLayer(calls, DECK_WORLD_LAYER_IDS.labels).props.data.filter(
+      (datum) => datum.kind === "entity-label",
+    );
+    assert.equal(labels.length, 2);
+    assert.deepEqual(path[0].slice(0, 2), markers[0].position.slice(0, 2));
+    assert.deepEqual(path.at(-1).slice(0, 2), markers[1].position.slice(0, 2));
+    assert.deepEqual(arrow.edge.path, path);
+    assert.equal(arrow.targetInstanceId, markers[1].worldInstanceId);
+    assert.deepEqual(
+      labels.map((label) => label.position),
+      markers.map((marker) => marker.position),
+    );
+    return { path, arrow: arrow.path };
+  };
+  const geometryBeforeDrag = sceneGeometry();
+  const placedBeforeDrag = placement();
+  assert.equal(placedBeforeDrag.length, 2);
+
+  const project = view.project;
+  const unproject = view.unproject;
+  // Simulate the horizontal screen compression / different aperture of a
+  // rotated viewport without changing any canonical anchor.
+  view.project = (position) => {
+    const [x, y, z] = project(position);
+    return [206 + (x - 206) * 0.5, y, z];
+  };
+  view.unproject = ([x, y], options) => unproject([206 + (x - 206) * 2, y], options);
+
+  for (const [bearing, interactionState] of [
+    [10, { isPanning: true }],
+    [20, { inTransition: true }],
+  ]) {
+    calls.deckProps.onViewStateChange({
+      viewState: { ...center, zoom, bearing, pitch: 0 },
+      interactionState,
+    });
+    // The high-frequency camera callback does not rebuild layers. A concurrent
+    // temporal/context refresh still goes down the full renderer path.
+    surface.previewProjection(createWorldProjection({ instances, edges: [edge] }));
+    assert.deepEqual(placement(), placedBeforeDrag);
+    assert.deepEqual(sceneGeometry(), geometryBeforeDrag);
+  }
+  assert.equal(surface.getCamera().bearing, 20);
+  const moved = createProjectedWorldInstance({
+    ...instances[0],
+    geographicAnchors: [{ ...instances[0].geographicAnchors[0], longitude: 18.5 }],
+  });
+  surface.previewProjection(
+    createWorldProjection({ instances: [moved, instances[1]], edges: [edge] }),
+  );
+  assert.equal(surface.getRenderedInstancePositions().get(moved.id).longitude, 18.5);
+  assert.deepEqual(
+    placement().find(([id]) => id === instances[1].id),
+    placedBeforeDrag[1],
+  );
+
+  calls.deckProps.onInteractionStateChange({ inTransition: false, isPanning: false });
+  surface.setProjection(data);
+  assert.notDeepEqual(placement(), placedBeforeDrag, "settled placement may reflow as one scene");
+  assert.notDeepEqual(sceneGeometry(), geometryBeforeDrag);
+  surface.destroy();
+});
