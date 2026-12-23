@@ -297,6 +297,8 @@ interface TimelineItemRecord {
   categoryIds?: string[];
   media?: MediaRecord[];
   tags?: TagRecord[];
+  /** Why the date is what it is, from the project file; shown in the event reader. */
+  dateNote?: string;
   /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
   assessments?: Record<string, unknown>[];
   presentation: ItemPresentationRecord;
@@ -1892,6 +1894,7 @@ function normalizeTimeline(
     const tags = presentation.normalizeTags(raw.tags);
     if (media.length) item.media = media;
     if (tags.length) item.tags = tags;
+    if (typeof raw.dateNote === "string" && raw.dateNote.trim()) item.dateNote = raw.dateNote;
     if (Array.isArray(raw.assessments) && raw.assessments.length) {
       item.assessments = clone(raw.assessments);
     }
