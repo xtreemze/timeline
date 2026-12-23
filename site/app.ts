@@ -82,6 +82,7 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
   readView,
@@ -8796,64 +8797,6 @@ function stageVerificationRequiredProjectImport(
   return stageProjectImportReview<TimelineState>(input, projectImportReviewDependencies());
 }
 
-function reviewListItem(text: string, className = ""): HTMLLIElement {
-  const item = document.createElement("li");
-  item.textContent = text;
-  if (className) item.className = className;
-  return item;
-}
-
-function renderProjectImportReview(review: StagedProjectImport<TimelineState>): void {
-  const summary = review.summary;
-  els.projectImportReviewStatus.textContent =
-    review.status === "ready-for-user-verification"
-      ? "This generated project has passed structural checks but still requires your verification."
-      : "This generated project cannot be approved until the reported errors are repaired.";
-  els.projectImportReviewSummary.textContent = `${summary.items} items · ${summary.stories} stories · ${summary.entities} entities · ${summary.relationships} relationships · ${summary.places} places · ${summary.evidence} evidence records · ${summary.sources} sources`;
-  els.projectImportReviewFingerprint.textContent = review.fingerprint;
-
-  const sourceItems = review.sources.map((source) => {
-    const id = String(source.id ?? "source");
-    const title = String(source.title ?? id);
-    const locator = String(source.locator ?? "").trim();
-    return reviewListItem(locator ? `${title} · ${locator}` : title);
-  });
-  els.projectImportReviewSources.replaceChildren(
-    ...(sourceItems.length ? sourceItems : [reviewListItem("No source manifest supplied.")]),
-  );
-
-  els.projectImportReviewUnresolved.replaceChildren(
-    ...(review.unresolved.length
-      ? review.unresolved.map((entry) => reviewListItem(entry))
-      : [reviewListItem("No unresolved facts were reported.")]),
-  );
-
-  const findings = [
-    ...review.errors.map((entry) =>
-      reviewListItem(`Error: ${entry}`, "project-import-review-findings-error"),
-    ),
-    ...review.warnings.map((entry) => reviewListItem(`Warning: ${entry}`)),
-  ];
-  els.projectImportReviewFindings.replaceChildren(
-    ...(findings.length ? findings : [reviewListItem("No validation findings.")]),
-  );
-
-  els.projectImportReviewNotes.textContent =
-    review.generationNotes || "No generation notes were supplied.";
-  els.projectImportReviewInstructions.replaceChildren(
-    ...(review.verificationInstructions.length
-      ? review.verificationInstructions.map((entry) => reviewListItem(entry))
-      : [
-          reviewListItem(
-            "Inspect the sources, evidence, chronology, entities, relationships, dates, and places before approval.",
-          ),
-        ]),
-  );
-
-  els.projectImportReviewApprove.disabled =
-    review.status !== "ready-for-user-verification" || review.errors.length > 0;
-}
-
 function setProjectImportReviewOpen(open: boolean): void {
   ui.importReviewOpen = Boolean(open);
   if (ui.importReviewOpen) {
@@ -9235,7 +9178,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
-      renderProjectImportReview(review);
+      renderProjectImportReview(review, els);
       setProjectImportReviewOpen(true);
       const issueCount = review.errors.length + review.warnings.length + review.unresolved.length;
       showStatus(
