@@ -68,7 +68,7 @@ export class GuidedOverviewElement extends LitElement {
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: var(--radius-lum, 0.75rem);
-      font: 400 0.875rem/1.35 system-ui, sans-serif;
+      font: 400 0.875rem/1.35 var(--font-ui, system-ui);
       container-type: inline-size;
     }
     header, footer { display: flex; align-items: center; gap: 0.25rem; padding: 0.25rem 0.5rem; flex-shrink: 0; }
