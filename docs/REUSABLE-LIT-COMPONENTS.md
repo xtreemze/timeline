@@ -18,6 +18,19 @@ Lūm contains interaction patterns that are useful outside its domain. Reuse mus
 
 The caller owns suggestion generation, grammar, validation, commands, persistence, and any icon system. This lets Lūm keep its occurrence-specific parser and investigative behavior while another project can supply entirely different options.
 
+### Controlled and asynchronous suggestions
+
+The composer never fetches. A host (network search, worker, index, model, command registry) owns the request, its cancellation, and pushes results in:
+
+- `suggestions` and `selected` are host-controlled properties. Assigning them (or `value`) programmatically never emits `composer-input` or `composer-selection-change`; those events fire only for user actions and carry `detail.source === "user"`, so a host can write `value` back without a feedback loop.
+- `filter="local"` (default) filters `suggestions` by `value`; `filter="none"` trusts the host to have filtered already (use it for async providers).
+- `status` is `ready`, `loading` or `error` (with optional `status-message`). Loading and error render a status row, never fake options; `aria-busy` is set on the listbox while loading.
+- When `suggestions` changes, the active option is kept by stable `id`. If it vanished or became disabled, the nearest enabled option becomes active (ties go to the following option). Streaming emissions therefore do not reset focus to the first row; typing does. `aria-activedescendant` is only ever set to a rendered, enabled option, and focus stays in the text input.
+- Screen-reader announcements for loading and result counts are debounced (400 ms) and de-duplicated.
+- `composer-async.ts` offers `createLatestOnlyGate()` for hosts: `begin()` aborts the previous request and returns `{ signal, isCurrent() }`, so a stale response is dropped before assignment. One component instance can be reused across providers.
+
+The component lab (`site/component-lab-async-provider.ts`) contains a deterministic delayed provider that answers out of order on purpose.
+
 Register a project-specific subclass so the reusable module does not reserve a global custom-element name.
 
 ## Imperative surface host

@@ -1,64 +1,47 @@
 name: Deploy GitHub Pages
 
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-  workflow_run:
-    workflows: ["E2E media showcase"]
-    types: [completed]
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
-  actions: write
-  pages: write
-  id-token: write
+  actions: read
 
 concurrency:
-  group: pages-${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && github.run_id || 'deploy' }}
-  # The showcase may finish while the same commit is still being certified.
+  group: pages-deploy
   queue: max
   cancel-in-progress: false
 
 jobs:
   migrated-types:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm types:migrated
 
   build:
-    if: >-
-      github.event_name != 'workflow_run' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_repository.full_name == github.repository &&
-       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
         with:
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+          ref: ${{ github.sha }}
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
 
@@ -92,9 +75,11 @@ jobs:
           test -s dist/project-site/xtreemze-project-site.js
           test -s dist/project-site/project-site.css
           test -s dist/project-site/xtreemze-project-site.d.ts
-          if grep -Eq 'from[[:space:]]+["'\''"]\\./|import[[:space:]]*\\(["'\''"]\\./' dist/project-site/xtreemze-project-site.js; then
+          if grep -Eq "(from|import)[[:space:]]*[(]?[[:space:]]*[\"'][.][.]?/" dist/project-site/xtreemze-project-site.js; then
             echo "Published project-site bundle contains unresolved relative imports"
             exit 1
+          else
+            test "$?" -eq 1
           fi
           if grep -Eq 'src="[^"]+\.ts([?#][^"]*)?"' dist/index.html dist/lum/index.html; then
             echo "Built entry point still references raw TypeScript modules"
@@ -108,81 +93,47 @@ jobs:
       - name: Restore certified showcase media
         env:
           GH_TOKEN: ${{ github.token }}
-          SHOWCASE_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+          SHOWCASE_RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-
-          run_id="$SHOWCASE_RUN_ID"
-          require_current=false
-          if [ -n "$run_id" ]; then
-            require_current=true
-            echo "Using certified showcase artifact from triggering run $run_id."
-          else
-            run_id="$(gh run list \
-              --repo "$GITHUB_REPOSITORY" \
-              --workflow e2e-media.yml \
-              --branch main \
-              --status success \
-              --limit 15 \
-              --json databaseId,event \
-              --jq 'map(select(.event == "push" or .event == "workflow_dispatch")) | .[0].databaseId // empty')"
-          fi
-
-          if [ -z "$run_id" ]; then
-            echo "No completed showcase run is available; deploying the Vite application without showcase media."
-            exit 0
-          fi
-
-          rm -rf artifacts/e2e-media
-          mkdir -p artifacts/e2e-media
-          if ! gh run download "$run_id" \
-            --repo "$GITHUB_REPOSITORY" \
-            --name lum-e2e-showcase \
-            --dir artifacts/e2e-media; then
-            if [ "$require_current" = true ]; then
-              echo "Successful triggering showcase run $run_id did not expose its certified artifact."
-              exit 1
-            fi
-            echo "Latest certified showcase artifact could not be restored; preserving the application-only Pages build."
-            rm -rf artifacts/e2e-media
-            exit 0
-          fi
-
-          if [ ! -d artifacts/e2e-media/showcase/desktop ] || [ ! -d artifacts/e2e-media/showcase/mobile ]; then
-            if [ "$require_current" = true ]; then
-              echo "Certified showcase artifact is incomplete: desktop/mobile presentation directories are required."
-              exit 1
-            fi
-            echo "Restored showcase artifact is incomplete; preserving the application-only Pages build."
-            exit 0
-          fi
-
+          gh run download "$SHOWCASE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name lum-e2e-showcase --dir artifacts/e2e-media
+          test -d artifacts/e2e-media/showcase/desktop
+          test -d artifacts/e2e-media/showcase/mobile
+          echo "$GITHUB_SHA" > dist/revision.txt
           rm -rf dist/showcase
           mkdir -p dist/showcase
           cp -R artifacts/e2e-media/showcase/. dist/showcase/
           test -d dist/showcase/desktop
           test -d dist/showcase/mobile
 
-      - name: Configure Pages
-        uses: actions/configure-pages@v5
-
+      # Publish the reviewed tree only. Avoid the composite uploader's
+      # transitive floating action reference and reject unexpected links.
+      - name: Archive certified site
+        run: |
+          test -z "$(find dist -type l -print -quit)"
+          tar -C dist --exclude=.git --exclude=.github -cf "$RUNNER_TEMP/artifact.tar" .
       - name: Upload built site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
-          path: dist
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 7
+          if-no-files-found: error
 
   coverage:
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
 
@@ -191,37 +142,29 @@ jobs:
 
       - name: Generate test coverage report
         continue-on-error: true
-        run: pnpm dlx c8@10.1.3 --reporter=html --reporter=lcov --reporter=text-summary pnpm test
+        run: |
+          npm ci --prefix .github/diagnostics --ignore-scripts
+          .github/diagnostics/node_modules/.bin/c8 --reporter=html --reporter=lcov --reporter=text-summary pnpm test
 
       - name: Upload coverage report
         id: upload-coverage
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: coverage-report
           path: coverage/
           if-no-files-found: error
-          retention-days: 2
-
-      - name: Keep only the latest coverage artifact
-        continue-on-error: true
-        if: ${{ always() && steps.upload-coverage.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: |
-          while read -r artifact_id; do
-            [ -z "$artifact_id" ] && continue
-            gh api --method DELETE "/repos/${REPOSITORY}/actions/artifacts/${artifact_id}"
-          done < <(
-            gh api --paginate "/repos/${REPOSITORY}/actions/artifacts?name=coverage-report&per_page=100"               --jq ".artifacts[] | select((.workflow_run.id // 0) != ${CURRENT_RUN_ID}) | .id"
-          )
+          retention-days: 14
 
   deploy:
     needs: [build, migrated-types]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -232,7 +175,7 @@ jobs:
         id: candidate
         env:
           GH_TOKEN: ${{ github.token }}
-          CANDIDATE_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          CANDIDATE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
@@ -249,7 +192,7 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         if: steps.candidate.outputs.current == 'true'
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # actions/deploy-pages@v5
 
   deployed-landing:
     needs: deploy
@@ -261,6 +204,7 @@ jobs:
           LANDING_URL: ${{ needs.deploy.outputs.page_url }}
           LUM_URL: "${{ needs.deploy.outputs.page_url }}lum/"
         run: |
+          test "$(curl -fsSL "${LANDING_URL}revision.txt?sha=$GITHUB_SHA")" = "$GITHUB_SHA"
           landing="$(curl -fsSL "$LANDING_URL")"
           printf '%s' "$landing" | grep -q 'Weave the threads'
           printf '%s' "$landing" | grep -q 'data-site-generator="vite"'
@@ -277,13 +221,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
 
@@ -305,13 +251,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v6
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # pnpm/action-setup@v6
 
       - name: Set up Node
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
 
@@ -321,30 +269,16 @@ jobs:
           LIGHTHOUSE_URL: ${{ needs.deploy.outputs.page_url }}
         run: |
           mkdir -p artifacts/lighthouse
-          pnpm dlx lighthouse "$LIGHTHOUSE_URL"             --chrome-flags="--headless --no-sandbox"             --output=html             --output-path=artifacts/lighthouse/report.html             --quiet
+          npm ci --prefix .github/diagnostics --ignore-scripts
+          .github/diagnostics/node_modules/.bin/lighthouse "$LIGHTHOUSE_URL"             --chrome-flags="--headless --no-sandbox"             --output=html             --output-path=artifacts/lighthouse/report.html             --quiet
 
       - name: Upload Lighthouse report
         id: upload-lighthouse
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
         with:
           name: lighthouse-report
           path: artifacts/lighthouse/
           if-no-files-found: error
-          retention-days: 2
-
-      - name: Keep only the latest Lighthouse artifact
-        continue-on-error: true
-        if: ${{ always() && steps.upload-lighthouse.outcome == 'success' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        run: |
-          while read -r artifact_id; do
-            [ -z "$artifact_id" ] && continue
-            gh api --method DELETE "/repos/${REPOSITORY}/actions/artifacts/${artifact_id}"
-          done < <(
-            gh api --paginate "/repos/${REPOSITORY}/actions/artifacts?name=lighthouse-report&per_page=100"               --jq ".artifacts[] | select((.workflow_run.id // 0) != ${CURRENT_RUN_ID}) | .id"
-          )
+          retention-days: 14

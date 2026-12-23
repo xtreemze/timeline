@@ -3,7 +3,7 @@ name: lum-local
 
 services:
   identity-db:
-    image: postgres:17
+    image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
     restart: unless-stopped
     environment:
       POSTGRES_DB: keycloak
@@ -24,7 +24,7 @@ services:
       retries: 20
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.3
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     restart: unless-stopped
     depends_on:
       identity-db:
@@ -71,7 +71,7 @@ services:
   api:
     # Enabled only after migrations and the hosted API/client PRs are integrated.
     profiles: [hosted]
-    image: node:24-bookworm-slim
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     restart: unless-stopped
     user: "${LUM_RUNTIME_UID:?prepare local runtime}:${LUM_RUNTIME_GID:?prepare local runtime}"
     working_dir: /lum
@@ -105,7 +105,7 @@ services:
   admin:
     # One-off migration/bootstrap tool, not a long-lived API service.
     profiles: [maintenance]
-    image: node:24-bookworm-slim
+    image: node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
     user: "${LUM_RUNTIME_UID:?prepare local runtime}:${LUM_RUNTIME_GID:?prepare local runtime}"
     working_dir: /lum
     entrypoint: ["node", "--experimental-strip-types", "hosted/server/admin.mjs"]
@@ -135,7 +135,7 @@ services:
     networks: [data]
 
   caddy:
-    image: caddy:2.11.7
+    image: caddy:2.11.7@sha256:36c24ad91a7ff7bc4c87fe22bfa8df3c4b18da0773d73fc12ee2c52b98c0bb7e
     restart: unless-stopped
     environment:
       LUM_AUTH_HOST: "${LUM_AUTH_HOST:?set DNS hostname}"

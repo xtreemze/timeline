@@ -1,33 +1,7 @@
 name: Hosted local contracts
 
 on:
-  pull_request:
-    paths:
-      - 'hosted/**'
-      - 'infra/local/**'
-      - 'site/hosted/**'
-      - 'tools/agent-hosted/**'
-      - 'scripts/lib/lum-agent-proposal.mjs'
-      - 'site/occurrence-composer-model.ts'
-      - 'src/presentation/**'
-      - 'src/application/project-interchange.ts'
-      - 'src/application/project-repository.ts'
-      - 'src/domain/**'
-      - '.github/workflows/hosted-local.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'hosted/**'
-      - 'infra/local/**'
-      - 'site/hosted/**'
-      - 'tools/agent-hosted/**'
-      - 'scripts/lib/lum-agent-proposal.mjs'
-      - 'site/occurrence-composer-model.ts'
-      - 'src/presentation/**'
-      - 'src/application/project-interchange.ts'
-      - 'src/application/project-repository.ts'
-      - 'src/domain/**'
-      - '.github/workflows/hosted-local.yml'
+  workflow_call:
 
 permissions:
   contents: read
@@ -36,8 +10,10 @@ jobs:
   synthetic-contracts:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # actions/setup-node@v7
         with:
           node-version: 24
       - name: Install pinned hosted server runtime
@@ -52,6 +28,7 @@ jobs:
         run: |
           (cd infra/local && python3 -m unittest -v test_prepare.py test_stage_release.py)
           bash -n infra/local/backup.sh
+          bash -n infra/local/rehearse-recovery.sh
           bash -n infra/local/stage-release.sh
           python3 -m py_compile infra/local/prepare.py infra/local/smoke.py
       - name: Hosted browser client contracts
@@ -66,7 +43,9 @@ jobs:
   windows-hyperv-plan-synthetic:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Parse PowerShell and verify synthetic plan-only safety
         shell: powershell
         run: .\infra\local\hyperv\test-sel-hyperv.ps1

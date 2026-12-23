@@ -5,7 +5,9 @@ import { pathToFileURL } from "node:url";
 export function buildServiceWorkerSource({ cacheName, precache }) {
   return `const CACHE_NAME = ${JSON.stringify(cacheName)};
 const PRECACHE_URLS = ${JSON.stringify(precache, null, 2)};
-
+const PRECACHE_KEYS = new Set(PRECACHE_URLS.map((path) => new URL(path, self.registration.scope).href));
+const APP_ENTRY = new URL("./", self.registration.scope).href;
+const APP_INDEX = new URL("./index.html", self.registration.scope).href;
 
 const SHARE_PATH = new URL("./share-target", self.registration.scope).pathname;
 const SHARE_INBOX = "lum-shared-inbox";
@@ -42,8 +44,7 @@ self.addEventListener("activate", (event) => {
         ),
       ),
       self.registration.navigationPreload?.enable?.(),
-      self.clients.claim(),
-    ]),
+    ]).then(() => self.clients.claim()),
   );
 });
 
@@ -53,46 +54,35 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(receiveSharedProject(request));
     return;
   }
-  if (request.method !== "GET" || request.headers.has("range")) return;
+  if (request.method !== "GET" || request.headers.has("range") || request.headers.has("authorization")) return;
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
+    url.search = "";
+    if (url.href !== APP_ENTRY && url.href !== APP_INDEX) return;
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_NAME);
         try {
           const preload = await event.preloadResponse;
-          const response = preload || (await fetch(request));
-          if (response.ok && response.type === "basic") {
-            await cache.put(request, response.clone());
-          }
-          return response;
+          return preload || (await fetch(request));
         } catch {
-          return (
-            (await cache.match(request, { ignoreSearch: true })) ||
-            (await cache.match(new URL("./index.html", self.registration.scope).href)) ||
-            (await cache.match(new URL("./", self.registration.scope).href)) ||
-            Response.error()
-          );
+          const cache = await caches.open(CACHE_NAME);
+          return (await cache.match(APP_INDEX)) || (await cache.match(APP_ENTRY)) || Response.error();
         }
       })(),
     );
     return;
   }
 
+  // The worker may see fetches outside its scope from a controlled document.
+  // Cache only published build files; never store runtime account or content responses.
+  if (!PRECACHE_KEYS.has(url.href)) return;
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request, { ignoreSearch: false });
-      if (cached) return cached;
-
-      const response = await fetch(request);
-      if (response.ok && response.type === "basic") {
-        await cache.put(request, response.clone());
-      }
-      return response;
+      return (await cache.match(url.href)) || fetch(request);
     })(),
   );
 });
@@ -141,6 +131,7 @@ async function main() {
   );
   const revision = createHash("sha256")
     .update(JSON.stringify(contentRevisions))
+    .update(buildServiceWorkerSource({ cacheName: "", precache }))
     .digest("hex")
     .slice(0, 16);
   const cacheName = `lum-shell-${revision}`;

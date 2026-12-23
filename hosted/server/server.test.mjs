@@ -56,6 +56,7 @@ async function setup(
     onAuthorize = () => {},
     repository = new MemoryRepository(),
     taskGrant = () => null,
+    authorizeAccount,
     defaultProjectKey,
     ranked,
     preparePublication,
@@ -73,9 +74,12 @@ async function setup(
             status: 401,
             code: "unauthenticated",
           });
-        return authorization.slice(7);
+        return authorizeAccount
+          ? { issuer: "https://identity.example/realm", subject: authorization.slice(7) }
+          : authorization.slice(7);
       },
       authorize: async (identity, projectKey, action) => {
+        if (authorizeAccount) return authorizeAccount(identity, projectKey, action);
         if (identity === "task-agent" && projectKey === key && action === "task-read") {
           return { role: "task", taskScope: taskGrant() };
         }
@@ -106,7 +110,7 @@ async function setup(
     const raw = await res.text();
     return {
       status: res.status,
-      body: JSON.parse(raw),
+      body: raw && JSON.parse(raw),
       cache: res.headers.get("cache-control"),
       bytes: Buffer.byteLength(raw),
     };
@@ -691,4 +695,119 @@ test("task manifests reject invalid identity, missing records, mismatched digest
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 409);
   activeScope = { ...scope, records: [scope.records[0], scope.records[0]] };
   assert.equal((await req(key + "/task", "GET", undefined, "task-agent")).status, 403);
+});
+
+test("account catalog remembers only accepted projects with current export grants", async (t) => {
+  const other = "other-project";
+  const unpublished = "unpublished";
+  const repository = new MemoryRepository();
+  const grants = new Map([
+    [
+      "alpha",
+      new Map([
+        [key, "export"],
+        [other, "read"],
+        [unpublished, "export"],
+      ]),
+    ],
+    ["beta", new Map([[other, "export"]])],
+  ]);
+  repository.listProjectGrantKeys = async ({ subject }) => [...(grants.get(subject)?.keys() ?? [])];
+  const { req } = await setup(t, {
+    repository,
+    authorizeAccount({ subject }, projectKey, mode) {
+      if (mode === "write" && subject === "alpha") return;
+      if (grants.get(subject)?.get(projectKey) === mode) return;
+      throw Object.assign(new Error("not authorized"), { status: 403, code: "forbidden" });
+    },
+  });
+  const catalog = "../projects";
+  const preference = "last-opened";
+  assert.equal((await req(catalog, "GET", undefined, "")).status, 401);
+  assert.equal((await req(preference, "PUT", { projectKey: key }, "")).status, 401);
+  const a = await req(
+    key + "/snapshot",
+    "PUT",
+    { expectedRevision: 0, document: fixture() },
+    "alpha",
+  );
+  const b = await req(
+    other + "/snapshot",
+    "PUT",
+    { expectedRevision: 0, document: fixture(other) },
+    "alpha",
+  );
+  assert.equal(a.status, 200);
+  assert.equal(b.status, 200);
+  const initial = await req(catalog, "GET", undefined, "alpha");
+  assert.equal(initial.cache, "no-store");
+  assert.deepEqual(initial.body, { projects: [{ projectKey: key }], lastProjectKey: null });
+  const saved = await req(preference, "PUT", { projectKey: key }, "alpha");
+  assert.equal(saved.status, 204);
+  assert.equal(saved.bytes, 0);
+  assert.equal(saved.cache, "no-store");
+  const metadata = await req(key + "/revision", "GET", undefined, "alpha");
+  assert.equal(metadata.status, 200);
+  assert.equal(metadata.cache, "no-store");
+  assert.deepEqual(metadata.body, {
+    projectKey: key,
+    revision: 1,
+    savedAt: date,
+    digest: a.body.digest,
+  });
+  assert.equal(
+    (await req(preference, "PUT", { projectKey: key, subject: "beta" }, "alpha")).status,
+    400,
+  );
+  const unavailable = await req(preference, "PUT", { projectKey: unpublished }, "alpha");
+  assert.equal(unavailable.status, 404);
+  assert.deepEqual(await req(preference, "PUT", { projectKey: other }, "alpha"), unavailable);
+  assert.deepEqual(
+    await req(unpublished + "/revision", "GET", undefined, "alpha"),
+    await req(other + "/revision", "GET", undefined, "alpha"),
+  );
+  assert.equal((await req(other + "/revision", "GET", undefined, "alpha")).status, 404);
+  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
+    projects: [{ projectKey: key }],
+    lastProjectKey: key,
+  });
+  assert.deepEqual((await req(catalog, "GET", undefined, "beta")).body, {
+    projects: [{ projectKey: other }],
+    lastProjectKey: null,
+  });
+  grants.get("alpha").delete(key);
+  assert.deepEqual((await req(catalog, "GET", undefined, "alpha")).body, {
+    projects: [],
+    lastProjectKey: null,
+  });
+});
+
+test("catalog and metadata recheck export grants after the head lookup", async (t) => {
+  const repository = new MemoryRepository();
+  repository.listProjectGrantKeys = async () => [key];
+  let allow = true;
+  const { req } = await setup(t, {
+    repository,
+    authorizeAccount(_principal, _projectKey, action) {
+      if (action === "write" || allow) return;
+      throw Object.assign(new Error("revoked"), { status: 403, code: "forbidden" });
+    },
+  });
+  const doc = fixture();
+  assert.equal(
+    (await req(key + "/snapshot", "PUT", { expectedRevision: 0, document: doc })).status,
+    200,
+  );
+  assert.equal((await req("last-opened", "PUT", { projectKey: key })).status, 204);
+  const loadHead = repository.loadHead.bind(repository);
+  repository.loadHead = async (projectKey) => {
+    const head = await loadHead(projectKey);
+    allow = false;
+    return head;
+  };
+  assert.deepEqual((await req("../projects")).body, { projects: [], lastProjectKey: null });
+  allow = true;
+  const metadata = await req(key + "/revision");
+  assert.equal(metadata.status, 404);
+  assert.deepEqual(metadata.body, { error: "not_found" });
 });

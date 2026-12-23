@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-22)
+
+- Map: crowded places cluster into sub-groups; tapping a cluster opens one group and the back control steps out; dense clusters get more room to settle and zoom toward the densest place (#1413, #1420).
+- Suggest change works from a long-press multi-selection, with a stable project identity (#1414).
+- Composer: async suggestion contract and shared listbox accessibility wiring (#1416, #1419).
+- Timeline controls stay reachable; story, focus and touch navigation fixes (#1422).
+- Reliability: the offline service worker registers even when the app loads late (#1411); dragging no longer reads animations on every frame (#1424); input latency and benchmark certification measured over more samples (#1425, #1426, #1427).
+
 ## 0.5.1 (2026-12-14)
 
 - Faster map: production D3 force setup certified and accelerated, passive force suspended while the camera moves, dense DAG layouts bounded (#1186, #1191, #1189).

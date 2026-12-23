@@ -70,3 +70,32 @@ test("only pops owned by the surface consume the associated bookmark traversal",
   assert.equal(controller.handlePopState(), true);
   assert.equal(controller.handlePopState(), false);
 });
+
+test("choosing a story cannot push transient focus over an in-flight Browse dismissal", () => {
+  const { open, calls, controller } = harness(["browser"]);
+  controller.sync();
+  open.pop();
+  controller.sync();
+  open.push("focus");
+  controller.sync();
+  assert.deepEqual(calls, ["push", "back"]);
+  open.pop();
+  controller.sync();
+  assert.equal(controller.handlePopState(), true);
+  assert.deepEqual(calls, ["push", "back"]);
+  assert.equal(controller.hasEntry, false);
+});
+
+test("a surface still open after dismissal gets one entry on the restored page", () => {
+  const { open, calls, controller } = harness(["browser"]);
+  controller.sync();
+  open.pop();
+  controller.sync();
+  open.push("composer");
+  controller.sync();
+  assert.equal(controller.hasEntry, false);
+  controller.handlePopState();
+  assert.deepEqual(calls, ["push", "back", "push"]);
+  controller.handlePopState();
+  assert.deepEqual(calls, ["push", "back", "push", "close:composer"]);
+});

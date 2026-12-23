@@ -202,3 +202,19 @@ test("targets that left the project are pruned and counted", async () => {
   assert.equal(result.dropped, 1);
   assert.deepEqual(pruneEditTargets([kept], project).kept, [kept]);
 });
+
+test("events picked with a long press become occurrence targets through the same helper", async () => {
+  const { addEditTarget, editTargetsFromPicks } = await import(
+    "../src/application/edit-request.ts"
+  );
+  const picks = editTargetsFromPicks(new Set(["EV-2", "EV-1", ""]));
+  assert.deepEqual(picks, [
+    { kind: "occurrence", id: "EV-2" },
+    { kind: "occurrence", id: "EV-1" },
+  ]);
+  const merged = picks.reduce(addEditTarget, [{ kind: "occurrence", id: "EV-1" }]);
+  assert.deepEqual(
+    merged.map((t) => t.id),
+    ["EV-1", "EV-2"],
+  );
+});

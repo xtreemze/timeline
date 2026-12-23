@@ -1,0 +1,15 @@
+# Unresolved participants: investigation structure view contract
+
+This is a noncanonical, pure presentation adapter, not an installed view or a new evidence/identity registry. It reads an ephemeral, disclosure-approved selection and existing reasoning records via the case-reasoning normalizer. A future client should render source cards, unresolved participant cards, and separate optional role cards in reading order. Never use a conventional reporting-line connector to represent an apparent role or connect a placeholder to an organization. Existing [investigation assurance](INVESTIGATION-ASSURANCE.md), [evidence review gates](EVIDENCE-REVIEW-GATES.md), and [formal presentation](FORMAL-PRESENTATION.md) govern.
+
+1. **Reported counts**: show author/source, exact locator, excerpt, and "At least N reported" or "N reported as exact" as supplied by the approved review selection. The label is about what a source records, not a population estimate. Do not combine counts across snapshots, coverage, or possible duplicate reports; even identical counts are not corroboration. A reported count never creates N participant cards.
+2. **Recorded descriptions**: a separately supplied anonymous review slot needs at least one approved, pinpointed observation. The source excerpt and the analyst's observation wording are separate fields; never quote the latter as original text. Do not reuse the same observation to establish multiple distinct participants. A slot ID is a view key within a single review context, not a person ID. The display label is locally numbered, not a durable identity.
+3. **Proposed roles**: existing general hypotheses directly anchored to the slot's approved observations may appear as optional proposals, with their current assessment and alternative group labels. Render "Proposed role" explicitly, including challenged or rejected status where recorded. No ranking by credibility, affiliation, command hierarchy, or finding of responsibility. Identity hypotheses are omitted from this adapter; merging identities or accepting a canonical role goes through the independent review boundary.
+
+A client must already have authority to read the submitted reasoning and excerpt data, and supply explicit allowed evidence IDs. This adapter does not authorize or redact arbitrary free text; it omits out-of-scope linked observations, unavailable citations and unanchored hypotheses rather than attempting to salvage partial wording. When presenting or exporting, text and locator controls must retain statuses without requiring colors, tooltip hover or relative placement. Never run this public test or put private data into its fixtures.
+
+```sh
+node --test tests/anonymous-participant-presentation.test.mjs
+```
+
+The test is a fictional records-desk review. It checks distinct report scopes, apparent description versus excerpt, competing roles and identity exclusion, evidence disclosure scoping, and ambiguity without manufacturing people. It does not authenticate evidence, verify that a person performed a role, or certify an actual browser view.
