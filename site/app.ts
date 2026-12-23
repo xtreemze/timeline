@@ -4,6 +4,7 @@
  */
 
 import type { UiCalendarElement } from "@ui-sdk/web/calendar";
+import { timelinePreviewSource } from "./timeline-preview-source.ts";
 import "@ui-sdk/web/dialog";
 import type { UiDialogElement } from "@ui-sdk/web/dialog";
 import "@ui-sdk/web/popover";
@@ -3554,9 +3555,11 @@ function renderItem(item, activeStory) {
   if (firstMedia) {
     const thumb = document.createElement("img");
     thumb.className = "timeline-card-media";
-    thumb.src = firstMedia.src;
     thumb.alt = firstMedia.alt || "";
     thumb.loading = "lazy";
+    thumb.decoding = "async";
+    thumb.fetchPriority = "low";
+    thumb.src = timelinePreviewSource(firstMedia.src);
     card.append(thumb);
   }
   card.append(top);
