@@ -184,14 +184,14 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .compact-prompt {
-      font: 700 0.72rem/1 var(--font-figure);
+      font: 700 var(--text-xs, 0.75rem)/1 var(--font-figure);
       color: currentColor;
     }
 
     .compact-hint {
       min-inline-size: 0;
       overflow: hidden;
-      font-size: 0.72rem;
+      font-size: var(--text-xs, 0.75rem);
       font-weight: 520;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -243,7 +243,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border-radius: 999px;
       background: color-mix(in srgb, var(--paper) 78%, transparent);
       color: var(--muted);
-      font-size: 0.66rem;
+      font-size: var(--text-2xs, 0.6875rem);
       font-weight: 720;
       line-height: 1.15;
       text-overflow: ellipsis;
@@ -277,7 +277,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       background: var(--paper);
       color: var(--ink);
       font: inherit;
-      font-size: 0.7rem;
+      font-size: var(--text-2xs, 0.6875rem);
       font-weight: 700;
       cursor: pointer;
       touch-action: manipulation;
@@ -336,7 +336,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       overflow: hidden;
       pointer-events: none;
       color: transparent;
-      font: 500 0.88rem/1.3 var(--font-figure);
+      font: 500 var(--text-sm, 0.875rem)/1.3 var(--font-figure);
       word-spacing: var(--token-word-spacing);
       white-space: pre;
     }
@@ -415,7 +415,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       inset-block-end: calc(100% + 1px);
       inset-inline-start: 0.1rem;
       color: var(--focus);
-      font: 650 0.5rem/1 var(--font-ui);
+      font: 650 var(--text-2xs, 0.6875rem)/1 var(--font-ui);
       letter-spacing: 0.04em;
       pointer-events: none;
       text-transform: uppercase;
@@ -486,7 +486,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       background: transparent;
       color: var(--ink);
       caret-color: var(--ink);
-      font: 500 0.88rem/1.3 var(--font-figure);
+      font: 500 var(--text-sm, 0.875rem)/1.3 var(--font-figure);
       word-spacing: var(--token-word-spacing);
     }
 
@@ -589,7 +589,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       );
     }
 
-    .composer-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: 0.8rem; }
+    .composer-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--text-xs, 0.75rem); }
     .composer-card-heading-main { display: inline-flex; min-inline-size: 0; align-items: center; gap: 0.42rem; }
     .composer-heading-icon { display: inline-grid; flex: 0 0 auto; inline-size: 20px; block-size: 20px; place-items: center; color: var(--muted); }
     .composer[data-semantic-color="true"] .composer-heading-icon { color: var(--composer-semantic-accent); }
@@ -653,14 +653,14 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
     .composer-card-context-label {
       color: var(--muted);
-      font-size: 0.68rem;
+      font-size: var(--text-2xs, 0.6875rem);
       font-weight: 760;
       letter-spacing: 0.05em;
       text-transform: uppercase;
     }
     .composer-card-context-body {
       max-inline-size: 52ch;
-      font-size: 0.78rem;
+      font-size: var(--text-xs, 0.75rem);
       line-height: 1.5;
     }
     .composer-context-deck {
@@ -753,7 +753,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
       background: color-mix(in srgb, var(--paper) 88%, transparent);
       color: var(--ink);
-      font-size: 0.7rem;
+      font-size: var(--text-2xs, 0.6875rem);
       line-height: 1.35;
     }
     .composer-context-deck .timeline-occurrence-deck-expand-image {
@@ -768,7 +768,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       color: var(--ink, CanvasText);
       background: var(--paper, Canvas);
       font: inherit;
-      font-size: 0.8rem;
+      font-size: var(--text-xs, 0.75rem);
       cursor: pointer;
       touch-action: manipulation;
     }
@@ -791,12 +791,12 @@ export class LuumOccurrenceComposerElement extends LitElement {
       margin: 0;
     }
     .composer-context-deck .timeline-occurrence-deck-context-label {
-      font-size: 0.9rem;
+      font-size: var(--text-sm, 0.875rem);
       font-weight: 760;
     }
     .composer-context-deck .timeline-occurrence-deck-context-body {
       max-inline-size: 48ch;
-      font-size: 0.76rem;
+      font-size: var(--text-xs, 0.75rem);
       line-height: 1.45;
     }
     .composer-context-deck .timeline-focus-slideshow-controls {
@@ -853,7 +853,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       min-block-size: 44px;
       place-items: center;
       color: var(--ink);
-      font: 700 0.68rem/1 var(--font-figure);
+      font: 700 var(--text-2xs, 0.6875rem)/1 var(--font-figure);
     }
     .composer-context-deck .timeline-occurrence-deck-zoom-controls {
       position: absolute;
@@ -880,7 +880,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .composer-context-deck .timeline-occurrence-deck-zoom-level {
       min-inline-size: 3.2rem;
       color: var(--ink);
-      font: 700 0.66rem/1 var(--font-figure);
+      font: 700 var(--text-2xs, 0.6875rem)/1 var(--font-figure);
       text-align: center;
       font-variant-numeric: tabular-nums;
     }
@@ -905,16 +905,16 @@ export class LuumOccurrenceComposerElement extends LitElement {
       color: var(--ink);
     }
     .mini-world-pin { position: absolute; inset-inline-start: 50%; inset-block-end: 0.45rem; inline-size: 0.4rem; block-size: 0.4rem; border-radius: 50%; background: color-mix(in srgb, var(--success) 78%, var(--ink)); box-shadow: 0 0 0 2px var(--paper); transform: translateX(-50%); }
-    .mini-world-place { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.3rem; max-inline-size: calc(100% - 1rem); overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: 0.66rem; }
-    .preview-node { position: relative; z-index: 1; display: grid; justify-items: center; gap: 0.3rem; min-inline-size: 0; font-size: 0.72rem; font-weight: 650; text-align: center; }
+    .mini-world-place { position: absolute; inset-inline-start: 0.5rem; inset-block-start: 0.3rem; max-inline-size: calc(100% - 1rem); overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-2xs, 0.6875rem); }
+    .preview-node { position: relative; z-index: 1; display: grid; justify-items: center; gap: 0.3rem; min-inline-size: 0; font-size: var(--text-xs, 0.75rem); font-weight: 650; text-align: center; }
     .preview-node img { inline-size: 44px; block-size: 44px; object-fit: contain; }
     .preview-node span { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .preview-edge { position: relative; z-index: 1; display: grid; gap: 0.3rem; min-inline-size: 0; color: var(--preview-accent, var(--story)); font-size: 0.72rem; text-align: center; overflow-wrap: anywhere; }
+    .preview-edge { position: relative; z-index: 1; display: grid; gap: 0.3rem; min-inline-size: 0; color: var(--preview-accent, var(--story)); font-size: var(--text-xs, 0.75rem); text-align: center; overflow-wrap: anywhere; }
     .preview-edge svg { inline-size: 100%; block-size: 14px; overflow: visible; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .preview-pending { opacity: 0.4; }
     .interpretation-chip { flex: 0 0 auto; min-block-size: 44px; padding: 0.2rem 0.5rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--paper); color: inherit; font: inherit; cursor: pointer; }
     .interpretation-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-    .investigation-panel { display: grid; gap: 0.3rem; padding: 0.45rem 0.65rem; border-block-end: 1px solid var(--line); font-size: 0.75rem; }
+    .investigation-panel { display: grid; gap: 0.3rem; padding: 0.45rem 0.65rem; border-block-end: 1px solid var(--line); font-size: var(--text-xs, 0.75rem); }
     .interpretation-row { display: flex; gap: 0.25rem; overflow-x: auto; }
     .candidate-matrix { display: grid; gap: 0.3rem; max-block-size: 12rem; overflow: auto; overscroll-behavior: contain; }
     .candidate-row { display: grid; grid-template-columns: minmax(6rem, 0.8fr) auto minmax(10rem, 1.8fr); gap: 0.4rem; align-items: start; padding: 0.35rem 0.4rem; border: 1px solid var(--line); border-radius: 0.45rem; background: color-mix(in srgb, var(--paper) 92%, transparent); }
@@ -952,7 +952,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       background: var(--paper);
       color: var(--ink);
       font: inherit;
-      font-size: 0.72rem;
+      font-size: var(--text-xs, 0.75rem);
       font-weight: 600;
       cursor: pointer;
     }
@@ -1061,7 +1061,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       padding: 0.5rem 0.65rem;
       border-block-end: 1px solid var(--line);
       color: var(--danger);
-      font-size: 0.72rem;
+      font-size: var(--text-xs, 0.75rem);
     }
 
     .listbox {
@@ -1202,7 +1202,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       justify-self: end;
       min-block-size: 22px;
       max-inline-size: min(14rem, 42vw);
-      font-size: 0.64rem;
+      font-size: var(--text-2xs, 0.6875rem);
     }
 
     .help {
