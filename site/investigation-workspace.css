@@ -62,7 +62,7 @@
 }
 
 .investigation-tab:is(:hover, :focus-visible),
-.investigation-tab.is-active {
+.investigation-tab[aria-selected="true"] {
   color: var(--ink);
   background: var(--paper);
 }
