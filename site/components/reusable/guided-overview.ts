@@ -114,6 +114,14 @@ export class GuidedOverviewElement extends LitElement {
     .stop-records button[aria-pressed="true"] { border-color: var(--story); box-shadow: inset 0 -2px var(--story); }
     .short-caption, .compact-label { display: none; }
     .route-labels { margin: 0.25rem 0; padding-inline-start: 1.5rem; }
+    /* The workspace overlay is only as tall as the short landscape World.
+       Keep all 44px navigation targets on one reachable row, not below the clip. */
+    @media (orientation: landscape) and (max-height: 500px) {
+      :host(.guide-panel) header > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem; }
+      :host(.guide-panel) footer { flex-wrap: nowrap; }
+      :host(.guide-panel) .step-text { flex: 1 1 0; order: 0; }
+      :host(.guide-panel) .step-text strong, :host(.guide-panel) .step-text span { white-space: nowrap; }
+    }
     @media (max-height: 500px) {
       .stop-caption, .regular-label { display: none; }
       .compact-label { display: inline; }

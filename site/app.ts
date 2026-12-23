@@ -2937,18 +2937,21 @@ function fitTimelineOverview(): void {
 }
 
 function closeGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const exitingWaypoint = panel?.currentIndex != null || guideUi.currentEventId !== null;
   guideUi.open = false;
   guideUi.currentEventId = null;
   guideUi.returnFromStory = false;
-  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (panel) {
     panel.currentIndex = null;
     panel.chaptersOpen = true;
   }
   syncGuide();
-  clearNavigationFocus();
-  syncGuideRoutes();
-  fitTimelineOverview();
+  if (exitingWaypoint) {
+    clearNavigationFocus();
+    syncGuideRoutes();
+    fitTimelineOverview();
+  }
   document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
 }
 
@@ -8643,7 +8646,8 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  if (!privateReader) void restoreView();
+  // Restoring clears pending bookmark writes; the canvas no longer resizes to queue one.
+  if (!privateReader) void restoreView().then(queueView);
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
