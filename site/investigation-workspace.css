@@ -26,7 +26,7 @@
   border-radius: 1rem;
   overflow: clip;
   background: color-mix(in srgb, var(--paper) 97%, transparent);
-  box-shadow: 0 24px 72px rgba(18, 16, 13, 0.2);
+  box-shadow: 0 24px 72px color-mix(in srgb, var(--shade) 20%, transparent);
   pointer-events: auto;
   backdrop-filter: blur(18px);
 }
@@ -200,7 +200,7 @@
 .investigation-status[data-status="supports"],
 .investigation-status[data-status="covered"],
 .investigation-ok {
-  color: #16734a;
+  color: var(--success);
 }
 
 .investigation-evidence-drilldown-host {

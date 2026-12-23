@@ -462,8 +462,8 @@
   mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000 var(--dock-fade-start),
-    #000 calc(100% - var(--dock-fade-end)),
+    black var(--dock-fade-start),
+    black calc(100% - var(--dock-fade-end)),
     transparent 100%
   );
   animation: dock-edge-fade linear both;
@@ -474,8 +474,8 @@
   mask-image: linear-gradient(
     to left,
     transparent 0,
-    #000 var(--dock-fade-start),
-    #000 calc(100% - var(--dock-fade-end)),
+    black var(--dock-fade-start),
+    black calc(100% - var(--dock-fade-end)),
     transparent 100%
   );
 }
@@ -715,8 +715,8 @@
     mask-image: linear-gradient(
       to right,
       transparent 0,
-      #000 var(--dock-fade-start),
-      #000 calc(100% - var(--dock-fade-end)),
+      black var(--dock-fade-start),
+      black calc(100% - var(--dock-fade-end)),
       transparent 100%
     );
     animation: dock-edge-fade linear both;
@@ -727,8 +727,8 @@
     mask-image: linear-gradient(
       to left,
       transparent 0,
-      #000 var(--dock-fade-start),
-      #000 calc(100% - var(--dock-fade-end)),
+      black var(--dock-fade-start),
+      black calc(100% - var(--dock-fade-end)),
       transparent 100%
     );
   }
@@ -1016,9 +1016,9 @@
   padding: 0.78rem 0.9rem;
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.82) 0%,
-    rgba(0, 0, 0, 0.26) 58%,
-    rgba(0, 0, 0, 0.04) 84%
+    color-mix(in srgb, var(--scrim) 82%, transparent) 0%,
+    color-mix(in srgb, var(--scrim) 26%, transparent) 58%,
+    color-mix(in srgb, var(--scrim) 4%, transparent) 84%
   );
 }
 

@@ -6,7 +6,9 @@ Status: foundation, 2026-12-14. Lūm stays a Lit and vanilla-TypeScript app. The
 
 `site/design/tokens.json` is the single source of truth for colour roles (light and dark), shadow and radius. `node scripts/build-design-tokens.mjs` (`pnpm design:tokens`) generates `site/design/tokens.css`; `pnpm check:design` fails if it is stale. Never edit `tokens.css` by hand, and never redeclare `--ink`, `--paper`, `--accent` and the other roles in a component stylesheet.
 
-- Roles: `ink`, `muted`, `paper`, `paper-2`, `panel`, `line`, `line-strong`, `accent`, `danger`, `focus`, `story`.
+- Text and surface roles: `ink`, `muted`, `paper`, `paper-2`, `panel`, `line`, `line-strong`, `accent`, `danger`, `success`, `focus`, `story`.
+- Depth roles: `shade` tints drop shadows, `scrim` darkens what is behind a dialog or under text on a photo. Both are used through `color-mix(in srgb, var(--shade) 14%, transparent)`.
+- No raw colours: `tests/design-token-usage.test.mjs` fails on a hex, `rgb()` or `hsl()` literal in any stylesheet or Lit component style, and on a `var(--x)` with no fallback that nothing defines. Do not write a hex fallback for a token (`var(--ink, #191714)`): it hides a missing token and drifts from the palette. The few files that define their own palette are listed in that test.
 - Scheme: follows `prefers-color-scheme`; `:root[data-theme="light" | "dark"]` forces a scheme (used by Storybook and QA).
 - Contrast: `tests/design-tokens.test.mjs` fails if any text role drops below WCAG AA (4.5:1) on `paper`, `paper-2` or `panel` in either scheme.
 - Change a value in `tokens.json`, regenerate, and the app, Storybook and Tailwind utilities all follow.

@@ -175,7 +175,7 @@ main > * {
   border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.4);
+  background: var(--hover);
   font-size: 0.75rem;
 }
 
@@ -189,7 +189,7 @@ main > * {
   border: 1px solid var(--line-strong);
   border-radius: 0.9rem;
   background: var(--paper);
-  box-shadow: 0 4px 14px rgba(38, 31, 23, 0.03);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shade) 3%, transparent);
 }
 .project-title-field input {
   width: 100%;
@@ -370,7 +370,7 @@ main > * {
   border-radius: 0.85rem;
   background: var(--paper);
   color: var(--ink);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 20px 60px color-mix(in srgb, var(--shade) 18%, transparent);
 }
 .range-calendar::backdrop {
   background: transparent;
@@ -710,7 +710,7 @@ geolocation {
   border: 1px solid color-mix(in oklch, var(--tag-color) 62%, black);
   border-radius: 999px;
   background: var(--tag-color);
-  color: #171717;
+  color: var(--ink);
   font-size: 0.66rem;
   font-weight: 780;
   line-height: 1;
@@ -1608,7 +1608,7 @@ geolocation {
   border-radius: 0.7rem;
   background: var(--ink);
   color: var(--paper);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--shade) 14%, transparent);
   font-size: 0.78rem;
   opacity: 0;
   pointer-events: none;
@@ -1831,12 +1831,6 @@ footer > :last-child {
   }
   .story-focus-controls .button {
     flex: 1 1 auto;
-  }
-}
-
-@media (prefers-color-scheme: dark) {
-  .hero-meta span {
-    background: rgba(255, 255, 255, 0.035);
   }
 }
 
@@ -2188,7 +2182,7 @@ footer > :last-child {
   border-radius: 0.5rem;
   color: var(--ink);
   background: var(--paper);
-  box-shadow: 0 1px 3px rgb(23 23 23 / 12%);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 12%, transparent);
   font: inherit;
   cursor: pointer;
 }
@@ -2206,7 +2200,7 @@ footer > :last-child {
   border: 1px solid var(--line);
   border-radius: 0.5rem;
   background: var(--paper);
-  box-shadow: 0 1px 3px rgb(23 23 23 / 12%);
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 12%, transparent);
 }
 .world-camera-controls:not(.is-footer-control) .world-zoom-control {
   display: grid;
