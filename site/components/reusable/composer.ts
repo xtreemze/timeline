@@ -43,15 +43,15 @@ export class ReusableComposerElement extends LitElement {
     }
     .field:focus-within { border-color:var(--composer-focus,Highlight); outline:2px solid color-mix(in srgb,var(--composer-focus,Highlight) 35%,transparent); outline-offset:-2px }
     .chip {
-      display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:28px;
-      max-inline-size:min(16rem,65cqi); box-sizing:border-box; padding:0 0 0 .48rem; overflow:hidden;
+      --chip-size:28px; display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:var(--chip-size);
+      max-inline-size:min(16rem,65cqi); box-sizing:border-box; padding:0 0 0 calc((var(--chip-size) - .62rem) / 2 - 1px); overflow:hidden;
       border:1px solid color-mix(in srgb,var(--chip-accent,CanvasText) 34%,transparent);
       border-radius:999px; background:color-mix(in srgb,var(--chip-accent,CanvasText) 8%,Canvas);
       font-size:.78em; font-weight:650; white-space:nowrap; scroll-snap-align:center;
     }
     .chip-label { overflow:hidden; text-overflow:ellipsis }
     .chip button {
-      display:grid; flex:0 0 auto; place-items:center; inline-size:28px; min-block-size:28px; padding:0;
+      display:grid; flex:0 0 auto; place-items:center; inline-size:var(--chip-size); min-block-size:calc(var(--chip-size) - 2px); padding:0;
       border:0; background:transparent; color:inherit; cursor:pointer;
     }
     .chip button:focus-visible { outline:2px solid var(--composer-focus,Highlight); outline-offset:-2px; border-radius:999px }
@@ -81,7 +81,7 @@ export class ReusableComposerElement extends LitElement {
     .empty,.status { padding:.72rem }
     .status { border-block-start:1px solid color-mix(in srgb,CanvasText 10%,transparent) }
     .status[data-status="error"] { color:var(--composer-error,var(--composer-muted,GrayText)) }
-    @media (pointer:coarse) { .chip,.chip button { min-block-size:40px } .chip button { inline-size:40px } .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
+    @media (pointer:coarse) { .chip { --chip-size:40px } .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
   `;
 
   declare value: string;

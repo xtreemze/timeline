@@ -167,3 +167,44 @@ a:focus-visible {
     min-block-size: var(--size-control);
   }
 }
+
+/*
+ * Chips with a leading icon or dot. The icon's centre sits at half the chip's
+ * height from the left, which is the centre of a round left end, so the gap is
+ * the same above, below and beside it. A context sets only --chip-size and
+ * --chip-lead; padding and radius follow. A chip whose text wraps keeps the
+ * icon at the centre of its top left corner.
+ */
+.event-tag,
+.timeline-focus-precision-flag,
+.occurrence-reader-precision,
+.category,
+.story-strip-chip,
+.world-group-back {
+  --chip-size: 1.75rem;
+  --chip-lead: 1rem;
+  --chip-inset: calc((var(--chip-size) - var(--chip-lead)) / 2 - 1px); /* 1px border */
+  box-sizing: border-box;
+  min-block-size: var(--chip-size);
+  max-inline-size: 100%;
+  padding-block: 0;
+  padding-inline: var(--chip-inset) calc(var(--chip-size) * 0.36);
+  border-radius: calc(var(--chip-size) / 2);
+}
+:is(
+    .event-tag,
+    .timeline-focus-precision-flag,
+    .occurrence-reader-precision,
+    .story-strip-chip,
+    .world-group-back
+  )
+  > .semantic-icon,
+.category::before {
+  flex: none;
+  align-self: flex-start;
+  inline-size: var(--chip-lead);
+  block-size: var(--chip-lead);
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin-block: var(--chip-inset);
+}
