@@ -59,7 +59,7 @@ export class ReusableComposerElement extends LitElement {
     .swatch { flex:0 0 auto; inline-size:.62rem; block-size:.62rem; border-radius:50%; background:var(--item-accent,currentColor) }
     input { flex:1 1 8rem; min-inline-size:5rem; min-block-size:34px; padding:0 .28rem; border:0; outline:0; background:transparent; color:inherit; font:inherit }
     .popup {
-      box-sizing:border-box; inline-size:var(--anchor-width); max-block-size:min(var(--composer-list-max-height,18rem),var(--available-height));
+      box-sizing:border-box; inline-size:var(--anchor-width,100%); max-block-size:min(var(--composer-list-max-height,18rem),var(--available-height,55dvh));
       margin:0; padding:0; overflow-y:auto; overscroll-behavior:contain; color:inherit;
       border:1px solid var(--composer-border,color-mix(in srgb,CanvasText 22%,Canvas));
       border-radius:var(--composer-radius,.58rem); background:var(--composer-surface,Canvas);
