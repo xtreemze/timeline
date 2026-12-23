@@ -203,9 +203,8 @@ test("timeline focus delegates media presentation to the occurrence deck", async
 });
 
 test("multimedia evidence is fingerprinted, persisted, and projected into the slideshow", async () => {
-  const [app, timeline, markup] = await Promise.all([
+  const [app, markup] = await Promise.all([
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
 

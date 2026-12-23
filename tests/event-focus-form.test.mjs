@@ -470,8 +470,7 @@ test("focused map mount stays idempotent while the graph remains in its persiste
 });
 
 test("focused popover chrome derives from the focused timeline event color", async () => {
-  const [source, css] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+  const [css] = await Promise.all([
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
   ]);
 

@@ -101,7 +101,6 @@ test("every reason has a plain-language label for the reader", async () => {
 
 test("the focused occurrence shows a precision flag with a single outline icon", async () => {
   const { readFile } = await import("node:fs/promises");
-  const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
   assert.match(
     app,
