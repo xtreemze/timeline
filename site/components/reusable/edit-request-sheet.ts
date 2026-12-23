@@ -58,7 +58,7 @@ export class ReusableEditRequestSheetElement extends LitElement {
   static override styles = css`
     :host { display:none; position:fixed; inset:0; z-index:2300; font:inherit; color:var(--ink,CanvasText) }
     :host([open]) { display:grid; align-items:end; justify-items:center }
-    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--ink) 45%,transparent) }
+    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--scrim) 45%,transparent) }
     .sheet {
       position:relative; box-sizing:border-box; inline-size:min(100%,38rem); max-block-size:92dvh; overflow:auto;
       display:grid; gap:.7rem; padding:1rem; border-radius:1rem 1rem 0 0;
