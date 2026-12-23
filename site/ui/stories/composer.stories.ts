@@ -38,3 +38,21 @@ export const ErrorState: StoryObj = {
   render: () =>
     html`<story-composer .suggestions=${[]} status="error" status-message="Search is offline" filter="none" value="a"></story-composer>`,
 };
+
+const longNames: readonly ComposerOption[] = [
+  {
+    id: "long",
+    label: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft",
+    detail: "Organization",
+    color: "oklch(62% 0.16 320)",
+  },
+  { id: "cairo", label: "القاهرة Cairo 1922", detail: "Place", color: "oklch(62% 0.14 150)" },
+];
+export const NarrowSidebar: StoryObj = {
+  render: () =>
+    html`<div style="inline-size:240px"><story-composer multiple .suggestions=${longNames} .selected=${longNames}></story-composer></div>`,
+};
+export const RightToLeft: StoryObj = {
+  render: () =>
+    html`<div dir="rtl" style="inline-size:320px"><story-composer multiple .suggestions=${longNames} .selected=${longNames.slice(1)}></story-composer></div>`,
+};

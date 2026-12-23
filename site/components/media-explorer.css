@@ -20,7 +20,7 @@
 }
 
 .media-explorer::backdrop {
-  background: color-mix(in srgb, #000 65%, transparent);
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
 }
 
 .media-explorer header {

@@ -1,3 +1,5 @@
+// The page entry (app.ts) defines the elements; this module also loads without a DOM.
+import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import type { PlaceId } from "../../src/domain/ids.ts";
 import { DEFAULT_D3_WORLD_FORCE_TUNING } from "../../src/layout/d3-world-force-simulation.ts";
 import {
@@ -32,58 +34,18 @@ interface InspectorState {
   readonly selectedPlaceOption: HTMLOptionElement;
 }
 
-function positionPanel(panel: HTMLElement, button: HTMLButtonElement): void {
-  const view = button.ownerDocument.defaultView;
-  const viewportWidth = view?.innerWidth ?? 1024;
-  const viewportHeight = view?.innerHeight ?? 768;
-  const gap = 8;
-  const buttonRect = button.getBoundingClientRect();
-  const panelRect = panel.getBoundingClientRect();
-  const left = Math.max(gap, Math.min(buttonRect.left, viewportWidth - panelRect.width - gap));
-  const above = buttonRect.top - panelRect.height - gap;
-  const top =
-    above >= gap
-      ? above
-      : Math.min(viewportHeight - panelRect.height - gap, buttonRect.bottom + gap);
-  panel.style.left = `${Math.round(left)}px`;
-  panel.style.top = `${Math.max(gap, Math.round(top))}px`;
+interface InspectorPanel {
+  readonly root: UiPopoverElement;
+  readonly content: HTMLElement;
 }
 
-function showPanel(
-  panel: HTMLElement,
-  button: HTMLButtonElement,
-  state: InspectorState,
-  actions: WorldLayoutInspectorActions,
-): void {
+function syncScope(state: InspectorState, actions: WorldLayoutInspectorActions): void {
   const placeId = actions.getSelectedPlaceId();
   state.selectedPlaceOption.disabled = placeId === null;
   state.selectedPlaceOption.hidden = placeId === null;
   state.selectedPlaceOption.textContent =
     placeId === null ? "Selected place" : `Selected place · ${String(placeId)}`;
   state.scope.value = placeId === null ? "global" : "place";
-
-  const popover = panel as HTMLElement & {
-    showPopover?: (options?: { source: HTMLElement }) => void;
-  };
-  if (popover.showPopover) {
-    // Associate the real invoker: otherwise releasing the pointer that
-    // opened an automatic popover is interpreted as an outside click.
-    if (!panel.matches(":popover-open")) popover.showPopover({ source: button });
-  } else {
-    panel.hidden = false;
-  }
-  button.setAttribute("aria-expanded", "true");
-  positionPanel(panel, button);
-  state.scope.focus({ preventScroll: true });
-}
-
-function hidePanel(panel: HTMLElement, button: HTMLButtonElement): void {
-  const popover = panel as HTMLElement & {
-    hidePopover?: () => void;
-  };
-  if (popover.hidePopover && panel.matches(":popover-open")) popover.hidePopover();
-  else panel.hidden = true;
-  button.setAttribute("aria-expanded", "false");
 }
 
 function advancedButton(
@@ -91,7 +53,7 @@ function advancedButton(
   options: {
     readonly label: string;
     readonly icon: string;
-    readonly panel: HTMLElement;
+    readonly panel: InspectorPanel;
     readonly state: InspectorState;
     readonly primaryAction: () => boolean;
     readonly actions: WorldLayoutInspectorActions;
@@ -103,10 +65,8 @@ function advancedButton(
   element.dataset.viewControl = "";
   element.setAttribute("aria-label", options.label);
   element.setAttribute("aria-haspopup", "dialog");
-  element.setAttribute("aria-controls", options.panel.id);
-  // Register the invoker before pointer-down so native light dismissal
-  // recognizes the same button throughout the long-press gesture.
-  element.setAttribute("popovertarget", options.panel.id);
+  element.id = `${options.panel.content.id}-toggle`;
+  element.setAttribute("aria-controls", options.panel.content.id);
   element.setAttribute("aria-expanded", "false");
   element.title = `${options.label} · long press for options`;
   element.append(createIcon(options.icon, { size: 20 }));
@@ -119,10 +79,13 @@ function advancedButton(
     doc.defaultView?.clearTimeout(timer);
     timer = 0;
   };
-  const open = (): void => {
+  const open = (fromPress = true): void => {
     clearTimer();
-    suppressClick = true;
-    showPanel(options.panel, element, options.state, options.actions);
+    // A key opens it without a click to follow, so the next click still counts.
+    suppressClick = fromPress;
+    syncScope(options.state, options.actions);
+    options.panel.root.open = true;
+    element.setAttribute("aria-expanded", "true");
   };
 
   element.addEventListener("pointerdown", (event) => {
@@ -153,14 +116,11 @@ function advancedButton(
     if (event.key === "ArrowDown" || (event.key === "F10" && event.shiftKey)) {
       event.preventDefault();
       event.stopPropagation();
-      open();
+      open(false);
     }
   });
   element.addEventListener("click", (event) => {
     event.stopPropagation();
-    // The usual click executes the primary layout command; the native
-    // popover invoker relationship is only for dismissal/anchoring.
-    event.preventDefault();
     clearTimer();
     if (suppressClick) {
       suppressClick = false;
@@ -170,33 +130,45 @@ function advancedButton(
     options.primaryAction();
   });
 
-  options.panel.addEventListener("toggle", () => {
-    const nativePopover =
-      typeof (options.panel as HTMLElement & { showPopover?: () => void }).showPopover ===
-      "function";
-    const open = nativePopover ? options.panel.matches(":popover-open") : !options.panel.hidden;
-    element.setAttribute("aria-expanded", String(open));
+  options.panel.content.setAttribute("anchor", `#${element.id}`);
+  options.panel.content.setAttribute("final-focus", `#${element.id}`);
+  options.panel.root.addEventListener("openchange", (event) => {
+    const { value, reason, event: cause } = event.detail;
+    // Releasing the long press that opened the panel is not a press outside it.
+    if (
+      reason === "outside-press" &&
+      suppressClick &&
+      cause?.target instanceof Node &&
+      element.contains(cause.target)
+    ) {
+      event.preventDefault();
+      return;
+    }
+    element.setAttribute("aria-expanded", String(value));
   });
 
   return element;
 }
 
-function panelShell(doc: Document, id: string, title: string): HTMLElement {
-  const panel = doc.createElement("section");
-  panel.id = id;
-  panel.className = "world-layout-inspector";
-  panel.setAttribute("popover", "auto");
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-label", title);
-  if (!("showPopover" in panel) || typeof panel.showPopover !== "function") {
-    panel.hidden = true;
-  }
+function panelShell(doc: Document, id: string, title: string): InspectorPanel {
+  const root = doc.createElement("ui-popover");
+  const content = doc.createElement("ui-popover-content");
+  content.id = id;
+  content.className = "world-layout-inspector";
+  content.setAttribute("side", "top");
+  content.setAttribute("align", "start");
+  content.setAttribute("side-offset", "8");
+  content.setAttribute("collision-padding", "8");
+  content.setAttribute("initial-focus", "select");
+  content.setAttribute("keep-mounted", "");
+  content.hidden = true;
 
-  const heading = doc.createElement("h3");
+  const heading = doc.createElement("ui-popover-title");
   heading.className = "world-layout-inspector-title";
   heading.textContent = title;
-  panel.append(heading);
-  return panel;
+  content.append(heading);
+  root.append(content);
+  return { root, content };
 }
 
 function selectRow(
@@ -373,7 +345,7 @@ export function createWorldLayoutControls(
   dagNote.textContent =
     "Algorithm, coordinates, and edge routing are disposable organization state. " +
     "Selected-place scope never changes canonical place coordinates.";
-  dagPanel.append(
+  dagPanel.content.append(
     dagScope.row,
     algorithm.row,
     direction.row,
@@ -393,7 +365,7 @@ export function createWorldLayoutControls(
       edgeStyle: edgeStyle.select.value as WorldDagEdgeStyle,
       ...(placeId === null ? {} : { placeId }),
     });
-    hidePanel(dagPanel, dagButton);
+    dagPanel.root.api.close();
   };
   const dagReset = (): void => {
     algorithm.select.value = "sugiyama";
@@ -403,7 +375,7 @@ export function createWorldLayoutControls(
     edgeStyle.select.value = DEFAULT_WORLD_DAG_EDGE_STYLE;
     syncDagControls();
   };
-  dagPanel.append(footerActions(doc, "Arrange", dagApply, dagReset));
+  dagPanel.content.append(footerActions(doc, "Arrange", dagApply, dagReset));
 
   const forcePanel = panelShell(doc, "world-force-layout-inspector", "D3 force options");
   const forceScope = scopeRow(doc);
@@ -491,7 +463,7 @@ export function createWorldLayoutControls(
     "Center targets are local tangent-space offsets. Link distance scales each relationship's " +
     "existing rest length. Connectivity clearance is soft hub spacing; collision radius stays exact.";
 
-  forcePanel.append(
+  forcePanel.content.append(
     forceScope.row,
     sectionLabel(doc, "Center force"),
     centerStrength.row,
@@ -561,9 +533,9 @@ export function createWorldLayoutControls(
   const forceApply = (): void => {
     const placeId = forceScope.state.scope.value === "place" ? actions.getSelectedPlaceId() : null;
     actions.setForceTuning(currentForceTuning(), placeId ?? undefined);
-    hidePanel(forcePanel, forceButton);
+    forcePanel.root.api.close();
   };
-  forcePanel.append(footerActions(doc, "Settle", forceApply, forceReset));
+  forcePanel.content.append(footerActions(doc, "Settle", forceApply, forceReset));
 
   const dagButton = advancedButton(doc, {
     label: "Arrange relationships",
@@ -582,6 +554,6 @@ export function createWorldLayoutControls(
     actions,
   });
 
-  group.append(dagButton, forceButton, dagPanel, forcePanel);
+  group.append(dagButton, forceButton, dagPanel.root, forcePanel.root);
   return group;
 }
