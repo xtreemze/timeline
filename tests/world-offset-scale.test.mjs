@@ -193,3 +193,24 @@ test("zoom gives the local graph bounded extra room", () => {
   assert.ok(worldFloatingGraphRadiusPx(8) > worldFloatingGraphRadiusPx(4));
   assert.ok(worldFloatingGraphRadiusPx(30) <= WORLD_LOCAL_GRAPH_RADIUS_PX * 2);
 });
+
+test("required incident edge labels open up with zoom (overview shows few, detail shows more)", async () => {
+  const { worldRequiredEdgeLabelCap } = await import(
+    "../src/layout/world-semantic-presentation.ts"
+  );
+  assert.equal(worldRequiredEdgeLabelCap(0), 4);
+  assert.equal(worldRequiredEdgeLabelCap(1), 4);
+  assert.ok(worldRequiredEdgeLabelCap(5) > worldRequiredEdgeLabelCap(3));
+  assert.ok(worldRequiredEdgeLabelCap(9) > worldRequiredEdgeLabelCap(5));
+  assert.ok(worldRequiredEdgeLabelCap(24) <= 4_000, "bounded by the optional label budget");
+  assert.equal(worldRequiredEdgeLabelCap(Number.NaN), 4);
+});
+
+test("a large cluster needs room before it is revealed; small ones reveal at any zoom", async () => {
+  const { worldDenseRevealMinZoom } = await import("../src/layout/world-semantic-presentation.ts");
+  assert.equal(worldDenseRevealMinZoom(1), 0);
+  assert.equal(worldDenseRevealMinZoom(40), 0);
+  assert.equal(worldDenseRevealMinZoom(Number.NaN), 0);
+  assert.equal(worldDenseRevealMinZoom(41), 3);
+  assert.equal(worldDenseRevealMinZoom(105), 3);
+});

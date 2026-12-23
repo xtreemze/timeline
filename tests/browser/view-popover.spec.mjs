@@ -299,7 +299,8 @@ test("toolbar actions update state, labels, tooltips, and direct icons", async (
   const project = page.locator("#project-menu-toggle");
   await project.click();
   await expect(project).toHaveAttribute("aria-expanded", "true");
-  await expect(project).toHaveAttribute("aria-label", "Close project actions");
+  // The menu button has a stable name. aria-expanded announces its state.
+  await expect(project).toHaveAccessibleName("Project actions");
   await project.click();
   await expect(project).toHaveAttribute("aria-expanded", "false");
   await expect(project).toHaveAttribute("aria-label", "Project actions");
@@ -343,38 +344,27 @@ test("composer exposes live context, pins explicit context, and leaves Tab for f
   await expect(composer).toHaveAttribute("active", "");
   await expect(page.locator("#app-shell")).toHaveAttribute("data-composer-open", "true");
   await expect(page.locator("#editor-toggle")).toHaveAttribute("aria-expanded", "false");
-  await expect(composer.locator('.context-chip[data-context-kind="place"]')).toHaveAttribute(
-    "data-context-state",
-    "live",
-  );
-  await expect(composer.locator('.context-chip[data-context-kind="time"]')).toHaveAttribute(
-    "data-context-state",
-    "live",
-  );
+  const defaults = composer.locator(".composer-context-hints");
+  await expect(defaults.locator('[data-chip-kind="live-place"]')).toBeVisible();
+  await expect(defaults.locator('[data-chip-kind="live-time"]')).toBeVisible();
 
   await input.fill("Alice meets Bob at Stockholm on 2026-09-28");
-  await expect(composer.locator('.context-chip[data-context-kind="place"]')).toHaveAttribute(
-    "data-context-state",
-    "pinned",
-  );
-  await expect(composer.locator('.context-chip[data-context-kind="time"]')).toHaveAttribute(
-    "data-context-state",
-    "pinned",
-  );
+  await expect(defaults).toHaveCount(0);
+  await expect(composer.locator('.input-token[data-kind="place"]')).toContainText("Stockholm");
+  await expect(composer.locator('.input-token[data-kind="time"]')).toContainText("2026-09-28");
 
   await input.press("Tab");
   await expect(close).toBeFocused();
   await expect(composer).toHaveAttribute("active", "");
   await close.click();
   await expect(composer).not.toHaveAttribute("active", "");
-  await expect(page.locator("#editor-toggle")).toBeFocused();
+  await expect(compose).toBeFocused();
 });
 
-test("composer keeps drafts in the same context and clears them when spatial context changes", async ({
+test("composer preserves a typed draft across reopen and ambient camera changes", async ({
   page,
 }) => {
-  await page.locator("#editor-toggle").click();
-  await page.locator("#occurrence-composer-toggle").click();
+  await page.getByRole("button", { name: "Open occurrence composer" }).click();
 
   const composer = page.locator("#occurrence-composer");
   const input = composer.locator("input");
@@ -383,8 +373,7 @@ test("composer keeps drafts in the same context and clears them when spatial con
   await input.press("Escape");
   await expect(composer).not.toHaveAttribute("active", "");
 
-  await page.locator("#editor-toggle").click();
-  await page.locator("#occurrence-composer-toggle").click();
+  await page.getByRole("button", { name: "Open occurrence composer" }).click();
   await expect(composer).toHaveAttribute("active", "");
   await expect(input).toHaveValue("Alice meets Bob");
 
@@ -395,7 +384,7 @@ test("composer keeps drafts in the same context and clears them when spatial con
     composerElement.setWorldContext?.(123.456, -45.678, 18);
     composerElement.beginSession?.();
   });
-  await expect(input).not.toHaveValue("Alice meets Bob");
+  await expect(input).toHaveValue("Alice meets Bob");
 });
 
 test("opening Browse disables direct View controls without changing spatial stage geometry", async ({
@@ -408,6 +397,7 @@ test("opening Browse disables direct View controls without changing spatial stag
   await expect(page.locator("#presentation-stage")).toHaveAttribute("inert", "");
   await expect(page.locator("#timeline-orientation-toggle")).toBeDisabled();
   await expect(page.locator(".world-camera-control").first()).toBeDisabled();
+  await expect(page.locator(".world-zoom-slider")).toBeDisabled();
   await expect(page.locator(".world-layout-control").first()).toBeDisabled();
 
   await page.locator("#timeline-browser-close").click();
@@ -469,7 +459,11 @@ test("Browse opens an example story into visible timeline context", async ({ pag
         .count(),
     )
     .toBeGreaterThan(0);
-  await expect(page.locator(`.timeline-event[data-id="${storyItems[0].id}"]`)).toBeVisible();
+  // The event anchor has zero area. Its terminal is the visible hit target.
+  await expect(
+    page.locator(`.timeline-event[data-id="${storyItems[0].id}"] .timeline-event-terminal`),
+  ).toBeInViewport();
+  await expect(page.locator("#occurrence-composer")).not.toHaveAttribute("active", "");
 
   const titlebarStack = await page.locator("#story-next").evaluate((button) => {
     const rect = button.getBoundingClientRect();
@@ -499,7 +493,9 @@ test("Browse opens an example story into visible timeline context", async ({ pag
   await page.locator("#story-next").click();
   await expect(page.locator("#story-focus-position")).toHaveText(`2 / ${storyItems.length}`);
   await expect(page.locator("#story-prev")).toBeEnabled();
-  await expect(page.locator(".timeline-focus-title")).toHaveText(storyItems[1].title);
+  await expect(
+    page.locator(`.timeline-event[data-id="${storyItems[1].id}"] .timeline-event-terminal`),
+  ).toContainText(storyItems[1].title);
 });
 
 test("overflowing occurrence cards stay interactive above the world while world gaps remain interactive", async ({
@@ -592,8 +588,9 @@ test("overflowing occurrence cards stay interactive above the world while world 
   if (!overlap) throw new Error("Expected an occurrence card to overlap the world.");
   await page.mouse.click(overlap.x, overlap.y);
   const focusedCard = page.locator("#timeline-view luum-event-card[data-focused]").first();
-  await expect(focusedCard).toBeVisible();
-  await focusedCard.locator(".timeline-event-terminal").click();
+  // Only the terminal has area. The first activation opens the editor and can
+  // cover this point, so verify that activation before any further input.
+  await expect(focusedCard.locator(".timeline-event-terminal")).toBeInViewport();
   const composer = page.locator("#occurrence-composer");
   await expect(composer).toHaveAttribute("active", "");
   await expect(composer.locator(".composer-occurrence-card")).toBeVisible();
@@ -674,7 +671,7 @@ test("loading the example resets a stale shared temporal viewport on mobile", as
   expect(viewport.end).toBeLessThan(Date.UTC(1500, 0, 1));
 });
 
-test("Edit is the single toolbar authoring entry and disables direct View controls", async ({
+test("Edit disables direct View controls and the footer owns the composer launcher", async ({
   page,
 }) => {
   const footer = page.locator(".app-tool-dock");
@@ -683,7 +680,7 @@ test("Edit is the single toolbar authoring entry and disables direct View contro
 
   await page.locator("#editor-toggle").click();
   await expect(page.locator("#editor-toggle")).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator("#occurrence-composer-toggle")).toBeVisible();
+  await expect(footer.getByRole("button", { name: "Open occurrence composer" })).toBeVisible();
   await expect(page.locator("#timeline-orientation-toggle")).toBeDisabled();
   await expect(page.locator(".world-camera-control").first()).toBeDisabled();
 
@@ -733,4 +730,14 @@ test("direct View controls stay horizontal after timeline orientation changes", 
     "horizontal",
   );
   await expect(page.locator(viewControls)).toBeVisible();
+});
+
+test("keyboard dismissal restores focus to the compact composer launcher", async ({ page }) => {
+  const launcher = page.getByRole("button", { name: "Open occurrence composer" });
+  await launcher.focus();
+  await page.keyboard.press("Enter");
+  const input = page.locator("#occurrence-composer input");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(launcher).toBeFocused();
 });

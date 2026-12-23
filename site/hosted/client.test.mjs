@@ -66,7 +66,7 @@ test("only operator-configured exact HTTPS issuer, same app origin, fixed callba
   assert.throws(() => parseConfig({ appOrigin: origin, issuer }, origin + "/different/"));
 });
 
-test("official adapter is initialized only for public authorization-code PKCE, with explicit login", async () => {
+test("official adapter is initialized only for public authorization-code PKCE, with session discovery and explicit login", async () => {
   const calls = [];
   class FakeKeycloak {
     constructor(opts) {
@@ -104,7 +104,7 @@ test("official adapter is initialized only for public authorization-code PKCE, w
   assert.equal(calls[1][1].pkceMethod, "S256");
   assert.equal(calls[1][1].useNonce, true);
   assert.equal(calls[1][1].checkLoginIframe, false);
-  assert.equal(calls[1][1].onLoad, undefined);
+  assert.equal(calls[1][1].onLoad, "check-sso");
   assert.equal(calls[1][1].redirectUri, origin + "/hosted/");
   await auth.signIn();
   assert.equal(await auth.getAccessToken(), "fixture");
@@ -327,4 +327,40 @@ test("interactive load discovers only the authorized default and verifies its sn
   const denied = session(async () => response({}, 404));
   await assert.rejects(denied.loadDefault(), (error) => error.status === 404);
   assert.equal(denied.snapshot(), null);
+});
+
+test("the signed-in account selects its last hosted project and checks metadata without loading documents", async () => {
+  const calls = [];
+  const snapshot = await snap(2);
+  const client = session(async (url, options) => {
+    calls.push([new URL(url).pathname, options.method, options.body]);
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.headers.Authorization, "Bearer synthetic-access-token");
+    if (url.endsWith("/last-opened")) return new Response(null, { status: 204 });
+    if (url.endsWith("/revision")) {
+      const { document, ...meta } = snapshot;
+      return response(meta);
+    }
+    return response({
+      projects: [{ projectKey: key }, { projectKey: "another" }],
+      lastProjectKey: key,
+    });
+  });
+  assert.deepEqual(await client.listProjects(), {
+    projects: [{ projectKey: key }, { projectKey: "another" }],
+    lastProjectKey: key,
+  });
+  await client.rememberProject(key);
+  const { document, ...meta } = snapshot;
+  assert.deepEqual(await client.revision(key), meta);
+  assert.deepEqual(calls, [
+    ["/v1/projects", "GET", undefined],
+    ["/v1/projects/last-opened", "PUT", JSON.stringify({ projectKey: key })],
+    ["/v1/projects/" + key + "/revision", "GET", undefined],
+  ]);
+  assert.equal(client.snapshot(), null);
+  const malformed = session(async () =>
+    response({ projects: [{ projectKey: key }], lastProjectKey: "not-granted" }),
+  );
+  await assert.rejects(malformed.listProjects(), /malformed/i);
 });

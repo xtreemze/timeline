@@ -43,6 +43,32 @@ export interface WorldSpreadOptions {
    * millisecond on a phone.
    */
   readonly maxPairChecks?: number;
+  /**
+   * Warm start: offsets from an earlier solve (clamped to the budget). A re-solve
+   * after a small camera change then needs a couple of iterations instead of
+   * dozens, and unchanged markers keep their previous offsets.
+   */
+  readonly initial?: ReadonlyMap<string, WorldSpreadOffset>;
+  /**
+   * Screen rectangle that markers starting inside it must stay inside (whole
+   * marker, edge included). Markers that start outside it are left alone, so
+   * the solver never drags off-screen content into view. When the rectangle
+   * is too small for its markers they overlap rather than leave it.
+   * `boundsStart` widens "starts inside": markers anywhere in it are pulled
+   * into `bounds` (the whole view, so none is left cut off by an edge).
+   */
+  readonly bounds?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
+  readonly boundsStart?: {
+    readonly left: number;
+    readonly top: number;
+    readonly right: number;
+    readonly bottom: number;
+  };
 }
 
 export interface WorldSpreadResult {
@@ -53,15 +79,15 @@ export interface WorldSpreadResult {
   readonly truncated: boolean;
 }
 
-export const DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS = 60_000;
+export const DEFAULT_WORLD_SPREAD_MAX_PAIR_CHECKS = 150_000;
 
 export interface WorldSpreadOffset {
   readonly dx: number;
   readonly dy: number;
 }
 
-const DEFAULT_MAX_ITERATIONS = 48;
-const SETTLED_OVERLAP_PX = 0.25;
+const DEFAULT_MAX_ITERATIONS = 160;
+const SETTLED_OVERLAP_PX = 1;
 const MIN_REPORTED_DISPLACEMENT_PX = 0.01;
 
 function hashPair(a: string, b: string): number {
@@ -92,6 +118,41 @@ export function spreadWorldPixels(
   const pinned = nodes.map((node) => options.pinned?.has(node.id) === true);
   const dx = new Float64Array(count);
   const dy = new Float64Array(count);
+  if (options.initial) {
+    for (let index = 0; index < count; index += 1) {
+      const node = nodes[index];
+      const start = node ? options.initial.get(node.id) : undefined;
+      if (!start || pinned[index]) continue;
+      const length = Math.hypot(start.dx, start.dy);
+      const scale = length > maxDisplacementPx ? maxDisplacementPx / length : 1;
+      dx[index] = start.dx * scale;
+      dy[index] = start.dy * scale;
+    }
+  }
+  const bounds = options.bounds;
+  const startRect = options.boundsStart ?? bounds;
+  const insideStart = nodes.map(
+    (node) =>
+      bounds !== undefined &&
+      startRect !== undefined &&
+      node.x >= startRect.left &&
+      node.x <= startRect.right &&
+      node.y >= startRect.top &&
+      node.y <= startRect.bottom,
+  );
+  const clampToBounds = (index: number): void => {
+    const node = nodes[index];
+    if (!bounds || !node || !insideStart[index] || pinned[index]) return;
+    const place = (low: number, high: number, value: number): number =>
+      low > high ? (low + high) / 2 : Math.min(high, Math.max(low, value));
+    dx[index] =
+      place(bounds.left + node.radius, bounds.right - node.radius, node.x + (dx[index] ?? 0)) -
+      node.x;
+    dy[index] =
+      place(bounds.top + node.radius, bounds.bottom - node.radius, node.y + (dy[index] ?? 0)) -
+      node.y;
+  };
+  for (let index = 0; index < count; index += 1) clampToBounds(index);
   const pushX = new Float64Array(count);
   const pushY = new Float64Array(count);
   let maxRadius = 0;
@@ -186,6 +247,7 @@ export function spreadWorldPixels(
       }
       dx[index] = nx;
       dy[index] = ny;
+      clampToBounds(index);
     }
     if (truncated) break;
   }
@@ -199,4 +261,26 @@ export function spreadWorldPixels(
     }
   }
   return { offsets: result, iterations: iterationsRun, pairChecks, truncated };
+}
+
+/**
+ * Displacement budget that grows with the number of markers to place. A fixed
+ * viewport-sized budget fits about 34 markers; beyond that the markers cannot all
+ * keep their own space and overlap (measured in
+ * `tests/dense-cluster-readability.test.mjs`). The budget is the radius of a disc
+ * that packs the markers at about 35% density (what the solver reaches in practice), never below `baseBudgetPx` and
+ * never above `ceilingPx`, so the work and the drift from the true position stay
+ * bounded.
+ */
+export function worldSpreadBudgetPx(
+  count: number,
+  radiusPx: number,
+  gapPx: number,
+  baseBudgetPx: number,
+  ceilingPx: number,
+): number {
+  if (!Number.isFinite(count) || count < 1) return baseBudgetPx;
+  const pitch = radiusPx + gapPx / 2;
+  const needed = Math.sqrt((count * pitch * pitch) / 0.35);
+  return Math.min(Math.max(baseBudgetPx, ceilingPx), Math.max(baseBudgetPx, needed));
 }

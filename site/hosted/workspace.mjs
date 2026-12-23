@@ -23,9 +23,12 @@ let review = null;
 let busy = false;
 
 let interactive = false;
+let catalog = null;
 let frame;
 let channel;
 let monitor;
+let rechecking = false;
+let pinnedView = false;
 const interactivePattern = /^#\/interactive\/1\/([a-f0-9]{64})\/([A-Za-z0-9_-]{1,8100})$/;
 const bookmark = (hash) => isReadingLink(hash) || interactivePattern.test(hash);
 function closeInteractive() {
@@ -58,7 +61,7 @@ function startInteractive(snapshot, token) {
         if (active !== frame || preview !== snapshot) return;
         const hash = event.data;
         if (typeof hash === "string" && /^#\/view\/1\/[A-Za-z0-9_-]{1,8100}$/.test(hash)) {
-          setFragment("#/interactive/1/" + snapshot.digest + "/" + hash.slice(9));
+          setFragment("#/interactive/1/" + snapshot.digest + "/" + hash.slice(9), !pinnedView);
         } else if (hash === "failed") {
           clearTransfer();
           render();
@@ -77,38 +80,129 @@ function startInteractive(snapshot, token) {
   el("back-workspace").hidden = false;
   el("interactive-stage").hidden = false;
   el("interactive-stage").append(frame);
-  monitor = setInterval(async () => {
-    try {
-      if ((await transfer.defaultKey()) !== snapshot.projectKey) throw new Error("Access changed");
-    } catch (error) {
-      if (frame !== active) return;
-      clearTransfer();
-      el("project-key").value = "";
-      if (error instanceof HostedError && error.status === 401) await auth.clearSession();
-      render();
-      status(
-        auth.isAuthenticated()
-          ? "Project access could not be verified. Check your access before retrying."
-          : "Session expired. Sign in again.",
-      );
-    }
+  monitor = setInterval(() => {
+    if (!document.hidden) void recheckActive();
   }, 60000);
 }
-async function afterLogin() {
-  if (!interactive || isReadingLink(location.hash)) {
-    status("Signed in. Enter a project key.");
-    return;
-  }
-  status("Checking project access…");
-  const target = interactivePattern.exec(location.hash);
-  preview = await transfer.loadDefault();
-  if (target && target[1] !== preview.digest) {
+
+async function recheckActive() {
+  const active = frame;
+  const snapshot = preview;
+  if (!active || !snapshot || !auth?.isAuthenticated() || rechecking || busy) return;
+  rechecking = true;
+  try {
+    if (!catalog) {
+      // Compatibility with a hosted server predating the account catalog.
+      if ((await transfer.defaultKey()) !== snapshot.projectKey)
+        throw new HostedError("Project access changed.");
+      return;
+    }
+    const meta = await transfer.revision(snapshot.projectKey);
+    if (frame !== active) return;
+    if (meta.revision === snapshot.revision && meta.digest === snapshot.digest) return;
+    if (pinnedView) {
+      clearTransfer(true);
+      render();
+      status("This link does not match the authorized revision. Request a current link.");
+      return;
+    }
+    closeInteractive();
+    setFragment("");
+    status("Verifying the newer hosted revision…");
+    await action(() => openProject(snapshot.projectKey));
+  } catch (error) {
+    if (frame !== active) return;
     clearTransfer();
-    status("This link does not match the authorized revision. Request a current link.");
+    el("project-key").value = "";
+    catalog = null;
+    if (error instanceof HostedError && error.status === 401) await auth.clearSession();
+    render();
+    status(
+      auth.isAuthenticated()
+        ? "Project access could not be verified. Reload the workspace to try again."
+        : "Session expired. Sign in again.",
+    );
+  } finally {
+    rechecking = false;
+  }
+}
+
+async function openProject(key, { remember = false } = {}) {
+  const hash = location.hash;
+  const target = interactivePattern.exec(hash);
+  const localView = history.state?.lumHostedResumeHash === hash;
+  status("Verifying central snapshot…");
+  const snapshot = await transfer.load(key);
+  if (target && target[1] !== snapshot.digest && !localView) {
+    clearTransfer(true);
+    status(
+      "This link does not match the authorized revision. Choose its project or request a current link.",
+    );
     return;
   }
-  el("project-key").value = preview.projectKey;
-  startInteractive(preview, target?.[2]);
+  preview = snapshot;
+  el("project-key").value = snapshot.projectKey;
+  // Only an explicit project choice changes account preference, not tab focus or reload.
+  let saved = true;
+  if (remember && catalog && catalog.lastProjectKey !== key) {
+    try {
+      await transfer.rememberProject(key);
+      catalog = { ...catalog, lastProjectKey: key };
+    } catch (error) {
+      if (error instanceof HostedError && [401, 403, 404].includes(error.status)) {
+        clearTransfer();
+        catalog = null;
+        throw error;
+      }
+      saved = false;
+    }
+  }
+  if (preview !== snapshot || !auth.isAuthenticated()) return;
+  if (target && target[1] !== snapshot.digest) setFragment("");
+  if (interactive && !isReadingLink(hash)) {
+    pinnedView = Boolean(target && !localView);
+    status(
+      saved
+        ? "Current hosted revision verified."
+        : "Revision verified. Could not save your project preference.",
+    );
+    startInteractive(snapshot, target?.[1] === snapshot.digest ? target[2] : undefined);
+  } else {
+    const matched = await openReading();
+    status(
+      !matched
+        ? "This link does not match the loaded revision. Showing the first section."
+        : saved
+          ? "Current hosted revision verified."
+          : "Revision verified. Could not save your project preference.",
+    );
+  }
+}
+
+async function afterLogin() {
+  status("Checking project access…");
+  try {
+    catalog = await transfer.listProjects();
+  } catch (error) {
+    if (!(error instanceof HostedError && error.status === 404)) throw error;
+    catalog = null;
+  }
+  if (catalog) {
+    const key =
+      catalog.lastProjectKey ??
+      (catalog.projects.length === 1 ? catalog.projects[0].projectKey : null);
+    if (key) await openProject(key);
+    else
+      status(
+        catalog.projects.length
+          ? "Choose a saved project to continue."
+          : "No hosted projects are available to this account.",
+      );
+  } else if (interactive && !isReadingLink(location.hash)) {
+    await openProject(await transfer.defaultKey());
+  } else {
+    status("Signed in. Enter a project key.");
+  }
 }
 el("back-workspace").addEventListener("click", () => {
   closeInteractive();
@@ -121,10 +215,19 @@ let page = 0;
 
 // Keep only a validated view fragment across the identity provider's fragment callback.
 const returnKey = "lum.hosted.return-view.v1";
-function saveReturnView() {
+function saveReturnView({ keepPending = false } = {}) {
   try {
-    if (bookmark(location.hash)) sessionStorage.setItem(returnKey, location.hash);
-    else sessionStorage.removeItem(returnKey);
+    if (bookmark(location.hash)) {
+      sessionStorage.setItem(
+        returnKey,
+        JSON.stringify({
+          hash: location.hash,
+          resume: history.state?.lumHostedResumeHash === location.hash,
+        }),
+      );
+    } else if (!keepPending) {
+      sessionStorage.removeItem(returnKey);
+    }
   } catch {
     // Storage may be disabled. Sign-in remains available without view restoration.
   }
@@ -132,16 +235,17 @@ function saveReturnView() {
 
 function takeReturnView() {
   try {
-    const hash = sessionStorage.getItem(returnKey);
+    const value = sessionStorage.getItem(returnKey);
     sessionStorage.removeItem(returnKey);
-    return bookmark(hash) ? hash : "";
+    const saved = value ? JSON.parse(value) : null;
+    return saved && bookmark(saved.hash) ? saved : null;
   } catch {
-    return "";
+    return null;
   }
 }
 
-function setFragment(hash) {
-  history.replaceState(history.state, "", location.pathname + hash);
+function setFragment(hash, resume = false) {
+  history.replaceState({ lumHostedResumeHash: resume ? hash : null }, "", location.pathname + hash);
 }
 
 async function updateLink() {
@@ -262,6 +366,29 @@ function render() {
   el("sign-out").hidden = !signedIn;
   el("sign-out").disabled = busy;
   el("manage-account").hidden = !signedIn;
+  el("saved-project-form").hidden = !signedIn || !catalog?.projects.length;
+  el("project-form").hidden = Boolean(catalog);
+  const picker = el("saved-project");
+  const selected = preview?.projectKey ?? (picker.value || catalog?.lastProjectKey);
+  picker.replaceChildren();
+  if (signedIn && catalog) {
+    const prompt = document.createElement("option");
+    prompt.value = "";
+    prompt.textContent = "Choose a project";
+    prompt.disabled = true;
+    picker.append(prompt);
+    for (const { projectKey } of catalog.projects) {
+      const option = document.createElement("option");
+      option.value = projectKey;
+      option.textContent = projectKey;
+      picker.append(option);
+    }
+    picker.value = catalog.projects.some(({ projectKey }) => projectKey === selected)
+      ? selected
+      : "";
+  }
+  picker.disabled = !signedIn || busy;
+  el("open-saved-project").disabled = !signedIn || busy;
   el("project-key").disabled = !signedIn || busy;
   el("load").disabled = !signedIn || busy;
   el("central").hidden = !preview;
@@ -336,6 +463,7 @@ async function action(work) {
     // Do not display server payloads, token objects or incidental case data.
     if (error instanceof HostedError && error.status === 401) {
       await auth?.clearSession();
+      catalog = null;
       clearTransfer();
       el("project-key").value = "";
     }
@@ -365,6 +493,7 @@ el("sign-in").addEventListener("click", () =>
 el("sign-out").addEventListener("click", () =>
   action(async () => {
     clearTransfer();
+    catalog = null;
     el("project-key").value = "";
     status("Signing out…");
     render();
@@ -379,16 +508,20 @@ el("project-key").addEventListener("input", () => {
 });
 el("project-form").addEventListener("submit", (event) => {
   event.preventDefault();
+  const key = el("project-key").value;
   action(async () => {
     clearTransfer(true);
-    status("Verifying central snapshot…");
-    preview = await transfer.load(el("project-key").value);
-    const matched = await openReading();
-    status(
-      matched
-        ? "Central revision loaded. Read the preview or download the full project."
-        : "This link does not match the loaded revision. Showing the first section.",
-    );
+    await openProject(key);
+  });
+});
+el("saved-project-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const key = el("saved-project").value;
+  if (!catalog?.projects.some(({ projectKey }) => projectKey === key)) return;
+  action(async () => {
+    const local = history.state?.lumHostedResumeHash === location.hash;
+    clearTransfer(!local);
+    await openProject(key, { remember: true });
   });
 });
 el("download").addEventListener("click", () =>
@@ -443,9 +576,19 @@ el("commit").addEventListener("click", () =>
     }
   }),
 );
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void recheckActive();
+});
+globalThis.addEventListener("online", () => {
+  if (!document.hidden) void recheckActive();
+});
+
 globalThis.addEventListener("pagehide", () => {
   clearTransfer(true);
+  catalog = null;
+  el("saved-project").replaceChildren();
   el("project-key").value = "";
+  render();
 });
 globalThis.addEventListener("pageshow", (event) => {
   if (event.persisted) globalThis.location.reload();
@@ -465,10 +608,17 @@ async function initialize() {
     const config = parseConfig(await response.json(), globalThis.location.href);
     auth = createAuthSession({ config, KeycloakClass: Keycloak });
     interactive = config.interactive === true;
-    const incoming = bookmark(location.hash) ? location.hash : "";
+    const incoming = bookmark(location.hash)
+      ? {
+          hash: location.hash,
+          resume: history.state?.lumHostedResumeHash === location.hash,
+        }
+      : null;
+    saveReturnView({ keepPending: true });
     const signedIn = await auth.initialize();
-    const pending = takeReturnView();
-    if (incoming || (signedIn && pending)) setFragment(incoming || pending);
+    const pending = incoming || takeReturnView();
+    if (incoming) takeReturnView();
+    if (pending) setFragment(pending.hash, pending.resume);
     transfer = createTransferSession({ config, getAccessToken: () => auth.getAccessToken() });
     el("manage-account").href = config.issuer + "/account/";
     if (config.workspacePath) {
