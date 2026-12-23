@@ -1,21 +1,11 @@
 import { announce } from "@ui-sdk/core";
+import "@ui-sdk/web/combobox";
+import type { UiComboboxElement } from "@ui-sdk/web/combobox";
 import { css, html, LitElement, nothing } from "lit";
 
 import { describeSelection } from "./composer-announcements.ts";
-import {
-  type ComposerStatus,
-  describeComposerStatus,
-  reconcileActiveIndex,
-} from "./composer-async.ts";
-import {
-  activeDescendantId,
-  clampIndex,
-  firstEnabledIndex,
-  isListboxExpanded,
-  lastEnabledIndex,
-  moveActiveIndex,
-  toggleSelection,
-} from "./listbox-navigation.ts";
+import { type ComposerStatus, describeComposerStatus } from "./composer-async.ts";
+import { toggleSelection } from "./listbox-navigation.ts";
 
 export interface ComposerOption {
   readonly id: string;
@@ -26,8 +16,6 @@ export interface ComposerOption {
   readonly disabled?: boolean;
   readonly keywords?: readonly string[];
 }
-
-let composerInstanceSequence = 0;
 
 export class ReusableComposerElement extends LitElement {
   static override properties = {
@@ -42,12 +30,10 @@ export class ReusableComposerElement extends LitElement {
     statusMessage: { type: String, attribute: "status-message" },
     suggestions: { attribute: false },
     selected: { attribute: false },
-    activeIndex: { state: true },
   };
 
   static override styles = css`
     :host { display:block; min-inline-size:0; color:var(--composer-ink, CanvasText); font:inherit }
-    .control { position:relative; min-inline-size:0 }
     .field {
       display:flex; align-items:center; gap:.3rem; min-block-size:var(--composer-target-size,44px);
       box-sizing:border-box; padding:.25rem .42rem; overflow-x:auto; overscroll-behavior-inline:contain;
@@ -58,28 +44,36 @@ export class ReusableComposerElement extends LitElement {
     .field:focus-within { border-color:var(--composer-focus,Highlight); outline:2px solid color-mix(in srgb,var(--composer-focus,Highlight) 35%,transparent); outline-offset:-2px }
     .chip {
       display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:28px;
-      max-inline-size:min(16rem,65cqi); box-sizing:border-box; padding:.18rem .48rem; overflow:hidden;
+      max-inline-size:min(16rem,65cqi); box-sizing:border-box; padding:0 0 0 .48rem; overflow:hidden;
       border:1px solid color-mix(in srgb,var(--chip-accent,CanvasText) 34%,transparent);
       border-radius:999px; background:color-mix(in srgb,var(--chip-accent,CanvasText) 8%,Canvas);
-      font-size:.78em; font-weight:650; text-overflow:ellipsis; white-space:nowrap; scroll-snap-align:center;
+      font-size:.78em; font-weight:650; white-space:nowrap; scroll-snap-align:center;
     }
+    .chip-label { overflow:hidden; text-overflow:ellipsis }
+    .chip button {
+      display:grid; flex:0 0 auto; place-items:center; inline-size:28px; min-block-size:28px; padding:0;
+      border:0; background:transparent; color:inherit; cursor:pointer;
+    }
+    .chip button:focus-visible { outline:2px solid var(--composer-focus,Highlight); outline-offset:-2px; border-radius:999px }
+    .chip svg { inline-size:.95em; block-size:.95em; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
     .swatch { flex:0 0 auto; inline-size:.62rem; block-size:.62rem; border-radius:50%; background:var(--item-accent,currentColor) }
     input { flex:1 1 8rem; min-inline-size:5rem; min-block-size:34px; padding:0 .28rem; border:0; outline:0; background:transparent; color:inherit; font:inherit }
-    .listbox {
-      position:absolute; z-index:var(--composer-list-z,20); inset-inline:0; inset-block-start:calc(100% + .32rem);
-      display:grid; max-block-size:min(var(--composer-list-max-height,18rem),55dvh); overflow-y:auto;
-      overscroll-behavior:contain; border:1px solid var(--composer-border,color-mix(in srgb,CanvasText 22%,Canvas));
+    .popup {
+      box-sizing:border-box; inline-size:var(--anchor-width); max-block-size:min(var(--composer-list-max-height,18rem),var(--available-height));
+      margin:0; padding:0; overflow-y:auto; overscroll-behavior:contain; color:inherit;
+      border:1px solid var(--composer-border,color-mix(in srgb,CanvasText 22%,Canvas));
       border-radius:var(--composer-radius,.58rem); background:var(--composer-surface,Canvas);
       box-shadow:0 .55rem 1.4rem color-mix(in srgb,CanvasText 14%,transparent); scrollbar-gutter:stable;
     }
     .option {
-      appearance:none; display:grid; grid-template-columns:auto minmax(0,1fr); gap:.5rem; align-items:center;
-      min-block-size:var(--composer-target-size,44px); padding:.48rem .62rem; border:0;
-      border-block-end:1px solid color-mix(in srgb,CanvasText 10%,transparent); background:transparent;
-      color:inherit; font:inherit; text-align:start; cursor:pointer; --item-accent:var(--composer-focus,Highlight);
+      display:grid; grid-template-columns:1.25rem minmax(0,1fr); gap:.5rem; align-items:center;
+      box-sizing:border-box; min-block-size:var(--composer-target-size,44px); padding:.48rem .62rem;
+      border-block-end:1px solid color-mix(in srgb,CanvasText 10%,transparent);
+      text-align:start; cursor:pointer; --item-accent:var(--composer-focus,Highlight);
     }
-    .option:is([data-active="true"],:hover,:focus-visible) { background:color-mix(in srgb,var(--item-accent) 9%,var(--composer-surface,Canvas)); outline:0 }
-    .option[aria-selected="true"] { box-shadow:inset 3px 0 0 var(--item-accent) }
+    .option[data-highlighted] { background:color-mix(in srgb,var(--item-accent) 9%,var(--composer-surface,Canvas)); outline:0 }
+    .option[data-selected] { box-shadow:inset 3px 0 0 var(--item-accent) }
+    .option[data-disabled] { color:var(--composer-muted,GrayText); cursor:default }
     .copy { display:grid; min-inline-size:0 }
     .label,.detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
     .label { font-weight:650 }
@@ -87,7 +81,7 @@ export class ReusableComposerElement extends LitElement {
     .empty,.status { padding:.72rem }
     .status { border-block-start:1px solid color-mix(in srgb,CanvasText 10%,transparent) }
     .status[data-status="error"] { color:var(--composer-error,var(--composer-muted,GrayText)) }
-    @media (pointer:coarse) { .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
+    @media (pointer:coarse) { .chip,.chip button { min-block-size:40px } .chip button { inline-size:40px } .field,.option { min-block-size:max(48px,var(--composer-target-size,44px)) } }
   `;
 
   declare value: string;
@@ -103,14 +97,6 @@ export class ReusableComposerElement extends LitElement {
   declare statusMessage: string;
   declare suggestions: readonly ComposerOption[];
   declare selected: readonly ComposerOption[];
-  declare activeIndex: number;
-
-  private lastActiveId: string | undefined;
-  private announceArmed = false;
-  private announceTimer: ReturnType<typeof setTimeout> | undefined;
-  private lastAnnouncement = "";
-
-  private readonly instanceId = `composer-${++composerInstanceSequence}`;
 
   constructor() {
     super();
@@ -125,7 +111,6 @@ export class ReusableComposerElement extends LitElement {
     this.statusMessage = "";
     this.suggestions = Object.freeze([]);
     this.selected = Object.freeze([]);
-    this.activeIndex = 0;
   }
 
   private get options(): readonly ComposerOption[] {
@@ -139,40 +124,36 @@ export class ReusableComposerElement extends LitElement {
     );
   }
 
-  private get enabledOptions(): readonly ComposerOption[] {
-    return this.options.filter((option) => !option.disabled);
+  private get combobox(): UiComboboxElement | null {
+    return this.renderRoot.querySelector<UiComboboxElement>("ui-combobox");
   }
 
-  private optionDomId(index: number): string {
-    return `${this.instanceId}-option-${index}`;
-  }
+  private readonly describeList = (): string =>
+    describeComposerStatus(this.status, this.options.length, this.statusMessage);
 
-  private get listboxDomId(): string {
-    return `${this.instanceId}-listbox`;
-  }
+  private readonly labelOf = (id: unknown): string =>
+    [...this.selected, ...this.suggestions].find((option) => option.id === id)?.label ?? String(id);
 
-  private isSelected(id: string): boolean {
-    return this.selected.some((option) => option.id === id);
-  }
-
-  private move(delta: 1 | -1): void {
-    this.activeIndex = moveActiveIndex(this.options, this.activeIndex, delta);
+  /** The combobox asks; the composer keeps `selected`, so a host can also set it. */
+  private onValueChange(event: CustomEvent<{ value: unknown; reason: string }>): void {
+    if (event.detail.reason === "escape-key") return;
+    const next = [event.detail.value].flat();
+    const held = new Set(this.selected.map((option) => option.id));
+    const option =
+      this.suggestions.find((entry) => next.includes(entry.id) && !held.has(entry.id)) ??
+      this.selected.find((entry) => !next.includes(entry.id));
+    if (option) this.choose(option);
   }
 
   private choose(option: ComposerOption): void {
     if (option.disabled) return;
     const toggled = toggleSelection(this.selected, option, this.multiple);
-    const exists = toggled.removed;
     this.selected = Object.freeze(toggled.selected);
-    this.value = this.multiple ? "" : option.label;
-    this.activeIndex = 0;
-    this.lastActiveId = undefined;
-    clearTimeout(this.announceTimer);
     announce(
       describeSelection(option, {
         multiple: this.multiple,
         selectedCount: this.selected.length,
-        removed: exists,
+        removed: toggled.removed,
       }),
     );
     this.dispatchEvent(
@@ -184,14 +165,9 @@ export class ReusableComposerElement extends LitElement {
     );
   }
 
-  private onInput(event: InputEvent): void {
-    const input = event.currentTarget;
-    if (!(input instanceof HTMLInputElement)) return;
-    this.value = input.value;
-    this.activeIndex = 0;
-    this.lastActiveId = undefined;
-    this.announceArmed = true;
-    this.scheduleAnnouncement();
+  private onQueryChange(event: CustomEvent<{ value: string; reason: string }>): void {
+    this.value = event.detail.value;
+    if (event.detail.reason !== "input-change") return;
     this.dispatchEvent(
       new CustomEvent("composer-input", {
         bubbles: true,
@@ -201,157 +177,114 @@ export class ReusableComposerElement extends LitElement {
     );
   }
 
+  private press(key: string): void {
+    this.renderRoot
+      .querySelector("input")
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  }
+
+  /** The combobox steps with the arrows only, so Home and End step until they arrive. */
+  private highlightEdge(edge: "first" | "last"): void {
+    const enabled = this.options.filter((option) => !option.disabled);
+    const target = edge === "first" ? enabled[0] : enabled.at(-1);
+    const highlighted = () => this.renderRoot.querySelector("[data-highlighted]");
+    for (let step = 0; target && step <= enabled.length; step += 1) {
+      if (highlighted()?.getAttribute("value") === target.id) return;
+      this.press(edge === "first" ? "ArrowUp" : "ArrowDown");
+    }
+  }
+
+  /** Runs before the combobox sees the key, for the few keys Lūm adds to it. */
   private onKeyDown(event: KeyboardEvent): void {
     if (event.isComposing) return;
-
-    const options = this.options;
-    const activeOption = options[this.activeIndex];
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const highlighted = this.renderRoot.querySelector("[data-highlighted]");
+    const open = this.combobox?.open ?? false;
+    if (event.key === " " && this.multiple && this.selectOnSpace && this.value.trim()) {
+      if (!highlighted) return;
       event.preventDefault();
-      this.move(event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Home" && options.length) {
+      event.stopPropagation();
+      this.press("Enter");
+    } else if ((event.key === "Home" || event.key === "End") && open && highlighted) {
       event.preventDefault();
-      this.activeIndex = firstEnabledIndex(options);
-    } else if (event.key === "End" && options.length) {
+      event.stopPropagation();
+      this.highlightEdge(event.key === "Home" ? "first" : "last");
+    } else if (event.key === "Enter" && !highlighted) {
       event.preventDefault();
-      this.activeIndex = lastEnabledIndex(options);
-    } else if (
-      event.key === " " &&
-      this.multiple &&
-      this.selectOnSpace &&
-      this.value.trim() &&
-      activeOption
-    ) {
-      event.preventDefault();
-      this.choose(activeOption);
-    } else if (event.key === "Enter") {
-      event.preventDefault();
-      if (activeOption) this.choose(activeOption);
-      else
-        this.dispatchEvent(
-          new CustomEvent("composer-commit", {
-            bubbles: true,
-            composed: true,
-            detail: Object.freeze({ value: this.value, selected: this.selected }),
-          }),
-        );
-    } else if (event.key === "Escape") {
-      event.preventDefault();
+      this.dispatchEvent(
+        new CustomEvent("composer-commit", {
+          bubbles: true,
+          composed: true,
+          detail: Object.freeze({ value: this.value, selected: this.selected }),
+        }),
+      );
+    } else if (event.key === "Escape" && !open) {
+      // The first Escape closes the list; the next one leaves the composer.
       this.dispatchEvent(new CustomEvent("composer-dismiss", { bubbles: true, composed: true }));
     }
   }
 
   private onWheel(event: WheelEvent): void {
-    if (!this.wheelSelection || this.enabledOptions.length < 2 || event.deltaY === 0) return;
+    const enabled = this.options.filter((option) => !option.disabled);
+    if (!this.wheelSelection || enabled.length < 2 || event.deltaY === 0) return;
+    if (!this.combobox?.open) return;
     event.preventDefault();
-    this.move(event.deltaY > 0 ? 1 : -1);
-  }
-
-  override disconnectedCallback(): void {
-    super.disconnectedCallback();
-    clearTimeout(this.announceTimer);
-    this.announceTimer = undefined;
-  }
-
-  protected override willUpdate(changed: Map<PropertyKey, unknown>): void {
-    // Host-pushed results (including streaming) keep the active option by id instead of
-    // snapping back to the first row; user typing resets `lastActiveId` in `onInput`.
-    if (changed.has("suggestions") || (changed.has("value") && this.lastActiveId !== undefined)) {
-      this.activeIndex = reconcileActiveIndex(this.options, this.lastActiveId, this.activeIndex);
-    }
-  }
-
-  private scheduleAnnouncement(): void {
-    clearTimeout(this.announceTimer);
-    this.announceTimer = setTimeout(() => {
-      const message = describeComposerStatus(this.status, this.options.length, this.statusMessage);
-      if (message === this.lastAnnouncement) return;
-      this.lastAnnouncement = message;
-      announce(message);
-    }, 400);
-  }
-
-  protected override updated(changed: Map<PropertyKey, unknown>): void {
-    const options = this.options;
-    const count = options.length;
-    this.activeIndex = clampIndex(this.activeIndex, count);
-    if (options[this.activeIndex]?.disabled) this.move(1);
-    const current = options[this.activeIndex];
-    this.lastActiveId = current && !current.disabled ? current.id : undefined;
-    if (
-      this.announceArmed &&
-      (changed.has("status") || changed.has("suggestions") || changed.has("statusMessage"))
-    ) {
-      this.scheduleAnnouncement();
-    }
-    this.renderRoot
-      .querySelector<HTMLElement>('.option[data-active="true"]')
-      ?.scrollIntoView({ block: "center", inline: "nearest" });
+    this.press(event.deltaY > 0 ? "ArrowDown" : "ArrowUp");
   }
 
   override render() {
     const options = this.options;
-    const activeId =
-      activeDescendantId(options, this.activeIndex, (index) => this.optionDomId(index)) ?? nothing;
+    const ids = this.selected.map((option) => option.id);
     return html`
-      <div class="control" part="control" data-status=${this.status}>
-        <div class="field" part="field" @wheel=${this.onWheel}>
+      <ui-combobox
+        filter="false" auto-highlight="always" ?multiple=${this.multiple} ?disabled=${this.disabled}
+        status=${this.status === "ready" ? "idle" : this.status}
+        .itemToLabel=${this.labelOf} .announcement=${this.describeList}
+        .value=${this.multiple ? ids : (ids[0] ?? null)} .query=${this.value}
+        @valuechange=${this.onValueChange} @querychange=${this.onQueryChange}
+      >
+        <ui-combobox-chips class="field" part="field" @wheel=${this.onWheel}>
           <slot name="prefix"></slot>
           ${this.selected.map(
             (option) => html`
-            <span class="chip" part="chip" style=${option.color ? `--chip-accent:${option.color}` : nothing}>
+            <ui-combobox-chip value=${option.id} class="chip" part="chip" style=${option.color ? `--chip-accent:${option.color}` : nothing}>
               ${option.color ? html`<span class="swatch" style=${`--item-accent:${option.color}`} aria-hidden="true"></span>` : nothing}
-              <span>${option.label}</span>
-            </span>
+              <span class="chip-label">${option.label}</span>
+              <ui-combobox-chip-remove><button type="button" part="chip-remove" aria-label=${`Remove ${option.label}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></ui-combobox-chip-remove>
+            </ui-combobox-chip>
           `,
           )}
-          <input
-            part="input" .value=${this.value} placeholder=${this.placeholder} ?disabled=${this.disabled}
-            role="combobox" aria-autocomplete="list" aria-expanded=${String(isListboxExpanded(this.disabled, options.length))}
-            aria-controls=${this.listboxDomId} aria-activedescendant=${activeId}
-            @input=${this.onInput} @keydown=${this.onKeyDown}
-          />
+          <ui-combobox-input @keydown=${{ handleEvent: (event: KeyboardEvent) => this.onKeyDown(event), capture: true }}>
+            <input part="input" placeholder=${this.placeholder} />
+          </ui-combobox-input>
           <slot name="suffix"></slot>
-        </div>
-        ${
-          !this.disabled && (this.value.length > 0 || options.length > 0 || this.status !== "ready")
-            ? html`
-          <div id=${this.listboxDomId} class="listbox" part="listbox" role="listbox" aria-multiselectable=${String(this.multiple)} aria-busy=${String(this.status === "loading")}>
-            ${
-              options.length
-                ? options.map(
-                    (option, index) => html`
-              <button
-                id=${this.optionDomId(index)} class="option" part="option" type="button" role="option"
-                data-active=${String(index === this.activeIndex && !option.disabled)} aria-selected=${String(this.isSelected(option.id))}
+        </ui-combobox-chips>
+        <ui-combobox-content class="popup" part="popup" hidden>
+          <ui-combobox-list class="listbox" part="listbox">
+            ${options.map(
+              (option) => html`
+              <ui-combobox-item
+                class="option" part="option" value=${option.id} label=${option.label}
                 ?disabled=${option.disabled} style=${option.color ? `--item-accent:${option.color}` : nothing}
-                @pointerenter=${() => {
-                  if (!option.disabled) this.activeIndex = index;
-                }} @click=${() => this.choose(option)}
               >
                 <span aria-hidden="true">${option.iconLabel ?? (option.color ? html`<span class="swatch"></span>` : "")}</span>
                 <span class="copy"><span class="label">${option.label}</span>${option.detail ? html`<span class="detail">${option.detail}</span>` : nothing}</span>
-              </button>
+              </ui-combobox-item>
             `,
-                  )
-                : this.status === "ready"
-                  ? html`<div class="empty" part="empty">No matching suggestions</div>`
-                  : nothing
-            }
-            ${
-              this.status === "ready"
+            )}
+          </ui-combobox-list>
+          ${
+            this.status === "ready"
+              ? options.length
                 ? nothing
-                : html`<div class="status" part="status" data-status=${this.status}>${
-                    this.status === "loading"
-                      ? "Loading…"
-                      : this.statusMessage || "Suggestions failed to load"
-                  }</div>`
-            }
-          </div>
-        `
-            : nothing
-        }
-      </div>
+                : html`<div class="empty" part="empty">No matching suggestions</div>`
+              : html`<div class="status" part="status" data-status=${this.status}>${
+                  this.status === "loading"
+                    ? "Loading…"
+                    : this.statusMessage || "Suggestions failed to load"
+                }</div>`
+          }
+        </ui-combobox-content>
+      </ui-combobox>
     `;
   }
 }
