@@ -20,7 +20,7 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   font-weight: 800;
   letter-spacing: 0.02em;
 }
@@ -41,7 +41,7 @@
   gap: 0.42rem;
   margin-bottom: 0.95rem;
   color: var(--field-label);
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   font-weight: 750;
 }
 .field small {
@@ -84,7 +84,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius-button);
   padding: 0.65rem 0.8rem;
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
   font-weight: 780;
   line-height: 1;
   cursor: pointer;
@@ -185,7 +185,7 @@ a:focus-visible {
 .category,
 .story-strip-chip,
 .world-group-back {
-  --chip-size: 1.75rem;
+  --chip-size: var(--size-chip-m);
   --chip-lead: 1rem;
   --chip-inset: calc((var(--chip-size) - var(--chip-lead)) / 2 - 1px); /* 1px border */
   box-sizing: border-box;
@@ -211,4 +211,76 @@ a:focus-visible {
   min-inline-size: 0;
   min-block-size: 0;
   margin-block: var(--chip-inset);
+}
+
+/*
+ * Scroll fade: a strip that scrolls sideways fades out at an edge that has more
+ * content beyond it, so a half-cut item reads as "scroll" and not as a defect.
+ * A strip that fits has no scroll timeline and stays unmasked.
+ */
+@property --scroll-fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@keyframes scroll-edge-fade {
+  0% {
+    --scroll-fade-start: 0px;
+    --scroll-fade-end: 1.25rem;
+  }
+  4%,
+  96% {
+    --scroll-fade-start: 1.25rem;
+    --scroll-fade-end: 1.25rem;
+  }
+  100% {
+    --scroll-fade-start: 1.25rem;
+    --scroll-fade-end: 0px;
+  }
+}
+.scroll-fade-x,
+.story-strip,
+.investigation-tabs {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black var(--scroll-fade-start),
+    black calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+  animation: scroll-edge-fade linear both;
+  animation-timeline: scroll(self inline);
+}
+:is(.scroll-fade-x, .story-strip, .investigation-tabs):dir(rtl) {
+  mask-image: linear-gradient(
+    to left,
+    transparent 0,
+    black var(--scroll-fade-start),
+    black calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+}
+/* Mobile first: the phone dock is the scroller; from 700px the view group scrolls instead. */
+#app-shell > .app-tool-dock.app-footer-bar {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    black var(--scroll-fade-start),
+    black calc(100% - var(--scroll-fade-end)),
+    transparent 100%
+  );
+  animation: scroll-edge-fade linear both;
+  animation-timeline: scroll(self inline);
+  overflow-anchor: none;
+}
+@media (min-width: 700px) {
+  #app-shell > .app-tool-dock.app-footer-bar {
+    mask-image: none;
+    animation: none;
+  }
 }
