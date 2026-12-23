@@ -1,3 +1,5 @@
+import type { UiDialogElement } from "@ui-sdk/web/dialog";
+
 const addressKey = "lum:hosted-workspace-address:v1";
 
 export function normalizeHostedWorkspace(raw: string): string | null {
@@ -27,7 +29,7 @@ export function wireHostedAccount(
 ) {
   const group = document.querySelector<HTMLElement>("#hosted-account-group");
   const opener = document.querySelector<HTMLButtonElement>("#hosted-account-open");
-  const dialog = document.querySelector<HTMLDialogElement>("#hosted-account-dialog");
+  const dialog = document.querySelector<UiDialogElement>("#hosted-account");
   const form = document.querySelector<HTMLFormElement>("#hosted-account-form");
   const address = document.querySelector<HTMLInputElement>("#hosted-account-address");
   const remember = document.querySelector<HTMLInputElement>("#hosted-account-remember");
@@ -63,12 +65,18 @@ export function wireHostedAccount(
     forget.hidden = !saved;
     clearError();
     closeProjectMenu();
-    dialog.showModal();
-    address.focus({ preventScroll: true });
+    dialog.open = true;
   });
   address.addEventListener("input", clearError);
-  close.addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", returnFocus);
+  const closeDialog = () => {
+    dialog.open = false;
+    returnFocus();
+  };
+  close.addEventListener("click", closeDialog);
+  // Escape, a press outside or Android's back gesture closed it.
+  dialog.addEventListener("openchangecomplete", (event) => {
+    if (!event.detail.value) returnFocus();
+  });
   forget.addEventListener("click", () => {
     save(null);
     address.value = "";
@@ -88,6 +96,6 @@ export function wireHostedAccount(
     }
     save(remember.checked ? url : null);
     window.open(url, "_blank", "noopener,noreferrer");
-    dialog.close();
+    closeDialog();
   });
 }

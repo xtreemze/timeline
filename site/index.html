@@ -177,15 +177,15 @@
         <p>Select a scenario. Each miniature projection below is generated from example canonical data embedded in this page.</p>
       </div>
 
-      <div class="example-shell">
-        <div class="example-selector" role="tablist" aria-label="Example scenarios">
-          <button type="button" role="tab" aria-selected="true" data-example="historical">Historical research</button>
-          <button type="button" role="tab" aria-selected="false" data-example="incident">Incident review</button>
-          <button type="button" role="tab" aria-selected="false" data-example="fiction">Fiction continuity</button>
-          <button type="button" role="tab" aria-selected="false" data-example="decision">Decision archaeology</button>
-        </div>
+      <lum-tabs class="example-shell" default-value="historical">
+        <lum-tabs-list class="example-selector" aria-label="Example scenarios">
+          <lum-tab value="historical"><button type="button">Historical research</button></lum-tab>
+          <lum-tab value="incident"><button type="button">Incident review</button></lum-tab>
+          <lum-tab value="fiction"><button type="button">Fiction continuity</button></lum-tab>
+          <lum-tab value="decision"><button type="button">Decision archaeology</button></lum-tab>
+        </lum-tabs-list>
 
-        <div class="example-stage" data-example-stage>
+        <lum-tabs-panel class="example-stage" value="historical" keep-mounted data-example-stage>
           <section class="mini-projection" aria-labelledby="mini-timeline-title">
             <header><span>Projection</span><h3 id="mini-timeline-title">Timeline</h3></header>
             <xt-project-timeline data-example-timeline aria-label="Example timeline"></xt-project-timeline>
@@ -198,7 +198,7 @@
             <header><span>Projection</span><h3 id="mini-evidence-title">Evidence</h3></header>
             <div data-example-evidence></div>
           </section>
-        </div>
+        </lum-tabs-panel>
 
         <noscript>
           <div class="example-fallback">
@@ -209,7 +209,7 @@
         <div class="example-fallback js-fallback" aria-hidden="true">
           <strong>Canonical example structure:</strong> entity → directed relationship → occurrence with time/place → evidence → story membership.
         </div>
-      </div>
+      </lum-tabs>
     </section>
 
     <section class="section-shell section final-cta" aria-labelledby="cta-title">
