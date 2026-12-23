@@ -1,9 +1,9 @@
 {
   "typescript": {
     "site/case-reasoning.ts": {
-      "any": 64,
+      "any": 0,
       "asAny": 0,
-      "nonNull": 7
+      "nonNull": 0
     },
     "site/date-range-picker.ts": {
       "any": 9,
@@ -254,6 +254,16 @@
       "any": 0,
       "asAny": 0,
       "nonNull": 2
+    },
+    "site/case-reasoning/analysis.ts": {
+      "any": 40,
+      "asAny": 0,
+      "nonNull": 2
+    },
+    "site/case-reasoning/validation.ts": {
+      "any": 24,
+      "asAny": 0,
+      "nonNull": 5
     }
   },
   "css": {
