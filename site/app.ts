@@ -195,6 +195,7 @@ import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { TimelineView } from "./timeline-view.ts";
+import { type LumMenuElement, onMenuOpenChange } from "./ui/lum-menu.ts";
 import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
@@ -588,7 +589,7 @@ const els = {
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
   panelOpeners: requiredElements<HTMLElement>("[data-open-panel]"),
   semanticIconTargets: requiredElements<HTMLElement>("[data-semantic-icon]"),
-  projectMenu: requiredElement<HTMLElement>("#project-menu"),
+  projectMenu: requiredElement<LumMenuElement>("#project-menu-root"),
   projectMenuTitle: requiredElement<HTMLElement>("#project-menu-title"),
   projectMenuToggle: requiredElement<HTMLButtonElement>("#project-menu-toggle"),
   importJsonTrigger: requiredElement<HTMLButtonElement>("#import-json-trigger"),
@@ -7115,7 +7116,7 @@ els.autoSeconds.addEventListener("change", () => {
 });
 
 function closeProjectMenu() {
-  if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
+  if (els.projectMenu.api.isOpen()) els.projectMenu.api.close();
 }
 
 if (!privateReader && window.top === window) {
@@ -7143,152 +7144,10 @@ els.importInterchangeTrigger?.addEventListener("click", () => {
   if (ui.mode !== "edit") return;
   els.importInterchange?.click();
 });
-function projectMenuViewport() {
-  const visualViewport = window.visualViewport;
-  const width = Math.max(
-    1,
-    visualViewport?.width || document.documentElement.clientWidth || window.innerWidth || 1,
-  );
-  const height = Math.max(
-    1,
-    visualViewport?.height || document.documentElement.clientHeight || window.innerHeight || 1,
-  );
-  return {
-    width,
-    height,
-    left: Math.max(0, visualViewport?.offsetLeft || 0),
-    top: Math.max(0, visualViewport?.offsetTop || 0),
-  };
-}
 
-function positionProjectMenu() {
-  if (!els.projectMenu || !els.projectMenuToggle) return;
-  const rect = els.projectMenuToggle.getBoundingClientRect();
-  const viewport = projectMenuViewport();
-  const gap = 8;
-  const edge = 8;
-  const minLeft = viewport.left + edge;
-  const minTop = viewport.top + edge;
-  const maxRight = viewport.left + viewport.width - edge;
-  const maxBottom = viewport.top + viewport.height - edge;
-  const availableWidth = Math.max(1, maxRight - minLeft);
-  const availableHeight = Math.max(1, maxBottom - minTop);
-
-  const menuWidth = Math.min(340, availableWidth);
-  let menuHeight = Math.min(620, availableHeight);
-  let left = minLeft;
-  let top = minTop;
-  let placement = "";
-
-  const roomAbove = Math.max(0, rect.top - gap - minTop);
-  const roomBelow = Math.max(0, maxBottom - rect.bottom - gap);
-  const opensUpward = roomAbove >= roomBelow;
-  const verticalRoom = Math.max(1, opensUpward ? roomAbove : roomBelow);
-  menuHeight = Math.min(menuHeight, verticalRoom);
-  const preferredLeft = rect.left + rect.width / 2 - menuWidth / 2;
-  left = Math.min(Math.max(minLeft, preferredLeft), Math.max(minLeft, maxRight - menuWidth));
-  const preferredTop = opensUpward ? rect.top - gap - menuHeight : rect.bottom + gap;
-  top = Math.min(Math.max(minTop, preferredTop), Math.max(minTop, maxBottom - menuHeight));
-  placement = opensUpward ? "above" : "below";
-
-  els.projectMenu.style.setProperty("--project-menu-max-width", `${Math.floor(availableWidth)}px`);
-  els.projectMenu.style.setProperty("--project-menu-max-height", `${Math.floor(verticalRoom)}px`);
-
-  els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(left)}px`);
-  els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(top)}px`);
-  els.projectMenu.dataset.anchorPlacement = placement;
-
-  if (els.projectMenu.matches(":popover-open")) {
-    const menuRect = els.projectMenu.getBoundingClientRect();
-    const clampedLeft = Math.min(
-      Math.max(minLeft, menuRect.left),
-      Math.max(minLeft, maxRight - menuRect.width),
-    );
-    const clampedTop = Math.min(
-      Math.max(minTop, menuRect.top),
-      Math.max(minTop, maxBottom - menuRect.height),
-    );
-    els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(clampedLeft)}px`);
-    els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(clampedTop)}px`);
-  }
-}
-
-function repositionOpenProjectMenu() {
-  if (!els.projectMenu?.matches(":popover-open")) return;
-  positionProjectMenu();
-}
-
-els.projectMenu?.addEventListener("beforetoggle", (event) => {
-  if (event.newState === "open") positionProjectMenu();
-});
-function projectMenuItems(): HTMLElement[] {
-  if (!els.projectMenu) return [];
-  return [...els.projectMenu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-    (item) => !item.hidden && item.getClientRects().length > 0 && !item.matches(":disabled"),
-  );
-}
-
-/** Roving tabindex: exactly one menu item is a tab stop and it is the one that has focus. */
-function focusProjectMenuItem(target: HTMLElement | undefined) {
-  if (!target) return;
-  for (const item of els.projectMenu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []) {
-    item.tabIndex = item === target ? 0 : -1;
-  }
-  target.focus({ preventScroll: true });
-}
-
-els.projectMenu?.addEventListener("toggle", (event) => {
-  const open = event.newState === "open";
+onMenuOpenChange(els.projectMenu, (open) => {
   // The accessible name stays stable; aria-expanded carries the open state.
-  els.projectMenuToggle?.setAttribute("aria-expanded", String(open));
-  if (els.projectMenuToggle) {
-    els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
-  }
-  if (!open) return;
-  // Focus must not wait for a frame: hidden or throttled pages never run requestAnimationFrame,
-  // and the popover is already rendered when "toggle" fires.
-  focusProjectMenuItem(projectMenuItems()[0]);
-  requestAnimationFrame(positionProjectMenu);
-});
-els.projectMenu?.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === "Tab") {
-    // A menu is one composite widget: Tab leaves it, and focus returns to its trigger.
-    event.preventDefault();
-    closeProjectMenu();
-    els.projectMenuToggle?.focus({ preventScroll: true });
-    return;
-  }
-  const items = projectMenuItems();
-  if (!items.length) return;
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  const last = items.length - 1;
-  const next =
-    event.key === "ArrowDown"
-      ? current >= last
-        ? 0
-        : current + 1
-      : event.key === "ArrowUp"
-        ? current <= 0
-          ? last
-          : current - 1
-        : event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? last
-            : -1;
-  if (next < 0) return;
-  event.preventDefault();
-  focusProjectMenuItem(items[next]);
-});
-window.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("scroll", repositionOpenProjectMenu);
-
-els.projectMenu?.addEventListener("click", (event) => {
-  const action = eventTargetElement(event)?.closest("[data-project-menu-close]");
-  if (!action) return;
-  queueMicrotask(closeProjectMenu);
+  els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
 });
 
 els.editorToggle?.addEventListener("click", () => {
@@ -10296,7 +10155,9 @@ if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
 // Only the authenticated same-origin shell can deliver a verified document.
 // The dedicated route neither starts from nor updates the local editor snapshot.
 if (privateReader) {
-  for (const action of document.querySelectorAll<HTMLElement>("#project-menu [role=menuitem]")) {
+  for (const action of document.querySelectorAll<HTMLElement>(
+    "#project-menu .project-menu-action",
+  )) {
     if (action.id !== "copy-view-link") action.hidden = true;
   }
   window.addEventListener("message", async (event) => {
