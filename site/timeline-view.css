@@ -533,11 +533,11 @@
 /* The +N chip sits one lane past the marks it summarises, with 4px between them: at the lane
    pitch alone its edge touched the last mark above it. */
 .is-landscape .timeline-relation-segment[data-rail-kind="overflow"] {
-  top: calc(var(--relation-lane-offset) + 3px);
+  margin-block-start: 3px;
   height: 16px;
 }
 .is-portrait .timeline-relation-segment[data-rail-kind="overflow"] {
-  left: calc(var(--relation-lane-offset) + 3px);
+  margin-inline-start: 3px;
   width: 16px;
   writing-mode: vertical-rl;
 }
