@@ -27,7 +27,7 @@ export interface LuumEmbedSelectDetail {
   readonly id: string;
 }
 
-export declare const LUUM_EMBED_VERSION: "0.5.1";
+export declare const LUUM_EMBED_VERSION: "0.6.1";
 
 export declare class LuumEmbedTimelineElement extends HTMLElement {
   items: readonly EmbedTimelineItem[];
@@ -49,7 +49,7 @@ declare global {
   }
 }
 
-export declare const PROJECT_SITE_KIT_VERSION: "0.6.0";
+export declare const PROJECT_SITE_KIT_VERSION: "0.7.0";
 
 export declare class ProjectTimelineElement extends LuumEmbedTimelineElement {}
 export declare class ProjectGraphElement extends LuumEmbedGraphElement {}
