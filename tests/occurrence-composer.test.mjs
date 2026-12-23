@@ -1659,3 +1659,28 @@ test("composer-local suggestion glyphs preserve the shared Lucide construction c
     /\.option-icon svg\s*\{[^}]*stroke:\s*currentColor;[^}]*stroke-width:\s*2;[^}]*stroke-linecap:\s*round;[^}]*stroke-linejoin:\s*round;/s,
   );
 });
+
+test("a date written after an unquoted place is never swallowed into the place name", () => {
+  // "on 4 March 2012" is not one date word, so it used to become part of the place
+  // while the event silently kept the timeline-center date.
+  const parsed = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" at Tegucigalpa on 4 March 2012',
+  );
+  assert.notEqual(parsed.stage, "complete");
+  assert.ok(
+    parsed.diagnostics.some((message) => /date|on 2026|quote/i.test(message)),
+    "the sentence explains how to write the date",
+  );
+
+  const range = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" at Tegucigalpa from 4 March to 9 March',
+  );
+  assert.notEqual(range.stage, "complete");
+
+  const valid = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" at Tegucigalpa on 2012-03-04',
+  );
+  assert.equal(valid.stage, "complete");
+  assert.equal(valid.place?.name, "Tegucigalpa");
+  assert.deepEqual(valid.time, { kind: "instant", start: "2012-03-04" });
+});

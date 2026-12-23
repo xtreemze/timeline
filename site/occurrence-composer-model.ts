@@ -596,14 +596,19 @@ function stripTime(input: string): {
 function stripPlace(input: string): {
   readonly source: string;
   readonly place: ComposerPlaceReference | null;
+  readonly swallowsTime: boolean;
 } {
-  const marker = structuralComposerClauses(input).lastIndexOf(" at ");
-  if (marker < 0) return { source: input, place: null };
+  const structural = structuralComposerClauses(input);
+  const marker = structural.lastIndexOf(" at ");
+  if (marker < 0) return { source: input, place: null, swallowsTime: false };
   const rawPlace = input.slice(marker + 4).trim();
-  if (!rawPlace) return { source: input, place: null };
+  if (!rawPlace) return { source: input, place: null, swallowsTime: false };
   return {
     source: input.slice(0, marker).trimEnd(),
     place: Object.freeze({ name: unquote(rawPlace) }),
+    // An unquoted "on" or "from" inside the place means a time clause that stripTime
+    // could not read (for example "on 4 March 2012"), so it would be lost.
+    swallowsTime: /\s(?:on|from)\s/.test(` ${structural.slice(marker + 4).trim()} `),
   };
 }
 
@@ -615,6 +620,11 @@ export function parseOccurrenceSentence(input: string): OccurrenceSentenceDraft 
   if (optionPass.malformed) diagnostics.push("Close the occurrence options with ].");
   const timePass = stripTime(optionPass.source);
   const placePass = stripPlace(timePass.source);
+  if (placePass.swallowsTime) {
+    diagnostics.push(
+      'Write the date as one word after "on", such as on 2026-09-28, or as from 2026-09-28 to 2026-09-30. Quote place names that contain "on" or "from".',
+    );
+  }
 
   const subjectPass = parseEntityAtStart(placePass.source);
   if (!subjectPass.entity) {
