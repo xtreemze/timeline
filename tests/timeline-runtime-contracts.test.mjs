@@ -166,4 +166,6 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
 test("the timeline controller no longer carries the retired focus renderer", async () => {
   const view = await readTimelineViewSource();
   assert.doesNotMatch(view, /\brenderFocus\b|\bcreateFocusHero\b/);
+  // The deck custom element must stay registered by the view that renders it.
+  assert.match(view, /^import "\.\/components\/occurrence-media-deck\.ts";$/m);
 });
