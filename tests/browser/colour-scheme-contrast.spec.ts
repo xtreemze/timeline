@@ -9,7 +9,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 const project = {
   version: 4,
   title: "Contrast fixture",
-  categories: [{ id: "fraud", name: "COHINSA property fraud", color: "#7C3AED" }],
+  categories: [{ id: "fraud", name: "Orchard property fraud", color: "#7C3AED" }],
   items: [
     {
       id: "e1",

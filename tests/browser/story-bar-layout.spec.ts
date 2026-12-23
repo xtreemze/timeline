@@ -5,7 +5,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const project = {
   version: 4,
-  title: "Velasco family: master chronology",
+  title: "Sample family: master chronology",
   categories: [{ id: "violence", name: "Kidnappings, killings and attacks", color: "#B91C1C" }],
   items: Array.from({ length: 6 }, (_, index) => ({
     id: `e${index + 1}`,

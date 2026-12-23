@@ -2,7 +2,7 @@
 
 This path is not a prerequisite for the [preferred cloud-first Earth deployment](HOSTED-CLOUD.md). Do not provision or access SEL solely to make the cloud database available.
 
-The Lūm runtime is Linux containers **inside an isolated Hyper-V Linux VM**. This optional tooling prepares a **new, stopped** VM on the owner's existing Windows Hyper-V host. It does not configure or migrate any running Windows service, existing VM, virtual switch, firewall, DHCP/DNS, remote management, or credentials. It does not install the Linux guest, deploy the stack, or import Velasco. The actual owner-selected infrastructure is intentionally absent from the repository and from shared agent context.
+The Lūm runtime is Linux containers **inside an isolated Hyper-V Linux VM**. This optional tooling prepares a **new, stopped** VM on the owner's existing Windows Hyper-V host. It does not configure or migrate any running Windows service, existing VM, virtual switch, firewall, DHCP/DNS, remote management, or credentials. It does not install the Linux guest, deploy the stack, or import case data. The actual owner-selected infrastructure is intentionally absent from the repository and from shared agent context.
 
 ## 1. Owner inputs and plan-only validation
 
@@ -69,7 +69,7 @@ After installation, remove installer media and verify normal disk boot locally. 
 
 Follow [LOCAL-STACK.md](LOCAL-STACK.md) on the installed guest. Local operator obtains scoped development-vault credentials and TLS material in a private interactive session. Prepare the runtime, run base Compose config/smoke checks, provision named/recovery Keycloak users and platform passkeys, initialize DB schema and synthetic project grants, then activate the hosted profile. None of those owner operations can be inferred or executed from this plan. Keep the Lūm checkout public/code-only, case repositories private and separate, original exhibits separately protected, and credentials out of model context.
 
-**Before real case import:** record actual image versions/digests, private port exposure and HTTPS trust, backup and isolated restore, authorized and revoked user/service-account access, device-native Touch ID and phone passkey behavior, API revision/validator/integrity results on synthetic data, and an approved dry-run of case synchronization. Synced Velasco remains private, and exportable interchangeable repository snapshots cannot silently override the central DB revision. Nothing in this handoff authorizes a confidential import or claims a working historical dataset.
+**Before real case import:** record actual image versions/digests, private port exposure and HTTPS trust, backup and isolated restore, authorized and revoked user/service-account access, device-native Touch ID and phone passkey behavior, API revision/validator/integrity results on synthetic data, and an approved dry-run of case synchronization. Synced case data remains private, and exportable interchangeable repository snapshots cannot silently override the central DB revision. Nothing in this handoff authorizes a confidential import or claims a working historical dataset.
 
 ## Evidence and remaining gates
 

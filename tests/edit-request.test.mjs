@@ -3,7 +3,7 @@ import { test } from "vite-plus/test";
 import { buildEditRequest } from "../src/application/edit-request.ts";
 
 const project = {
-  entities: [{ id: "p-ana", name: "Ana Velasco" }],
+  entities: [{ id: "p-ana", name: "Ana Almeida" }],
   occurrences: [
     {
       id: "EV-1",

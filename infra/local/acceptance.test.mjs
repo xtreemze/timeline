@@ -80,7 +80,7 @@ test("dangerous reader permission fails before first write", async (t) => {
 
 test("acceptance cannot address a non-synthetic project or direct credentials to a URL with path or userinfo", async () => {
   for (const [origin, key] of [
-    ["https://lum.example", "velasco-family-master"],
+    ["https://lum.example", "sample-family-master"],
     ["https://lum.example/path", projectKey],
     ["https://name@lum.example", projectKey],
     ["http://lum.example", projectKey],

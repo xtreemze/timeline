@@ -73,7 +73,7 @@ test("single-word person names are flagged as ambiguous unless identity is marke
         ent("a", "Vallejo"),
         ent("b", "Bonilla", { attributes: { identityResolution: "unresolved" } }),
         ent("c", "Ana Reyes"),
-        ent("d", "COHINSA", { type: "organization" }),
+        ent("d", "Orchard Holdings", { type: "organization" }),
       ],
     }),
   );

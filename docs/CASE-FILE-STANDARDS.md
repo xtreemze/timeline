@@ -146,7 +146,7 @@ For a revision, run the audit on both baseline and candidate. Inspect individual
 - One action has one predicate. Do not keep both `reportsTo` and `reportedTo` for the same relation; use the active form and the time on the edge. A passive form is kept only when the active form names a different actor.
 
 ### Event titles (cards)
-- A title is a short noun phrase like a node name, in sentence case, in at most eight words (decided 14 Dec): "Kidnapping of Guillermo Edgardo (MP file 2598-2010)". A title does not need a verb and does not use a fact that belongs in the body.
+- A title is a short noun phrase like a node name, in sentence case, in at most eight words (decided 14 Dec): "Kidnapping of Gustavo Eduardo (MP file 1042-2012)". A title does not need a verb and does not use a fact that belongs in the body.
 
 ### Icons
 - Rules are in [ICON-RULES.md](ICON-RULES.md): outline only, one glyph per concept, variable stroke, a double icon only when one cannot carry the meaning.

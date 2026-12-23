@@ -8,7 +8,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 const titles = [
   "Prosecutor's request to police for protection",
   "Instrument 702 filed with the court",
-  "Prosecutor asks GEAS chief for a report",
+  "Prosecutor asks unit chief for a report",
   "Killing reported in the national press",
   "Complaint lodged with the human rights office",
   "Witness statement recorded at the station",
@@ -16,7 +16,7 @@ const titles = [
 const items = Array.from({ length: 36 }, (_, index) => ({
   id: `e${index + 1}`,
   kind: "event",
-  start: new Date(Date.UTC(2010, 0, 1 + index * 5)).toISOString().slice(0, 10),
+  start: new Date(Date.UTC(2012, 0, 1 + index * 5)).toISOString().slice(0, 10),
   title: titles[index % titles.length],
 }));
 

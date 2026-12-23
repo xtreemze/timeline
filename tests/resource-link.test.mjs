@@ -7,14 +7,14 @@ import {
   resolveResourceLink,
 } from "../src/application/resource-link.ts";
 
-const ref = { project: "velasco-family-master", kind: "occurrence", id: "EV-0022" };
+const ref = { project: "sample-family-master", kind: "occurrence", id: "EV-0007" };
 
 test("one reference has three equivalent forms that parse back to it", () => {
   const logical = formatResourceLink(ref);
-  assert.equal(logical, "lum://project/velasco-family-master/occurrence/EV-0022");
+  assert.equal(logical, "lum://project/sample-family-master/occurrence/EV-0007");
   assert.equal(
     formatResourceLink(ref, "protocol"),
-    "web+lum://project/velasco-family-master/occurrence/EV-0022",
+    "web+lum://project/sample-family-master/occurrence/EV-0007",
   );
   const https = formatResourceLink(
     ref,
@@ -23,7 +23,7 @@ test("one reference has three equivalent forms that parse back to it", () => {
   );
   assert.equal(
     https,
-    "https://xtreemze.github.io/timeline/lum/?x=1#/r/velasco-family-master/occurrence/EV-0022",
+    "https://xtreemze.github.io/timeline/lum/?x=1#/r/sample-family-master/occurrence/EV-0007",
   );
   for (const text of [logical, formatResourceLink(ref, "protocol"), https]) {
     assert.deepEqual(parseResourceLink(text), ref);
@@ -68,7 +68,7 @@ const stable = (key, extra = {}) => ({
 test("project identity is persisted, never derived from the title", () => {
   assert.equal(projectKeyOf({ title: "Case" }), null);
   assert.equal(projectKeyOf({ title: "Case", projectKey: "" }), null);
-  assert.equal(projectKeyOf({ projectKey: "velasco-family-master", title: "x" }), "velasco-family-master");
+  assert.equal(projectKeyOf({ projectKey: "sample-family-master", title: "x" }), "sample-family-master");
   assert.equal(projectKeyOf(stable("kept-key")), "kept-key");
 });
 

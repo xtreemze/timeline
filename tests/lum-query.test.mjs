@@ -276,7 +276,7 @@ test("audit reports weakness without deciding truth", () => {
   const dangling = fixture();
   dangling.relationships[0].sourceIds = ["S-404"];
   assert.ok(auditProjectFacts(dangling).some((finding) => finding.kind === "missing-reference"));
-  assert.equal(namesProbablySame("Fèryd Bascha", "Feryd Basha"), true);
+  assert.equal(namesProbablySame("Lèon Marcha", "Leon Marha"), true);
   assert.equal(namesProbablySame("Ana Reyes", "Luis Mora"), false);
   assert.equal(namesProbablySame("Armed group A", "Armed group B"), false);
   assert.equal(namesProbablySame("Yuri Melara", "Yuri Melera"), true);

@@ -7,14 +7,14 @@ const state = {
   categories: [{ id: "violence", name: "Kidnappings, killings and attacks", color: "#B91C1C" }],
   places: [{ id: "teg", name: "Tegucigalpa" }],
   entities: [
-    { id: "geas", name: "GEAS" },
-    { id: "fernando", name: "Fernando Velasco Laínez" },
+    { id: "rsu", name: "RSU" },
+    { id: "marta", name: "Marta Almeida Duarte" },
   ],
   relationships: [
     {
       id: "r1",
-      subjectId: "geas",
-      objectId: "fernando",
+      subjectId: "rsu",
+      objectId: "marta",
       predicate: "rescues",
       placeId: "teg",
       itemIds: ["e1"],
@@ -25,28 +25,28 @@ const state = {
 const item = {
   id: "e1",
   kind: "event",
-  start: "2010-05-04",
-  time: { type: "instant", start: { value: "2010-05-04", precision: "day" }, end: null },
-  title: "GEAS releases Fernando at Tiloarque",
+  start: "2012-05-04",
+  time: { type: "instant", start: { value: "2012-05-04", precision: "day" }, end: null },
+  title: "RSU releases Marta at Riverbend",
   description: "Released in a house search.\n\nDate note: verify.",
   categoryId: "violence",
   tags: [{ label: "Release", icon: "gate", hue: 0 }],
   evidenceIds: ["E-0017"],
   media: [
-    { src: "data:image/png;base64,AAAA", alt: "Front page", caption: "La Tribuna, 6 May 2010" },
+    { src: "data:image/png;base64,AAAA", alt: "Front page", caption: "The Daily Ledger, 6 May 2012" },
   ],
 };
 
 test("reader model gathers what a reader needs, with no editing affordance", () => {
   const model = occurrenceReaderModel(item, state);
-  assert.equal(model.title, "GEAS releases Fernando at Tiloarque");
-  assert.equal(model.dateLabel, "4 May 2010");
+  assert.equal(model.title, "RSU releases Marta at Riverbend");
+  assert.equal(model.dateLabel, "4 May 2012");
   assert.equal(model.placeName, "Tegucigalpa");
   assert.deepEqual(model.category, { name: "Kidnappings, killings and attacks", color: "#B91C1C" });
   assert.deepEqual(model.tags, ["Release"]);
   assert.deepEqual(model.paragraphs, ["Released in a house search.", "Date note: verify."]);
   assert.deepEqual(model.facts, [
-    { relationshipId: "r1", text: "GEAS rescues Fernando Velasco Laínez", sourceIds: [] },
+    { relationshipId: "r1", text: "RSU rescues Marta Almeida Duarte", sourceIds: [] },
   ]);
   assert.deepEqual(model.sources, ["E-0017"]);
   assert.equal(model.media.length, 1);
@@ -54,8 +54,8 @@ test("reader model gathers what a reader needs, with no editing affordance", () 
 
 test("date labels follow the recorded precision and ranges", () => {
   assert.equal(
-    occurrenceDateLabel({ start: "2010", time: { start: { value: "2010", precision: "year" } } }),
-    "2010",
+    occurrenceDateLabel({ start: "2012", time: { start: { value: "2012", precision: "year" } } }),
+    "2012",
   );
   assert.equal(
     occurrenceDateLabel({

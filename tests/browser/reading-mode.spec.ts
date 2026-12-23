@@ -11,8 +11,8 @@ const project = {
     {
       id: "e1",
       kind: "event",
-      start: "2010-05-04",
-      title: "GEAS releases Fernando at Tiloarque",
+      start: "2012-05-04",
+      title: "RSU releases Marta at Riverbend",
       description: "Released in a house search; no captures.",
       categoryId: "violence",
       tags: [{ label: "Release" }],
@@ -20,15 +20,15 @@ const project = {
     {
       id: "e2",
       kind: "event",
-      start: "2010-06-14",
+      start: "2012-06-14",
       title: "Warning call recorded",
       categoryId: "violence",
     },
   ],
-  stories: [{ id: "s1", title: "May 2010 rescue", itemIds: ["e1", "e2"] }],
+  stories: [{ id: "s1", title: "May 2012 rescue", itemIds: ["e1", "e2"] }],
   entities: [
-    { id: "geas", type: "organization", name: "GEAS" },
-    { id: "fernando", type: "person", name: "Fernando Velasco Laínez" },
+    { id: "rsu", type: "organization", name: "RSU" },
+    { id: "marta", type: "person", name: "Marta Almeida Duarte" },
   ],
   places: [
     {
@@ -41,8 +41,8 @@ const project = {
   relationships: [
     {
       id: "r1",
-      subjectId: "geas",
-      objectId: "fernando",
+      subjectId: "rsu",
+      objectId: "marta",
       predicate: "rescues",
       placeId: "teg",
       itemIds: ["e1"],
@@ -76,10 +76,10 @@ test("selecting an event opens a compact read-only detail panel", async ({ page 
   const reader = page.getByRole("complementary", { name: "Event details" });
   await expect(reader).toBeVisible();
   await expect(
-    reader.getByRole("heading", { name: "GEAS releases Fernando at Tiloarque" }),
+    reader.getByRole("heading", { name: "RSU releases Marta at Riverbend" }),
   ).toBeVisible();
-  await expect(reader).toContainText("4 May 2010 · Tegucigalpa");
-  await expect(reader).toContainText("GEAS rescues Fernando Velasco Laínez");
+  await expect(reader).toContainText("4 May 2012 · Tegucigalpa");
+  await expect(reader).toContainText("RSU rescues Marta Almeida Duarte");
   await expect(page.locator("[data-composer-open='true']")).toHaveCount(0);
 
   const chrome = await reader.evaluate((panel) => {
@@ -135,20 +135,20 @@ test("stories are listed in the header without opening search", async ({ page })
   await expect(strip).toBeVisible();
   await strip
     .getByRole("group", { name: "Stories" })
-    .getByRole("button", { name: "May 2010 rescue" })
+    .getByRole("button", { name: "May 2012 rescue" })
     .click();
-  await expect(page.locator("#story-focus-title")).toHaveText("May 2010 rescue");
+  await expect(page.locator("#story-focus-title")).toHaveText("May 2012 rescue");
 });
 
 test("arrow keys move through events while the details panel is open", async ({ page }) => {
   await openFixture(page);
   await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
   const reader = page.getByRole("complementary", { name: "Event details" });
-  await expect(reader.getByRole("heading")).toHaveText("GEAS releases Fernando at Tiloarque");
+  await expect(reader.getByRole("heading")).toHaveText("RSU releases Marta at Riverbend");
   await page.keyboard.press("ArrowRight");
   await expect(reader.getByRole("heading")).toHaveText("Warning call recorded");
   await page.keyboard.press("ArrowLeft");
-  await expect(reader.getByRole("heading")).toHaveText("GEAS releases Fernando at Tiloarque");
+  await expect(reader.getByRole("heading")).toHaveText("RSU releases Marta at Riverbend");
 });
 
 test("a horizontal swipe on the details panel moves to the next event", async ({ page }) => {

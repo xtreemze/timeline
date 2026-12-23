@@ -22,8 +22,8 @@ function audit(entities) {
 
 test("a name contained in another name of the same type is one entity drawn twice", () => {
   const result = audit([
-    person("a", "José Roberto Velasco Laínez"),
-    person("b", "Roberto Velasco Laínez"),
+    person("a", "José Ricardo Almeida Duarte"),
+    person("b", "Ricardo Almeida Duarte"),
     person("c", "Carlos Eduardo"),
   ]);
   assert.deepEqual(
@@ -34,27 +34,27 @@ test("a name contained in another name of the same type is one entity drawn twic
 });
 
 test("accents, case and punctuation do not make a second node", () => {
-  const result = audit([person("a", "María Laínez"), person("b", "maria  lainez.")]);
+  const result = audit([person("a", "María Duarte"), person("b", "maria  duarte.")]);
   assert.equal(result.nearDuplicateEntityGroups.length, 1);
   assert.equal(result.nearDuplicateEntityGroups[0].reason, "same-name");
 });
 
 test("one-letter spelling differences are flagged, different people are not", () => {
-  const typo = audit([person("a", "Tiloarque Colonia"), person("b", "Tilarque Colonia")]);
+  const typo = audit([person("a", "Riverbend Colonia"), person("b", "Riverbnd Colonia")]);
   assert.equal(typo.nearDuplicateEntityGroups[0].reason, "similar-spelling");
   const labelled = audit([person("a", "Armed group A"), person("b", "Armed group B")]);
   assert.deepEqual(labelled.nearDuplicateEntityGroups, [], "single-letter labels are distinct nodes");
   const different = audit([
-    person("a", "Guillermo Velasco Laínez"),
-    person("b", "Guillermo Edgardo Velasco Castillo"),
-    person("c", "Carlos Velasco Laínez"),
+    person("a", "Gustavo Almeida Duarte"),
+    person("b", "Gustavo Eduardo Almeida Costa"),
+    person("c", "Caetano Almeida Duarte"),
   ]);
   assert.deepEqual(different.nearDuplicateEntityGroups, []);
 });
 
 test("a full name or alias stored on the same entity is never a duplicate of itself", () => {
   const result = audit([
-    person("a", "Roberto Padilla", { attributes: { fullName: "Roberto Augusto Padilla Velasco" } }),
+    person("a", "Ricardo Pinto", { attributes: { fullName: "Ricardo Augusto Pinto Almeida" } }),
     person("b", "Carlos Eduardo"),
   ]);
   assert.deepEqual(result.nearDuplicateEntityGroups, []);
@@ -62,20 +62,20 @@ test("a full name or alias stored on the same entity is never a duplicate of its
 
 test("different types and declared distinct nodes are exempt", () => {
   const types = audit([
-    person("a", "Honduras"),
-    { ...person("b", "Honduras"), type: "organization" },
+    person("a", "Arcadia"),
+    { ...person("b", "Arcadia"), type: "organization" },
   ]);
   assert.deepEqual(types.nearDuplicateEntityGroups, []);
   const declared = audit([
-    person("a", "Carlos Velasco", { attributes: { distinctFrom: ["b"] } }),
-    person("b", "Carlos Velasco"),
+    person("a", "Caetano Almeida", { attributes: { distinctFrom: ["b"] } }),
+    person("b", "Caetano Almeida"),
   ]);
   assert.deepEqual(declared.nearDuplicateEntityGroups, []);
 });
 
 test("validation reports each near-duplicate group so it runs automatically", () => {
   const errors = graph.validateGraphInput({
-    entities: [person("a", "José Roberto Velasco Laínez"), person("b", "Roberto Velasco Laínez")],
+    entities: [person("a", "José Ricardo Almeida Duarte"), person("b", "Ricardo Almeida Duarte")],
     relationships: [link("r", "a", "b")],
   });
   assert.ok(

@@ -188,7 +188,7 @@ After the hosted server changes are present in the checkout, run owner-only main
   --project '<private-case-project-key>' --role owner
 ```
 
-For confidential delegated work, prefer a distinct `task` grant with `--role task --task-scope /private/path/task.json`, following the [task-view contract](HOSTED-AGENT-TOOLS.md#revision-bound-confidential-task-views). Use a distinct `service` grant with explicit allowed actions and `--visibility project-wide` only when broad access is separately approved. The latter is an operator disclosure acknowledgment, not a granular access policy. Do not reuse the owner subject. The `admin revoke --issuer ... --subject ... --project ...` command withdraws case membership. Use the project API/import bridge, not direct graph SQL, to modify case snapshots. A stale base revision must fail explicitly. Seed and test **synthetic projects first**; after authorization/isolation/restore tests pass, use the private case repository CLI and owner's approval to synchronize Velasco. Never include full restricted case data in the public Lūm checkout mounted by API or admin.
+For confidential delegated work, prefer a distinct `task` grant with `--role task --task-scope /private/path/task.json`, following the [task-view contract](HOSTED-AGENT-TOOLS.md#revision-bound-confidential-task-views). Use a distinct `service` grant with explicit allowed actions and `--visibility project-wide` only when broad access is separately approved. The latter is an operator disclosure acknowledgment, not a granular access policy. Do not reuse the owner subject. The `admin revoke --issuer ... --subject ... --project ...` command withdraws case membership. Use the project API/import bridge, not direct graph SQL, to modify case snapshots. A stale base revision must fail explicitly. Seed and test **synthetic projects first**; after authorization/isolation/restore tests pass, use the private case repository CLI and owner's approval to synchronize case data. Never include full restricted case data in the public Lūm checkout mounted by API or admin.
 
 A task scope file must not be added to the release checkout or mounted
 in the long-running API. From the trusted operator shell, mount just the
@@ -241,7 +241,7 @@ named synthetic project only**, e.g. `synthetic-acceptance-20261218-a1b2c3`.
 Create two different temporary Keycloak service accounts with the exact
 `lum-api` audience and short expiry. Grant the writer only
 `read,write,export` and the reader only `read` on that synthetic key, not
-on the private Velasco projects. Verify the actual token subjects in
+on the private case projects. Verify the actual token subjects in
 Keycloak before creating the grants. No other project should be granted to
 either client. See the existing owner-only `admin grant` command, using
 `--role service --actions read,write,export --visibility project-wide` and

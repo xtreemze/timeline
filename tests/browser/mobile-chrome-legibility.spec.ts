@@ -8,11 +8,11 @@ const project = {
   title: "Mobile chrome fixture",
   categories: [{ id: "violence", name: "Kidnappings, killings and attacks", color: "#B91C1C" }],
   items: [
-    { id: "e1", kind: "event", start: "2010-05-04", title: "Release at Tiloarque", categoryId: "violence" },
-    { id: "e2", kind: "event", start: "2010-06-14", title: "Warning call recorded", categoryId: "violence" },
+    { id: "e1", kind: "event", start: "2012-05-04", title: "Release at Riverbend", categoryId: "violence" },
+    { id: "e2", kind: "event", start: "2012-06-14", title: "Warning call recorded", categoryId: "violence" },
   ],
   stories: [
-    { id: "s1", title: "May 2010 rescue", itemIds: ["e1", "e2"] },
+    { id: "s1", title: "May 2012 rescue", itemIds: ["e1", "e2"] },
     { id: "s2", title: "Warnings", itemIds: ["e2"] },
   ],
 };
