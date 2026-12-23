@@ -1261,7 +1261,7 @@
   z-index: 2200;
   inset: auto;
   inline-size: min(360px, calc(100% - 16px));
-  max-block-size: min(560px, calc(100dvh - 16px));
+  max-block-size: min(560px, var(--available-height, calc(100dvh - 16px)));
   margin: 0;
   padding: 0.7rem;
   overflow: auto;
@@ -1274,11 +1274,8 @@
   container-type: inline-size;
 }
 
-.world-layout-inspector::backdrop {
-  background: transparent;
-}
-
 .world-layout-inspector-title {
+  display: block;
   margin: 0 0 0.55rem;
   font: inherit;
   font-weight: 650;
@@ -1308,6 +1305,24 @@
 .world-layout-inspector-row > select,
 .world-layout-inspector-row > input {
   min-inline-size: 0;
+  min-block-size: 36px;
+  accent-color: var(--accent);
+}
+
+.world-layout-inspector-row > select {
+  padding-inline: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+@media (pointer: coarse) {
+  .world-layout-inspector-row > :is(select, input),
+  .world-layout-inspector-actions > button {
+    min-block-size: var(--size-control);
+  }
 }
 
 .world-layout-inspector-range {
