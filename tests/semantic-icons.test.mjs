@@ -242,3 +242,13 @@ test("place kinds resolve to marker glyphs and unknown kinds keep the pin", asyn
   assert.equal(semanticIconForPlaceKind("moon base"), null);
   assert.equal(normalizeSemanticIconName("house"), "home");
 });
+
+test("pin glyph is centred on the centre of the pin's round head", async () => {
+  const { pinHeadCenterOffset } = await import("../site/world/world-node-marker.ts");
+  const radius = 18;
+  // Head circle: radius 0.66r, chord half-width 0.82 of that, chord 0.12r below the marker centre.
+  const head = radius * 0.66;
+  const expected = 0.12 * radius - Math.sqrt(head ** 2 - (head * 0.82) ** 2);
+  assert.ok(Math.abs(-pinHeadCenterOffset(radius) - expected) < 1e-9);
+  assert.ok(pinHeadCenterOffset(radius) > 0);
+});
