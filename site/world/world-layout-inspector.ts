@@ -1,4 +1,4 @@
-import "@ui-sdk/web/popover";
+// The page entry (app.ts) defines the elements; this module also loads without a DOM.
 import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import type { PlaceId } from "../../src/domain/ids.ts";
 import { DEFAULT_D3_WORLD_FORCE_TUNING } from "../../src/layout/d3-world-force-simulation.ts";

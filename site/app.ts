@@ -6,6 +6,7 @@
 import type { UiCalendarElement } from "@ui-sdk/web/calendar";
 import "@ui-sdk/web/dialog";
 import type { UiDialogElement } from "@ui-sdk/web/dialog";
+import "@ui-sdk/web/popover";
 import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
