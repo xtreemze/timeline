@@ -278,9 +278,15 @@ a:focus-visible {
   animation-timeline: scroll(self inline);
   overflow-anchor: none;
 }
+/* A mask clips (and hit-tests) every descendant to the dock box, including the composer's fixed
+   completion panel, so the fade steps aside while the composer is open. */
 @media (min-width: 700px) {
   #app-shell > .app-tool-dock.app-footer-bar {
     mask-image: none;
     animation: none;
   }
+}
+#app-shell > .app-tool-dock.app-footer-bar:has(luum-occurrence-composer[active]) {
+  mask-image: none;
+  animation: none;
 }
