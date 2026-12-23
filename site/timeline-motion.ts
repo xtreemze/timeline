@@ -209,32 +209,29 @@ type HapticGamepad = Gamepad & {
   hapticActuators?: HapticActuator[];
 };
 
-async function gamepadPulse(duration: number, magnitude: number): Promise<boolean> {
-  if (typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return false;
-  const gamepads = Array.from(navigator.getGamepads?.() || []).filter(
-    (gamepad): gamepad is Gamepad => Boolean(gamepad),
-  );
-  for (const gamepad of gamepads) {
-    const hapticGamepad = gamepad as HapticGamepad;
-    const actuator = hapticGamepad.vibrationActuator || hapticGamepad.hapticActuators?.[0];
-    if (!actuator) continue;
-    try {
-      if (typeof actuator.playEffect === "function") {
-        await actuator.playEffect("dual-rumble", {
-          startDelay: 0,
-          duration,
-          weakMagnitude: magnitude,
-          strongMagnitude: Math.min(1, magnitude * 0.55),
-        });
-        return true;
-      }
-      if (typeof actuator.pulse === "function") {
-        await actuator.pulse(magnitude, duration);
-        return true;
-      }
-    } catch {
-      // Haptics are opportunistic; unsupported effects must not interrupt interaction.
+async function gamepadPulse(
+  gamepad: HapticGamepad,
+  duration: number,
+  magnitude: number,
+): Promise<boolean> {
+  const actuator = gamepad.vibrationActuator || gamepad.hapticActuators?.[0];
+  if (!actuator) return false;
+  try {
+    if (typeof actuator.playEffect === "function") {
+      await actuator.playEffect("dual-rumble", {
+        startDelay: 0,
+        duration,
+        weakMagnitude: magnitude,
+        strongMagnitude: Math.min(1, magnitude * 0.55),
+      });
+      return true;
     }
+    if (typeof actuator.pulse === "function") {
+      await actuator.pulse(magnitude, duration);
+      return true;
+    }
+  } catch {
+    // Haptics are opportunistic; unsupported effects must not interrupt interaction.
   }
   return false;
 }
@@ -249,14 +246,66 @@ function hapticPattern(kind: string): HapticPattern {
   if (kind === "cluster") return { duration: 14, magnitude: 0.18, vibration: 8 };
   if (kind === "drag") return { duration: 26, magnitude: 0.32, vibration: 12 };
   if (kind === "release") return { duration: 22, magnitude: 0.24, vibration: 10 };
-  if (kind === "selection") return { duration: 18, magnitude: 0.2, vibration: 7 };
+  if (kind === "selection" || kind === "long-press")
+    return { duration: 18, magnitude: 0.2, vibration: 7 };
   return { duration: 12, magnitude: 0.14, vibration: 6 };
 }
 
-export async function pulseHaptic(kind: string = "tick"): Promise<boolean> {
+type NativeHapticKind = "long-press" | "selection" | "drag" | "release" | "tick";
+
+interface NativeHapticHandler {
+  postMessage(message: { version: 1; kind: NativeHapticKind }): Promise<unknown>;
+}
+
+function nativeHapticHandler(): NativeHapticHandler | undefined {
+  if (typeof window === "undefined") return;
+  return (
+    window as Window & {
+      webkit?: { messageHandlers?: { lumHaptic?: NativeHapticHandler } };
+    }
+  ).webkit?.messageHandlers?.lumHaptic;
+}
+
+function nativeHapticKind(kind: string): kind is NativeHapticKind {
+  return (
+    kind === "long-press" ||
+    kind === "selection" ||
+    kind === "drag" ||
+    kind === "release" ||
+    kind === "tick"
+  );
+}
+
+/** Gamepad feedback requires the originating device, never an enumerated bystander. */
+export type HapticSource = "touch" | "pointer" | "keyboard" | Gamepad;
+
+/** A native host is exclusive; no fallback can duplicate an accepted native request. */
+export async function pulseHaptic(
+  kind: string = "tick",
+  userInitiated = false,
+  source?: HapticSource,
+): Promise<boolean> {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
   const pattern = hapticPattern(kind);
-  if (await gamepadPulse(pattern.duration, pattern.magnitude)) return true;
+  if (source && typeof source === "object") {
+    return userInitiated
+      ? gamepadPulse(source as HapticGamepad, pattern.duration, pattern.magnitude)
+      : false;
+  }
+  const native = nativeHapticHandler();
+  if (native) {
+    // Native haptics must follow a committed user gesture, never projection
+    // changes or an automated activation. The host independently gates its window.
+    if (!userInitiated || !nativeHapticKind(kind)) return false;
+    try {
+      return (await native.postMessage({ version: 1, kind })) === true;
+    } catch {
+      return false;
+    }
+  }
+  // Desktop pointer/keyboard input cannot be converted into a phone vibration.
+  // Unannotated legacy browser call sites keep their vibration-only fallback.
+  if (source === "pointer" || source === "keyboard") return false;
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     try {
       return Boolean(navigator.vibrate(pattern.vibration));

@@ -38,13 +38,11 @@ Timeline attempts short, low-intensity feedback for:
 - event/cluster selection;
 - release into inertial motion.
 
-Capability order:
+Stationary occurrence-card long press also picks a card without opening its reader. This applies to touch and desktop primary-button holds, using the same timer and normal click suppression.
 
-1. connected Gamepad haptic/vibration actuator;
-2. `navigator.vibrate()` on supporting devices;
-3. no physical feedback.
+Native macOS hosts may deliver user-initiated semantic feedback via AppKit's current default performer. The [local-only native pilot](../native/macos/README.md) demonstrates this path. An ordinary browser/PWA cannot call AppKit. Native rejection does not trigger a duplicate browser pulse. Browser touch uses `navigator.vibrate()` where supported; legacy browser gestures preserve their existing vibration path. Explicit pointer or keyboard events are quiet in ordinary browsers. Controller rumble is available only when the actual originating controller is supplied, never merely because a controller is connected.
 
-Haptics never block interaction and unsupported/rejected effects are ignored.
+Haptics never block interaction and unsupported/rejected effects are ignored. Programmatic cluster/layout events never cross the native bridge. Native world gestures and production application packaging remain separately gated.
 
 ## Ambient temporal typography
 
