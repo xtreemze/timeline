@@ -56,8 +56,11 @@ test("synthetic browser requests only the preview derivative, preserves original
         image.alt = "Decorative synthetic thumbnail";
         image.loading = "lazy";
         image.src = preview;
-        document.querySelector("#preview").append(image);
-        document.querySelector("#detail").addEventListener("click", () => {
+        const previewHost = document.querySelector("#preview");
+        const detail = document.querySelector("#detail");
+        if (!previewHost || !detail) throw new Error("Synthetic fixture DOM missing");
+        previewHost.append(image);
+        detail.addEventListener("click", () => {
           const full = document.createElement("img");
           full.alt = "Original synthetic image";
           full.src = original;
@@ -67,7 +70,10 @@ test("synthetic browser requests only the preview derivative, preserves original
       { original, preview: timelinePreviewSource(original) },
     );
     await page.locator("#preview img").waitFor();
-    await page.waitForFunction(() => document.querySelector("#preview img").complete);
+    await page.waitForFunction(() => {
+      const image = document.querySelector("#preview img");
+      return image instanceof HTMLImageElement && image.complete;
+    });
     assert.deepEqual(seen, [thumbnail], "failed preview never silently fetches full original");
     const fullResponse = page.waitForResponse((response) => response.url() === original);
     await page.locator("#detail").click();
