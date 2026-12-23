@@ -94,7 +94,7 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
   ],
   note: ["M5 4h14v16H5z", "M8 8h8", "M8 12h8", "M8 16h5"],
   folder: ["M3 6h7l2 2h9v11H3z", "M3 9h18"],
-  home: ["M3 11.5 12 3 9 7.5", "M5.5 10.5V21h13V10.5", "M9.5 21v-6h5v6"],
+  home: ["M3 11.5 12 3l9 8.5", "M5.5 10.5V21h13V10.5", "M9.5 21v-6h5v6"],
   danger: ["M12 3 2.5 20h19z", "M12 9v5", "M12 18h.01"],
   magic: [
     "m12 2 1.2 3.2L16.5 6.5l-3.3 1.3L12 11l-1.2-3.2-3.3-1.3 3.3-1.3z",
@@ -261,7 +261,7 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
     "M4 9c1 2 3 2 4 0 1 2 3 2 4 0 1 2 3 2 4 0 1 2 3 2 4 0",
   ],
   castle: ["M4 21V8h4V4h3v4h2V4h3v4h4v13", "M3 21h18", "M9 21v-6h6v6"],
-  city: ["M3 21h18", "M5 21V9h6v12", "M11 21V3h8v18", "M14 8h2", "M14 12h2", "M14 16h2"],
+  city: ["M3 21h18", "M4 21v-9h4v9", "M8 21V8l4-5 4 5v13", "M16 21v-7h4v7"],
   town: ["M2 21h20", "M3 21v-6l3.5-3 3.5 3v6", "M12 21v-8l4.5-4 4.5 4v8", "M15 21v-4h3v4"],
   village: [
     "M3 21h18",

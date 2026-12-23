@@ -20,6 +20,9 @@ export interface WorldNodeMarker {
   readonly width: number;
   readonly height: number;
   readonly mask: false;
+  /** Pixel the marker is pinned to its position by; a pin's tip, so the tip sits on the true place. */
+  readonly anchorX?: number;
+  readonly anchorY?: number;
   /** On-screen marker size (pixels) for IconLayer `getSize`. */
   readonly size: number;
 }
@@ -120,6 +123,12 @@ export function worldNodeMarker(style: WorldNodeStyle): WorldNodeMarker {
     width: pixels,
     height: pixels,
     mask: false,
+    ...(isPin
+      ? {
+          anchorX: Math.round(pixels / 2),
+          anchorY: Math.round((center + bodyRadius) * SUPERSAMPLE),
+        }
+      : {}),
     size,
   });
   cacheMarker(key, marker);
