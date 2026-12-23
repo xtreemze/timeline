@@ -4123,13 +4123,13 @@ body {
 /* The status live region is a sibling of the workspace. Keep a single
    title reservation so notifications sit below the project heading, not
    over the chronology's date labels or footer controls. */
-:root:has(#app-shell) {
+:root[data-has-shell] {
   --workspace-title-block-size: calc(var(--size-control) + 2px);
   --workspace-footer-content-block-size: calc(var(--size-control) + 0.75rem);
   --workspace-surface-header-block-size: calc(var(--size-control) + 0.25rem + 1px);
 }
 
-body:has(#app-shell) > .status {
+:root[data-has-shell] > body > .status {
   inset-block-start: calc(
     max(0.5rem, env(safe-area-inset-top)) +
     var(--workspace-title-block-size) +
@@ -4143,7 +4143,7 @@ body:has(#app-shell) > .status {
   transform: translateX(-50%);
 }
 
-body:has(#timeline-playback-progress:not([hidden])) > .status {
+:root[data-playback-shown] > body > .status {
   inset-block-start: auto;
   inset-block-end: calc(
     var(--workspace-footer-content-block-size) +
@@ -4152,7 +4152,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   );
 }
 
-#app-shell:has(#timeline-playback-progress:not([hidden])) #reading-hint {
+#app-shell:has(#timeline-playback-progress[data-shown]) #reading-hint {
   display: none;
 }
 
@@ -4477,7 +4477,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   }
 }
 /* Reserve room for the section track below the full touch target. */
-:root:has(#app-shell #story-strip:not([hidden])) {
+:root[data-strip-shown] {
   --workspace-title-block-size: calc(var(--size-control) + 2px + 5px);
 }
 
@@ -4609,8 +4609,8 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   cursor: pointer;
 }
 
-.app-shell:has(.occurrence-reader:not([hidden])) .reading-hint,
-.app-shell:has(.guide-panel:not([hidden])) .reading-hint {
+.app-shell:has(.occurrence-reader[data-shown]) .reading-hint,
+.app-shell:has(.guide-panel[data-shown]) .reading-hint {
   display: none;
 }
 
@@ -4659,12 +4659,12 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 .guide-panel[hidden] {
   display: none;
 }
-#app-shell > .timeline-panel:has(> .guide-panel:not([hidden])) {
+#app-shell > .timeline-panel:has(> .guide-panel[data-shown]) {
   display: grid;
   grid-template: "guide" auto "stage" minmax(0, 1fr) / minmax(0, 1fr);
 }
 #app-shell
-  > .timeline-panel:has(> .guide-panel:not([hidden]))
+  > .timeline-panel:has(> .guide-panel[data-shown])
   > #presentation-stage:not(:fullscreen) {
   grid-area: stage;
   position: relative;
@@ -4674,7 +4674,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   min-block-size: 0;
 }
 @media (orientation: landscape) and (max-height: 500px) {
-  #app-shell > .timeline-panel:has(> .guide-panel[chapters-open]:not([hidden])) {
+  #app-shell > .timeline-panel:has(> .guide-panel[chapters-open][data-shown]) {
     grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
   }
   .guide-panel[chapters-open] {
