@@ -23,3 +23,7 @@ export default meta;
 
 export const Default: StoryObj = {};
 export const NothingSelected: StoryObj = { args: { selectedId: "" } };
+export const Empty: StoryObj = {
+  render: () =>
+    html`<luum-embed-timeline aria-label="Empty sample" .items=${[]}></luum-embed-timeline>`,
+};

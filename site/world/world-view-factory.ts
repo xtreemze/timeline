@@ -365,6 +365,9 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
 function revealInitialWorldZoom(controls: HTMLElement): void {
   const zoom = controls.querySelector<HTMLElement>('[aria-label="World zoom"]');
   if (!zoom) return;
+  // Someone who already opened a menu or focused a control here keeps it in place.
+  const dock = controls.closest(".app-footer-bar");
+  if (dock?.querySelector(':focus, [aria-expanded="true"]')) return;
   for (const selector of [".app-footer-view", ".app-footer-bar"]) {
     const scroller = controls.closest<HTMLElement>(selector);
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth) continue;
