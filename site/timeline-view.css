@@ -1,14 +1,3 @@
-@font-face {
-  font-family: "Monaspace Krypton Timeline";
-  src:
-    local("Monaspace Krypton Var"),
-    url("https://raw.githubusercontent.com/githubnext/monaspace/v1.400/fonts/Web%20Fonts/Variable%20Web%20Fonts/Monaspace%20Krypton/Monaspace%20Krypton%20Var.woff2")
-    format("woff2");
-  font-style: normal;
-  font-weight: 200 800;
-  font-display: swap;
-}
-
 .timeline-view {
   display: block;
   min-width: 0;
@@ -60,7 +49,7 @@
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: clamp(0.78rem, 1.25vw, 0.92rem);
+  font-size: clamp(var(--text-xs), 1.25vw, var(--text-sm));
   font-weight: 790;
   letter-spacing: -0.025em;
   text-overflow: ellipsis;
@@ -197,7 +186,7 @@
   align-items: center;
   gap: 0.28rem;
   color: var(--muted);
-  font-size: 0.66rem;
+  font-size: var(--text-2xs);
   font-weight: 720;
 }
 .timeline-auto-timer input {
@@ -208,10 +197,7 @@
   border-radius: 0.45rem;
   background: var(--paper);
   color: var(--ink);
-  font:
-    700 0.72rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 700 var(--text-xs) / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .timeline-view[data-orientation="portrait"] .timeline-project-title input {
@@ -226,22 +212,14 @@
 .timeline-auto-status {
   min-width: 6.6rem;
   color: var(--muted);
-  font:
-    700 0.64rem / 1.2 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 700 var(--text-2xs) / 1.2 var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .timeline-window-readout {
   flex: 1 1 220px;
   min-width: 0;
   color: var(--muted);
-  font:
-    700 0.67rem / 1.35 "Monaspace Krypton Timeline",
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 700 var(--text-2xs) / 1.35 var(--font-figure);
   font-size-adjust: ex-height from-font;
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings:
@@ -251,7 +229,7 @@
   text-align: right;
 }
 .timeline-surface {
-  --timeline-date-size: clamp(1.05rem, 2.2vw, 1.65rem);
+  --timeline-date-size: clamp(var(--text-md), 2.2vw, 1.65rem);
   /* Tick labels, four relationship lanes, then calendar endpoints. Neither
      overflow chips nor calendar glyphs may claim the other band. */
   --timeline-rail-offset: 16px;
@@ -323,7 +301,7 @@
   display: flex;
   align-items: baseline;
   gap: 0.3ch;
-  font-family: "Monaspace Krypton Timeline", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-figure);
   font-size: var(--timeline-date-size);
   font-weight: 700;
   font-variant-numeric: tabular-nums slashed-zero;
@@ -415,12 +393,7 @@
   position: absolute;
   z-index: 1;
   color: var(--muted);
-  font:
-    680 0.62rem / 1.2 "Monaspace Krypton Timeline",
-    ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    monospace;
+  font: 680 var(--text-2xs) / 1.2 var(--font-figure);
   font-size-adjust: ex-height from-font;
   font-variant-numeric: tabular-nums slashed-zero;
   font-feature-settings:
@@ -532,7 +505,7 @@
   top: 50%;
   transform: translateY(-50%);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .is-portrait .timeline-relation-segment[data-rail-kind="open-end"]::after {
   content: "⌄";
@@ -541,7 +514,7 @@
   left: 50%;
   transform: translateX(-50%);
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .timeline-relation-segment.is-clipped-start,
 .timeline-relation-segment.is-clipped-end {
@@ -551,16 +524,20 @@
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--line);
-  font-size: 0.65rem;
+  font-size: var(--text-2xs);
   font-weight: 650;
   line-height: 1;
   white-space: nowrap;
   z-index: 1;
 }
+/* The +N chip sits one lane past the marks it summarises, with 4px between them: at the lane
+   pitch alone its edge touched the last mark above it. */
 .is-landscape .timeline-relation-segment[data-rail-kind="overflow"] {
+  margin-block-start: 3px;
   height: 16px;
 }
 .is-portrait .timeline-relation-segment[data-rail-kind="overflow"] {
+  margin-inline-start: 3px;
   width: 16px;
   writing-mode: vertical-rl;
 }
@@ -634,7 +611,7 @@
   padding: 0.28rem 0.46rem;
   background: color-mix(in srgb, var(--paper) 94%, transparent);
   color: var(--ink);
-  box-shadow: 0 3px 12px rgba(38, 31, 23, 0.07);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--shade) 7%, transparent);
   cursor: pointer;
   pointer-events: auto;
   text-align: left;
@@ -753,8 +730,8 @@
 
 .timeline-event-detail .timeline-occurrence-sentence-label {
   grid-column: 1 / -1;
-  color: var(--ink-muted);
-  font-size: 0.65rem;
+  color: var(--muted);
+  font-size: var(--text-2xs);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -763,7 +740,7 @@
 .timeline-event-detail .timeline-occurrence-sentence p {
   min-width: 0;
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--text-md);
   font-weight: 650;
   line-height: 1.25;
 }
@@ -824,13 +801,13 @@
 }
 
 .timeline-event-detail .timeline-focus-kicker {
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
   letter-spacing: 0.11em;
 }
 
 .timeline-event-detail .timeline-focus-time {
   margin-block-start: 0.08rem;
-  font-size: clamp(0.66rem, 2.5cqi, 0.78rem);
+  font-size: clamp(var(--text-2xs), 2.5cqi, var(--text-xs));
   line-height: 1.25;
 }
 
@@ -847,7 +824,7 @@
 
 .timeline-event-detail .timeline-focus-description {
   max-inline-size: none;
-  font-size: clamp(0.84rem, 2.7cqi, 0.96rem);
+  font-size: clamp(var(--text-sm), 2.7cqi, var(--text-md));
   line-height: 1.48;
 }
 
@@ -876,13 +853,13 @@
   }
 
   .timeline-event-detail .timeline-focus-title {
-    font-size: clamp(1.08rem, 7cqi, 1.5rem);
+    font-size: clamp(var(--text-md), 7cqi, var(--text-xl));
   }
 }
 .timeline-cluster-terminal {
   border-color: color-mix(in srgb, var(--ink) 18%, var(--line));
   background: color-mix(in srgb, var(--paper) 90%, var(--panel));
-  box-shadow: 0 3px 12px rgba(38, 31, 23, 0.06);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--shade) 6%, transparent);
 }
 .timeline-cluster-tiles {
   position: relative;
@@ -907,7 +884,7 @@
   background: var(--cluster-tile-color);
   color: contrast-color(var(--cluster-tile-color));
   transform: translateY(-50%);
-  box-shadow: 0 2px 7px rgba(38, 31, 23, 0.12);
+  box-shadow: 0 2px 7px color-mix(in srgb, var(--shade) 12%, transparent);
 }
 .timeline-cluster-tile.is-selected {
   box-shadow:
@@ -932,7 +909,7 @@
   left: 2.4rem;
   transform: translateY(-50%);
   color: var(--ink);
-  font-size: 0.7rem;
+  font-size: var(--text-2xs);
   font-weight: 800;
 }
 .timeline-cluster-tile > .semantic-icon {
@@ -940,6 +917,8 @@
   height: 1.3rem;
 }
 .timeline-cluster-image {
+  position: absolute; /* a tall picture must not stretch the tile */
+  inset: 0;
   width: 100%;
   height: 100%;
   border-radius: calc(0.62rem - 2px);
@@ -960,6 +939,8 @@
   color: contrast-color(var(--cluster-tile-color));
 }
 .timeline-cluster-icon-badge .semantic-icon {
+  min-width: 0;
+  min-height: 0;
   width: 0.72rem;
   height: 0.72rem;
 }
@@ -984,6 +965,8 @@
   height: 1.15rem;
 }
 .timeline-event-art-image {
+  position: absolute; /* a tall picture must not stretch the square */
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -1016,9 +999,11 @@
   border-radius: 50%;
   background: var(--event-color);
   color: contrast-color(var(--event-color));
-  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--shade) 16%, transparent);
 }
 .timeline-event-icon-badge .semantic-icon {
+  min-width: 0;
+  min-height: 0;
   width: 0.67rem;
   height: 0.67rem;
 }
@@ -1029,7 +1014,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--event-color);
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   font-weight: 820;
   line-height: 1.14;
   letter-spacing: -0.018em;
@@ -1041,7 +1026,7 @@
 }
 .timeline-cluster .timeline-event-copy strong {
   color: var(--ink);
-  font-family: "Monaspace Krypton Timeline", ui-monospace, monospace;
+  font-family: var(--font-figure);
   font-variant-numeric: tabular-nums;
   font-feature-settings:
     "calt" 1,
@@ -1052,7 +1037,7 @@
   overflow: hidden;
   margin-top: 0.1rem;
   color: var(--muted);
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
   font-weight: 680;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
@@ -1287,7 +1272,7 @@ luum-occurrence-deck {
   border-radius: 0.42rem;
   background: color-mix(in srgb, var(--paper) 90%, transparent);
   color: var(--ink);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.35;
   pointer-events: none;
   backdrop-filter: blur(10px);
@@ -1311,13 +1296,13 @@ luum-occurrence-deck {
 }
 
 .timeline-occurrence-deck-context-label {
-  font-size: clamp(1rem, 4cqi, 1.6rem);
+  font-size: clamp(var(--text-md), 4cqi, 1.6rem);
   font-weight: 760;
 }
 
 .timeline-occurrence-deck-context-body {
   max-width: 44ch;
-  font-size: 0.82rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
@@ -1327,9 +1312,7 @@ luum-occurrence-deck {
   min-block-size: 44px;
   place-items: center;
   color: var(--ink);
-  font:
-    700 0.72rem / 1 ui-monospace,
-    monospace;
+  font: 700 var(--text-xs) / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .timeline-focus-hero-image {
@@ -1365,17 +1348,14 @@ luum-occurrence-deck {
   padding: clamp(1.2rem, 4vw, 3.5rem);
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.84) 0%,
-    rgba(0, 0, 0, 0.3) 50%,
-    rgba(0, 0, 0, 0.04) 78%
+    color-mix(in srgb, var(--scrim) 84%, transparent) 0%,
+    color-mix(in srgb, var(--scrim) 30%, transparent) 50%,
+    color-mix(in srgb, var(--scrim) 4%, transparent) 78%
   );
 }
 .timeline-focus-kicker {
   margin: 0;
-  font:
-    780 clamp(0.82rem, 1.1vw, 1rem) / 1.2 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 780 clamp(var(--text-sm), 1.1vw, var(--text-md)) / 1.2 var(--font-figure);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   opacity: 0.9;
@@ -1394,28 +1374,22 @@ luum-occurrence-deck {
 }
 .timeline-focus-time {
   margin: 0.3rem 0 0;
-  font:
-    740 clamp(0.9rem, 1.35vw, 1.15rem) / 1.25 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 740 clamp(var(--text-sm), 1.35vw, var(--text-lg)) / 1.25 var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .timeline-focus-precision-flag {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  --chip-size: var(--size-chip-s);
+  --chip-lead: 0.875rem;
   margin: 0.4rem 0 0;
-  padding: 0.18rem 0.55rem;
   border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
-  border-radius: 999px;
   background: color-mix(in srgb, var(--panel, var(--paper)) 82%, transparent);
   color: var(--ink);
-  font-size: 0.7rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   line-height: 1.2;
-}
-.timeline-focus-precision-flag .semantic-icon {
-  flex: none;
 }
 .timeline-focus-tags {
   display: flex;
@@ -1435,7 +1409,7 @@ luum-occurrence-deck {
   border-radius: 999px;
   background: color-mix(in srgb, var(--paper) 86%, transparent);
   color: var(--ink);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--shade) 14%, transparent);
   backdrop-filter: blur(10px);
 }
 .timeline-occurrence-deck-zoom-controls .timeline-focus-media-control {
@@ -1451,9 +1425,7 @@ luum-occurrence-deck {
 .timeline-occurrence-deck-zoom-level {
   min-inline-size: 3.2rem;
   color: inherit;
-  font:
-    700 0.68rem / 1 ui-monospace,
-    monospace;
+  font: 700 var(--text-2xs) / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -1533,14 +1505,14 @@ luum-occurrence-deck {
 .timeline-focus-place-name {
   margin: 0;
   color: var(--ink);
-  font-size: clamp(0.96rem, 1.5vw, 1.18rem);
+  font-size: clamp(var(--text-md), 1.5vw, var(--text-lg));
   line-height: 1.58;
 }
 .timeline-focus-place-coordinates,
 .timeline-focus-muted {
   margin: 0.5rem 0 0;
   color: var(--muted);
-  font-size: 0.74rem;
+  font-size: var(--text-xs);
 }
 .timeline-focus-relation-list {
   display: grid;
@@ -1555,7 +1527,7 @@ luum-occurrence-deck {
   gap: 0.5rem;
   min-height: 32px;
   color: var(--ink);
-  font-size: 0.78rem;
+  font-size: var(--text-xs);
 }
 .timeline-focus-relation-changes {
   display: grid;
@@ -1567,10 +1539,7 @@ luum-occurrence-deck {
 .timeline-focus-relation-change {
   margin: 0;
   color: var(--ink);
-  font:
-    660 0.72rem / 1.45 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 660 var(--text-xs) / 1.45 var(--font-figure);
 }
 .timeline-focus-actions {
   grid-column: 1 / -1;
@@ -1599,23 +1568,20 @@ luum-occurrence-deck {
   color: var(--muted);
 }
 .timeline-focus-evidence-type {
-  font:
-    760 0.62rem / 1.2 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 760 var(--text-2xs) / 1.2 var(--font-figure);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 .timeline-focus-evidence-title {
   margin: 0.55rem 0 0;
-  font-size: 1rem;
+  font-size: var(--text-md);
   letter-spacing: -0.025em;
 }
 .timeline-focus-evidence-meta,
 .timeline-focus-evidence-note {
   margin: 0.4rem 0 0;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 .timeline-focus-evidence-note {
@@ -1626,14 +1592,14 @@ luum-occurrence-deck {
   gap: 0.2rem;
   margin: 0.4rem 0 0;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   line-height: 1.4;
 }
 .timeline-focus-evidence-file-meta code {
   overflow-wrap: anywhere;
   color: var(--muted);
   font: inherit;
-  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-family: var(--font-figure);
 }
 .timeline-focus-evidence-actions {
   display: flex;
@@ -1734,7 +1700,7 @@ luum-occurrence-deck {
 .timeline-list-heading {
   margin: 1.1rem 0 0.25rem;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1818,7 +1784,7 @@ luum-occurrence-deck {
 }
 @media (prefers-color-scheme: dark) {
   .timeline-event-terminal {
-    box-shadow: 0 2px 9px rgba(0, 0, 0, 0.12);
+    box-shadow: 0 2px 9px color-mix(in srgb, var(--shade) 12%, transparent);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1992,11 +1958,11 @@ luum-occurrence-deck {
   }
 
   .presentation-stage:fullscreen .timeline-focus-kicker {
-    font-size: 0.58rem;
+    font-size: var(--text-2xs);
   }
 
   .presentation-stage:fullscreen .timeline-focus-time {
-    font-size: clamp(0.64rem, 2.7cqi, 0.82rem);
+    font-size: clamp(var(--text-2xs), 2.7cqi, var(--text-sm));
   }
 
   .presentation-stage:fullscreen .timeline-focus-tags {
@@ -2004,9 +1970,9 @@ luum-occurrence-deck {
   }
 
   .presentation-stage:fullscreen .event-tag {
-    min-height: 28px;
-    padding: 0.28rem 0.42rem;
-    font-size: 0.6rem;
+    --chip-size: var(--size-chip-m);
+    --chip-lead: 1rem;
+    font-size: var(--text-2xs);
   }
 
   .presentation-stage:fullscreen .semantic-icon {
@@ -2016,13 +1982,13 @@ luum-occurrence-deck {
 
   .presentation-stage:fullscreen .timeline-focus-section-heading {
     margin-bottom: 0.35rem;
-    font-size: clamp(0.92rem, 4vw, 1.25rem);
+    font-size: clamp(var(--text-sm), 4vw, var(--text-lg));
     line-height: 1;
   }
 
   .presentation-stage:fullscreen .timeline-focus-description,
   .presentation-stage:fullscreen .timeline-focus-place-name {
-    font-size: clamp(0.7rem, 2.8vw, 0.86rem);
+    font-size: clamp(var(--text-2xs), 2.8vw, var(--text-sm));
     line-height: 1.35;
   }
 
@@ -2036,7 +2002,7 @@ luum-occurrence-deck {
   .presentation-stage:fullscreen .timeline-focus-place-coordinates,
   .presentation-stage:fullscreen .timeline-focus-muted {
     margin-top: 0.3rem;
-    font-size: 0.62rem;
+    font-size: var(--text-2xs);
   }
 
   .presentation-stage:fullscreen .timeline-surface,
@@ -2068,7 +2034,7 @@ luum-occurrence-deck {
   }
 
   .presentation-stage:fullscreen .graph-lens > summary strong {
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
   }
 
   .presentation-stage:fullscreen .temporal-graph-view {
@@ -2384,7 +2350,7 @@ luum-occurrence-deck {
 
 .timeline-focus-place-backdrop .leaflet-control-attribution {
   max-width: calc(100% - 0.5rem);
-  font-size: 8px;
+  font-size: var(--text-2xs);
 }
 
 ::view-transition-group(timeline-event-detail-shared),
@@ -2532,9 +2498,9 @@ luum-occurrence-deck {
 
 /* Distance-legible story presentation. */
 .timeline-focus-tags .event-tag {
-  min-height: 32px;
-  padding: 0.4rem 0.62rem;
-  font-size: 0.76rem;
+  --chip-size: var(--size-chip-m);
+  --chip-lead: 1.35rem;
+  font-size: var(--text-xs);
 }
 .timeline-event-terminal:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--event-color, var(--ink)) 52%, var(--line));
@@ -2595,7 +2561,7 @@ luum-occurrence-deck {
   margin: 0;
   transform: translateX(-50%);
   color: var(--muted);
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -2790,7 +2756,7 @@ luum-occurrence-deck {
 .timeline-focus-evidence-more {
   margin: 0.5rem 0 0;
   color: var(--muted);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
 }
 
@@ -2852,7 +2818,7 @@ luum-occurrence-deck {
 
   .timeline-focus-view[popover] .timeline-focus-description,
   .timeline-focus-view[popover] .timeline-focus-place-name {
-    font-size: 0.86rem;
+    font-size: var(--text-sm);
     line-height: 1.42;
   }
 
@@ -2873,7 +2839,7 @@ luum-occurrence-deck {
 
   .timeline-focus-view[popover] .timeline-focus-relation-list li {
     min-height: 24px;
-    font-size: 0.7rem;
+    font-size: var(--text-2xs);
   }
 
   .timeline-focus-view[popover] .timeline-focus-evidence-grid {
@@ -2887,13 +2853,13 @@ luum-occurrence-deck {
 
   .timeline-focus-view[popover] .timeline-focus-evidence-title {
     margin-top: 0.35rem;
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
   }
 
   .timeline-focus-view[popover] .timeline-focus-evidence-meta,
   .timeline-focus-view[popover] .timeline-focus-evidence-note {
     margin-top: 0.26rem;
-    font-size: 0.64rem;
+    font-size: var(--text-2xs);
     line-height: 1.35;
   }
 
@@ -2917,7 +2883,7 @@ luum-occurrence-deck {
   .timeline-focus-view[popover] .timeline-focus-evidence-actions .button {
     min-height: 32px;
     padding: 0.48rem 0.58rem;
-    font-size: 0.68rem;
+    font-size: var(--text-2xs);
   }
 }
 
@@ -2975,10 +2941,7 @@ luum-occurrence-deck {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  font:
-    740 0.7rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 740 var(--text-2xs) / 1 var(--font-figure);
 }
 
 .timeline-focus-tab:is(:hover, :focus-visible, .is-active) {
@@ -4062,7 +4025,7 @@ luum-occurrence-deck {
   #app-shell .timeline-focus-close {
     min-height: 38px;
     padding: 0.42rem 0.52rem;
-    font-size: 0.66rem;
+    font-size: var(--text-2xs);
   }
 
   #app-shell .timeline-focus-view[popover][data-active-tab="overview"] .timeline-focus-summary,
@@ -4102,7 +4065,7 @@ luum-occurrence-deck {
 
   #app-shell .timeline-focus-time {
     margin-top: 0.12rem;
-    font-size: 0.76rem;
+    font-size: var(--text-xs);
   }
 
   #app-shell .timeline-focus-tags {
@@ -4111,9 +4074,9 @@ luum-occurrence-deck {
   }
 
   #app-shell .timeline-focus-tags .event-tag {
-    min-height: 28px;
-    padding: 0.28rem 0.42rem;
-    font-size: 0.66rem;
+    --chip-size: var(--size-chip-m);
+    --chip-lead: 1.12rem;
+    font-size: var(--text-2xs);
   }
 
   #app-shell .timeline-focus-section {
@@ -4122,13 +4085,13 @@ luum-occurrence-deck {
 
   #app-shell .timeline-focus-section-heading {
     margin-bottom: 0.42rem;
-    font-size: clamp(1.12rem, 7vw, 1.55rem);
+    font-size: clamp(var(--text-md), 7vw, 1.55rem);
     line-height: 0.96;
   }
 
   #app-shell .timeline-focus-description,
   #app-shell .timeline-focus-place-name {
-    font-size: 0.78rem;
+    font-size: var(--text-xs);
     line-height: 1.42;
   }
 
@@ -4148,7 +4111,7 @@ luum-occurrence-deck {
 
   #app-shell .timeline-focus-relation-list li {
     min-height: 26px;
-    font-size: 0.66rem;
+    font-size: var(--text-2xs);
   }
 
   #app-shell .timeline-focus-summary .timeline-focus-actions {
@@ -4184,7 +4147,7 @@ luum-occurrence-deck {
     min-width: 0;
     min-height: 40px;
     padding: 0.42rem 0.3rem;
-    font-size: 0.64rem;
+    font-size: var(--text-2xs);
     white-space: normal;
   }
 }
@@ -4197,7 +4160,7 @@ luum-occurrence-deck {
   #app-shell .timeline-focus-tab,
   #app-shell .timeline-focus-close {
     padding-inline: 0.42rem;
-    font-size: 0.62rem;
+    font-size: var(--text-2xs);
   }
 
   #app-shell .timeline-focus-summary .timeline-focus-actions {
@@ -4289,12 +4252,12 @@ luum-occurrence-deck {
 
   .timeline-focus-view[popover] .timeline-focus-description {
     margin: 0;
-    font-size: 0.9rem;
+    font-size: var(--text-sm);
     line-height: 1.48;
   }
 
   .timeline-focus-view[popover] .timeline-focus-place-name {
-    font-size: 0.86rem;
+    font-size: var(--text-sm);
     line-height: 1.35;
   }
 
@@ -4313,7 +4276,7 @@ luum-occurrence-deck {
   .timeline-focus-view[popover] .timeline-focus-actions .button {
     min-height: 32px;
     padding: 0.38rem 0.55rem;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
   }
 
   .timeline-focus-view[popover] .timeline-focus-evidence-grid {
@@ -4761,10 +4724,6 @@ luum-occurrence-deck {
   width: 15px;
   height: 15px;
 }
-.timeline-focus-tags .event-tag .semantic-icon {
-  width: 1.35rem;
-  height: 1.35rem;
-}
 
 /* Simplified View toolbar: display controls, semantic zoom, then slideshow.
    Zoom endpoint meaning is icon-only; aria-valuetext retains the intermediate
@@ -5010,7 +4969,7 @@ luum-occurrence-deck {
   border: 1px solid var(--line-strong);
   border-radius: 0.75rem;
   background: var(--paper);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--shade) 20%, transparent);
 }
 
 .timeline-semantic-list > li {
@@ -5154,7 +5113,7 @@ luum-occurrence-deck {
 }
 
 .timeline-view[data-orientation="landscape"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5183,7 +5142,7 @@ luum-occurrence-deck {
   #presentation-stage[data-event-focused="true"][data-has-context-graph="true"][data-timeline-orientation="horizontal"]:has(
     .timeline-focus-view:popover-open
   )
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   width: clamp(9rem, 20vw, 18rem);
@@ -5701,7 +5660,7 @@ luum-occurrence-deck {
 .timeline-focus-fallback-icon {
   position: relative;
   z-index: 1;
-  font-size: 1.15rem;
+  font-size: var(--text-lg);
   line-height: 1;
 }
 
@@ -5784,21 +5743,21 @@ luum-occurrence-deck {
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  .timeline-project-heading:has(.story-focus[data-shown]) {
   inline-size: min(var(--workspace-story-chrome-max-inline-size), calc(100% - 1rem));
 }
 
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title {
   flex: 0 1 28%;
   min-inline-size: 0;
 }
 
 #app-shell[data-reading="true"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   > .timeline-project-title {
   display: none;
 }
@@ -5849,7 +5808,7 @@ luum-occurrence-deck {
   #story-focus-title {
   display: block;
   min-inline-size: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
 }
 
 #app-shell
@@ -5860,7 +5819,7 @@ luum-occurrence-deck {
   gap: 0;
 }
 
-#presentation-stage:has(#timeline-playback-progress:not([hidden])) #story-focus-position {
+#presentation-stage:has(#timeline-playback-progress[data-shown]) #story-focus-position {
   display: none;
 }
 
@@ -5873,12 +5832,11 @@ luum-occurrence-deck {
 }
 
 /* Keep the editable project title reachable above the story at narrow widths. */
-:root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
+:root[data-title-over-story] {
   --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
 }
 
-#app-shell[data-reading="false"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+#app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
   flex-wrap: wrap;
 }
 
@@ -5889,13 +5847,13 @@ luum-occurrence-deck {
 #app-shell[data-reading="false"]
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   > .timeline-project-title {
   flex: 1 0 100%;
 }
 
 #app-shell[data-reading="false"]
-  .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+  .timeline-project-heading:has(.story-focus[data-shown])
   .timeline-project-title
   input {
   min-block-size: var(--size-control);
@@ -5903,12 +5861,11 @@ luum-occurrence-deck {
 }
 
 @media (width > 600px) {
-  :root:has(#app-shell[data-reading="false"] #story-focus:not([hidden], [data-structure])) {
+  :root[data-title-over-story] {
     --workspace-title-block-size: calc(var(--size-control) + 2px);
   }
 
-  #app-shell[data-reading="false"]
-    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure])) {
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
     flex-wrap: wrap;
   }
   #app-shell[data-reading="false"]
@@ -5916,14 +5873,13 @@ luum-occurrence-deck {
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
     :is(
       .story-focus-header:not([hidden], [data-structure]),
-      .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
-        > .timeline-project-title
+      .timeline-project-heading:has(.story-focus[data-shown]) > .timeline-project-title
     ) {
     flex: 1 0 100%;
   }
 
   #app-shell[data-reading="false"]
-    .timeline-project-heading:has(.story-focus:not([hidden], [data-structure]))
+    .timeline-project-heading:has(.story-focus[data-shown])
     .timeline-project-title
     input {
     min-block-size: var(--size-control);
@@ -6030,7 +5986,7 @@ luum-occurrence-deck {
   inline-size: 15px;
   block-size: 15px;
   border-radius: 3px;
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
   color: var(--paper);
   background: var(--ink);
@@ -6052,7 +6008,7 @@ luum-occurrence-deck {
   overflow: hidden;
   color: var(--ink);
   background: var(--paper);
-  font-size: 0.62rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   line-height: 1.2;
   text-align: left;
@@ -6187,7 +6143,7 @@ luum-occurrence-deck {
   position: absolute;
   pointer-events: none;
   color: var(--ink);
-  font-size: 0.68rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   line-height: 1.3;
 }
@@ -6270,7 +6226,7 @@ luum-occurrence-deck {
   background: transparent;
   color: var(--ink);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   line-height: 1.35;
   overflow-wrap: anywhere;
   flex-shrink: 0;
@@ -6284,18 +6240,18 @@ luum-occurrence-deck {
   background: color-mix(in srgb, var(--member-color, var(--ink)) 12%, var(--panel));
 }
 .timeline-cluster-members button span {
-  font-size: 0.72rem;
+  font-size: var(--text-xs);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 .timeline-cluster-members .timeline-member-title {
-  font-size: 0.8125rem;
+  font-size: var(--text-sm);
   font-weight: 650;
 }
 .timeline-cluster-members-heading {
   margin: 4px 10px;
   color: var(--muted);
-  font-size: 0.7rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -6304,11 +6260,11 @@ luum-occurrence-deck {
 #app-shell
   #presentation-stage
   > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  .timeline-project-heading:has(.story-strip:not([hidden])) {
+  .timeline-project-heading:has(.story-strip[data-shown]) {
   inline-size: min(72rem, calc(100% - 1rem));
 }
 
-.timeline-project-heading:has(.story-strip:not([hidden])) .timeline-project-title {
+.timeline-project-heading:has(.story-strip[data-shown]) .timeline-project-title {
   flex: 0 1 clamp(7rem, 27vw, 24rem);
 }
 
@@ -6333,7 +6289,7 @@ luum-occurrence-deck {
 
 @media (pointer: coarse) {
   .timeline-project-heading .story-strip-chip {
-    min-block-size: var(--size-control);
+    --chip-size: var(--size-chip-l);
   }
 }
 
@@ -6367,7 +6323,7 @@ luum-occurrence-deck {
   border-radius: var(--radius-control);
   background: var(--paper);
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.3;
 }
 
@@ -6458,6 +6414,12 @@ luum-occurrence-deck {
   }
 }
 
+/* Too short to carry the hatch (under 12px): one clean tinted bar with a solid edge. */
+.timeline-relation-segment[data-rail-kind="precision-window"][data-rail-fit="compact"] {
+  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 40%, transparent);
+  outline-style: solid;
+}
+
 @media (forced-colors: active) {
   .timeline-relation-segment[data-rail-kind="precision-window"],
   .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
@@ -6504,7 +6466,7 @@ luum-occurrence-deck {
    shared world stacking layer. Overflowing timeline cards must remain above
    every map/structure renderer and own their usual pointer targets. */
 #app-shell[data-graph-open="true"]
-  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual]:not([hidden]))
+  #presentation-stage:has(> .graph-lens > #story-chart[data-contextual][data-shown])
   > .graph-lens:not([hidden]) {
   inset-block-start: calc(
     max(0.5rem, env(safe-area-inset-top)) +
@@ -6517,12 +6479,12 @@ luum-occurrence-deck {
 }
 @media (orientation: landscape) and (max-height: 500px) {
   #app-shell
-    > .timeline-panel:has(> .guide-panel:not([hidden])):has(
-      .story-chart[data-contextual]:not([hidden])
+    > .timeline-panel:has(> .guide-panel[data-shown]):has(
+      .story-chart[data-contextual][data-shown]
     ) {
     grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
   }
-  .timeline-panel:has(.story-chart[data-contextual]:not([hidden])) > .guide-panel:not([hidden]) {
+  .timeline-panel:has(.story-chart[data-contextual][data-shown]) > .guide-panel:not([hidden]) {
     align-self: start;
     max-block-size: calc(100dvh - var(--workspace-footer-block-size) - 0.5rem);
     margin-inline-end: 0;
@@ -6531,10 +6493,10 @@ luum-occurrence-deck {
 
 /* The reading onboarding remains available in the map view, but must not
    float over the focused relation chart and intercept its nodes. */
-.app-shell:has(.story-chart[data-contextual]:not([hidden])) .reading-hint {
+.app-shell:has(.story-chart[data-contextual][data-shown]) .reading-hint {
   display: none;
 }
-.story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+.story-chart[data-contextual]:has(> .story-chart-hub[data-shown]) {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.125rem;
@@ -6544,14 +6506,14 @@ luum-occurrence-deck {
   margin: 0;
   text-align: center;
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 650;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 @media (min-width: 900px) {
-  .story-chart[data-contextual]:has(> .story-chart-hub:not([hidden])) {
+  .story-chart[data-contextual]:has(> .story-chart-hub[data-shown]) {
     display: block;
   }
   .story-chart-hub:not([hidden]) {

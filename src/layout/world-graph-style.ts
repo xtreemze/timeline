@@ -255,6 +255,20 @@ export function worldNodeVisualFootprintRadiusPx(input: WorldNodeStyleInput): nu
   return worldNodeStyleFootprintRadiusPx(metrics);
 }
 
+/**
+ * Radius the spacing solver keeps clear around a node. Squares reach further
+ * at their corners than their picking circle does, so two of them placed
+ * diagonally would touch; other shapes already fit inside their footprint.
+ */
+export function worldNodeSpacingRadiusPx(input: WorldNodeStyleInput): number {
+  const metrics = worldNodeDisplayMetrics(input);
+  const footprint = worldNodeStyleFootprintRadiusPx(metrics);
+  return metrics.shape === "square" ? footprint * WORLD_SQUARE_CORNER_REACH : footprint;
+}
+
+/** Rounded squares reach about this far beyond their equal-area footprint circle. */
+const WORLD_SQUARE_CORNER_REACH = 1.12;
+
 /** Collision and picking use the exact same radius as the rendered node. */
 export function worldNodeFootprintRadiusPx(input: WorldNodeStyleInput): number {
   return worldNodeVisualFootprintRadiusPx(input);
@@ -303,6 +317,9 @@ export function worldNodeStyle(
   });
 }
 
+/** Default place pin radius: large enough that its glyph reads on a phone at arm's length. */
+const WORLD_PLACE_DEFAULT_RADIUS_PX = 18;
+
 interface WorldPlaceMarkerMetrics {
   readonly radius: number;
   readonly borderWidth: number;
@@ -330,7 +347,7 @@ function worldPlaceMarkerMetrics(placeStyle: unknown): WorldPlaceMarkerMetrics {
   const authoredRadius =
     number(marker["radius"], 4, 32) ??
     number(own["radius"], 4, 32) ??
-    (authoredDiameter === null ? 12 : authoredDiameter / 2);
+    (authoredDiameter === null ? WORLD_PLACE_DEFAULT_RADIUS_PX : authoredDiameter / 2);
 
   return Object.freeze({
     radius: Math.round(authoredRadius),
@@ -388,7 +405,9 @@ export function worldPlaceStyle(
       state === "active" ? "active" : emphasized ? "ambient" : "subdued",
       fillHue,
     ),
-    foreground: state === "active" ? palette.paper : palette.line,
+    // A pin glyph is drawn on the pin's own fill, which the palette keeps opposite to the paper, so
+    // the paper colour is the one that always contrasts with it.
+    foreground: palette.paper,
     borderWidth: metrics.borderWidth,
     shape: metrics.shape,
     icon: text(marker["icon"] ?? own["icon"], 48) ?? "place",

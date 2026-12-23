@@ -372,3 +372,16 @@ test("entity and relationship presentation metadata projects independently of id
   );
   assert.equal(projection.edges[0].label, "met");
 });
+
+test("World edges display authored labels while retaining the verb for semantic styling", () => {
+  const relationships = [
+    relationship({ predicate: "reviews", attributes: { label: "  reviews the application  " } }),
+    relationship({ id: "blank", attributes: { label: "  " } }),
+  ];
+  const spatialAnchors = new SpatialAnchorIndex([], relationships);
+  const projection = projectWorldOccurrences(relationships, ["rel-1", "blank"], spatialAnchors);
+  const edge = projection.edges.find(({ id }) => id === "rel-1");
+  assert.equal(edge.label, "reviews the application");
+  assert.equal(edge.predicate, "reviews");
+  assert.equal(projection.edges.find(({ id }) => id === "blank").label, "met");
+});

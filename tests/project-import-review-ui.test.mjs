@@ -10,7 +10,7 @@ test("generated proposal review is a bounded modal application sheet", async () 
 
   assert.match(
     html,
-    /id="project-import-review-sheet"[\s\S]*role="dialog"[\s\S]*aria-modal="true"[\s\S]*aria-labelledby="project-import-review-title"/,
+    /<ui-dialog id="project-import-review"[\s\S]*<ui-dialog-content id="project-import-review-sheet"[\s\S]*<ui-dialog-title><h2 id="project-import-review-title"/,
   );
   for (const id of [
     "project-import-review-summary",
@@ -26,22 +26,24 @@ test("generated proposal review is a bounded modal application sheet", async () 
     assert.match(html, new RegExp(`id="${id}"`));
   }
 
-  assert.match(
-    css,
-    /#app-shell\[data-import-review-open="true"\]\s*>\s*\.project-import-review-sheet[\s\S]*position:\s*fixed[\s\S]*z-index:\s*1550[\s\S]*inset:/,
-  );
+  assert.match(css, /\.project-import-review-sheet \{[\s\S]*position:\s*fixed[\s\S]*inset:/);
   assert.match(css, /\.project-import-review-panel[\s\S]*overflow-y:\s*auto/);
   assert.match(css, /\.project-import-review-actions[\s\S]*min-block-size:\s*44px/);
 });
 
 test("staging opens review and approval revalidates before canonical import", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const reviewView = await readFile(
+    new URL("../site/project-import-review-view.ts", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(app, /function renderProjectImportReview/);
+  assert.match(reviewView, /export function renderProjectImportReview/);
+  assert.match(app, /renderProjectImportReview\(review, els\)/);
   assert.match(app, /function setProjectImportReviewOpen/);
   assert.match(
     app,
-    /pendingProjectImportReview = staged;[\s\S]*renderProjectImportReview\(review\)[\s\S]*setProjectImportReviewOpen\(true\)/,
+    /pendingProjectImportReview = staged;[\s\S]*renderProjectImportReview\(review, els\)[\s\S]*setProjectImportReviewOpen\(true\)/,
   );
   assert.match(
     app,
@@ -49,32 +51,39 @@ test("staging opens review and approval revalidates before canonical import", as
   );
   assert.match(
     app,
-    /projectImportReviewCancel\.addEventListener\("click"[\s\S]*pendingProjectImportReview = null/,
+    /function discardProjectImportReview[\s\S]*pendingProjectImportReview = null[\s\S]*projectImportReviewCancel\.addEventListener\("click", discardProjectImportReview/,
   );
   assert.match(
     app,
-    /projectImportReviewClose\.addEventListener\("click"[\s\S]*pendingProjectImportReview = null/,
+    /projectImportReviewClose\.addEventListener\("click", discardProjectImportReview/,
   );
   assert.match(
-    app,
+    reviewView,
     /projectImportReviewApprove\.disabled\s*=\s*review\.status !== "ready-for-user-verification"/,
   );
 });
 
 test("review makes provenance, unresolved facts, and findings visible without exposing background controls", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const reviewView = await readFile(
+    new URL("../site/project-import-review-view.ts", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(app, /review\.sources/);
-  assert.match(app, /review\.unresolved/);
-  assert.match(app, /review\.warnings/);
-  assert.match(app, /review\.errors/);
-  assert.match(app, /review\.generationNotes/);
-  assert.match(app, /review\.verificationInstructions/);
-  assert.match(app, /review\.fingerprint/);
+  assert.match(reviewView, /review\.sources/);
+  assert.match(reviewView, /review\.unresolved/);
+  assert.match(reviewView, /review\.warnings/);
+  assert.match(reviewView, /review\.errors/);
+  assert.match(reviewView, /review\.generationNotes/);
+  assert.match(reviewView, /review\.verificationInstructions/);
+  assert.match(reviewView, /review\.fingerprint/);
 
   assert.match(app, /presentationStage\.inert = Boolean\([\s\S]*ui\.importReviewOpen/);
   assert.match(app, /appToolDock\.inert = ui\.importReviewOpen/);
-  assert.match(app, /if \(ui\.importReviewOpen\)[\s\S]*setProjectImportReviewOpen\(false/);
+  assert.match(
+    app,
+    /projectImportReview\.addEventListener\("openchange"[\s\S]*discardProjectImportReview\(\)/,
+  );
 });
 
 test("review dismissal restores focus without scrolling and verified warnings are not mislabeled as conversion warnings", async () => {

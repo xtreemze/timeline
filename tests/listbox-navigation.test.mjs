@@ -3,14 +3,9 @@ import { test } from "vite-plus/test";
 
 import {
   clampIndex,
-  firstEnabledIndex,
-  lastEnabledIndex,
-  moveActiveIndex,
   wheelStep,
   wrapIndex,
 } from "../site/components/reusable/listbox-navigation.ts";
-
-const rows = (...flags) => flags.map((disabled) => ({ disabled }));
 
 test("wrap and clamp handle empty lists and negative indexes", () => {
   assert.equal(wrapIndex(-1, 4), 3);
@@ -19,26 +14,6 @@ test("wrap and clamp handle empty lists and negative indexes", () => {
   assert.equal(clampIndex(-3, 4), 0);
   assert.equal(clampIndex(9, 4), 3);
   assert.equal(clampIndex(1, 0), 0);
-});
-
-test("moving skips disabled options and wraps in both directions", () => {
-  const options = rows(false, true, false);
-  assert.equal(moveActiveIndex(options, 0, 1), 2);
-  assert.equal(moveActiveIndex(options, 2, 1), 0);
-  assert.equal(moveActiveIndex(options, 0, -1), 2);
-});
-
-test("moving with nothing enabled keeps the active index", () => {
-  assert.equal(moveActiveIndex(rows(true, true), 1, 1), 1);
-  assert.equal(moveActiveIndex([], 0, 1), 0);
-});
-
-test("home and end pick the first and last enabled option", () => {
-  const options = rows(true, false, false, true);
-  assert.equal(firstEnabledIndex(options), 1);
-  assert.equal(lastEnabledIndex(options), 2);
-  assert.equal(firstEnabledIndex(rows(true)), 0);
-  assert.equal(lastEnabledIndex(rows(true)), 0);
 });
 
 test("wheel steps ignore zoom and horizontal gestures and throttle bursts", () => {
@@ -90,4 +65,15 @@ test("selection toggles by stable id and ignores disabled options", () => {
     selected: [a],
     removed: false,
   });
+});
+
+import { activeDescendantId } from "../site/components/reusable/listbox-navigation.ts";
+
+test("aria-activedescendant only resolves to an existing enabled option", () => {
+  const id = (index) => `opt-${index}`;
+  const options = [{ disabled: false }, { disabled: true }];
+  assert.equal(activeDescendantId(options, 0, id), "opt-0");
+  assert.equal(activeDescendantId(options, 1, id), null);
+  assert.equal(activeDescendantId(options, 5, id), null);
+  assert.equal(activeDescendantId([], 0, id), null);
 });

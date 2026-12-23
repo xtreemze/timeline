@@ -2,6 +2,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import {
+  evaluateSustainedFrameGate,
+  type NormalizedSustainedFrameGate,
+} from "../support/world-performance-gate.ts";
 
 /**
  * Issue #445 Priority 7: real-renderer performance certification.
@@ -355,10 +359,28 @@ test.describe("world performance certification (issue #445 Priority 7)", () => {
         scaleReport.firstUsableFrameMs,
         `first usable frame at ${scaleReport.label} should stay under the sanity ceiling`,
       ).toBeLessThan(bound.maxFirstUsableFrameMs);
-      expect(
-        scaleReport.sustainedFrame.p95Ms,
-        `p95 frame time at ${scaleReport.label} should stay under the sanity ceiling`,
-      ).toBeLessThan(bound.maxSustainedFrameP95Ms);
+      if (bound.normalizedSustainedFrame) {
+        const reference = report.scales.find(
+          (entry) => entry.label === bound.normalizedSustainedFrame?.referenceScale,
+        );
+        const result = evaluateSustainedFrameGate({
+          p95Ms: scaleReport.sustainedFrame.p95Ms,
+          referenceP50Ms: reference?.sustainedFrame.p50Ms ?? null,
+          gate: {
+            ...bound.normalizedSustainedFrame,
+            fallbackMaxP95Ms: bound.maxSustainedFrameP95Ms,
+          },
+        });
+        expect(
+          result.pass,
+          `p95 frame time at ${scaleReport.label} should stay under the machine-speed-normalized ceiling: ${result.reason}`,
+        ).toBe(true);
+      } else {
+        expect(
+          scaleReport.sustainedFrame.p95Ms,
+          `p95 frame time at ${scaleReport.label} should stay under the sanity ceiling`,
+        ).toBeLessThan(bound.maxSustainedFrameP95Ms);
+      }
       if (scaleReport.incrementalUpdate && bound.maxSingleNodeSyncP95Ms !== undefined) {
         expect(
           scaleReport.incrementalUpdate.sustainedSingleNodeSync.p95Ms,
@@ -376,6 +398,7 @@ function loadBaseline(): {
       maxFirstUsableFrameMs: number;
       maxSustainedFrameP95Ms: number;
       maxSingleNodeSyncP95Ms?: number;
+      normalizedSustainedFrame?: NormalizedSustainedFrameGate;
     }
   >;
 } {

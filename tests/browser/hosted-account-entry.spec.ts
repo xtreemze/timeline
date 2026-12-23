@@ -60,5 +60,5 @@ test("the public account launcher stays hidden when Lūm is embedded", async ({ 
     .poll(() => frame.locator("body").evaluate(() => "TimelineAgentAPI" in globalThis))
     .toBe(true);
   await expect(frame.locator("#hosted-account-group")).toHaveAttribute("hidden", "");
-  await expect(frame.locator("#hosted-account-dialog")).not.toHaveAttribute("open", "");
+  await expect(frame.locator("#hosted-account-dialog")).toBeHidden();
 });

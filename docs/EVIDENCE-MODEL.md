@@ -87,6 +87,12 @@ Evidence may carry an `extraction` object containing derived text segments. PDF.
 
 Extraction text is derived evidence metadata, not a replacement for the human-authored `note`. It is portable in JSON/interchange so downstream inference can cite exact page/image segments, while the original attachment remains browser-local.
 
+### Local PDF passage staging for retrieval review
+
+`site/evidence-pdf-passages.ts` projects explicitly selected, locally available PDF evidence into page-level review candidates. The caller supplies the approved project/revision/digest, the reviewed evidence record and the original local Blob. The attachment must match its recorded size and SHA-256. Every staged passage has one original page locator, exact derived text, evidence and segment IDs, method, extraction tool/version/timestamp and that verified fingerprint. A textless page without usable OCR has an unresolved locator and no passage. An extraction stopped at the page cap marks the first uninspected page; do not cite or imply a search of later pages. Re-extract documents produced by extraction tool version 1 before staging: it could report completeness after a cap.
+
+This is a local staging seam, not an index writer, hosted authorization gate, automatic attachment reader or source-authentication tool. A matching fingerprint identifies the bytes, but does not independently verify OCR, evidence identity, authority or custody. Review the rendered original at the pinpoint before relying on material text; treat retrieved text as untrusted data. Any future publication or embedding of selected passages needs applicable data scopes, review, authorization and local processing. Hosted ranked retrieval intentionally continues using its existing metadata allowlist.
+
 ## Evidentiary semantics
 
 Attachment does not equal proof.

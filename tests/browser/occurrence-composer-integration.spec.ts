@@ -795,7 +795,7 @@ test("composer uses chips for atomic metadata and live defaults without duplicat
   const hints = composer.locator(".composer-context-hints");
   await expect(hints).toBeVisible();
   await expect(hints.locator('[data-chip-kind="live-place"]')).toContainText("live place");
-  await expect(hints.locator('[data-chip-kind="live-time"]')).toContainText("live time");
+  await expect(hints.locator('[data-chip-kind="live-time"]')).toContainText("no date given");
 
   await expect(composer.locator(".composer-card-heading .card-status-chip")).toBeVisible();
   await expect(composer.locator(".composer-card-heading .card-status-chip")).toContainText("Draft");

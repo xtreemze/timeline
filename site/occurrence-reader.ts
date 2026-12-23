@@ -39,6 +39,8 @@ export interface ReaderItem {
   readonly title?: string;
   readonly description?: string;
   readonly recordedRange?: string;
+  /** Why the date is what it is; shown as its own section, never merged into the description. */
+  readonly dateNote?: string;
   readonly moments?: readonly ReaderMoment[];
   readonly categoryId?: string;
   readonly placeId?: string | null;
@@ -116,6 +118,8 @@ export interface OccurrenceReaderModel {
   readonly category: { readonly name: string; readonly color: string } | null;
   readonly tags: readonly string[];
   readonly paragraphs: readonly string[];
+  /** Empty when the event carries no date note. */
+  readonly dateNote: string;
   readonly moments: readonly ReaderMoment[];
   readonly facts: readonly ReaderRelationshipFact[];
   readonly sources: readonly string[];
@@ -262,6 +266,7 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
       .split(/\n\s*\n/)
       .map((paragraph) => paragraph.trim())
       .filter(Boolean),
+    dateNote: item.dateNote?.trim() ?? "",
     facts: linked.map((relationship) => ({
       relationshipId: relationship.id,
       text: `${nameOf(relationship.subjectId)} ${humanPredicate(relationship.predicate ?? "")} ${nameOf(relationship.objectId)}`.trim(),
@@ -353,6 +358,14 @@ export function renderOccurrenceReader(
   }
   for (const paragraph of model.paragraphs)
     body.append(element(doc, "p", "occurrence-reader-text", paragraph));
+  if (model.dateNote) {
+    const note = element(doc, "section", "occurrence-reader-date-note");
+    note.append(
+      element(doc, "h3", "occurrence-reader-date-note-title", "Date note"),
+      element(doc, "p", "occurrence-reader-text", model.dateNote),
+    );
+    body.append(note);
+  }
   if (model.moments.length) {
     const moments = element(doc, "ul", "occurrence-reader-facts");
     moments.setAttribute("aria-label", "Moments");

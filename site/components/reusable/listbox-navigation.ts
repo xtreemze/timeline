@@ -1,6 +1,6 @@
 /**
- * Domain-neutral listbox navigation arithmetic shared by the reusable composer
- * and any adapter (for example the Lūm occurrence composer). Pure functions only:
+ * Domain-neutral list arithmetic for the Lūm occurrence composer. The reusable
+ * composer gets its navigation from the UI SDK combobox and shares only `toggleSelection`. Pure functions only:
  * no DOM, no application or domain imports.
  */
 
@@ -18,35 +18,6 @@ export function wrapIndex(index: number, count: number): number {
 export function clampIndex(index: number, count: number): number {
   if (count <= 0) return 0;
   return Math.max(0, Math.min(count - 1, index));
-}
-
-/** Moves to the next enabled option in `delta` direction, wrapping. Stays put when none is enabled. */
-export function moveActiveIndex(
-  options: readonly NavigableOption[],
-  activeIndex: number,
-  delta: 1 | -1,
-): number {
-  const count = options.length;
-  if (!count) return activeIndex;
-  for (let offset = 1; offset <= count; offset += 1) {
-    const candidate = wrapIndex(activeIndex + delta * offset, count);
-    if (!options[candidate]?.disabled) return candidate;
-  }
-  return activeIndex;
-}
-
-/** Index of the first enabled option, or 0 when none is enabled. */
-export function firstEnabledIndex(options: readonly NavigableOption[]): number {
-  const index = options.findIndex((option) => !option.disabled);
-  return index < 0 ? 0 : index;
-}
-
-/** Index of the last enabled option, or 0 when none is enabled. */
-export function lastEnabledIndex(options: readonly NavigableOption[]): number {
-  for (let index = options.length - 1; index >= 0; index -= 1) {
-    if (!options[index]?.disabled) return index;
-  }
-  return 0;
 }
 
 export interface WheelStepInput {
@@ -138,4 +109,18 @@ export function toggleSelection<T extends SelectableOption>(
     selected: exists ? selected.filter((entry) => entry.id !== option.id) : [...selected, option],
     removed: exists,
   };
+}
+
+/**
+ * `aria-activedescendant` target: the DOM id of the active option, or null when
+ * it is out of range or disabled, so the attribute never points at a missing or
+ * unavailable element.
+ */
+export function activeDescendantId(
+  options: readonly object[],
+  activeIndex: number,
+  optionId: (index: number) => string,
+): string | null {
+  const active: (object & NavigableOption) | undefined = options[activeIndex];
+  return active && !active.disabled ? optionId(activeIndex) : null;
 }

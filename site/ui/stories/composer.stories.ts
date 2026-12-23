@@ -29,3 +29,30 @@ export default meta;
 export const Multiple: StoryObj = {};
 export const Single: StoryObj = { args: { multiple: false } };
 export const Disabled: StoryObj = { args: { disabled: true } };
+
+export const Loading: StoryObj = {
+  render: () =>
+    html`<story-composer .suggestions=${[]} status="loading" filter="none" value="a"></story-composer>`,
+};
+export const ErrorState: StoryObj = {
+  render: () =>
+    html`<story-composer .suggestions=${[]} status="error" status-message="Search is offline" filter="none" value="a"></story-composer>`,
+};
+
+const longNames: readonly ComposerOption[] = [
+  {
+    id: "long",
+    label: "Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft",
+    detail: "Organization",
+    color: "oklch(62% 0.16 320)",
+  },
+  { id: "cairo", label: "القاهرة Cairo 1922", detail: "Place", color: "oklch(62% 0.14 150)" },
+];
+export const NarrowSidebar: StoryObj = {
+  render: () =>
+    html`<div style="inline-size:240px"><story-composer multiple .suggestions=${longNames} .selected=${longNames}></story-composer></div>`,
+};
+export const RightToLeft: StoryObj = {
+  render: () =>
+    html`<div dir="rtl" style="inline-size:320px"><story-composer multiple .suggestions=${longNames} .selected=${longNames.slice(1)}></story-composer></div>`,
+};

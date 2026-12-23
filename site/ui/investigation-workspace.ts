@@ -1,4 +1,5 @@
 import "../investigation-workspace.css";
+import { onTabSelect } from "./lum-tabs.ts";
 
 export interface InvestigationMethod {
   readonly id: string;
@@ -179,13 +180,13 @@ function uniqueId(prefix: string): string {
   return `${prefix}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
 }
 
-function panelButton(label: string, panel: string): HTMLButtonElement {
+function panelTab(label: string, panel: string): HTMLElement {
   const button = createElement("button", "investigation-tab", label);
   button.type = "button";
-  button.dataset.investigationPanel = panel;
-  button.setAttribute("role", "tab");
-  button.setAttribute("aria-selected", "false");
-  return button;
+  const tab = document.createElement("lum-tab");
+  tab.setAttribute("value", panel);
+  tab.append(button);
+  return tab;
 }
 
 function emptyState(message: string): HTMLElement {
@@ -202,7 +203,7 @@ function parseIdList(value: string): string[] {
   return [
     ...new Set(
       value
-        .split(/[\n,]/)
+        .split(/[\n,]/u)
         .map((entry) => entry.trim())
         .filter(Boolean),
     ),
@@ -271,15 +272,24 @@ export function createInvestigationWorkspace(
     "investigation-method-count",
     `${reasoningApi.ANALYTIC_METHODS.length} methods`,
   );
-  const close = createElement("button", "button ghost compact-button", "Close");
+  // The same close control as the reader and the browser: an icon in a 44px target.
+  const close = createElement(
+    "button",
+    createIcon ? "workspace-icon-button" : "button ghost compact-button",
+    createIcon ? "" : "Close",
+  );
+  if (createIcon) close.append(createIcon("close", { size: 22 }));
   close.type = "button";
   close.id = "investigation-workspace-close";
   close.setAttribute("aria-label", "Close investigation methodology");
   headerActions.append(methodCount, close);
   header.append(headerCopy, headerActions);
 
-  const tabs = createElement("div", "investigation-tabs");
-  tabs.setAttribute("role", "tablist");
+  const tabs = document.createElement("lum-tabs");
+  tabs.setAttribute("default-value", "matrix");
+  const tabList = document.createElement("lum-tabs-list");
+  tabList.className = "investigation-tabs";
+  tabList.setAttribute("aria-label", "Investigation views");
   const tabDefs = [
     ["Matrix", "matrix"],
     ["Review", "review"],
@@ -288,21 +298,22 @@ export function createInvestigationWorkspace(
     ["Quality", "quality"],
     ["Indicators", "indicators"],
   ] as const;
-  const tabButtons = tabDefs.map(([label, id]) => panelButton(label, id));
-  tabs.append(...tabButtons);
+  tabList.append(...tabDefs.map(([label, id]) => panelTab(label, id)));
 
   const body = createElement("div", "investigation-body");
   const panels = new Map<string, HTMLElement>();
   for (const [, id] of tabDefs) {
-    const section = createElement("section", "investigation-panel");
-    section.dataset.investigationPanelContent = id;
-    section.setAttribute("role", "tabpanel");
+    const section = document.createElement("lum-tabs-panel");
+    section.className = "investigation-panel";
+    section.setAttribute("value", id);
+    section.setAttribute("keep-mounted", "");
     section.hidden = id !== "matrix";
     panels.set(id, section);
     body.append(section);
   }
 
-  panel.append(header, tabs, body);
+  tabs.append(tabList, body);
+  panel.append(header, tabs);
   sheet.append(panel);
   shell.append(sheet);
 
@@ -377,7 +388,7 @@ export function createInvestigationWorkspace(
       const end = Number(source.endMs);
       if (!Number.isFinite(start)) return "";
       // biome-ignore lint/correctness/useQwikValidLexicalScope: This module uses direct DOM listeners, not Qwik resumability.
-      const seconds = (value: number) => (value / 1000).toFixed(1).replace(/\.0$/, "");
+      const seconds = (value: number) => (value / 1000).toFixed(1).replace(/\.0$/u, "");
       return Number.isFinite(end) && end >= start
         ? `${seconds(start)}–${seconds(end)} s`
         : `${seconds(start)} s`;
@@ -477,15 +488,7 @@ export function createInvestigationWorkspace(
 
   function setPanel(id: string): void {
     activePanel = panels.has(id) ? id : "matrix";
-    for (const button of tabButtons) {
-      const active = button.dataset.investigationPanel === activePanel;
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-selected", String(active));
-      button.tabIndex = active ? 0 : -1;
-    }
-    for (const [panelId, content] of panels) {
-      content.hidden = panelId !== activePanel;
-    }
+    tabs.api.select(activePanel);
   }
 
   function alternativeGroups(reasoning: Record<string, unknown>): string[] {
@@ -1206,20 +1209,14 @@ export function createInvestigationWorkspace(
     if (open) {
       render();
       requestAnimationFrame(() => {
-        tabButtons
-          .find((button) => button.dataset.investigationPanel === activePanel)
-          ?.focus({
-            preventScroll: true,
-          });
+        tabs.api.focus();
       });
     }
   }
 
   toggle.addEventListener("click", () => onRequestOpen(!open));
   close.addEventListener("click", () => onRequestOpen(false));
-  for (const button of tabButtons) {
-    button.addEventListener("click", () => setPanel(button.dataset.investigationPanel || "matrix"));
-  }
+  onTabSelect(tabs, setPanel);
   sheet.addEventListener("keydown", (event) => {
     if (event.key === "Escape") onRequestOpen(false);
   });

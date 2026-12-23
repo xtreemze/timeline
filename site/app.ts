@@ -3,6 +3,11 @@
  * Main entry point coordinating all modules, UI state, and persistence
  */
 
+import type { UiCalendarElement } from "@ui-sdk/web/calendar";
+import "@ui-sdk/web/dialog";
+import type { UiDialogElement } from "@ui-sdk/web/dialog";
+import "@ui-sdk/web/popover";
+import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   authorOccurrence,
@@ -24,10 +29,6 @@ import {
 } from "../src/application/selection.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
-import {
-  createViewerGraphSearch,
-  type ViewerGraphHit,
-} from "../src/application/viewer-graph-search.ts";
 import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import {
   composerKeyboardInsetPx,
@@ -77,6 +78,8 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { renderInferenceProposal } from "./inference-draft-view.ts";
+import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
   readView,
@@ -84,6 +87,8 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { setFormError as setError } from "./ui/form-error.ts";
+import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -91,6 +96,7 @@ import {
   buildEditRequest,
   type EditTarget,
   editTargetFromSelection,
+  editTargetsFromPicks,
   pruneEditTargets,
   removeEditTarget,
 } from "../src/application/edit-request.ts";
@@ -147,6 +153,7 @@ import {
   readPortableProjectFile,
 } from "./portable-project-file.ts";
 import { drainSharedProjectFiles } from "./shared-file-inbox.ts";
+import { mirrorRootFlags, mirrorShownState } from "./shown-state.ts";
 import { TimelineSpatial } from "./spatial.ts";
 import {
   addItemToStory,
@@ -193,7 +200,34 @@ import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-read
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
+import { clone, newId } from "./timeline-state/ids.ts";
+import {
+  DEFAULT_CATEGORIES,
+  normalizeTimeline,
+  VERSION,
+} from "./timeline-state/normalize-timeline.ts";
+import type {
+  AutoAdvanceState,
+  CategoryRecord,
+  EvidenceRecord,
+  MediaRecord,
+  NavigationControllerBundle,
+  PlaceRecord,
+  PresentationCommandMeta,
+  PresentationMapController,
+  ProjectionOccurrenceRecord,
+  RelationChangeRecord,
+  RelationshipRecord,
+  StoryRecord,
+  TagRecord,
+  TemporalExtent,
+  TimelineInputRecord,
+  TimelineItemRecord,
+  TimelineState,
+} from "./timeline-state/types.ts";
 import { TimelineView } from "./timeline-view.ts";
+import { type LumMenuElement, onMenuOpenChange } from "./ui/lum-menu.ts";
+import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
 
@@ -233,264 +267,9 @@ function getSample() {
   return globalThis.TimelineSampleCase || null;
 }
 
-type TemporalExtent = NonNullable<ReturnType<typeof TimelineTemporal.normalizeExtent>>;
-type EvidenceRecord = ReturnType<typeof TimelineEvidence.normalizeRecords>[number];
-type CustodyAction = ReturnType<typeof TimelineEvidence.normalizeCustodyActions>[number];
-
-interface CategoryRecord {
-  id: string;
-  name: string;
-  color: string;
-  extensions?: Record<string, unknown>;
-}
-
-interface MediaRecord {
-  src: string;
-  alt?: string;
-  caption?: string;
-  momentId?: string;
-}
-
-interface TagRecord {
-  label: string;
-  icon?: string;
-  hue?: number;
-}
-
-interface ItemPresentationRecord {
-  variant: string;
-  terminalShape: string;
-  connectorStyle: string;
-  connectorRouting: string;
-  connectorWeight: string;
-  connectorEndpoint: string;
-  lane: number | null;
-}
-
-interface RelationChangeRecord {
-  relationshipId: string;
-  operation: string;
-  predicate?: string;
-  role?: string;
-  properties?: Record<string, unknown>;
-}
-
-interface TimelineItemRecord {
-  id: string;
-  kind: "event" | "range";
-  start: string;
-  end: string | null;
-  time: TemporalExtent;
-  title: string;
-  description: string;
-  categoryId: string;
-  categoryIds?: string[];
-  media?: MediaRecord[];
-  tags?: TagRecord[];
-  /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
-  assessments?: Record<string, unknown>[];
-  presentation: ItemPresentationRecord;
-  relationChanges: RelationChangeRecord[];
-  evidenceIds: string[];
-  extensions?: Record<string, unknown>;
-  location?: Record<string, unknown>;
-}
-
-interface StoryRecord {
-  id: string;
-  title: string;
-  description: string;
-  itemIds: string[];
-  placeIds: string[];
-  extensions?: Record<string, unknown>;
-}
-
-interface EntityRecord {
-  id: string;
-  name: string;
-  type?: string;
-  alternateNames?: string[];
-  identityResolution?: "identified" | "unresolved" | "disputed";
-  identifiers?: unknown[];
-  appellations?: unknown[];
-  semanticMappings?: unknown[];
-  sourceIds?: string[];
-  attributes?: Record<string, unknown>;
-}
-
-type PlaceRecord = NonNullable<ReturnType<typeof TimelineSpatial.placeFromForm>>;
-
-interface RelationshipRecord {
-  id: string;
-  subjectId: string;
-  objectId: string;
-  predicate: string;
-  role?: string;
-  occurrenceType?: string;
-  subjectContext?: Record<string, unknown>;
-  objectContext?: Record<string, unknown>;
-  semanticMappings?: unknown[];
-  placeId?: string;
-  itemIds?: string[];
-  initialState?: "active" | "inactive";
-  time?: TemporalExtent | null;
-  sourceIds?: string[];
-  confidence?: number | null;
-  attributes?: Record<string, unknown>;
-}
-
-interface ProjectionOccurrenceRecord {
-  id: string;
-  title: string;
-  time: TemporalExtent;
-  placeId?: string;
-  participantContexts: Array<{ entityId: string }>;
-  relationshipIds: string[];
-  confidence: number | null;
-  attributes: Record<string, unknown>;
-  start: number;
-  end: number;
-}
-
-interface PresentationMapController {
-  refresh?(): void;
-  destroy?(): void;
-}
-
-interface AutoAdvanceState {
-  running: boolean;
-  paused: boolean;
-  intervalMs: number;
-  pauseReason: string;
-  progress: number;
-}
-
-interface AutoAdvanceController {
-  readonly intervalMs: number;
-  running: boolean;
-  paused: boolean;
-  state(): AutoAdvanceState;
-  toggle(): void;
-  resume(): void;
-  pause(reason?: string): void;
-  stop(): void;
-  setIntervalMs(value: number): void;
-}
-
-interface NavigationControllerBundle {
-  auto: AutoAdvanceController;
-}
-
-interface PresentationCommandMeta {
-  source?: string;
-  event?: KeyboardEvent;
-}
-
-interface TimelineState {
-  version: number;
-  title: string;
-  categories: CategoryRecord[];
-  items: TimelineItemRecord[];
-  stories: StoryRecord[];
-  entities: EntityRecord[];
-  places: PlaceRecord[];
-  relationships: RelationshipRecord[];
-  evidence: EvidenceRecord[];
-  custodyActions: CustodyAction[];
-  reasoning: unknown;
-  extensions?: Record<string, unknown>;
-}
-
-interface CategoryInputRecord {
-  id?: unknown;
-  name?: unknown;
-  color?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface TimelineItemInputRecord {
-  id?: unknown;
-  kind?: unknown;
-  start?: unknown;
-  end?: unknown;
-  time?: {
-    start?: { value?: unknown };
-    end?: { value?: unknown };
-    [key: string]: unknown;
-  };
-  title?: unknown;
-  description?: unknown;
-  categoryId?: unknown;
-  categoryIds?: unknown;
-  category?: unknown;
-  media?: unknown;
-  tags?: unknown;
-  presentation?: {
-    variant?: unknown;
-    terminalShape?: unknown;
-    connectorStyle?: unknown;
-    connectorRouting?: unknown;
-    connectorWeight?: unknown;
-    connectorEndpoint?: unknown;
-    lane?: unknown;
-    [key: string]: unknown;
-  };
-  relationChanges?: unknown;
-  evidenceIds?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface LegacyEventInputRecord {
-  id?: unknown;
-  date?: unknown;
-  title?: unknown;
-  description?: unknown;
-  category?: unknown;
-}
-
-interface StoryInputRecord {
-  id?: unknown;
-  title?: unknown;
-  description?: unknown;
-  itemIds?: unknown;
-  placeIds?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface TimelineInputRecord {
-  title?: unknown;
-  categories?: Array<CategoryInputRecord | CategoryRecord>;
-  items?: Array<TimelineItemInputRecord | TimelineItemRecord>;
-  events?: LegacyEventInputRecord[];
-  stories?: Array<StoryInputRecord | StoryRecord>;
-  evidence?: unknown;
-  custodyActions?: unknown;
-  reasoning?: unknown;
-  extensions?: unknown;
-  entities?: unknown[];
-  places?: unknown[];
-  relationships?: unknown[];
-  [key: string]: unknown;
-}
-
 // Application version constant
-const VERSION = 2;
 const STORAGE_KEY = "timeline:v2";
 const LEGACY_STORAGE_KEY = "timeline:v1";
-const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
-const DEFAULT_CATEGORIES: ReadonlyArray<CategoryRecord> = Object.freeze([
-  { id: "incident", name: "Incident", color: "#b42318" },
-  { id: "witness", name: "Witness / Interview", color: "#7a5af8" },
-  { id: "communication", name: "Communication", color: "#2563eb" },
-  { id: "evidence", name: "Evidence", color: "#027a48" },
-  { id: "document", name: "Document / Record", color: "#667085" },
-  { id: "decision", name: "Decision / Action", color: "#b54708" },
-  { id: "transaction", name: "Transaction", color: "#0e7090" },
-  { id: "observation", name: "Observation", color: "#475467" },
-]);
 
 type EvidenceExtractionDraft = NonNullable<
   ReturnType<(typeof TimelineEvidence)["normalizeExtraction"]>
@@ -586,7 +365,7 @@ const els = {
   editorSurfaceTitle: requiredElement<HTMLElement>("#editor-surface-title"),
   panelOpeners: requiredElements<HTMLElement>("[data-open-panel]"),
   semanticIconTargets: requiredElements<HTMLElement>("[data-semantic-icon]"),
-  projectMenu: requiredElement<HTMLElement>("#project-menu"),
+  projectMenu: requiredElement<LumMenuElement>("#project-menu-root"),
   projectMenuTitle: requiredElement<HTMLElement>("#project-menu-title"),
   projectMenuToggle: requiredElement<HTMLButtonElement>("#project-menu-toggle"),
   importJsonTrigger: requiredElement<HTMLButtonElement>("#import-json-trigger"),
@@ -605,7 +384,7 @@ const els = {
   browserStoryCount: requiredElement<HTMLElement>("#browser-story-count"),
   browserStructureList: requiredElement<HTMLElement>("#browser-structure-list"),
   browserStructureCount: requiredElement<HTMLElement>("#browser-structure-count"),
-  projectImportReviewSheet: requiredElement<HTMLElement>("#project-import-review-sheet"),
+  projectImportReview: requiredElement<UiDialogElement>("#project-import-review"),
   projectImportReviewStatus: requiredElement<HTMLElement>("#project-import-review-status"),
   projectImportReviewSummary: requiredElement<HTMLElement>("#project-import-review-summary"),
   projectImportReviewFingerprint: requiredElement<HTMLElement>(
@@ -634,8 +413,7 @@ const els = {
   exportInterchange: requiredElement<HTMLButtonElement>("#export-interchange"),
   exportMarkdown: requiredElement<HTMLButtonElement>("#export-markdown"),
   clear: requiredElement<HTMLButtonElement>("#clear-timeline"),
-  tabs: requiredElements<HTMLElement>(".tab"),
-  panels: requiredElements<HTMLElement>(".editor-section"),
+  editorTabs: requiredElement<LumTabsElement>("#editor-tabs"),
 
   itemForm: requiredElement<HTMLFormElement>("#item-form"),
   itemId: requiredElement<HTMLInputElement>("#item-id"),
@@ -654,12 +432,9 @@ const els = {
   itemConnectorEndpoint: requiredElement<HTMLSelectElement>("#item-connector-endpoint"),
   itemLane: requiredElement<HTMLInputElement>("#item-lane"),
   itemDateRange: requiredElement<HTMLInputElement>("#item-date-range"),
-  itemCalendarPopover: requiredElement<HTMLElement>("#item-calendar-popover"),
-  itemCalendarGrid: requiredElement<HTMLElement>("#item-calendar-grid"),
-  itemCalendarMonth: requiredElement<HTMLElement>("#item-calendar-month"),
+  itemCalendar: requiredElement<UiPopoverElement>("#item-calendar"),
+  itemCalendarBody: requiredElement<UiCalendarElement>("#item-calendar ui-calendar"),
   itemCalendarYear: requiredElement<HTMLInputElement>("#item-calendar-year"),
-  itemCalendarPrev: requiredElement<HTMLButtonElement>("#item-calendar-prev"),
-  itemCalendarNext: requiredElement<HTMLButtonElement>("#item-calendar-next"),
   itemCalendarClear: requiredElement<HTMLButtonElement>("#item-calendar-clear"),
   itemStartDate: requiredElement<HTMLInputElement>("#item-start-date"),
   itemStartTime: requiredElement<HTMLInputElement>("#item-start-time"),
@@ -801,12 +576,9 @@ const els = {
   graphEdgeTimeKind: requiredElement<HTMLSelectElement>("#graph-edge-time-kind"),
   graphEdgeDateField: requiredElement<HTMLLabelElement>("#graph-edge-date-field"),
   graphEdgeDateRange: requiredElement<HTMLInputElement>("#graph-edge-date-range"),
-  graphEdgeCalendarPopover: requiredElement<HTMLElement>("#graph-edge-calendar-popover"),
-  graphEdgeCalendarGrid: requiredElement<HTMLElement>("#graph-edge-calendar-grid"),
-  graphEdgeCalendarMonth: requiredElement<HTMLElement>("#graph-edge-calendar-month"),
+  graphEdgeCalendar: requiredElement<UiPopoverElement>("#graph-edge-calendar"),
+  graphEdgeCalendarBody: requiredElement<UiCalendarElement>("#graph-edge-calendar ui-calendar"),
   graphEdgeCalendarYear: requiredElement<HTMLInputElement>("#graph-edge-calendar-year"),
-  graphEdgeCalendarPrev: requiredElement<HTMLButtonElement>("#graph-edge-calendar-prev"),
-  graphEdgeCalendarNext: requiredElement<HTMLButtonElement>("#graph-edge-calendar-next"),
   graphEdgeCalendarClear: requiredElement<HTMLButtonElement>("#graph-edge-calendar-clear"),
   graphEdgeStartDate: requiredElement<HTMLInputElement>("#graph-edge-start-date"),
   graphEdgeEndDate: requiredElement<HTMLInputElement>("#graph-edge-end-date"),
@@ -872,13 +644,15 @@ function populateSemanticIconSuggestions() {
   );
 }
 populateSemanticIconSuggestions();
+// Panels the stylesheet tests inside :has() carry data-shown (see site/shown-state.ts).
+mirrorShownState(document);
+mirrorRootFlags(document);
 
 const privateReader = location.pathname === "/hosted/interactive/lum/";
 let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
 let state = await loadState();
-let viewerGraphSearch: ReturnType<typeof createViewerGraphSearch> | undefined;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -1184,12 +958,9 @@ applicationSelection.subscribe((change) => {
 });
 const dateRangePicker = dateRangeFactory.create({
   input: els.itemDateRange,
-  popover: els.itemCalendarPopover,
-  grid: els.itemCalendarGrid,
-  heading: els.itemCalendarMonth,
+  popover: els.itemCalendar,
+  calendar: els.itemCalendarBody,
   yearInput: els.itemCalendarYear,
-  previousButton: els.itemCalendarPrev,
-  nextButton: els.itemCalendarNext,
   clearButton: els.itemCalendarClear,
   startInput: els.itemStartDate,
   endInput: els.itemEndDate,
@@ -1197,12 +968,9 @@ const dateRangePicker = dateRangeFactory.create({
 });
 const graphEdgeDatePicker = dateRangeFactory.create({
   input: els.graphEdgeDateRange,
-  popover: els.graphEdgeCalendarPopover,
-  grid: els.graphEdgeCalendarGrid,
-  heading: els.graphEdgeCalendarMonth,
+  popover: els.graphEdgeCalendar,
+  calendar: els.graphEdgeCalendarBody,
   yearInput: els.graphEdgeCalendarYear,
-  previousButton: els.graphEdgeCalendarPrev,
-  nextButton: els.graphEdgeCalendarNext,
   clearButton: els.graphEdgeCalendarClear,
   startInput: els.graphEdgeStartDate,
   endInput: els.graphEdgeEndDate,
@@ -1529,18 +1297,6 @@ const locationMap =
     clearButton: els.itemLocationClear,
   }) || null;
 
-function newId(prefix = "id") {
-  const random =
-    globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
-      ? globalThis.crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  return `${prefix}-${random}`;
-}
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
 function parseJsonObject(value: unknown, label = "Properties"): Record<string, unknown> {
   const source = String(value || "").trim();
   if (!source) return {};
@@ -1581,15 +1337,6 @@ function parseLineList(
         .filter(Boolean),
     ),
   ].slice(0, maxItems);
-}
-
-function normalizeExtensions(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  try {
-    return clone(value as Record<string, unknown>);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Ids of events that have parts, so a parent leads the group of its parts. */
@@ -1730,324 +1477,6 @@ function recordedBoundary(
   fallback?: string | null,
 ): string | undefined {
   return [point?.value || fallback, point?.certainty].filter(Boolean).join(" · ") || undefined;
-}
-
-function normalizeColor(value, fallback = "#667085") {
-  return typeof value === "string" && COLOR_PATTERN.test(value) ? value.toLowerCase() : fallback;
-}
-
-function categoryLabelFromId(id) {
-  return String(id || "Category")
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .slice(0, 60);
-}
-
-function normalizedChoice(value: unknown, allowed: readonly string[], fallback: string): string {
-  return typeof value === "string" && allowed.includes(value) ? value : fallback;
-}
-
-function normalizeTimeline(
-  input: TimelineInputRecord | TimelineState,
-  { strictGraph = false }: { strictGraph?: boolean } = {},
-): TimelineState {
-  if (!input || typeof input !== "object") throw new Error("Expected a timeline object.");
-  const retainedMigrationExtensions = migration.extensionsWithRetainedV2(input);
-  input = graph.migrateLegacySpatialModel(input, spatial) as TimelineInputRecord;
-
-  const categories: CategoryRecord[] = [];
-  const categoryIds = new Set<string>();
-  const sourceCategories: readonly (CategoryInputRecord | CategoryRecord)[] =
-    Array.isArray(input.categories) && input.categories.length
-      ? input.categories
-      : DEFAULT_CATEGORIES;
-
-  sourceCategories.forEach((raw, index) => {
-    if (!raw || typeof raw !== "object") return;
-    const fallbackId = `category-${index + 1}`;
-    const id =
-      String(raw.id || fallbackId)
-        .trim()
-        .slice(0, 80) || fallbackId;
-    if (categoryIds.has(id)) return;
-    const name =
-      String(raw.name || categoryLabelFromId(id))
-        .trim()
-        .slice(0, 60) || categoryLabelFromId(id);
-    const category: CategoryRecord = { id, name, color: normalizeColor(raw.color) };
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) category.extensions = extensions;
-    categories.push(category);
-    categoryIds.add(id);
-  });
-
-  if (!categories.length) {
-    for (const category of DEFAULT_CATEGORIES) {
-      categories.push({ ...category });
-      categoryIds.add(category.id);
-    }
-  }
-
-  const defaultCategory = categories[0];
-  if (!defaultCategory) {
-    throw new Error("Timeline normalization requires at least one category.");
-  }
-
-  const ensureCategory = (rawId: unknown): string => {
-    const candidate =
-      String(rawId || defaultCategory.id)
-        .trim()
-        .slice(0, 80) || defaultCategory.id;
-    if (!categoryIds.has(candidate)) {
-      categories.push({ id: candidate, name: categoryLabelFromId(candidate), color: "#667085" });
-      categoryIds.add(candidate);
-    }
-    return candidate;
-  };
-
-  const evidence = evidenceStore.normalizeRecords(input.evidence);
-  const evidenceIds = new Set(evidence.map((record) => record.id));
-  const custodyActions = evidenceStore.normalizeCustodyActions(input.custodyActions);
-  const reasoning = caseReasoning.normalizeReasoning(input.reasoning);
-
-  const sourceItems: Array<TimelineItemInputRecord | TimelineItemRecord> = Array.isArray(
-    input.items,
-  )
-    ? input.items
-    : Array.isArray(input.events)
-      ? input.events.map(
-          (legacy): TimelineItemInputRecord => ({
-            id: legacy.id,
-            kind: "event",
-            start: legacy.date,
-            end: null,
-            title: legacy.title,
-            description: legacy.description,
-            categoryId: legacy.category,
-          }),
-        )
-      : [];
-
-  const items: TimelineItemRecord[] = sourceItems.map((raw, index): TimelineItemRecord => {
-    if (!raw || typeof raw !== "object") throw new Error(`Item ${index + 1} is not an object.`);
-    const kind = raw.kind === "range" ? "range" : "event";
-    const rawStart = raw.time?.start?.value ?? raw.start;
-    const rawEnd = kind === "range" ? (raw.time?.end?.value ?? raw.end) : null;
-    const start = typeof rawStart === "string" ? rawStart.trim() : "";
-    const end = kind === "range" && typeof rawEnd === "string" ? rawEnd.trim() : null;
-    const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
-    const time = temporal.normalizeExtent(raw.time, start, end, kind);
-    if (!time?.start?.value || !Number.isFinite(temporal.sortKey(time.start))) {
-      throw new Error(
-        `Item ${index + 1} requires a known, locatable ISO 8601 start value; open or unbounded-unknown chronology starts cannot be placed on the timeline.`,
-      );
-    }
-    if (!title) throw new Error(`Item ${index + 1} is missing a title.`);
-    if (kind === "range") {
-      if (!time.end?.value || !Number.isFinite(temporal.sortKey(time.end))) {
-        throw new Error(
-          `Range ${index + 1} requires a known, locatable ISO 8601 end value; open or unbounded-unknown chronology ends are not rendered as finite ranges.`,
-        );
-      }
-      if (temporal.sortKey(time.end) < temporal.sortKey(time.start)) {
-        throw new Error(`Range ${index + 1} ends before it starts.`);
-      }
-    }
-
-    const item: TimelineItemRecord = {
-      id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 120) : newId("item"),
-      kind,
-      start: time.start.value,
-      end: kind === "range" ? (time.end?.value ?? null) : null,
-      time,
-      title,
-      description: typeof raw.description === "string" ? raw.description.slice(0, 2000) : "",
-      categoryId: ensureCategory(raw.categoryId || ("category" in raw ? raw.category : undefined)),
-      categoryIds: [
-        ...new Set(
-          (Array.isArray(raw.categoryIds)
-            ? raw.categoryIds
-            : [raw.categoryId || ("category" in raw ? raw.category : undefined)]
-          )
-            .filter(
-              (value): value is string | number =>
-                typeof value === "string" || typeof value === "number",
-            )
-            .map((value) => ensureCategory(value)),
-        ),
-      ],
-      presentation: {
-        variant: "hero-split",
-        terminalShape: "rounded",
-        connectorStyle: "solid",
-        connectorRouting: "straight",
-        connectorWeight: "normal",
-        connectorEndpoint: "none",
-        lane: null,
-      },
-      relationChanges: [],
-      evidenceIds: [],
-    };
-    const media = presentation.normalizeMedia(raw.media);
-    const tags = presentation.normalizeTags(raw.tags);
-    if (media.length) item.media = media;
-    if (tags.length) item.tags = tags;
-    if (Array.isArray(raw.assessments) && raw.assessments.length) {
-      item.assessments = clone(raw.assessments);
-    }
-    const variant = normalizedChoice(
-      raw.presentation?.variant,
-      ["hero-split", "evidence-dossier", "editorial-mosaic"],
-      "hero-split",
-    );
-    const terminalShape = normalizedChoice(
-      raw.presentation?.terminalShape,
-      ["rounded", "circle", "square", "diamond"],
-      "rounded",
-    );
-    const connectorStyle = normalizedChoice(
-      raw.presentation?.connectorStyle,
-      ["solid", "dashed", "dotted"],
-      "solid",
-    );
-    const connectorRouting = normalizedChoice(
-      raw.presentation?.connectorRouting,
-      ["straight", "orthogonal"],
-      "straight",
-    );
-    const connectorWeight = normalizedChoice(
-      raw.presentation?.connectorWeight,
-      ["fine", "normal", "strong"],
-      "normal",
-    );
-    const connectorEndpoint = normalizedChoice(
-      raw.presentation?.connectorEndpoint,
-      ["none", "dot", "arrow"],
-      "none",
-    );
-    const laneCandidate = raw.presentation?.lane;
-    const lane =
-      laneCandidate === null || laneCandidate === undefined || laneCandidate === ""
-        ? null
-        : Number.isInteger(Number(laneCandidate)) &&
-            Number(laneCandidate) >= 0 &&
-            Number(laneCandidate) <= 31
-          ? Number(laneCandidate)
-          : null;
-    item.presentation = {
-      variant,
-      terminalShape,
-      connectorStyle,
-      connectorRouting,
-      connectorWeight,
-      connectorEndpoint,
-      lane,
-    };
-    item.relationChanges = graph.normalizeRelationChanges(raw.relationChanges);
-    item.evidenceIds = (Array.isArray(raw.evidenceIds) ? raw.evidenceIds : [])
-      .filter((id) => typeof id === "string" && evidenceIds.has(id))
-      .slice(0, 12);
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) item.extensions = extensions;
-    return item;
-  });
-
-  const itemIds = new Set<string>(items.map((item) => item.id));
-  const seenStoryIds = new Set<string>();
-  const storyIdsNeedingPlaceInference = new Set<string>();
-  const stories = (Array.isArray(input.stories) ? input.stories : []).map((raw, index) => {
-    if (!raw || typeof raw !== "object") throw new Error(`Story ${index + 1} is not an object.`);
-    let id =
-      typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 120) : newId("story");
-    if (seenStoryIds.has(id)) id = newId("story");
-    seenStoryIds.add(id);
-    const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
-    if (!title) throw new Error(`Story ${index + 1} is missing a title.`);
-    const uniqueIds: string[] = [];
-    const seenItems = new Set<string>();
-    for (const itemId of Array.isArray(raw.itemIds) ? raw.itemIds : []) {
-      if (typeof itemId === "string" && itemIds.has(itemId) && !seenItems.has(itemId)) {
-        uniqueIds.push(itemId);
-        seenItems.add(itemId);
-      }
-    }
-    const hasExplicitPlaceIds = Array.isArray(raw.placeIds);
-    if (!hasExplicitPlaceIds) storyIdsNeedingPlaceInference.add(id);
-    const story: StoryRecord = {
-      id,
-      title,
-      description: typeof raw.description === "string" ? raw.description.slice(0, 1500) : "",
-      itemIds: uniqueIds,
-      placeIds: hasExplicitPlaceIds
-        ? [
-            ...new Set(
-              (raw.placeIds as unknown[])
-                .filter(
-                  (placeId): placeId is string =>
-                    typeof placeId === "string" && Boolean(placeId.trim()),
-                )
-                .map((placeId) => placeId.trim().slice(0, 120)),
-            ),
-          ]
-        : [],
-    };
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) story.extensions = extensions;
-    return story;
-  });
-
-  const graphErrors = graph.validateGraphInput({ ...input, items });
-  if (strictGraph && graphErrors.length) {
-    throw new Error(`Graph semantics are invalid: ${graphErrors[0]}`);
-  }
-  const graphData = graph.normalizeGraphData(input, temporal);
-  const normalizedPlaceIds = new Set(graphData.places.map((place) => String(place.id)));
-  for (const story of stories) {
-    const inferredPlaceIds = storyIdsNeedingPlaceInference.has(story.id)
-      ? graphData.places
-          .filter((place) => String(place.attributes?.storyId || "") === story.id)
-          .map((place) => String(place.id))
-      : [];
-    story.placeIds = [...new Set([...(story.placeIds || []), ...inferredPlaceIds])].filter(
-      (placeId) => normalizedPlaceIds.has(String(placeId)),
-    );
-  }
-  for (const relationship of graphData.relationships) {
-    relationship.itemIds = (relationship.itemIds || []).filter((id) => itemIds.has(String(id)));
-  }
-  const graphEndpointIds = new Set(graphData.entities.map((entity) => entity.id));
-  graphData.relationships = graphData.relationships.filter(
-    (relationship) =>
-      graphEndpointIds.has(relationship.subjectId) && graphEndpointIds.has(relationship.objectId),
-  );
-  // relationship.itemIds[] remains a v2 compatibility link for chronology/presentation
-  // context. It does not prove that the linked item is a one-to-one temporal projection
-  // of the relationship occurrence, so strict graph normalization must not require their
-  // time extents to match. Authored occurrence edits keep true linked projections in sync
-  // through occurrence-authoring.ts; explicit projection identity can enforce this again
-  // once it is modeled independently from legacy itemIds[].
-  const relationshipIds = new Set(graphData.relationships.map((relationship) => relationship.id));
-  for (const item of items) {
-    item.relationChanges = (item.relationChanges || []).filter((change) =>
-      relationshipIds.has(change.relationshipId),
-    );
-  }
-  const normalized: TimelineState = {
-    version: VERSION,
-    title: typeof input.title === "string" ? input.title.slice(0, 120) : "",
-    categories,
-    items,
-    stories,
-    entities: graphData.entities,
-    places: graphData.places,
-    relationships: graphData.relationships,
-    evidence,
-    custodyActions,
-    reasoning,
-  };
-  const extensions = normalizeExtensions(retainedMigrationExtensions || input.extensions);
-  if (extensions) normalized.extensions = extensions;
-  return normalized;
 }
 
 function blankTimeline(): TimelineState {
@@ -2267,11 +1696,6 @@ function getVisibleItems() {
   return items;
 }
 
-function setError(element, message = "") {
-  element.textContent = message;
-  element.hidden = !message;
-}
-
 function syncApplicationSurfaces() {
   if (ui.mode !== "edit") ui.editorOpen = false;
   const editing = ui.mode === "edit";
@@ -2295,8 +1719,7 @@ function syncApplicationSurfaces() {
     els.browserSheet.hidden = !ui.browserOpen;
     els.browserSheet.setAttribute("aria-hidden", String(!ui.browserOpen));
   }
-  els.projectImportReviewSheet.hidden = !ui.importReviewOpen;
-  els.projectImportReviewSheet.setAttribute("aria-hidden", String(!ui.importReviewOpen));
+  els.projectImportReview.open = ui.importReviewOpen;
   if (els.presentationStage) {
     els.presentationStage.inert = Boolean(
       ui.browserOpen || ui.investigationOpen || ui.editorOpen || ui.importReviewOpen,
@@ -3113,13 +2536,7 @@ function setActivePanel(name, { open = true } = {}) {
     graph: "Edit graph data",
   };
   if (els.editorSurfaceTitle) els.editorSurfaceTitle.textContent = editorLabels[name] || "Edit";
-  for (const tab of els.tabs) {
-    const active = tab.dataset.panel === name;
-    tab.classList.toggle("is-active", active);
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-  }
-  for (const panel of els.panels) panel.hidden = panel.id !== `panel-${name}`;
+  els.editorTabs.api.select(name);
   if (open) setEditorSurfaceOpen(true);
 }
 
@@ -4870,148 +4287,10 @@ function clearInferenceDraft({ keepAvailability = false } = {}) {
   if (!keepAvailability && !privateReader) void syncInferenceAvailability();
 }
 
-function inferenceMeta(parts) {
-  const meta = document.createElement("span");
-  meta.className = "inference-candidate-meta";
-  meta.textContent = parts.filter(Boolean).join(" · ");
-  return meta;
-}
-
-function inferenceSources(sourceRefs) {
-  const refs = Array.isArray(sourceRefs) ? sourceRefs : [];
-  return refs.length ? `Sources: ${refs.join(", ")}` : "No source reference returned";
-}
-
 function renderInferenceDraft() {
   const proposal = itemInferenceDraft?.proposal;
-  if (!proposal || !els.itemInferenceResults) return;
-  const elements: HTMLElement[] = [];
-
-  const summary = document.createElement("p");
-  summary.className = "inference-summary";
-  summary.textContent = `${proposal.entities.length} entities · ${proposal.places.length} places · ${proposal.relationships.length} actions`;
-  elements.push(summary);
-
-  if (proposal.entities.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Entities";
-    elements.push(heading);
-    for (const candidate of proposal.entities) {
-      const row = document.createElement("div");
-      row.className = "inference-candidate";
-      const title = document.createElement("strong");
-      title.textContent = candidate.name;
-      row.append(
-        title,
-        inferenceMeta([
-          candidate.status === "existing" ? "Existing node" : "New node",
-          candidate.type,
-          `${Math.round(candidate.confidence * 100)}% confidence`,
-        ]),
-      );
-      if (candidate.semanticIconSuggestion) {
-        const semanticIcon = document.createElement("span");
-        semanticIcon.className = "inference-semantic-icon-suggestion";
-        semanticIcon.append(
-          presentation.createIcon(candidate.semanticIconSuggestion.icon, { size: 16 }),
-          document.createTextNode(
-            `Suggested semantic icon: ${candidate.semanticIconSuggestion.icon} · inferred · high confidence`,
-          ),
-        );
-        semanticIcon.title = `Advisory presentation suggestion (${candidate.semanticIconSuggestion.reason}); it is not committed automatically.`;
-        row.append(semanticIcon);
-      }
-      const support = document.createElement("small");
-      support.textContent = `${inferenceSources(candidate.sourceRefs)}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      row.append(support);
-      elements.push(row);
-    }
-  }
-
-  if (proposal.places.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Places";
-    elements.push(heading);
-    for (const candidate of proposal.places) {
-      const row = document.createElement("div");
-      row.className = "inference-candidate";
-      const title = document.createElement("strong");
-      title.textContent = candidate.name;
-      const status =
-        candidate.status === "existing"
-          ? "Existing place"
-          : candidate.status === "new"
-            ? "New place with explicit coordinates"
-            : "Needs coordinates before it can become a canonical place";
-      row.append(
-        title,
-        inferenceMeta([status, `${Math.round(candidate.confidence * 100)}% confidence`]),
-      );
-      const support = document.createElement("small");
-      support.textContent = `${[candidate.geographicIdentifier, candidate.address].filter(Boolean).join(" · ")}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      row.append(support);
-      elements.push(row);
-    }
-  }
-
-  if (proposal.relationships.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Actions to apply on save";
-    elements.push(heading);
-    const entityByKey = new Map<string, (typeof proposal.entities)[number]>(
-      proposal.entities.map((candidate): [string, (typeof proposal.entities)[number]] => [
-        String(candidate.key),
-        candidate,
-      ]),
-    );
-    for (const candidate of proposal.relationships) {
-      const label = document.createElement("label");
-      label.className = "inference-action-candidate";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.dataset.inferenceRelationship = candidate.key;
-      checkbox.checked = Boolean(candidate.selectedByDefault);
-      checkbox.disabled = candidate.status === "mirrored";
-      const copy = document.createElement("span");
-      const title = document.createElement("strong");
-      const subject = entityByKey.get(candidate.subjectKey)?.name || candidate.subjectKey;
-      const object = entityByKey.get(candidate.objectKey)?.name || candidate.objectKey;
-      title.textContent = `${subject} —${candidate.predicate}→ ${object}`;
-      const status =
-        candidate.status === "merge"
-          ? "Merge context into existing action"
-          : candidate.status === "mirrored"
-            ? "Rejected mirrored action"
-            : "New action";
-      copy.append(
-        title,
-        inferenceMeta([status, `${Math.round(candidate.confidence * 100)}% confidence`]),
-      );
-      const support = document.createElement("small");
-      support.textContent = `${inferenceSources(candidate.sourceRefs)}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      copy.append(support);
-      label.append(checkbox, copy);
-      elements.push(label);
-    }
-  }
-
-  if (proposal.unresolved.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Needs review";
-    elements.push(heading);
-    const list = document.createElement("ul");
-    list.className = "inference-unresolved";
-    for (const entry of proposal.unresolved) {
-      const item = document.createElement("li");
-      item.textContent = `${entry.label || entry.kind}: ${entry.reason}`;
-      list.append(item);
-    }
-    elements.push(list);
-  }
-
-  els.itemInferenceResults.replaceChildren(...elements);
-  if (els.itemInferenceDetails) els.itemInferenceDetails.open = true;
-  if (els.itemInferenceClear) els.itemInferenceClear.hidden = false;
+  if (!proposal) return;
+  renderInferenceProposal(proposal, els);
 }
 
 function selectedInferenceRelationshipKeys() {
@@ -6483,7 +5762,7 @@ function retainCurrentApplicationSelection(): void {
 function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
-  viewerGraphSearch = undefined;
+  viewerGraphSearchPanel.invalidate();
   els.viewerSearchQuery.value = "";
   renderViewerGraphSearch();
   renderProjectMeta();
@@ -7120,7 +6399,7 @@ els.autoSeconds.addEventListener("change", () => {
 });
 
 function closeProjectMenu() {
-  if (els.projectMenu?.matches?.(":popover-open")) els.projectMenu.hidePopover();
+  if (els.projectMenu.api.isOpen()) els.projectMenu.api.close();
 }
 
 if (!privateReader && window.top === window) {
@@ -7148,152 +6427,18 @@ els.importInterchangeTrigger?.addEventListener("click", () => {
   if (ui.mode !== "edit") return;
   els.importInterchange?.click();
 });
-function projectMenuViewport() {
-  const visualViewport = window.visualViewport;
-  const width = Math.max(
-    1,
-    visualViewport?.width || document.documentElement.clientWidth || window.innerWidth || 1,
-  );
-  const height = Math.max(
-    1,
-    visualViewport?.height || document.documentElement.clientHeight || window.innerHeight || 1,
-  );
-  return {
-    width,
-    height,
-    left: Math.max(0, visualViewport?.offsetLeft || 0),
-    top: Math.max(0, visualViewport?.offsetTop || 0),
-  };
-}
 
-function positionProjectMenu() {
-  if (!els.projectMenu || !els.projectMenuToggle) return;
-  const rect = els.projectMenuToggle.getBoundingClientRect();
-  const viewport = projectMenuViewport();
-  const gap = 8;
-  const edge = 8;
-  const minLeft = viewport.left + edge;
-  const minTop = viewport.top + edge;
-  const maxRight = viewport.left + viewport.width - edge;
-  const maxBottom = viewport.top + viewport.height - edge;
-  const availableWidth = Math.max(1, maxRight - minLeft);
-  const availableHeight = Math.max(1, maxBottom - minTop);
-
-  const menuWidth = Math.min(340, availableWidth);
-  let menuHeight = Math.min(620, availableHeight);
-  let left = minLeft;
-  let top = minTop;
-  let placement = "";
-
-  const roomAbove = Math.max(0, rect.top - gap - minTop);
-  const roomBelow = Math.max(0, maxBottom - rect.bottom - gap);
-  const opensUpward = roomAbove >= roomBelow;
-  const verticalRoom = Math.max(1, opensUpward ? roomAbove : roomBelow);
-  menuHeight = Math.min(menuHeight, verticalRoom);
-  const preferredLeft = rect.left + rect.width / 2 - menuWidth / 2;
-  left = Math.min(Math.max(minLeft, preferredLeft), Math.max(minLeft, maxRight - menuWidth));
-  const preferredTop = opensUpward ? rect.top - gap - menuHeight : rect.bottom + gap;
-  top = Math.min(Math.max(minTop, preferredTop), Math.max(minTop, maxBottom - menuHeight));
-  placement = opensUpward ? "above" : "below";
-
-  els.projectMenu.style.setProperty("--project-menu-max-width", `${Math.floor(availableWidth)}px`);
-  els.projectMenu.style.setProperty("--project-menu-max-height", `${Math.floor(verticalRoom)}px`);
-
-  els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(left)}px`);
-  els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(top)}px`);
-  els.projectMenu.dataset.anchorPlacement = placement;
-
-  if (els.projectMenu.matches(":popover-open")) {
-    const menuRect = els.projectMenu.getBoundingClientRect();
-    const clampedLeft = Math.min(
-      Math.max(minLeft, menuRect.left),
-      Math.max(minLeft, maxRight - menuRect.width),
-    );
-    const clampedTop = Math.min(
-      Math.max(minTop, menuRect.top),
-      Math.max(minTop, maxBottom - menuRect.height),
-    );
-    els.projectMenu.style.setProperty("--project-menu-left", `${Math.round(clampedLeft)}px`);
-    els.projectMenu.style.setProperty("--project-menu-top", `${Math.round(clampedTop)}px`);
-  }
-}
-
-function repositionOpenProjectMenu() {
-  if (!els.projectMenu?.matches(":popover-open")) return;
-  positionProjectMenu();
-}
-
-els.projectMenu?.addEventListener("beforetoggle", (event) => {
-  if (event.newState === "open") positionProjectMenu();
-});
-function projectMenuItems(): HTMLElement[] {
-  if (!els.projectMenu) return [];
-  return [...els.projectMenu.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-    (item) => !item.hidden && item.getClientRects().length > 0 && !item.matches(":disabled"),
-  );
-}
-
-/** Roving tabindex: exactly one menu item is a tab stop and it is the one that has focus. */
-function focusProjectMenuItem(target: HTMLElement | undefined) {
-  if (!target) return;
-  for (const item of els.projectMenu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []) {
-    item.tabIndex = item === target ? 0 : -1;
-  }
-  target.focus({ preventScroll: true });
-}
-
-els.projectMenu?.addEventListener("toggle", (event) => {
-  const open = event.newState === "open";
+onMenuOpenChange(els.projectMenu, (open) => {
   // The accessible name stays stable; aria-expanded carries the open state.
-  els.projectMenuToggle?.setAttribute("aria-expanded", String(open));
-  if (els.projectMenuToggle) {
-    els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
-  }
-  if (!open) return;
-  // Focus must not wait for a frame: hidden or throttled pages never run requestAnimationFrame,
-  // and the popover is already rendered when "toggle" fires.
-  focusProjectMenuItem(projectMenuItems()[0]);
-  requestAnimationFrame(positionProjectMenu);
-});
-els.projectMenu?.addEventListener("keydown", (event) => {
-  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.key === "Tab") {
-    // A menu is one composite widget: Tab leaves it, and focus returns to its trigger.
-    event.preventDefault();
-    closeProjectMenu();
-    els.projectMenuToggle?.focus({ preventScroll: true });
-    return;
-  }
-  const items = projectMenuItems();
-  if (!items.length) return;
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  const last = items.length - 1;
-  const next =
-    event.key === "ArrowDown"
-      ? current >= last
-        ? 0
-        : current + 1
-      : event.key === "ArrowUp"
-        ? current <= 0
-          ? last
-          : current - 1
-        : event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? last
-            : -1;
-  if (next < 0) return;
-  event.preventDefault();
-  focusProjectMenuItem(items[next]);
-});
-window.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("resize", repositionOpenProjectMenu);
-window.visualViewport?.addEventListener("scroll", repositionOpenProjectMenu);
-
-els.projectMenu?.addEventListener("click", (event) => {
-  const action = eventTargetElement(event)?.closest("[data-project-menu-close]");
-  if (!action) return;
-  queueMicrotask(closeProjectMenu);
+  els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
+  // On a phone the dock can start scrolled so this button is half off screen; the menu
+  // anchors to it, so bring it fully into view and the menu keeps clear of the screen edge.
+  if (open)
+    els.projectMenuToggle.scrollIntoView({
+      inline: "nearest",
+      block: "nearest",
+      behavior: "instant",
+    });
 });
 
 els.editorToggle?.addEventListener("click", () => {
@@ -7329,15 +6474,16 @@ els.projectImportReviewApprove.addEventListener("click", () => {
     );
   }
 });
-els.projectImportReviewCancel.addEventListener("click", () => {
+function discardProjectImportReview(): void {
   pendingProjectImportReview = null;
   setProjectImportReviewOpen(false);
   showStatus("Generated project proposal discarded · current project unchanged.");
-});
-els.projectImportReviewClose.addEventListener("click", () => {
-  pendingProjectImportReview = null;
-  setProjectImportReviewOpen(false);
-  showStatus("Generated project proposal discarded · current project unchanged.");
+}
+els.projectImportReviewCancel.addEventListener("click", discardProjectImportReview);
+els.projectImportReviewClose.addEventListener("click", discardProjectImportReview);
+// Escape or Android's back gesture closed it; closing from here fires no event.
+els.projectImportReview.addEventListener("openchange", (event) => {
+  if (!event.detail.value) discardProjectImportReview();
 });
 els.focusPrev.addEventListener("click", () => {
   timelineView?.focusAdjacent(-1, { reference: "viewport" });
@@ -7403,19 +6549,14 @@ document.addEventListener("keydown", (event) => {
   if (
     event.key !== "Escape" ||
     event.isComposing ||
+    // A menu, calendar or dialog on top already took this Escape.
+    event.defaultPrevented ||
     document.querySelector(".media-explorer[open]")
   )
     return;
   if (!els.occurrenceReader.hidden) {
     event.preventDefault();
     closeOccurrenceReader();
-    return;
-  }
-  if (ui.importReviewOpen) {
-    event.preventDefault();
-    pendingProjectImportReview = null;
-    setProjectImportReviewOpen(false);
-    showStatus("Generated project proposal discarded · current project unchanged.");
     return;
   }
   if (ui.editorOpen) {
@@ -7430,18 +6571,8 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-els.tabs.forEach((tab) => {
-  tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
-  tab.addEventListener("keydown", (event) => {
-    if (![/ArrowLeft/, /ArrowRight/].some((pattern) => pattern.test(event.key))) return;
-    event.preventDefault();
-    const current = els.tabs.indexOf(tab);
-    const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next = els.tabs[(current + delta + els.tabs.length) % els.tabs.length];
-    if (!next) return;
-    setActivePanel(next.dataset.panel);
-    next.focus();
-  });
+onTabSelect(els.editorTabs, (name) => {
+  if (name !== ui.activePanel) setActivePanel(name);
 });
 
 els.graphNodeIcon.addEventListener("input", syncGraphNodeIconPreview);
@@ -7454,14 +6585,12 @@ els.graphNodeForm.addEventListener("submit", (event) => {
   const name = els.graphNodeName.value.trim();
   const type = els.graphNodeType.value.trim() || "entity";
   if (!name) {
-    setError(els.graphNodeError, "A node name is required.");
-    els.graphNodeName.focus();
+    setError(els.graphNodeError, "A node name is required.", els.graphNodeName);
     return;
   }
   const nodeValidation = graph.validateEntityNode({ name, type });
   if (!nodeValidation.valid) {
-    setError(els.graphNodeError, nodeValidation.message);
-    els.graphNodeType.focus();
+    setError(els.graphNodeError, nodeValidation.message, els.graphNodeType);
     return;
   }
   const alternateNames = parseLineList(els.graphNodeAlternateNames.value, {
@@ -7622,14 +6751,13 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
     setError(
       els.graphEdgeError,
       "Choose two different entities. An edge cannot originate from and target the same node.",
+      els.graphEdgeObject,
     );
-    els.graphEdgeObject.focus();
     return;
   }
   const predicateValidation = graph.validateActionPredicate(predicate);
   if (!predicateValidation.valid) {
-    setError(els.graphEdgeError, predicateValidation.message);
-    els.graphEdgePredicate.focus();
+    setError(els.graphEdgeError, predicateValidation.message, els.graphEdgePredicate);
     return;
   }
   const itemIds = [...els.graphEdgeItemIds.selectedOptions].map((option) => option.value);
@@ -7637,8 +6765,7 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
   const confidenceText = els.graphEdgeConfidence.value.trim();
   const confidence = confidenceText === "" ? null : Number(confidenceText);
   if (confidence !== null && (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)) {
-    setError(els.graphEdgeError, "Confidence must be between 0 and 1.");
-    els.graphEdgeConfidence.focus();
+    setError(els.graphEdgeError, "Confidence must be between 0 and 1.", els.graphEdgeConfidence);
     return;
   }
   let attributes: ReturnType<typeof parseJsonObject>;
@@ -7837,6 +6964,7 @@ els.itemForm.addEventListener("submit", async (event) => {
   let tags: ReturnType<typeof collectTagForm>;
   let relationChanges: ReturnType<typeof collectRelationChangeForm>;
   let evidenceRecords: Awaited<ReturnType<typeof collectEvidenceForm>>;
+  let fieldAtFault: HTMLElement | undefined = els.itemDateRange;
   try {
     if (!els.itemStartDate.value) throw new Error("Choose a calendar date.");
     if (kind === "range" && !els.itemEndDate.value)
@@ -7846,6 +6974,7 @@ els.itemForm.addEventListener("submit", async (event) => {
     if (endEndpoint && temporal.sortKey(endEndpoint) < temporal.sortKey(startEndpoint)) {
       throw new Error("The range end cannot be earlier than its start.");
     }
+    fieldAtFault = undefined;
     media = collectMediaForm();
     tags = collectTagForm();
     relationChanges = collectRelationChangeForm();
@@ -7856,14 +6985,13 @@ els.itemForm.addEventListener("submit", async (event) => {
       error instanceof Error
         ? error.message
         : "Check the temporal, media, tag, or evidence values.",
+      fieldAtFault,
     );
-    els.itemDateRange.focus();
     return;
   }
 
   if (!title) {
-    setError(els.itemFormError, "A title is required.");
-    els.itemTitle.focus();
+    setError(els.itemFormError, "A title is required.", els.itemTitle);
     return;
   }
 
@@ -7873,8 +7001,8 @@ els.itemForm.addEventListener("submit", async (event) => {
     setError(
       els.itemFormError,
       "Lane must be a whole number from 0 through 31, or left blank for automatic placement.",
+      els.itemLane,
     );
-    els.itemLane.focus();
     return;
   }
 
@@ -8105,8 +7233,7 @@ els.storyForm.addEventListener("submit", (event) => {
   setError(els.storyFormError);
   const title = els.storyTitle.value.trim();
   if (!title) {
-    setError(els.storyFormError, "A story title is required.");
-    els.storyTitle.focus();
+    setError(els.storyFormError, "A story title is required.", els.storyTitle);
     return;
   }
   if (!storyDraftIds.length) {
@@ -8168,8 +7295,7 @@ els.categoryForm.addEventListener("submit", (event) => {
   setError(els.categoryFormError);
   const name = els.categoryName.value.trim();
   if (!name) {
-    setError(els.categoryFormError, "A category name is required.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "A category name is required.", els.categoryName);
     return;
   }
   const editingId = els.categoryId.value;
@@ -8178,8 +7304,7 @@ els.categoryForm.addEventListener("submit", (event) => {
       category.id !== editingId && category.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
   );
   if (duplicate) {
-    setError(els.categoryFormError, "Category names must be unique.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "Category names must be unique.", els.categoryName);
     return;
   }
   const category = {
@@ -8212,81 +7337,22 @@ els.categoryList.addEventListener("click", (event) => {
   if (button.dataset.action === "delete-category") removeCategory(row.dataset.id);
 });
 
+const viewerGraphSearchPanel = createViewerGraphSearchPanel({
+  els,
+  getState: () => state,
+  getItem,
+  select: (selection) => applicationSelection.select(selection, "app"),
+  openItemReader: (itemId) => {
+    // Keep one overlay in history throughout the handoff so closing the reader
+    // does not traverse past this workspace.
+    openOccurrenceReader(itemId, { readOnly: true });
+    setBrowserSurfaceOpen(false);
+    els.occurrenceReaderClose.focus({ preventScroll: true });
+  },
+});
+
 function renderViewerGraphSearch(): void {
-  const query = els.viewerSearchQuery.value.trim();
-  const results = els.viewerSearchResults;
-  const status = els.viewerSearchStatus;
-  const openEvent = els.viewerSearchOpenEvent;
-  results.replaceChildren();
-  results.hidden = true;
-  status.hidden = !query;
-  openEvent.hidden = true;
-  openEvent.onclick = null;
-  openEvent.textContent = "";
-  if (!query) {
-    status.textContent = "";
-    return;
-  }
-  if (query.length < 2) {
-    status.textContent = "Type at least two characters.";
-    return;
-  }
-  viewerGraphSearch ??= createViewerGraphSearch(state);
-  const hits = viewerGraphSearch(query);
-  results.hidden = !hits.length;
-  status.textContent = hits.length
-    ? `Top matches · ${hits.length} shown`
-    : "No matching nodes or edges in this project.";
-
-  function select(hit: ViewerGraphHit, control: HTMLButtonElement): void {
-    const relationship =
-      hit.kind === "relationship" ? state.relationships.find(({ id }) => id === hit.id) : undefined;
-    const itemId = relationship
-      ? timelineItemIdForRelationshipSelection(relationship, state.items)
-      : null;
-    applicationSelection.select(
-      { kind: hit.kind, id: hit.id, ...(itemId ? { itemId } : {}) },
-      "app",
-    );
-    results.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
-    control.setAttribute("aria-current", "true");
-    const item = itemId ? getItem(itemId) : null;
-    openEvent.hidden = !item;
-    openEvent.onclick = null;
-    if (item) {
-      openEvent.textContent = `View ${item.title}`;
-      openEvent.onclick = () => {
-        // Keep one overlay in history throughout the handoff so closing the reader
-        // does not traverse past this workspace.
-        openOccurrenceReader(item.id, { readOnly: true });
-        setBrowserSurfaceOpen(false);
-        els.occurrenceReaderClose.focus({ preventScroll: true });
-      };
-    }
-  }
-
-  for (const hit of hits) {
-    const row = document.createElement("li");
-    const control = document.createElement("button");
-    control.type = "button";
-    control.className = "browser-story-card viewer-graph-hit";
-    const text = document.createElement("span");
-    const label = document.createElement("strong");
-    label.textContent = hit.label;
-    text.append(label);
-    if (hit.caption) {
-      const caption = document.createElement("span");
-      caption.className = "browser-story-meta";
-      caption.textContent = hit.caption;
-      text.append(caption);
-    }
-    const kind = document.createElement("small");
-    kind.textContent = hit.kind === "entity" ? "Node" : "Edge";
-    control.append(text, kind);
-    control.addEventListener("click", () => select(hit, control));
-    row.append(control);
-    results.append(row);
-  }
+  viewerGraphSearchPanel.render();
 }
 
 els.viewerSearchQuery.addEventListener("input", (event) => {
@@ -8886,12 +7952,14 @@ function editTargetLabel(target: EditTarget): string {
 }
 
 function editRequestProjectKey(): string {
-  return (
+  // The stable project identity (#1272) when there is one, so the request names the same project
+  // as a resource link; the title slug is only a fallback for a project without an identity.
+  const slug =
     String(state.title || "project")
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "") || "project"
-  );
+      .replace(/^-|-$/g, "") || "project";
+  return resourceProjectKey() ?? slug;
 }
 
 function editRequestProjectView() {
@@ -8917,6 +7985,11 @@ function openEditRequestSheet(extra: EditTarget | null = null): void {
   }
   // Targets collect across selections (timeline, map nodes and edges), so an editor can
   // pick events that are not neighbours and send one request about all of them.
+  // Events picked with a long press (#1265) join through the same helper as every other target.
+  editRequestTargets = editTargetsFromPicks(timelineView?.pickedIds ?? []).reduce(
+    addEditTarget,
+    editRequestTargets,
+  );
   editRequestTargets = addEditTarget(
     addEditTarget(editRequestTargets, extra),
     editTargetFromSelection(applicationSelection.current),
@@ -9524,64 +8597,6 @@ function stageVerificationRequiredProjectImport(
   return stageProjectImportReview<TimelineState>(input, projectImportReviewDependencies());
 }
 
-function reviewListItem(text: string, className = ""): HTMLLIElement {
-  const item = document.createElement("li");
-  item.textContent = text;
-  if (className) item.className = className;
-  return item;
-}
-
-function renderProjectImportReview(review: StagedProjectImport<TimelineState>): void {
-  const summary = review.summary;
-  els.projectImportReviewStatus.textContent =
-    review.status === "ready-for-user-verification"
-      ? "This generated project has passed structural checks but still requires your verification."
-      : "This generated project cannot be approved until the reported errors are repaired.";
-  els.projectImportReviewSummary.textContent = `${summary.items} items · ${summary.stories} stories · ${summary.entities} entities · ${summary.relationships} relationships · ${summary.places} places · ${summary.evidence} evidence records · ${summary.sources} sources`;
-  els.projectImportReviewFingerprint.textContent = review.fingerprint;
-
-  const sourceItems = review.sources.map((source) => {
-    const id = String(source.id ?? "source");
-    const title = String(source.title ?? id);
-    const locator = String(source.locator ?? "").trim();
-    return reviewListItem(locator ? `${title} · ${locator}` : title);
-  });
-  els.projectImportReviewSources.replaceChildren(
-    ...(sourceItems.length ? sourceItems : [reviewListItem("No source manifest supplied.")]),
-  );
-
-  els.projectImportReviewUnresolved.replaceChildren(
-    ...(review.unresolved.length
-      ? review.unresolved.map((entry) => reviewListItem(entry))
-      : [reviewListItem("No unresolved facts were reported.")]),
-  );
-
-  const findings = [
-    ...review.errors.map((entry) =>
-      reviewListItem(`Error: ${entry}`, "project-import-review-findings-error"),
-    ),
-    ...review.warnings.map((entry) => reviewListItem(`Warning: ${entry}`)),
-  ];
-  els.projectImportReviewFindings.replaceChildren(
-    ...(findings.length ? findings : [reviewListItem("No validation findings.")]),
-  );
-
-  els.projectImportReviewNotes.textContent =
-    review.generationNotes || "No generation notes were supplied.";
-  els.projectImportReviewInstructions.replaceChildren(
-    ...(review.verificationInstructions.length
-      ? review.verificationInstructions.map((entry) => reviewListItem(entry))
-      : [
-          reviewListItem(
-            "Inspect the sources, evidence, chronology, entities, relationships, dates, and places before approval.",
-          ),
-        ]),
-  );
-
-  els.projectImportReviewApprove.disabled =
-    review.status !== "ready-for-user-verification" || review.errors.length > 0;
-}
-
 function setProjectImportReviewOpen(open: boolean): void {
   ui.importReviewOpen = Boolean(open);
   if (ui.importReviewOpen) {
@@ -9594,9 +8609,7 @@ function setProjectImportReviewOpen(open: boolean): void {
     closeProjectMenu();
   }
   syncApplicationSurfaces();
-  if (ui.importReviewOpen) {
-    requestAnimationFrame(() => els.projectImportReviewClose.focus({ preventScroll: true }));
-  } else {
+  if (!ui.importReviewOpen) {
     requestAnimationFrame(() => els.projectMenuToggle.focus({ preventScroll: true }));
   }
 }
@@ -9965,7 +8978,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
-      renderProjectImportReview(review);
+      renderProjectImportReview(review, els);
       setProjectImportReviewOpen(true);
       const issueCount = review.errors.length + review.warnings.length + review.unresolved.length;
       showStatus(
@@ -10304,7 +9317,9 @@ if (!privateReader) globalThis.TimelineAgentAPI = agentApi;
 // Only the authenticated same-origin shell can deliver a verified document.
 // The dedicated route neither starts from nor updates the local editor snapshot.
 if (privateReader) {
-  for (const action of document.querySelectorAll<HTMLElement>("#project-menu [role=menuitem]")) {
+  for (const action of document.querySelectorAll<HTMLElement>(
+    "#project-menu .project-menu-action",
+  )) {
     if (action.id !== "copy-view-link") action.hidden = true;
   }
   window.addEventListener("message", async (event) => {
