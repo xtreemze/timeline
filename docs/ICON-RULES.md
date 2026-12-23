@@ -13,9 +13,13 @@ The general set (`CORE_SEMANTIC_ICONS`).
 - Things and people: `person`, `group`, `child`, `parent`, `organization`, `authority`, `court`, `object`, `vehicle`, `home`.
 - Evidence and records: `evidence`, `note`, `newspaper`, `media`, `statement`, `message`, `call`, `search`, `view`, `question`, `flag`, `decision`, `milestone`, `relation`.
 - Events: `danger`, `coffin`, `detention`, `disguise`, `protection`, `flight`, `money`, `clock`, `road`, `gate`.
-- Places: `place`, `room`, `kitchen`, `forest`, `meadow`, `garden`, `field`, `tower`, `well`, `market`, `castle`.
+- Places: `place`, `room`, `kitchen`, `forest`, `meadow`, `garden`, `field`, `tower`, `well`, `market`, `castle`, `city`, `town`, `airport`, `region`.
 
 Everyday words resolve to these through aliases, so an author may write the plain word: `government`, `police` and `ministry` give `authority`; `tribunal` and `judge` give `court`; `killing` and `death` give `coffin`; `kidnapping` and `arrest` give `detention`; `threat` gives `danger`; `fraud` gives `disguise`; `complaint` and `testimony` give `statement`; `email` and `letter` give `message`; `phone` gives `call`; `car` gives `vehicle`; `payment` gives `money`; `asylum` gives `protection`; `deadline` gives `clock`; `hypothesis` gives `question`; `finding` gives `flag`.
+
+### Place kinds
+
+A place record names its kind in `attributes.kind` (a plain noun such as `country`, `city`, `town`, `village`, `airport`, `house`) and its map marker shows the matching glyph from this set: `country`, `region` and `state` give `region`; `city` and `capital` give `city`; `town`, `village` and `municipality` give `town`; `airport` gives `airport`; `house` and `residence` give `home`. An authored `icon` on the place wins over the kind, and a place with an unknown or missing kind keeps the `place` pin. The kind lives in the place record, never in the name.
 
 ### Story set
 

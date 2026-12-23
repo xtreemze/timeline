@@ -38,6 +38,10 @@ test("canonical place type icons are rendered and human-labeled", () => {
     "gate",
     "market",
     "castle",
+    "city",
+    "town",
+    "airport",
+    "region",
   ];
   for (const icon of placeTypes) {
     assert.ok(SEMANTIC_ICON_NAMES.includes(icon), `${icon}: shared registry`);
@@ -218,4 +222,17 @@ test("shared semantic icons follow one Lucide-compatible monochrome stroke contr
   const marker = await readFile(new URL("../site/world/world-node-marker.ts", import.meta.url), "utf8");
   assert.match(marker, /fill="none" color="\$\{style.foreground\}" stroke="currentColor"/);
   assert.match(marker, /stroke-width="\$\{clampIconStrokeWidth\(undefined\)\}"/);
+});
+
+test("place kinds resolve to marker glyphs and unknown kinds keep the pin", async () => {
+  const { semanticIconForPlaceKind, normalizeSemanticIconName } = await import(
+    "../src/presentation/semantic-icons.ts"
+  );
+  assert.equal(semanticIconForPlaceKind("City"), "city");
+  assert.equal(semanticIconForPlaceKind("village"), "town");
+  assert.equal(semanticIconForPlaceKind("airport"), "airport");
+  assert.equal(semanticIconForPlaceKind("house"), "home");
+  assert.equal(semanticIconForPlaceKind("country"), "region");
+  assert.equal(semanticIconForPlaceKind("moon base"), null);
+  assert.equal(normalizeSemanticIconName("house"), "home");
 });
