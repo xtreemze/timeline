@@ -1,11 +1,12 @@
 import {
-  ProjectGraphElement,
-  ProjectTimelineElement,
-  runProjectViewTransition,
   type EmbedGraphEdge,
   type EmbedGraphNode,
   type EmbedTimelineItem,
+  type ProjectGraphElement,
+  type ProjectTimelineElement,
+  runProjectViewTransition,
 } from "./project-site-entry.ts";
+import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
 
 type ExampleKind = "historical" | "incident" | "fiction" | "decision";
 
@@ -65,7 +66,8 @@ const conventionalExamples: Record<"historical" | "incident", ExampleData> = {
       {
         id: "published-notes",
         label: "Published notes",
-        summary: "A source attached to the occurrence rather than duplicated into the timeline card.",
+        summary:
+          "A source attached to the occurrence rather than duplicated into the timeline card.",
         provenance: "Publication · 1843",
       },
       {
@@ -181,7 +183,8 @@ const unconventionalExamples: Record<"fiction" | "decision", ExampleData> = {
       {
         id: "chapter-11",
         label: "Chapter 11 manuscript",
-        summary: "Later revelation can coexist with earlier character knowledge without rewriting chronology.",
+        summary:
+          "Later revelation can coexist with earlier character knowledge without rewriting chronology.",
         provenance: "Draft · chapter 11",
       },
     ],
@@ -233,7 +236,8 @@ const unconventionalExamples: Record<"fiction" | "decision", ExampleData> = {
       {
         id: "outcome",
         label: "Outcome review",
-        summary: "Later evidence can be compared with the original assumptions without back-editing them.",
+        summary:
+          "Later evidence can be compared with the original assumptions without back-editing them.",
         provenance: "Reflection · month 6",
       },
     ],
@@ -274,7 +278,8 @@ const examples: Record<ExampleKind, ExampleData> = {
   ...unconventionalExamples,
 };
 
-const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-example]"));
+const exampleTabs = document.querySelector<LumTabsElement>("lum-tabs.example-shell");
+const exampleStage = document.querySelector<HTMLElement>("[data-example-stage]");
 const timeline = document.querySelector<ProjectTimelineElement>("[data-example-timeline]");
 const graph = document.querySelector<ProjectGraphElement>("[data-example-world]");
 const evidence = document.querySelector<HTMLElement>("[data-example-evidence]");
@@ -354,33 +359,18 @@ function renderExample(kind: ExampleKind): void {
   renderTimeline(data);
   renderGraph(data);
   renderEvidence(data);
-
-  for (const button of buttons) {
-    const active = button.dataset.example === kind;
-    button.setAttribute("aria-selected", String(active));
-    button.tabIndex = active ? 0 : -1;
-  }
 }
 
-async function activateExample(kind: ExampleKind): Promise<void> {
-  await runProjectViewTransition(() => renderExample(kind));
+function isExampleKind(value: string): value is ExampleKind {
+  return value in examples;
 }
 
-for (const button of buttons) {
-  button.addEventListener("click", () => {
-    const kind = button.dataset.example as ExampleKind | undefined;
-    if (kind && kind in examples) void activateExample(kind);
-  });
-
-  button.addEventListener("keydown", (event) => {
-    if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-    event.preventDefault();
-    const index = buttons.indexOf(button);
-    const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next = buttons[(index + delta + buttons.length) % buttons.length];
-    const kind = next?.dataset.example as ExampleKind | undefined;
-    next?.focus();
-    if (kind && kind in examples) void activateExample(kind);
+if (exampleTabs) {
+  onTabSelect(exampleTabs, (kind) => {
+    if (!isExampleKind(kind)) return;
+    // One stage serves every scenario, so it takes the selected tab's value.
+    exampleStage?.setAttribute("value", kind);
+    void runProjectViewTransition(() => renderExample(kind));
   });
 }
 

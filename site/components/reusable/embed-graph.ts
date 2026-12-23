@@ -20,7 +20,14 @@ export interface EmbedGraphEdge {
 
 type ResolvedNode = EmbedGraphNode & { readonly position: Readonly<{ x: number; y: number }> };
 
-const clampPosition = (value: number): number => Math.min(92, Math.max(8, value));
+/** Half the largest node, so a node placed near an edge moves in and is not cut off. */
+const NODE_REACH = Object.freeze({ x: 76, y: 48 });
+
+/** Keeps a percentage position at least `reach` pixels inside a surface `size` pixels long. */
+const clampPosition = (value: number, reach: number, size: number): number => {
+  const margin = size > 0 ? Math.min(50, Math.max(8, (reach / size) * 100)) : 8;
+  return Math.min(100 - margin, Math.max(margin, value));
+};
 
 export class LuumEmbedGraphElement extends LitElement {
   static properties = {
@@ -28,6 +35,7 @@ export class LuumEmbedGraphElement extends LitElement {
     edges: { attribute: false },
     selectedId: { type: String, attribute: "selected-id" },
     ariaLabel: { type: String, attribute: "aria-label" },
+    size: { state: true },
   };
 
   static styles = [
@@ -75,7 +83,9 @@ export class LuumEmbedGraphElement extends LitElement {
         display: grid;
         gap: 0.15rem;
         min-inline-size: 5.5rem;
+        box-sizing: border-box;
         max-inline-size: 9rem;
+        overflow-wrap: anywhere;
         min-block-size: 44px;
         padding: 0.55rem 0.65rem;
         border: 2px solid var(--node-color, var(--_luum-line));
@@ -93,6 +103,12 @@ export class LuumEmbedGraphElement extends LitElement {
         box-shadow:
           inset 0 3px 0 var(--node-color, var(--_luum-accent)),
           3px 3px 0 var(--_luum-line);
+      }
+
+      [part="empty"] {
+        margin: 0;
+        padding: 1rem;
+        color: var(--_luum-muted);
       }
 
       [part="node-label"] {
@@ -113,6 +129,8 @@ export class LuumEmbedGraphElement extends LitElement {
   declare edges: readonly EmbedGraphEdge[];
   declare selectedId: string;
   declare ariaLabel: string;
+  declare private size: Readonly<{ width: number; height: number }>;
+  private observer: ResizeObserver | null = null;
 
   constructor() {
     super();
@@ -120,20 +138,38 @@ export class LuumEmbedGraphElement extends LitElement {
     this.edges = [];
     this.selectedId = "";
     this.ariaLabel = "Relationship graph";
+    this.size = Object.freeze({ width: 0, height: 0 });
   }
 
-  private resolvedPosition(node: EmbedGraphNode, index: number): Readonly<{ x: number; y: number }> {
-    if (node.position) {
-      return Object.freeze({
-        x: clampPosition(node.position.x),
-        y: clampPosition(node.position.y),
-      });
-    }
-    const count = Math.max(1, this.nodes.length);
-    const angle = (index / count) * Math.PI * 2 - Math.PI / 2;
-    return Object.freeze({
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      if (width === this.size.width && height === this.size.height) return;
+      this.size = Object.freeze({ width, height });
+    });
+    this.observer.observe(this);
+  }
+
+  override disconnectedCallback(): void {
+    this.observer?.disconnect();
+    this.observer = null;
+    super.disconnectedCallback();
+  }
+
+  private resolvedPosition(
+    node: EmbedGraphNode,
+    index: number,
+  ): Readonly<{ x: number; y: number }> {
+    const angle = (index / Math.max(1, this.nodes.length)) * Math.PI * 2 - Math.PI / 2;
+    const { x, y } = node.position ?? {
       x: 50 + Math.cos(angle) * 34,
       y: 50 + Math.sin(angle) * 32,
+    };
+    return Object.freeze({
+      x: clampPosition(x, NODE_REACH.x, this.size.width),
+      y: clampPosition(y, NODE_REACH.y, this.size.height),
     });
   }
 
@@ -156,6 +192,11 @@ export class LuumEmbedGraphElement extends LitElement {
     const resolved: readonly ResolvedNode[] = this.nodes.map((node, index) =>
       Object.freeze({ ...node, position: this.resolvedPosition(node, index) }),
     );
+    if (!resolved.length) {
+      return html`<div part="surface" role="group" aria-label=${this.ariaLabel}>
+        <p part="empty">No relationships to show</p>
+      </div>`;
+    }
     const byId = new Map(resolved.map((node) => [node.id, node] as const));
 
     return html`
@@ -164,7 +205,7 @@ export class LuumEmbedGraphElement extends LitElement {
           ${this.edges.map((edge) => {
             const source = byId.get(edge.sourceId);
             const target = byId.get(edge.targetId);
-            if (!source || !target) return nothing;
+            if (!(source && target)) return nothing;
             const midX = (source.position.x + target.position.x) / 2;
             const midY = (source.position.y + target.position.y) / 2;
             return svg`
@@ -176,9 +217,11 @@ export class LuumEmbedGraphElement extends LitElement {
                 y2=${target.position.y}
                 style=${edge.color ? `--edge-color:${edge.color}` : nothing}
               ></line>
-              ${edge.label
-                ? svg`<text part="edge-label" x=${midX} y=${midY - 1} text-anchor="middle">${edge.label}</text>`
-                : nothing}
+              ${
+                edge.label
+                  ? svg`<text part="edge-label" x=${midX} y=${midY - 1} text-anchor="middle">${edge.label}</text>`
+                  : nothing
+              }
             `;
           })}
         </svg>

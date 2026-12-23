@@ -1,3 +1,5 @@
+@import "./design/fonts.css";
+@import "./design/tokens.css";
 @import "./project-site.css";
 
 :root {
@@ -10,7 +12,7 @@
   --accent: light-dark(#8e4f33, #d58a67);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --focus: light-dark(#0b5fff, #8bb2ff);
-  font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-figure);
   background: var(--paper);
   color: var(--ink);
 }
@@ -420,6 +422,7 @@ h4 {
 }
 
 .example-shell {
+  display: block;
   border: 1px solid var(--line);
   border-radius: 1rem;
   overflow: hidden;
