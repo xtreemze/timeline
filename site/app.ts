@@ -29,10 +29,6 @@ import {
 } from "../src/application/selection.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
-import {
-  createViewerGraphSearch,
-  type ViewerGraphHit,
-} from "../src/application/viewer-graph-search.ts";
 import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import {
   composerKeyboardInsetPx,
@@ -82,6 +78,7 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
   readView,
@@ -90,6 +87,7 @@ import {
   viewPrefix,
 } from "./reader-view-link.ts";
 import { setFormError as setError } from "./ui/form-error.ts";
+import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -654,7 +652,6 @@ let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
 let state = await loadState();
-let viewerGraphSearch: ReturnType<typeof createViewerGraphSearch> | undefined;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -5902,7 +5899,7 @@ function retainCurrentApplicationSelection(): void {
 function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
-  viewerGraphSearch = undefined;
+  viewerGraphSearchPanel.invalidate();
   els.viewerSearchQuery.value = "";
   renderViewerGraphSearch();
   renderProjectMeta();
@@ -7477,81 +7474,22 @@ els.categoryList.addEventListener("click", (event) => {
   if (button.dataset.action === "delete-category") removeCategory(row.dataset.id);
 });
 
+const viewerGraphSearchPanel = createViewerGraphSearchPanel({
+  els,
+  getState: () => state,
+  getItem,
+  select: (selection) => applicationSelection.select(selection, "app"),
+  openItemReader: (itemId) => {
+    // Keep one overlay in history throughout the handoff so closing the reader
+    // does not traverse past this workspace.
+    openOccurrenceReader(itemId, { readOnly: true });
+    setBrowserSurfaceOpen(false);
+    els.occurrenceReaderClose.focus({ preventScroll: true });
+  },
+});
+
 function renderViewerGraphSearch(): void {
-  const query = els.viewerSearchQuery.value.trim();
-  const results = els.viewerSearchResults;
-  const status = els.viewerSearchStatus;
-  const openEvent = els.viewerSearchOpenEvent;
-  results.replaceChildren();
-  results.hidden = true;
-  status.hidden = !query;
-  openEvent.hidden = true;
-  openEvent.onclick = null;
-  openEvent.textContent = "";
-  if (!query) {
-    status.textContent = "";
-    return;
-  }
-  if (query.length < 2) {
-    status.textContent = "Type at least two characters.";
-    return;
-  }
-  viewerGraphSearch ??= createViewerGraphSearch(state);
-  const hits = viewerGraphSearch(query);
-  results.hidden = !hits.length;
-  status.textContent = hits.length
-    ? `Top matches · ${hits.length} shown`
-    : "No matching nodes or edges in this project.";
-
-  function select(hit: ViewerGraphHit, control: HTMLButtonElement): void {
-    const relationship =
-      hit.kind === "relationship" ? state.relationships.find(({ id }) => id === hit.id) : undefined;
-    const itemId = relationship
-      ? timelineItemIdForRelationshipSelection(relationship, state.items)
-      : null;
-    applicationSelection.select(
-      { kind: hit.kind, id: hit.id, ...(itemId ? { itemId } : {}) },
-      "app",
-    );
-    results.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
-    control.setAttribute("aria-current", "true");
-    const item = itemId ? getItem(itemId) : null;
-    openEvent.hidden = !item;
-    openEvent.onclick = null;
-    if (item) {
-      openEvent.textContent = `View ${item.title}`;
-      openEvent.onclick = () => {
-        // Keep one overlay in history throughout the handoff so closing the reader
-        // does not traverse past this workspace.
-        openOccurrenceReader(item.id, { readOnly: true });
-        setBrowserSurfaceOpen(false);
-        els.occurrenceReaderClose.focus({ preventScroll: true });
-      };
-    }
-  }
-
-  for (const hit of hits) {
-    const row = document.createElement("li");
-    const control = document.createElement("button");
-    control.type = "button";
-    control.className = "browser-story-card viewer-graph-hit";
-    const text = document.createElement("span");
-    const label = document.createElement("strong");
-    label.textContent = hit.label;
-    text.append(label);
-    if (hit.caption) {
-      const caption = document.createElement("span");
-      caption.className = "browser-story-meta";
-      caption.textContent = hit.caption;
-      text.append(caption);
-    }
-    const kind = document.createElement("small");
-    kind.textContent = hit.kind === "entity" ? "Node" : "Edge";
-    control.append(text, kind);
-    control.addEventListener("click", () => select(hit, control));
-    row.append(control);
-    results.append(row);
-  }
+  viewerGraphSearchPanel.render();
 }
 
 els.viewerSearchQuery.addEventListener("input", (event) => {
@@ -8796,64 +8734,6 @@ function stageVerificationRequiredProjectImport(
   return stageProjectImportReview<TimelineState>(input, projectImportReviewDependencies());
 }
 
-function reviewListItem(text: string, className = ""): HTMLLIElement {
-  const item = document.createElement("li");
-  item.textContent = text;
-  if (className) item.className = className;
-  return item;
-}
-
-function renderProjectImportReview(review: StagedProjectImport<TimelineState>): void {
-  const summary = review.summary;
-  els.projectImportReviewStatus.textContent =
-    review.status === "ready-for-user-verification"
-      ? "This generated project has passed structural checks but still requires your verification."
-      : "This generated project cannot be approved until the reported errors are repaired.";
-  els.projectImportReviewSummary.textContent = `${summary.items} items · ${summary.stories} stories · ${summary.entities} entities · ${summary.relationships} relationships · ${summary.places} places · ${summary.evidence} evidence records · ${summary.sources} sources`;
-  els.projectImportReviewFingerprint.textContent = review.fingerprint;
-
-  const sourceItems = review.sources.map((source) => {
-    const id = String(source.id ?? "source");
-    const title = String(source.title ?? id);
-    const locator = String(source.locator ?? "").trim();
-    return reviewListItem(locator ? `${title} · ${locator}` : title);
-  });
-  els.projectImportReviewSources.replaceChildren(
-    ...(sourceItems.length ? sourceItems : [reviewListItem("No source manifest supplied.")]),
-  );
-
-  els.projectImportReviewUnresolved.replaceChildren(
-    ...(review.unresolved.length
-      ? review.unresolved.map((entry) => reviewListItem(entry))
-      : [reviewListItem("No unresolved facts were reported.")]),
-  );
-
-  const findings = [
-    ...review.errors.map((entry) =>
-      reviewListItem(`Error: ${entry}`, "project-import-review-findings-error"),
-    ),
-    ...review.warnings.map((entry) => reviewListItem(`Warning: ${entry}`)),
-  ];
-  els.projectImportReviewFindings.replaceChildren(
-    ...(findings.length ? findings : [reviewListItem("No validation findings.")]),
-  );
-
-  els.projectImportReviewNotes.textContent =
-    review.generationNotes || "No generation notes were supplied.";
-  els.projectImportReviewInstructions.replaceChildren(
-    ...(review.verificationInstructions.length
-      ? review.verificationInstructions.map((entry) => reviewListItem(entry))
-      : [
-          reviewListItem(
-            "Inspect the sources, evidence, chronology, entities, relationships, dates, and places before approval.",
-          ),
-        ]),
-  );
-
-  els.projectImportReviewApprove.disabled =
-    review.status !== "ready-for-user-verification" || review.errors.length > 0;
-}
-
 function setProjectImportReviewOpen(open: boolean): void {
   ui.importReviewOpen = Boolean(open);
   if (ui.importReviewOpen) {
@@ -9235,7 +9115,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
-      renderProjectImportReview(review);
+      renderProjectImportReview(review, els);
       setProjectImportReviewOpen(true);
       const issueCount = review.errors.length + review.warnings.length + review.unresolved.length;
       showStatus(

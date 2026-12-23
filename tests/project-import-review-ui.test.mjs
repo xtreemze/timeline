@@ -33,12 +33,17 @@ test("generated proposal review is a bounded modal application sheet", async () 
 
 test("staging opens review and approval revalidates before canonical import", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const reviewView = await readFile(
+    new URL("../site/project-import-review-view.ts", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(app, /function renderProjectImportReview/);
+  assert.match(reviewView, /export function renderProjectImportReview/);
+  assert.match(app, /renderProjectImportReview\(review, els\)/);
   assert.match(app, /function setProjectImportReviewOpen/);
   assert.match(
     app,
-    /pendingProjectImportReview = staged;[\s\S]*renderProjectImportReview\(review\)[\s\S]*setProjectImportReviewOpen\(true\)/,
+    /pendingProjectImportReview = staged;[\s\S]*renderProjectImportReview\(review, els\)[\s\S]*setProjectImportReviewOpen\(true\)/,
   );
   assert.match(
     app,
@@ -53,21 +58,25 @@ test("staging opens review and approval revalidates before canonical import", as
     /projectImportReviewClose\.addEventListener\("click", discardProjectImportReview/,
   );
   assert.match(
-    app,
+    reviewView,
     /projectImportReviewApprove\.disabled\s*=\s*review\.status !== "ready-for-user-verification"/,
   );
 });
 
 test("review makes provenance, unresolved facts, and findings visible without exposing background controls", async () => {
   const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const reviewView = await readFile(
+    new URL("../site/project-import-review-view.ts", import.meta.url),
+    "utf8",
+  );
 
-  assert.match(app, /review\.sources/);
-  assert.match(app, /review\.unresolved/);
-  assert.match(app, /review\.warnings/);
-  assert.match(app, /review\.errors/);
-  assert.match(app, /review\.generationNotes/);
-  assert.match(app, /review\.verificationInstructions/);
-  assert.match(app, /review\.fingerprint/);
+  assert.match(reviewView, /review\.sources/);
+  assert.match(reviewView, /review\.unresolved/);
+  assert.match(reviewView, /review\.warnings/);
+  assert.match(reviewView, /review\.errors/);
+  assert.match(reviewView, /review\.generationNotes/);
+  assert.match(reviewView, /review\.verificationInstructions/);
+  assert.match(reviewView, /review\.fingerprint/);
 
   assert.match(app, /presentationStage\.inert = Boolean\([\s\S]*ui\.importReviewOpen/);
   assert.match(app, /appToolDock\.inert = ui\.importReviewOpen/);
