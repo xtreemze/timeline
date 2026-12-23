@@ -231,6 +231,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   page,
   isMobile,
 }, testInfo) => {
+  // This test renders every moving frame of both zoom ramps under a fake clock. It takes
+  // about 14 s on an idle machine, so a CI runner twice as slow, or any loaded machine,
+  // ran into the fixed 30 s limit (the progress panel was still at "4 / 5"). Triple the
+  // time budget; every assertion stays as it was.
+  test.slow();
   const { progress, wait, pageState } = await startJourney(page);
   await expect(page.locator("#story-focus-position")).toBeHidden();
   await expect(page.locator("#timeline-playback-meter")).toHaveCount(0);

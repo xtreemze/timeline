@@ -16,7 +16,7 @@ const titles = [
 const items = Array.from({ length: 36 }, (_, index) => ({
   id: `e${index + 1}`,
   kind: "event",
-  start: new Date(Date.UTC(2010, 0, 1 + index * 5)).toISOString().slice(0, 10),
+  start: new Date(Date.UTC(2012, 0, 1 + index * 5)).toISOString().slice(0, 10),
   title: titles[index % titles.length],
 }));
 
@@ -47,14 +47,24 @@ test("visible timeline cards never cover one another", async ({ page }) => {
         const opacity = Number(style.opacity) * Number(event ? getComputedStyle(event).opacity : 1);
         if (style.visibility === "hidden" || opacity < 0.05) return false;
         const rect = card.getBoundingClientRect();
-        return rect.right > 0 && rect.left < viewport.width && rect.bottom > 0 && rect.top < viewport.height;
+        return (
+          rect.right > 0 &&
+          rect.left < viewport.width &&
+          rect.bottom > 0 &&
+          rect.top < viewport.height
+        );
       })
-      .map((card) => ({ id: card.dataset.id ?? card.dataset.clusterId ?? "?", rect: card.getBoundingClientRect() }));
+      .map((card) => ({
+        id: card.dataset.id ?? card.dataset.clusterId ?? "?",
+        rect: card.getBoundingClientRect(),
+      }));
     const found: string[] = [];
     for (const [index, left] of cards.entries()) {
       for (const right of cards.slice(index + 1)) {
-        const x = Math.min(left.rect.right, right.rect.right) - Math.max(left.rect.left, right.rect.left);
-        const y = Math.min(left.rect.bottom, right.rect.bottom) - Math.max(left.rect.top, right.rect.top);
+        const x =
+          Math.min(left.rect.right, right.rect.right) - Math.max(left.rect.left, right.rect.left);
+        const y =
+          Math.min(left.rect.bottom, right.rect.bottom) - Math.max(left.rect.top, right.rect.top);
         if (x > 4 && y > 4) found.push(`${left.id}/${right.id}`);
       }
     }
@@ -66,14 +76,19 @@ test("visible timeline cards never cover one another", async ({ page }) => {
 test("cards for events outside the visible time window stay hidden", async ({ page }) => {
   await openFixture(page);
   await expect(page.locator(".timeline-event.is-buffered").first()).toBeAttached();
-  const shown = () => page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>(".timeline-event.is-buffered .timeline-event-terminal")]
-      .filter((card) => {
-        const style = getComputedStyle(card);
-        return style.visibility !== "hidden" && Number(style.opacity) > 0.05;
-      })
-      .map((card) => card.dataset.id),
-  );
+  const shown = () =>
+    page.evaluate(() =>
+      [
+        ...document.querySelectorAll<HTMLElement>(
+          ".timeline-event.is-buffered .timeline-event-terminal",
+        ),
+      ]
+        .filter((card) => {
+          const style = getComputedStyle(card);
+          return style.visibility !== "hidden" && Number(style.opacity) > 0.05;
+        })
+        .map((card) => card.dataset.id),
+    );
   // Cards fade, so allow the short transition to finish.
   await expect.poll(shown).toEqual([]);
 });

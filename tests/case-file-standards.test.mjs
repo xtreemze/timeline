@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
+import { auditCaseFileStandards } from "../src/application/case-file-standards.ts";
 import {
   AUDIT_KINDS,
   auditProjectFacts,
   summarizeAudit,
 } from "../src/application/project-fact-audit.ts";
-import { auditCaseFileStandards } from "../src/application/case-file-standards.ts";
 
 const at = (value, precision = "day") => ({
   type: "instant",

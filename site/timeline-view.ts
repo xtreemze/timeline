@@ -2189,6 +2189,8 @@ export class TimelineViewController {
       const length = overflow && chip ? chip.length : Math.min(usable, Math.max(6, high - low));
       const position =
         overflow && chip ? chip.position : presentation?.kind === "point" ? low - length / 2 : low;
+      // A mark shorter than the hatch period cannot show a hatch: it reads as a broken glyph.
+      segment.dataset.railFit = length < 12 ? "compact" : "wide";
       if (this.orientation === "horizontal") {
         segment.style.left = `${position}px`;
         segment.style.width = `${length}px`;

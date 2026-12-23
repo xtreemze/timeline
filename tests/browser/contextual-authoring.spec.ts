@@ -102,12 +102,30 @@ async function discoverEmptyWorldPoint(page: Page): Promise<FractionPoint> {
     { x: 0.22, y: 0.5 },
     { x: 0.78, y: 0.5 },
     { x: 0.5, y: 0.5 },
+    // Spaced markers can occupy any fixed point, so also sweep a coarse grid over the canvas.
+    ...[0.1, 0.25, 0.4, 0.55, 0.7, 0.85].flatMap((y) =>
+      [0.08, 0.25, 0.4, 0.55, 0.7, 0.85, 0.95].map((x) => ({ x, y })),
+    ),
   ];
+
+  // The probe reads the published context requests, so it records them itself.
+  await installContextRecorder(page);
 
   for (const candidate of candidates) {
     const point = await canvasPoint(page, candidate);
+    const before = (await contextRequests(page)).length;
     await page.mouse.click(point.x, point.y, { button: "right" });
-    if ((await composer.getAttribute("active")) !== null) return candidate;
+    // Hit-testing decides: only empty world space publishes a context request with a world
+    // coordinate. A marker or place pin under the pointer opens its own composer without one.
+    const empty = await expect
+      .poll(async () => (await contextRequests(page)).length > before, { timeout: 600 })
+      .toBe(true)
+      .then(
+        () => true,
+        () => false,
+      );
+    if (empty && (await composer.getAttribute("active")) !== null) return candidate;
+    await closeComposer(page);
   }
   throw new Error("Could not find empty WorldSurface space through real context-menu input.");
 }

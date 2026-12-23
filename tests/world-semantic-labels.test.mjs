@@ -286,9 +286,9 @@ test("place anchors render through the node marker path", () => {
   const renderedPosition = placeIcons.props.getPosition(datum);
   assert.ok(marker.id.includes("pin"));
   assert.ok(marker.id.includes("place"));
-  // Visual marker size is the authored footprint exactly: radius 12 + border 2 = 28px.
+  // Visual marker size is the authored footprint exactly: radius 18 + border 2 = 40px.
   // The separate >=44px hit target is handled by the scatter layer, not the icon size.
-  assert.equal(placeIcons.props.getSize(datum), 28);
+  assert.equal(placeIcons.props.getSize(datum), 40);
   assert.equal(
     placeIcons.props.parameters.depthCompare,
     "always",
@@ -339,7 +339,7 @@ test("place marker rendering uses the authored icon, fill, border, width, and sh
   const marker = placeIcons.props.getIcon(datum);
   assert.ok(
     marker.id.startsWith(
-      `lum-node:square|${semanticColorHex("#123456", "light", "ambient")}|${semanticColorHex("#abcdef", "light", "subdued")}|4|#d9d2c7|16|crown|`,
+      `lum-node:square|${semanticColorHex("#123456", "light", "ambient")}|${semanticColorHex("#abcdef", "light", "subdued")}|4|#fffdf9|16|crown|`,
     ),
     `authored shape, semantic hue, border width, and icon must survive theme-aware marker presentation: ${marker.id}`,
   );

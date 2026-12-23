@@ -297,6 +297,8 @@ interface TimelineItemRecord {
   categoryIds?: string[];
   media?: MediaRecord[];
   tags?: TagRecord[];
+  /** Why the date is what it is, from the project file; shown in the event reader. */
+  dateNote?: string;
   /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
   assessments?: Record<string, unknown>[];
   presentation: ItemPresentationRecord;
@@ -1892,6 +1894,7 @@ function normalizeTimeline(
     const tags = presentation.normalizeTags(raw.tags);
     if (media.length) item.media = media;
     if (tags.length) item.tags = tags;
+    if (typeof raw.dateNote === "string" && raw.dateNote.trim()) item.dateNote = raw.dateNote;
     if (Array.isArray(raw.assessments) && raw.assessments.length) {
       item.assessments = clone(raw.assessments);
     }
@@ -7140,6 +7143,14 @@ els.importInterchangeTrigger?.addEventListener("click", () => {
 onMenuOpenChange(els.projectMenu, (open) => {
   // The accessible name stays stable; aria-expanded carries the open state.
   els.projectMenuToggle.title = open ? "Close project actions" : "Project actions";
+  // On a phone the dock can start scrolled so this button is half off screen; the menu
+  // anchors to it, so bring it fully into view and the menu keeps clear of the screen edge.
+  if (open)
+    els.projectMenuToggle.scrollIntoView({
+      inline: "nearest",
+      block: "nearest",
+      behavior: "instant",
+    });
 });
 
 els.editorToggle?.addEventListener("click", () => {

@@ -38,6 +38,11 @@ test("canonical place type icons are rendered and human-labeled", () => {
     "gate",
     "market",
     "castle",
+    "city",
+    "town",
+    "village",
+    "airport",
+    "region",
   ];
   for (const icon of placeTypes) {
     assert.ok(SEMANTIC_ICON_NAMES.includes(icon), `${icon}: shared registry`);
@@ -215,7 +220,35 @@ test("shared semantic icons follow one Lucide-compatible monochrome stroke contr
     );
   }
 
-  const marker = await readFile(new URL("../site/world/world-node-marker.ts", import.meta.url), "utf8");
+  const marker = await readFile(
+    new URL("../site/world/world-node-marker.ts", import.meta.url),
+    "utf8",
+  );
   assert.match(marker, /fill="none" color="\$\{style.foreground\}" stroke="currentColor"/);
-  assert.match(marker, /stroke-width="\$\{clampIconStrokeWidth\(undefined\)\}"/);
+  assert.match(marker, /stroke-width="\$\{glyphStroke\}"/);
+  assert.match(marker, /const glyphStroke = clampIconStrokeWidth\(/);
+});
+
+test("place kinds resolve to marker glyphs and unknown kinds keep the pin", async () => {
+  const { semanticIconForPlaceKind, normalizeSemanticIconName } = await import(
+    "../src/presentation/semantic-icons.ts"
+  );
+  assert.equal(semanticIconForPlaceKind("City"), "city");
+  assert.equal(semanticIconForPlaceKind("village"), "village");
+  assert.equal(semanticIconForPlaceKind("municipality"), "town");
+  assert.equal(semanticIconForPlaceKind("airport"), "airport");
+  assert.equal(semanticIconForPlaceKind("house"), "home");
+  assert.equal(semanticIconForPlaceKind("country"), "region");
+  assert.equal(semanticIconForPlaceKind("moon base"), null);
+  assert.equal(normalizeSemanticIconName("house"), "home");
+});
+
+test("pin glyph is centred on the centre of the pin's round head", async () => {
+  const { pinHeadCenterOffset } = await import("../site/world/world-node-marker.ts");
+  const radius = 18;
+  // Head circle: radius 0.66r, chord half-width 0.82 of that, chord 0.12r below the marker centre.
+  const head = radius * 0.66;
+  const expected = 0.12 * radius - Math.sqrt(head ** 2 - (head * 0.82) ** 2);
+  assert.ok(Math.abs(-pinHeadCenterOffset(radius) - expected) < 1e-9);
+  assert.ok(pinHeadCenterOffset(radius) > 0);
 });
