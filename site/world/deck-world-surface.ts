@@ -6762,6 +6762,8 @@ export class DeckWorldSurface implements WorldSurface {
     readonly key: string;
     readonly projection: WorldProjection;
     readonly offsets: ReadonlyMap<WorldInstanceId, readonly [number, number]>;
+    /** Geographic anchor each offset was solved for; a changed anchor drops its offset during gestures. */
+    readonly anchors: ReadonlyMap<WorldInstanceId, WorldRenderPosition>;
   } | null = null;
 
   /**
@@ -6774,11 +6776,20 @@ export class DeckWorldSurface implements WorldSurface {
     instance: ProjectedWorldInstance,
     position: WorldRenderPosition,
   ) => WorldRenderPosition {
-    const offsets = this.#screenSpreadOffsets();
-    if (offsets.size === 0) return (_instance, position) => position;
+    const holdPlacement = this.#cameraInteractionActive || this.#transitionStartPending;
+    const offsets = holdPlacement ? this.#spreadCache?.offsets : this.#screenSpreadOffsets();
+    if (!offsets?.size) return (_instance, position) => position;
     return (instance, position) => {
       const shift = offsets.get(instance.id);
       if (!shift) return position;
+      // A concurrent projection can remove or replace a marker under the same
+      // canonical ID. Never drag a changed geographic position back to its old
+      // screen-spread location while the camera owns the viewport.
+      if (holdPlacement) {
+        const base = anchorPosition(instance);
+        const placed = this.#spreadCache?.anchors.get(instance.id);
+        if (!base || !placed || !positionEquals(placed, base)) return position;
+      }
       // Offsets are geographic deltas from the marker's own layout position, so
       // they follow it when the zoom-dependent offset scale moves the layout.
       const longitude = ((((position[0] + shift[0] + 180) % 360) + 360) % 360) - 180;
@@ -6812,12 +6823,16 @@ export class DeckWorldSurface implements WorldSurface {
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
    * band, orientation band, drag, projection or roughly half a screen of
-   * panning changes. Selection is emphasis only. Ordinary pan/zoom frames
-   * cost nothing and markers never swim during interaction.
+   * panning changes. Selection is emphasis only. Camera gestures and inertia
+   * reuse settled placement instead of solving against a moving viewport.
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
-    if (projection.instances.length < 2) return new Map();
+    if (projection.instances.length < 2) {
+      // The next camera gesture must not reuse offsets from an older scene.
+      this.#spreadCache = null;
+      return new Map();
+    }
     const viewport = this.#deck.getViewports()[0] as
       | (DeckRuntimeViewport & {
           readonly zoom?: number;
@@ -7010,6 +7025,7 @@ export class DeckWorldSurface implements WorldSurface {
       },
     );
     const offsets = new Map<WorldInstanceId, readonly [number, number]>();
+    const anchors = new Map<WorldInstanceId, WorldRenderPosition>();
     for (const [id, moved] of result.offsets) {
       const candidate = byId.get(id);
       if (!candidate) continue;
@@ -7024,6 +7040,8 @@ export class DeckWorldSurface implements WorldSurface {
       if (dLng > 180) dLng -= 360;
       if (dLng < -180) dLng += 360;
       offsets.set(candidate.instance.id, [dLng, lat - candidate.base[1]]);
+      const geographicBase = anchorPosition(candidate.instance);
+      if (geographicBase) anchors.set(candidate.instance.id, geographicBase);
     }
     this.#placementDiagnostics = Object.freeze({
       participants: candidates.length,
@@ -7033,7 +7051,7 @@ export class DeckWorldSurface implements WorldSurface {
       iterations: result.iterations,
       pairChecks: result.pairChecks,
     });
-    this.#spreadCache = { key, projection, offsets };
+    this.#spreadCache = { key, projection, offsets, anchors };
     return offsets;
   }
 

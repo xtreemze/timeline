@@ -25,29 +25,55 @@ import { pinch, swipe, touchscreen, waitForQuietMainThread } from "../support/to
  * zoom. Both must move deck.gl's real controller-backed camera.
  */
 
-async function placeTouchTarget(page: import("@playwright/test").Page, zoom = 6) {
-  return page.evaluate(async (zoom) => {
-    const helpersModulePath = "/world-test-helpers.mjs";
-    const { createWorldProjection, createProjectedWorldInstance } = await import(helpersModulePath);
-    const harness = window.__worldPerfHarness;
-    harness.dragSinkCalls.begin = 0;
-    harness.dragSinkCalls.update = 0;
-    harness.dragSinkCalls.release = 0;
-    harness.dragSinkCalls.cancel = 0;
-    const instance = createProjectedWorldInstance({
-      canonicalId: "entity-touch-target",
-      geographicAnchors: [{ placeId: "place-touch", longitude: 10, latitude: 10, influence: 1 }],
-      temporalWeight: 1,
-      visualWeight: 1,
-      retained: true,
-    });
-    harness.surface.setCamera({ longitude: 10, latitude: 10, zoom, bearing: 0, pitch: 0 });
-    harness.surface.setProjection(createWorldProjection({ instances: [instance], edges: [] }));
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-    return harness.surface.project({ longitude: 10, latitude: 10, altitudeMeters: 0 });
-  }, zoom);
+async function placeTouchTarget(page: import("@playwright/test").Page, zoom = 6, spaced = false) {
+  return page.evaluate(
+    async ({ zoom, spaced }) => {
+      const helpersModulePath = "/world-test-helpers.mjs";
+      const { createWorldProjection, createProjectedWorldInstance } = await import(
+        helpersModulePath
+      );
+      const harness = window.__worldPerfHarness;
+      harness.dragSinkCalls.begin = 0;
+      harness.dragSinkCalls.update = 0;
+      harness.dragSinkCalls.release = 0;
+      harness.dragSinkCalls.cancel = 0;
+      const instance = createProjectedWorldInstance({
+        canonicalId: "entity-touch-target",
+        geographicAnchors: [{ placeId: "place-touch", longitude: 10, latitude: 10, influence: 1 }],
+        temporalWeight: 1,
+        visualWeight: 1,
+        retained: true,
+      });
+      harness.surface.setCamera({ longitude: 10, latitude: 10, zoom, bearing: 0, pitch: 0 });
+      const instances = [instance];
+      if (spaced) {
+        instances.push(
+          createProjectedWorldInstance({
+            ...instance,
+            id: undefined,
+            canonicalId: "entity-z-neighbor",
+          }),
+        );
+      }
+      harness.surface.setProjection(createWorldProjection({ instances, edges: [] }));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      if (!spaced)
+        return harness.surface.project({ longitude: 10, latitude: 10, altitudeMeters: 0 });
+      const displaced = harness.surface.getRenderedInstancePositions().get(instance.id);
+      if (!displaced || Math.abs(displaced.longitude - 10) < 1e-6) {
+        throw new Error("The shared-place fixture did not displace its touch target.");
+      }
+      const point = harness.surface.project(displaced);
+      const hit = point && harness.surface.pick(point);
+      if (hit?.kind !== "entity" || hit.worldInstanceId !== instance.id) {
+        throw new Error("The actual GPU pick target disagrees with marker placement.");
+      }
+      return point;
+    },
+    { zoom, spaced },
+  );
 }
 
 async function gotoHarness(page: import("@playwright/test").Page) {
@@ -1435,7 +1461,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     );
     test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
 
-    const point = await placeTouchTarget(page);
+    const point = await placeTouchTarget(page, 6, true);
     if (!point) throw new Error("Touch target did not project to a screen point.");
     const before = await page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
     const beforeProjection = await page.evaluate(() => window.__worldPerfHarness.getProjection());
@@ -1481,6 +1507,14 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     const [afterInstance] = afterProjection.instances;
     expect(afterInstance?.geographicAnchors).toEqual(beforeInstance?.geographicAnchors);
     expect(afterInstance?.localOffset).not.toEqual(beforeInstance?.localOffset);
+    const moved = await page.evaluate((id) => {
+      const { surface } = window.__worldPerfHarness;
+      const position = id && surface.getRenderedInstancePositions().get(id);
+      return position ? surface.project(position) : null;
+    }, beforeInstance?.id);
+    if (!moved) throw new Error("The dragged marker is no longer projectable.");
+    expect(moved.x - point.x, "marker follows the drag to the right").toBeGreaterThan(45);
+    expect(moved.y - point.y, "marker follows the drag downward").toBeGreaterThan(18);
     const snapshot = await page.evaluate(() =>
       window.__worldPerfHarness.surface.getAccessibleSnapshot(),
     );
