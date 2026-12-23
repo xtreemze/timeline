@@ -379,7 +379,28 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
   expect(panned.panelLeft).toBeLessThan(initial.panelLeft - 1);
   expect(Math.abs(panned.panelLeft - panned.laneLeft)).toBeLessThanOrEqual(2);
 
+  // Late renderer controls can expand the trailing footer zone while the reader is panning.
+  await footer.evaluate(async (element: HTMLElement) => {
+    const trailingZone = element.querySelector<HTMLElement>(".app-footer-view");
+    if (!trailingZone) throw new Error("trailing footer zone unavailable");
+    const oldWidth = trailingZone.getBoundingClientRect().width;
+    await new Promise<void>((resolve) => {
+      const observer = new ResizeObserver(() => {
+        if (trailingZone.getBoundingClientRect().width < oldWidth + 32) return;
+        observer.disconnect();
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      });
+      observer.observe(trailingZone);
+      trailingZone.style.minWidth = `${oldWidth + 64}px`;
+    });
+  });
+  const resized = await geometry();
+  expect(resized.footerScrollWidth).toBeGreaterThan(panned.footerScrollWidth);
+  expect(resized.footerScrollLeft).toBe(panned.footerScrollLeft);
+  expect(resized.laneLeft).toBeLessThan(initial.laneLeft - 1);
+  expect(Math.abs(resized.panelLeft - resized.laneLeft)).toBeLessThanOrEqual(2);
   await footer.evaluate((element: HTMLElement) => {
+    element.querySelector<HTMLElement>(".app-footer-view")?.style.removeProperty("min-width");
     element.style.removeProperty("scroll-snap-type");
   });
   await composer.evaluate((element: HTMLElement & { revealMobileInputLane?: () => void }) => {

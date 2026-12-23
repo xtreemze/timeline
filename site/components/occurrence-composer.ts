@@ -1248,6 +1248,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private selectionSeeded = false;
   private sessionKey = "";
   private footerResize: ResizeObserver | null = null;
+  private revealedFooterScrollLeft: number | null = null;
 
   constructor() {
     super();
@@ -1568,6 +1569,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
       left: Math.max(0, Math.min(maximum, footer.scrollLeft + delta)),
       behavior: "auto",
     });
+    this.revealedFooterScrollLeft = footer.scrollLeft;
   }
 
   private observeFooterGeometry(): void {
@@ -1577,7 +1579,17 @@ export class LuumOccurrenceComposerElement extends LitElement {
     // Late renderer controls and font metrics can resize the scrollable dock
     // after focus has already centered the lane. Track actual layout changes,
     // not scroll events, so deliberate horizontal panning remains independent.
-    this.footerResize = new ResizeObserver(() => this.revealMobileInputLane());
+    this.footerResize = new ResizeObserver(() => {
+      // A late control resize must not reclaim a lane that has been deliberately panned
+      // away from its last explicit reveal. A subsequent explicit reveal can recenter it.
+      if (
+        this.revealedFooterScrollLeft !== null &&
+        Math.abs(footer.scrollLeft - this.revealedFooterScrollLeft) > 2
+      ) {
+        return;
+      }
+      this.revealMobileInputLane();
+    });
     this.footerResize.observe(footer);
     for (const child of footer.children) this.footerResize.observe(child);
   }
@@ -1585,6 +1597,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   override disconnectedCallback(): void {
     this.footerResize?.disconnect();
     this.footerResize = null;
+    this.revealedFooterScrollLeft = null;
     super.disconnectedCallback();
   }
 
@@ -1615,6 +1628,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   hide(): void {
     this.footerResize?.disconnect();
     this.footerResize = null;
+    this.revealedFooterScrollLeft = null;
     this.sessionKey = this.currentContextKey();
     this.active = false;
     this.externalError = "";
