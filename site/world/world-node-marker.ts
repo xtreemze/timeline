@@ -93,14 +93,17 @@ export function worldNodeMarker(style: WorldNodeStyle): WorldNodeMarker {
       ? style.icon
       : null;
   const iconName = authoredIcon ?? (style.icon ? worldEntityIconName(style.icon) : null);
-  const glyphRadius =
-    style.shape === "pin" ? style.radius * 0.6 : Math.min(style.radius, bodyRadius);
-  const glyphSize = glyphRadius * 1.15;
+  // A pin's round head sits above the marker centre, so its glyph is centred there and sized to
+  // the head (about 1.3 radii across) so the kind of place stays legible on a phone.
+  const isPin = style.shape === "pin";
+  const glyphRadius = isPin ? style.radius * 0.9 : Math.min(style.radius, bodyRadius);
+  const glyphSize = isPin ? glyphRadius * 1.1 : glyphRadius * 1.15;
   const glyphOrigin = center - glyphSize / 2;
+  const glyphOriginY = isPin ? glyphOrigin - bodyRadius * 0.26 : glyphOrigin;
   const inner = style.image
     ? `<clipPath id="c">${shapePath(style.shape, center, Math.max(0, bodyRadius - 0.5))}</clipPath><image href="${escapeAttribute(style.image)}" x="${center - bodyRadius}" y="${center - bodyRadius}" width="${bodyRadius * 2}" height="${bodyRadius * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#c)"/>`
     : iconName
-      ? `<g transform="translate(${glyphOrigin} ${glyphOrigin}) scale(${glyphSize / 24})" fill="none" color="${style.foreground}" stroke="currentColor" stroke-width="${clampIconStrokeWidth(undefined)}" stroke-linecap="round" stroke-linejoin="round">${iconPathData(
+      ? `<g transform="translate(${glyphOrigin} ${glyphOriginY}) scale(${glyphSize / 24})" fill="none" color="${style.foreground}" stroke="currentColor" stroke-width="${clampIconStrokeWidth(undefined)}" stroke-linecap="round" stroke-linejoin="round">${iconPathData(
           iconName,
         )
           .map((d) => `<path d="${d}"/>`)
