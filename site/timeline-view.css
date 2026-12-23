@@ -6410,6 +6410,12 @@ luum-occurrence-deck {
   }
 }
 
+/* Too short to carry the hatch (under 12px): one clean tinted bar with a solid edge. */
+.timeline-relation-segment[data-rail-kind="precision-window"][data-rail-fit="compact"] {
+  background: color-mix(in srgb, var(--relation-event-color, var(--story)) 40%, transparent);
+  outline-style: solid;
+}
+
 @media (forced-colors: active) {
   .timeline-relation-segment[data-rail-kind="precision-window"],
   .timeline-range-track .timeline-moment-tick[data-moment-kind="precision-window"] {
