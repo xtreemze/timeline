@@ -308,7 +308,7 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
   ],
   landscape: ["M3 5h18v14H3z", "M8 16h8"],
   portrait: ["M6 2h12v20H6z", "M10 18h4"],
-  fullscreen: ["M8 3H3v5", "M16 3h5v5", "M8 21H3v-5", "M16 21h5v-5"],
+  fullscreen: ["M14 4h6v6", "M10 20H4v-6", "M20 4l-7 7", "M4 20l7-7"],
   minimize: ["M3 8h5V3", "M21 8h-5V3", "M3 16h5v5", "M21 16h-5v5"],
   "zoom-out": ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M8 11h6", "m21 21-4.35-4.35"],
   "zoom-in": ["M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z", "M8 11h6", "M11 8v6", "m21 21-4.35-4.35"],
@@ -316,13 +316,23 @@ const ICON_PATHS: Record<string, string[]> = Object.freeze({
     "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
     "m15 5 4 4",
   ],
-  fit: ["M8 4H4v4", "M16 4h4v4", "M8 20H4v-4", "M16 20h4v-4"],
+  fit: ["M8 4H4v4", "M16 4h4v4", "M8 20H4v-4", "M16 20h4v-4", "M9.5 9.5h5v5h-5z"],
   play: ["M8 5 19 12 8 19z"],
   pause: ["M8 5v14", "M16 5v14"],
   "chevron-left": ["m15 18-6-6 6-6"],
   "chevron-right": ["m9 18 6-6-6-6"],
   close: ["M6 6l12 12", "M18 6 6 18"],
   link: ["M10 8H8a4 4 0 0 0 0 8h2", "M14 8h2a4 4 0 0 1 0 8h-2", "M9 12h6"],
+  upload: ["M12 15V4", "m7 9 5-5 5 5", "M4 15v5h16v-5"],
+  download: ["M12 4v11", "m7 10 5 5 5-5", "M4 15v5h16v-5"],
+  share: [
+    "M18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "M18 22a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    "m8.6 13.5 6.8 4",
+    "m15.4 6.5-6.8 4",
+  ],
+  code: ["m8 8-4 4 4 4", "m16 8 4 4-4 4", "m14 5-4 14"],
 });
 
 function sanitizeMediaSource(value: unknown): string {
