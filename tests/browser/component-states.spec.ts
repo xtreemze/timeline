@@ -167,9 +167,7 @@ for (const [name, count] of [
           const host = document.createElement("div");
           host.id = "host";
           host.style.cssText = `inline-size:${width};block-size:400px;overflow:auto`;
-          const timeline = document.createElement("luum-embed-timeline") as HTMLElement & {
-            items: unknown[];
-          };
+          const timeline = document.createElement("luum-embed-timeline");
           timeline.items = Array.from({ length: count }, (_, index) => ({
             id: `i${index}`,
             label: index ? `Item ${index}` : long,
@@ -212,9 +210,7 @@ for (const width of ["240px", "360px"]) {
         const host = document.createElement("div");
         host.id = "host";
         host.style.inlineSize = width;
-        const graph = document.createElement("luum-embed-graph") as HTMLElement & {
-          nodes: unknown[];
-        };
+        const graph = document.createElement("luum-embed-graph");
         graph.nodes = [
           { id: "a", label: long, position: { x: 4, y: 50 } },
           { id: "b", label: "Oslo", position: { x: 50, y: 3 } },
