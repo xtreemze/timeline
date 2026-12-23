@@ -3133,6 +3133,11 @@ body {
   padding: 0 0.65rem 0.75rem;
 }
 
+/* The sheet already insets its content, so the header adds none: its title shares the fields' left edge. */
+.app-browser-sheet .app-surface-header {
+  padding-inline-start: 0;
+}
+
 .app-surface-header {
   position: sticky;
   z-index: 8;
@@ -4405,11 +4410,11 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   gap: 6px;
   --chip-lead: 0.875rem;
   inline-size: fit-content;
-  margin: 0;
+  margin: 0 0 0.5rem;
   border: 1px solid var(--line);
   background: var(--panel);
   color: var(--ink);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 650;
   line-height: 1.25;
 }
@@ -4599,7 +4604,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 
 .reading-hint button {
   flex: none;
-  min-height: 36px;
+  min-height: var(--size-control, 44px);
   padding: 0 12px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
@@ -4749,6 +4754,10 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 .occurrence-reader-enforcement {
   margin: 0 0 4px;
   font-weight: 650;
+}
+
+.occurrence-reader-facts > li + li {
+  margin-block-start: 0.625rem;
 }
 
 .occurrence-reader-assessment-trail {
