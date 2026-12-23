@@ -384,3 +384,10 @@ test("explicit PDF and image evidence can use the media viewer without changing 
   assert.equal(model.sourceLinks.get("website").preview, undefined);
   assert.equal(model.sourceLinks.has("unsafe"), false);
 });
+
+test("the reader model carries a date note and is empty when there is none", () => {
+  const note = "Start date confirmed in two sources.";
+  const model = occurrenceReaderModel({ ...item, dateNote: note }, state);
+  assert.equal(model.dateNote, note);
+  assert.equal(occurrenceReaderModel(item, state).dateNote, "");
+});
