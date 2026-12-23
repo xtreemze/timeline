@@ -37,8 +37,7 @@ test("the valley journey fixture crosses a tracking gap during playback", () => 
     [true, true, false, true, true, false, true, true],
   );
   const span = steps[1].instant - steps[0].instant;
-  const modeAt = (fraction) =>
-    storyPlaybackPosition(map, steps[0].instant + fraction * span)?.mode;
+  const modeAt = (fraction) => storyPlaybackPosition(map, steps[0].instant + fraction * span)?.mode;
   assert.equal(modeAt(0.25), "route");
   assert.equal(modeAt(0.5), "gap");
   assert.equal(modeAt(0.75), "route");

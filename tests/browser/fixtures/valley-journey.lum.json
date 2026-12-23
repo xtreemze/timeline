@@ -61,12 +61,8 @@
           },
           "end": null
         },
-        "itemIds": [
-          "oc-board"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "itemIds": ["oc-board"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "label": "boards the night train"
@@ -86,12 +82,8 @@
           },
           "end": null
         },
-        "itemIds": [
-          "oc-arrive"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "itemIds": ["oc-arrive"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "label": "carries to the hill station"
@@ -111,12 +103,8 @@
           },
           "end": null
         },
-        "itemIds": [
-          "oc-ferry"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "itemIds": ["oc-ferry"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "label": "crosses on the ferry"
@@ -136,12 +124,8 @@
           },
           "end": null
         },
-        "itemIds": [
-          "oc-guild"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "itemIds": ["oc-guild"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "label": "hosts a supper for"
@@ -170,12 +154,8 @@
             "entityId": "northline"
           }
         ],
-        "relationshipIds": [
-          "r1"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "relationshipIds": ["r1"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "description": "Synthetic fixture event."
@@ -201,12 +181,8 @@
             "entityId": "northline"
           }
         ],
-        "relationshipIds": [
-          "r2"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "relationshipIds": ["r2"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "description": "Synthetic fixture event."
@@ -232,12 +208,8 @@
             "entityId": "ferry"
           }
         ],
-        "relationshipIds": [
-          "r3"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "relationshipIds": ["r3"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "description": "Synthetic fixture event."
@@ -263,12 +235,8 @@
             "entityId": "guild"
           }
         ],
-        "relationshipIds": [
-          "r4"
-        ],
-        "sourceIds": [
-          "src-diary"
-        ],
+        "relationshipIds": ["r4"],
+        "sourceIds": ["src-diary"],
         "confidence": null,
         "attributes": {
           "description": "Synthetic fixture event."
@@ -281,10 +249,7 @@
         "name": "Harbor Quay",
         "geometry": {
           "type": "Point",
-          "coordinates": [
-            5,
-            46
-          ]
+          "coordinates": [5, 46]
         },
         "sourceIds": [],
         "attributes": {
@@ -297,10 +262,7 @@
         "name": "Millbrook Station",
         "geometry": {
           "type": "Point",
-          "coordinates": [
-            13.000000000000007,
-            46
-          ]
+          "coordinates": [13, 46]
         },
         "sourceIds": [],
         "attributes": {
@@ -313,10 +275,7 @@
         "name": "Old Ferry Landing",
         "geometry": {
           "type": "Point",
-          "coordinates": [
-            18.000000000000007,
-            43.99999999999997
-          ]
+          "coordinates": [18, 44]
         },
         "sourceIds": [],
         "attributes": {
@@ -329,10 +288,7 @@
         "name": "Hill Town",
         "geometry": {
           "type": "Point",
-          "coordinates": [
-            24.000000000000004,
-            48.00000000000003
-          ]
+          "coordinates": [24, 48]
         },
         "sourceIds": [],
         "attributes": {
@@ -345,28 +301,7 @@
         "name": "Rail line (tracked pieces)",
         "geometry": {
           "type": "MultiLineString",
-          "coordinates": [
-            [
-              [
-                5.9999999999999964,
-                46
-              ],
-              [
-                6.999999999999993,
-                46
-              ]
-            ],
-            [
-              [
-                10.999999999999996,
-                46
-              ],
-              [
-                11.999999999999993,
-                46
-              ]
-            ]
-          ]
+          "coordinates": [[[6, 46], [7, 46]], [[11, 46], [12, 46]]]
         },
         "sourceIds": [],
         "attributes": {
@@ -384,48 +319,9 @@
         "geometry": {
           "type": "MultiLineString",
           "coordinates": [
-            [
-              [
-                5,
-                46
-              ],
-              [
-                5.500000000000007,
-                47.000000000000014
-              ],
-              [
-                5.9999999999999964,
-                46
-              ]
-            ],
-            [
-              [
-                6.999999999999993,
-                46
-              ],
-              [
-                9.000000000000004,
-                48.00000000000003
-              ],
-              [
-                10.999999999999996,
-                46
-              ]
-            ],
-            [
-              [
-                11.999999999999993,
-                46
-              ],
-              [
-                12.5,
-                47.000000000000014
-              ],
-              [
-                13.000000000000007,
-                46
-              ]
-            ]
+            [[5, 46], [5.5, 47], [6, 46]],
+            [[7, 46], [9, 48], [11, 46]],
+            [[12, 46], [12.5, 47], [13, 46]]
           ]
         },
         "sourceIds": [],
@@ -464,20 +360,8 @@
         "id": "story-journey",
         "title": "The valley journey",
         "description": "A fictional rail and ferry trip with a tracking gap.",
-        "occurrenceIds": [
-          "oc-board",
-          "oc-arrive",
-          "oc-ferry",
-          "oc-guild"
-        ],
-        "placeIds": [
-          "pl-quay",
-          "pl-station",
-          "pl-landing",
-          "pl-town",
-          "rt-rail",
-          "rt-rail-gaps"
-        ],
+        "occurrenceIds": ["oc-board", "oc-arrive", "oc-ferry", "oc-guild"],
+        "placeIds": ["pl-quay", "pl-station", "pl-landing", "pl-town", "rt-rail", "rt-rail-gaps"],
         "attributes": {
           "readingLevel": "sequence",
           "playbackLegs": [
