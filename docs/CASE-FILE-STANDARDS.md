@@ -149,6 +149,7 @@ For a revision, run the audit on both baseline and candidate. Inspect individual
 - A title is a short noun phrase like a node name, in sentence case, in at most eight words (decided 14 Dec): "Kidnapping of Gustavo Eduardo (MP file 1042-2012)". A title does not need a verb and does not use a fact that belongs in the body.
 
 ### Icons
+- Apply the [small-size review](ICON-RULES.md#small-size-review) in the actual case surface. Compare neighboring glyphs at 16 CSS px in both themes; keep text when the distinction is unclear, and never imply an unrecorded travel mode or evidentiary status.
 - Rules are in [ICON-RULES.md](ICON-RULES.md): outline only, one glyph per concept, variable stroke, a double icon only when one cannot carry the meaning.
 - An icon names the kind of thing (entity type or event kind) and is never used for reliability or status; text and flags carry those.
 - Do not use one icon for two different meanings. Provenance (who says it) and kind (what happened) are separate axes; a card shows kind as its icon and provenance as a text label.
