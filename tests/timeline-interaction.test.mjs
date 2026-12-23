@@ -505,7 +505,9 @@ test("Temporal graph projection keeps chronology, stories, and places out of the
 
 test("timeline CSS uses Monaspace texture healing without clipping glyph bounds", async () => {
   const css = await readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8");
-  assert.match(css, /Monaspace Krypton/);
+  const fonts = await readFile(new URL("../site/design/fonts.css", import.meta.url), "utf8");
+  assert.match(fonts, /Monaspace Krypton/);
+  assert.match(css, /var\(--font-figure\)/);
   assert.match(css, /"calt"\s+1/);
   assert.match(css, /font-size-adjust:\s*ex-height from-font/);
   assert.doesNotMatch(css, /text-box:\s*trim-both/);

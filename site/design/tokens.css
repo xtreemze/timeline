@@ -24,6 +24,8 @@
   --size-precision-hatch-stroke: 1px;
   --size-precision-hatch-stroke-hires: 0.75px;
   --size-precision-hatch-period: 5px;
+  --font-ui: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --font-figure: "Monaspace Krypton Timeline", ui-monospace, monospace;
   --radius-control: 0.62rem;
   --radius-button: 0.58rem;
 }
@@ -115,4 +117,6 @@
   --color-shade: var(--shade);
   --color-scrim: var(--scrim);
   --radius-lum: var(--radius);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-figure);
 }

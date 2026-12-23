@@ -13,6 +13,15 @@ Status: foundation, 2026-12-14. Lūm stays a Lit and vanilla-TypeScript app. The
 - Contrast: `tests/design-tokens.test.mjs` fails if any text role drops below WCAG AA (4.5:1) on `paper`, `paper-2` or `panel` in either scheme.
 - Change a value in `tokens.json`, regenerate, and the app, Storybook and Tailwind utilities all follow.
 
+## Typefaces
+
+Two typefaces ship with Lūm in `site/fonts/` (both SIL OFL, licences beside them) and are declared in `site/design/fonts.css`. Use the tokens, never a family name; `tests/bundled-fonts.test.mjs` checks this.
+
+- `--font-figure`: Monaspace Krypton, for dates, times, coordinates, event titles and map labels. Fixed choice (Carlos, 23 Dec 2026). It is shipped unmodified because its licence reserves the name, so do not subset it.
+- `--font-ui`: Atkinson Hyperlegible Next, for everything else. It was drawn so that I, l and 1, or O and 0, cannot be confused, which matters when names and case numbers are read at 10 to 12px, and its slashed zero and open shapes match Krypton's.
+- Tailwind's `font-sans` and `font-mono` map to these two.
+- Exceptions: print uses a serif, the hosted sign-in page and the embeds use the host's fonts, because they are delivered without Lūm's files.
+
 ## Tailwind
 
 Tailwind v4 is wired through `@tailwindcss/vite`. `styles.css` imports only the theme and utilities layers, with no Preflight, so the existing 11k lines of CSS are not reset. Utilities are available and map to the tokens: `bg-paper`, `bg-panel`, `text-ink`, `text-muted`, `border-line`, `bg-accent`, `rounded-lum`, plus the default spacing, breakpoint and type scales.

@@ -34,6 +34,7 @@ export function buildTokenCss(tokens) {
   const { light, dark } = tokens.color;
   const fixed = [
     ...Object.entries(tokens.size ?? {}).map(([k, v]) => `--size-${k}: ${v};`),
+    ...Object.entries(tokens.font ?? {}).map(([k, v]) => `--font-${k}: ${v};`),
     ...Object.entries(tokens.shape ?? {}).map(([k, v]) => `--${k}: ${v};`),
   ]
     .map((line) => `  ${line}`)
@@ -69,6 +70,8 @@ ${declarations(dark, tokens.shadow.dark, 2)}
 @theme inline {
 ${theme}
   --radius-lum: var(--radius);
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-figure);
 }
 `;
 }
