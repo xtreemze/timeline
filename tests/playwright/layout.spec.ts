@@ -201,7 +201,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       const dock = page.locator(".app-tool-dock");
       const titleBar = page.locator(".timeline-project-heading");
       const surface = page.locator(".timeline-surface");
-      const actions = dock.locator(".app-footer-actions > .app-tool");
+      const actions = dock.locator(".app-footer-actions .app-tool");
       const view = dock.locator("#timeline-view-controls");
       await expect(actions).toHaveCount(4);
       await expect(view).toBeVisible();
@@ -319,7 +319,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       await projectButton.click();
       const projectMenu = page.locator("#project-menu:popover-open");
       await expectInsideViewport(projectMenu, viewport);
-      await expect(projectMenu).toHaveAttribute("data-anchor-placement", "above");
+      await expect(projectMenu).toHaveAttribute("data-side", "top");
       await expect(projectButton).toHaveAttribute("aria-expanded", "true");
       await page.keyboard.press("Escape");
       await expect(projectButton).toHaveAttribute("aria-expanded", "false");
@@ -442,7 +442,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       throw new Error("Desktop command dock has no live bounds.");
     }
 
-    await expect(actions.locator(":scope > .app-tool")).toHaveCount(4);
+    await expect(actions.locator(".app-tool")).toHaveCount(4);
     await expect(dock.locator("#timeline-view-controls-toggle")).toHaveCount(0);
     await expect(dock.locator(".app-footer-timeline")).toHaveCount(0);
     await expect(view).toBeVisible();
@@ -590,7 +590,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
     expect((menuBox?.y ?? 0) + (menuBox?.height ?? 0)).toBeLessThanOrEqual(
       (buttonBox?.y ?? viewport.height) - 5,
     );
-    await expect(menu).toHaveAttribute("data-anchor-placement", "above");
+    await expect(menu).toHaveAttribute("data-side", "top");
   });
 
   test("Project menu stays clamped on compact portrait visual viewports", async ({ page }) => {
@@ -621,7 +621,7 @@ test.describe("Mobile-first Timeline layout contracts", () => {
       expect((menuBox?.y ?? 0) + (menuBox?.height ?? 0)).toBeLessThanOrEqual(
         (buttonBox?.y ?? viewport.height) - 5,
       );
-      await expect(menu).toHaveAttribute("data-anchor-placement", "above");
+      await expect(menu).toHaveAttribute("data-side", "top");
 
       await page.keyboard.press("Escape");
     }
