@@ -1661,10 +1661,10 @@ test("composer-local suggestion glyphs preserve the shared Lucide construction c
 });
 
 test("a date written after an unquoted place is never swallowed into the place name", () => {
-  // "on 4 March 2012" is not one date word, so it used to become part of the place
-  // while the event silently kept the timeline-center date.
+  // A date the composer cannot read used to become part of the place while the
+  // event silently kept the timeline-center date.
   const parsed = parseOccurrenceSentence(
-    '"Mother Pig" commands "First Pig" at Tegucigalpa on 4 March 2012',
+    '"Mother Pig" commands "First Pig" at Tegucigalpa on the 4th of March',
   );
   assert.notEqual(parsed.stage, "complete");
   assert.ok(
@@ -1683,4 +1683,55 @@ test("a date written after an unquoted place is never swallowed into the place n
   assert.equal(valid.stage, "complete");
   assert.equal(valid.place?.name, "Tegucigalpa");
   assert.deepEqual(valid.time, { kind: "instant", start: "2012-03-04" });
+});
+
+test("the composer reads the natural dates it highlights, keeping their precision", () => {
+  const cases = [
+    ["on 4 March 2012", "2012-03-04"],
+    ["on 4 Mar 2012", "2012-03-04"],
+    ["on March 4, 2012", "2012-03-04"],
+    ["on March 4 2012", "2012-03-04"],
+    ["on 04 march 2012", "2012-03-04"],
+    ["on March 2012", "2012-03"],
+    ["on 2012", "2012"],
+  ];
+  for (const [clause, iso] of cases) {
+    const parsed = parseOccurrenceSentence(`"Mother Pig" commands "First Pig" ${clause}`);
+    assert.equal(parsed.stage, "complete", clause);
+    assert.deepEqual(parsed.time, { kind: "instant", start: iso }, clause);
+  }
+
+  const withPlace = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" at Tegucigalpa on 4 March 2012',
+  );
+  assert.equal(withPlace.stage, "complete");
+  assert.equal(withPlace.place?.name, "Tegucigalpa");
+  assert.deepEqual(withPlace.time, { kind: "instant", start: "2012-03-04" });
+
+  const range = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" from 4 March 2012 to 9 March 2012',
+  );
+  assert.equal(range.stage, "complete");
+  assert.deepEqual(range.time, { kind: "range", start: "2012-03-04", end: "2012-03-09" });
+
+  // Impossible days are not turned into another date.
+  const impossible = parseOccurrenceSentence(
+    '"Mother Pig" commands "First Pig" on 31 February 2012',
+  );
+  assert.notEqual(impossible.stage, "complete");
+  assert.equal(impossible.time, null);
+
+  // Quoted names that look like dates stay names.
+  const quoted = parseOccurrenceSentence('"Mother Pig" commands "Meeting on 4 March 2012"');
+  assert.equal(quoted.object?.name, "Meeting on 4 March 2012");
+  assert.equal(quoted.time, null);
+});
+
+test("the draft says plainly when no date was typed and where the event will be saved", async () => {
+  const source = await readFile(
+    new URL("../site/components/occurrence-composer.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /no date given/i);
+  assert.match(source, /saves at the timeline center/i);
 });

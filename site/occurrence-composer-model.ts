@@ -571,24 +571,112 @@ function stripOptions(input: string): {
   };
 }
 
+const COMPOSER_MONTHS: Readonly<Record<string, number>> = Object.freeze({
+  january: 1,
+  jan: 1,
+  february: 2,
+  feb: 2,
+  march: 3,
+  mar: 3,
+  april: 4,
+  apr: 4,
+  may: 5,
+  june: 6,
+  jun: 6,
+  july: 7,
+  jul: 7,
+  august: 8,
+  aug: 8,
+  september: 9,
+  sep: 9,
+  sept: 9,
+  october: 10,
+  oct: 10,
+  november: 11,
+  nov: 11,
+  december: 12,
+  dec: 12,
+});
+
+function composerMonthNumber(word: string | undefined): number | null {
+  return (word && COMPOSER_MONTHS[word.toLocaleLowerCase("en")]) || null;
+}
+
+function isoMonth(year: number, month: number): string {
+  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
+}
+
+function isoDay(year: number, month: number, day: number): string | null {
+  const probe = new Date(Date.UTC(2000, month - 1, day));
+  probe.setUTCFullYear(year);
+  if (
+    probe.getUTCFullYear() !== year ||
+    probe.getUTCMonth() !== month - 1 ||
+    probe.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${isoMonth(year, month)}-${String(day).padStart(2, "0")}`;
+}
+
+/**
+ * Reads the multi-word dates people type ("4 March 2012", "March 4, 2012",
+ * "March 2012") into the ISO form the rest of the composer uses, keeping the
+ * precision that was typed. Anything else, including impossible days, is left
+ * unread so the sentence reports it instead of guessing.
+ */
+export function naturalComposerDate(text: string): string | null {
+  const phrase = text.trim().replace(/\s+/g, " ");
+  const dayFirst = phrase.match(/^(\d{1,2})(?:st|nd|rd|th)? ([A-Za-z]+),? (\d{4})$/);
+  if (dayFirst) {
+    const month = composerMonthNumber(dayFirst[2]);
+    return month ? isoDay(Number(dayFirst[3]), month, Number(dayFirst[1])) : null;
+  }
+  const monthFirst = phrase.match(/^([A-Za-z]+) (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/);
+  if (monthFirst) {
+    const month = composerMonthNumber(monthFirst[1]);
+    return month ? isoDay(Number(monthFirst[3]), month, Number(monthFirst[2])) : null;
+  }
+  const monthYear = phrase.match(/^([A-Za-z]+),? (\d{4})$/);
+  if (monthYear) {
+    const month = composerMonthNumber(monthYear[1]);
+    return month ? isoMonth(Number(monthYear[2]), month) : null;
+  }
+  return null;
+}
+
+function composerTimeValue(raw: string): string {
+  return naturalComposerDate(raw) ?? raw;
+}
+
 function stripTime(input: string): {
   readonly source: string;
   readonly time: ComposerTimeReference | null;
 } {
   const structural = structuralComposerText(input, true);
-  const range = structural.match(/\s+from\s+([^\s\0]+)\s+to\s+([^\s\0]+)\s*$/i);
+  const range = structural.match(/\s+from\s+([^\0]+?)\s+to\s+([^\0]+?)\s*$/i);
   if (range?.[1] && range[2]) {
-    return {
-      source: input.slice(0, range.index).trimEnd(),
-      time: Object.freeze({ kind: "range", start: range[1], end: range[2] }),
-    };
+    const start = composerTimeValue(range[1]);
+    const end = composerTimeValue(range[2]);
+    if (
+      (!/\s/.test(range[1]) || start !== range[1]) &&
+      (!/\s/.test(range[2]) || end !== range[2])
+    ) {
+      return {
+        source: input.slice(0, range.index).trimEnd(),
+        time: Object.freeze({ kind: "range", start, end }),
+      };
+    }
   }
-  const instant = structural.match(/\s+on\s+([^\s\0]+)\s*$/i);
+  const instant = structural.match(/\s+on\s+([^\s\0][^\0]*?)\s*$/i);
   if (instant?.[1]) {
-    return {
-      source: input.slice(0, instant.index).trimEnd(),
-      time: Object.freeze({ kind: "instant", start: instant[1] }),
-    };
+    const start = composerTimeValue(instant[1]);
+    if (!/\s/.test(instant[1]) || start !== instant[1]) {
+      return {
+        source: input.slice(0, instant.index).trimEnd(),
+        time: Object.freeze({ kind: "instant", start }),
+      };
+    }
   }
   return { source: input, time: null };
 }

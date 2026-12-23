@@ -2772,7 +2772,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
                   ${
                     hasExplicitTime
                       ? nothing
-                      : html`<span class="composer-chip" data-chip-kind="live-time" data-chip-variant="ghost">live time · ${timeLabel ?? "timeline center"}</span>`
+                      : html`<span class="composer-chip" data-chip-kind="live-time" data-chip-variant="ghost">no date given · saves at the timeline center${timeLabel ? ` (${timeLabel})` : ""}</span>`
                   }
                 </div>`
             }
