@@ -151,6 +151,10 @@ export class LuumOccurrenceComposerElement extends LitElement {
       font-family: inherit;
     }
 
+    button {
+      font-family: inherit;
+    }
+
     .compact {
       appearance: none;
       display: grid;
@@ -303,6 +307,13 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-shell {
+      /* Token chips. The icon's centre is the centre of the round left end, and the space
+         between words is widened for the input and its decoration alike to make room. */
+      --token-size: 1.25rem;
+      --token-lead: 0.62rem;
+      --token-start: calc(var(--token-size) / 2 + var(--token-lead) / 2 + 0.06rem);
+      --token-end: 0.2rem;
+      --token-word-spacing: 0.8rem;
       position: relative;
       block-size: 44px;
       min-inline-size: 0;
@@ -317,12 +328,16 @@ export class LuumOccurrenceComposerElement extends LitElement {
       position: absolute;
       z-index: 0;
       inset: 0;
+      display: grid;
+      align-content: center;
       box-sizing: border-box;
       padding: 0.55rem 0.7rem;
+      padding-inline-start: calc(var(--token-start) + 0.3rem);
       overflow: hidden;
       pointer-events: none;
       color: transparent;
       font: 500 0.88rem/1.3 var(--font-figure);
+      word-spacing: var(--token-word-spacing);
       white-space: pre;
     }
 
@@ -341,10 +356,17 @@ export class LuumOccurrenceComposerElement extends LitElement {
     .input-token {
       position: relative;
       display: inline-block;
-      border-radius: 0.34rem;
+      box-sizing: border-box;
+      block-size: var(--token-size);
+      /* The chip grows around its text; the margins keep every letter under the input's. */
+      margin-inline: calc(-1 * var(--token-start)) calc(-1 * var(--token-end));
+      padding-inline: var(--token-start) var(--token-end);
+      border-radius: calc(var(--token-size) / 2);
+      line-height: var(--token-size);
+      vertical-align: middle;
       background: color-mix(in srgb, var(--ink) 12%, var(--paper));
       box-shadow:
-        0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent),
+        inset 0 0 0 1px color-mix(in srgb, var(--ink) 34%, transparent),
         0 1px 2px color-mix(in srgb, var(--shade) 8%, transparent);
       color: transparent;
       box-decoration-break: clone;
@@ -355,22 +377,18 @@ export class LuumOccurrenceComposerElement extends LitElement {
       position: absolute;
       z-index: 1;
       inset-inline-start: 0;
-      inset-block-start: 50%;
+      inset-block-start: 0;
       display: grid;
-      inline-size: 0.72rem;
-      block-size: 0.72rem;
+      inline-size: var(--token-size);
+      block-size: var(--token-size);
       place-items: center;
-      border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
-      border-radius: 50%;
-      background: var(--paper);
-      color: var(--muted);
-      transform: translate(-45%, -50%);
+      color: var(--ink);
       pointer-events: none;
     }
 
     .input-token-icon svg {
-      inline-size: 0.52rem;
-      block-size: 0.52rem;
+      inline-size: var(--token-lead);
+      block-size: var(--token-lead);
       fill: none;
       stroke: currentColor;
       stroke-width: 2.2;
@@ -413,7 +431,6 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-token[data-active="true"] .input-token-icon {
-      border-color: color-mix(in srgb, var(--focus) 70%, transparent);
       color: var(--focus);
     }
 
@@ -429,7 +446,6 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .composer[data-semantic-color="true"] .input-token[data-active="true"] .input-token-icon {
-      border-color: color-mix(in srgb, var(--composer-semantic-accent) 70%, transparent);
       color: var(--composer-semantic-accent);
     }
 
@@ -441,7 +457,6 @@ export class LuumOccurrenceComposerElement extends LitElement {
     }
 
     .input-token[data-investigative="true"] .input-token-icon {
-      border-color: color-mix(in srgb, var(--accent) 70%, transparent);
       color: var(--accent);
     }
 
@@ -466,14 +481,17 @@ export class LuumOccurrenceComposerElement extends LitElement {
       border: 0;
       border-radius: inherit;
       padding: 0.55rem 0.7rem;
+      padding-inline-start: calc(var(--token-start) + 0.3rem);
       outline: none;
       background: transparent;
       color: var(--ink);
       caret-color: var(--ink);
       font: 500 0.88rem/1.3 var(--font-figure);
+      word-spacing: var(--token-word-spacing);
     }
 
     input::placeholder {
+      word-spacing: normal;
       color: var(--muted);
       opacity: 0.72;
     }
