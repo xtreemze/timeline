@@ -1,3 +1,4 @@
+import { attachAsyncProvider } from "./component-lab-async-provider.ts";
 import type { ComposerOption } from "./components/reusable/composer.ts";
 import { ReusableComposerElement } from "./components/reusable/composer.ts";
 import { ReusableMediaViewerElement } from "./components/reusable/media-viewer.ts";
@@ -8,6 +9,9 @@ import "./embed-entry.ts";
 
 class LabComposerElement extends ReusableComposerElement {}
 customElements.define("component-lab-composer", LabComposerElement);
+
+class LabAsyncComposerElement extends ReusableComposerElement {}
+customElements.define("component-lab-async-composer", LabAsyncComposerElement);
 
 class LabHueElement extends SemanticHueElement {}
 customElements.define("component-lab-hue", LabHueElement);
@@ -109,6 +113,14 @@ if (composer) {
   });
 }
 
+const asyncComposer = document.querySelector<LabAsyncComposerElement>(
+  "component-lab-async-composer",
+);
+if (asyncComposer) {
+  asyncComposer.filter = "none";
+  attachAsyncProvider(asyncComposer);
+}
+
 const mediaViewer = document.querySelector<LabMediaViewerElement>("component-lab-media-viewer");
 if (mediaViewer) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540"><rect width="960" height="540" fill="#d7d8dc"/><path d="M80 430 320 170l170 190 110-120 280 190Z" fill="#737782"/><circle cx="730" cy="130" r="58" fill="#f0f1f4"/></svg>`;
@@ -117,10 +129,9 @@ if (mediaViewer) {
   mediaViewer.caption = "Pinch, wheel, double-click, or use the keyboard and zoom controls.";
 }
 
-
-const embedTimeline = document.querySelector<
-  HTMLElement & { items: readonly unknown[] }
->("luum-embed-timeline");
+const embedTimeline = document.querySelector<HTMLElement & { items: readonly unknown[] }>(
+  "luum-embed-timeline",
+);
 if (embedTimeline) {
   embedTimeline.items = Object.freeze([
     Object.freeze({
