@@ -6811,9 +6811,9 @@ export class DeckWorldSurface implements WorldSurface {
    * adjustment measured with the deck viewport itself, so globe curvature,
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
-   * band, orientation band, selection, drag, projection or roughly half a
-   * screen of panning changes, so ordinary pan/zoom frames cost nothing and
-   * markers never swim during interaction.
+   * band, orientation band, drag, projection or roughly half a screen of
+   * panning changes. Selection is emphasis only. Ordinary pan/zoom frames
+   * cost nothing and markers never swim during interaction.
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
@@ -6845,7 +6845,6 @@ export class DeckWorldSurface implements WorldSurface {
       return this.#spreadCache.offsets;
     }
     const { width, height } = this.#viewportSize();
-    const selectedId = this.#selection?.kind === "entity" ? this.#selection.id : "";
     const cell = Math.max(1e-6, worldPixelsToDegrees(Math.max(width, 1), zoom));
     const key = [
       Math.round(zoom * 4),
@@ -6855,7 +6854,6 @@ export class DeckWorldSurface implements WorldSurface {
       Math.floor(this.#camera.latitude / cell),
       Math.round(width),
       Math.round(height),
-      selectedId,
       this.#activeDragInstanceId ?? "",
       this.#projectionHandoffPresentation.size,
       this.#clusterPhase,
@@ -6919,9 +6917,9 @@ export class DeckWorldSurface implements WorldSurface {
             attributes: instance.style ? { style: instance.style } : undefined,
             visualWeight: instance.visualWeight,
           }),
-        pinned:
-          instance.id === this.#activeDragInstanceId ||
-          (selectedId !== "" && instance.canonicalId === selectedId),
+        // A selected marker keeps its existing rendered position. Only an
+        // acquired drag pin is physical input to the spread solver.
+        pinned: instance.id === this.#activeDragInstanceId,
       });
     }
 
