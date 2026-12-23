@@ -1129,10 +1129,11 @@ geolocation {
   display: block;
   margin-top: 0.28rem;
   color: var(--muted);
-  font-size: var(--text-2xs);
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 .browser-story-description {
+  font-size: var(--text-sm);
   max-width: 58ch;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3135,7 +3136,7 @@ body {
 
 /* The sheet already insets its content, so the header adds none: its title shares the fields' left edge. */
 .app-browser-sheet .app-surface-header {
-  padding-inline-start: 0;
+  padding-inline: 0;
 }
 
 .app-surface-header {
@@ -3147,7 +3148,7 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   min-block-size: var(--workspace-surface-header-block-size);
-  padding: 0.125rem 0.125rem 0.125rem var(--size-gutter);
+  padding: 0.125rem calc(var(--size-gutter) - 0.75rem) 0.125rem var(--size-gutter);
   border-bottom: 1px solid var(--line);
   background: var(--paper);
   color: var(--ink);
@@ -3163,6 +3164,10 @@ body {
 }
 .graph-lens > summary strong {
   font-size: var(--text-sm);
+}
+.app-browser-sheet .app-surface-header-actions {
+  /* The close icon is 20px in a 44px target: pull the target out so the glyph meets the fields' right edge. */
+  margin-inline-end: -0.75rem;
 }
 .app-surface-header-actions {
   display: flex;
@@ -3246,6 +3251,13 @@ body {
 }
 .app-browser-sheet .timeline-list {
   padding-bottom: 1rem;
+}
+
+/* A short landscape phone has no room to pin three filter rows: pinned, they cover the list. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .app-browser-sheet .timeline-toolbar {
+    position: static;
+  }
 }
 
 .status {
@@ -3680,11 +3692,12 @@ body {
   .browser-story-meta,
   .browser-story-description {
     margin-top: 0.18rem;
-    font-size: var(--text-2xs);
+    font-size: var(--text-xs);
     line-height: 1.32;
   }
 
   .browser-story-description {
+    font-size: var(--text-sm);
     display: -webkit-box;
     white-space: normal;
     -webkit-box-orient: vertical;
@@ -4286,7 +4299,7 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.125rem 0.125rem 0.125rem var(--size-gutter);
+  padding: 0.125rem calc(var(--size-gutter) - 0.75rem) 0.125rem var(--size-gutter);
   border-block-end: 1px solid var(--line);
 }
 
@@ -4325,7 +4338,11 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
 }
 
 .occurrence-reader-chip {
-  padding: 0.125rem 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: var(--size-chip-s);
+  padding: 0 0.5rem;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--panel);
@@ -4408,7 +4425,8 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   display: flex;
   align-items: center;
   gap: 6px;
-  --chip-lead: 0.875rem;
+  --chip-size: var(--size-chip-s);
+  --chip-lead: 0.75rem;
   inline-size: fit-content;
   margin: 0 0 0.5rem;
   border: 1px solid var(--line);
@@ -4657,12 +4675,37 @@ body:has(#timeline-playback-progress:not([hidden])) > .status {
   grid-area: guide;
   box-sizing: border-box;
   min-inline-size: 0;
-  max-block-size: min(42dvh, 24rem);
+  /* A phone keeps the map and timeline usable: the chapter list scrolls inside a short panel. */
+  max-block-size: min(30dvh, 16rem);
   margin: max(0.25rem, env(safe-area-inset-top)) 0.5rem 0.25rem;
   overflow: hidden;
 }
+@media (min-width: 700px) {
+  .guide-panel {
+    max-block-size: min(42dvh, 24rem);
+  }
+}
 .guide-panel[hidden] {
   display: none;
+}
+/* On a portrait phone the reader and the walkthrough cannot share the height: the reader takes it,
+   the walkthrough folds away (still mounted, so its scroll position and step survive) and returns
+   exactly as it was when the reader closes. Wider portrait screens have room for both. */
+@media (orientation: portrait) {
+  .app-shell:has(.occurrence-reader:not([hidden])) .guide-panel:not([hidden]) {
+    max-block-size: 0;
+    margin-block: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+@media (orientation: portrait) and (min-width: 700px) {
+  .app-shell:has(.occurrence-reader:not([hidden])) .guide-panel:not([hidden]) {
+    max-block-size: min(42dvh, 24rem);
+    margin-block: max(0.25rem, env(safe-area-inset-top)) 0.25rem;
+    visibility: visible;
+    pointer-events: auto;
+  }
 }
 #app-shell > .timeline-panel:has(> .guide-panel:not([hidden])) {
   display: grid;
