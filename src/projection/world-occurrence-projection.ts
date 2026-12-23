@@ -2,6 +2,7 @@ import type { CanonicalOccurrenceId, EntityId, RelationshipId } from "../domain/
 import { occurrenceParticipantEntityIds } from "../domain/occurrence.ts";
 import type { CanonicalProject } from "../domain/project.ts";
 import type { CanonicalRelationship } from "../domain/relationship.ts";
+import { relationshipDisplayLabel } from "../presentation/relationship-label.ts";
 import type { SpatialAnchorIndex } from "./spatial-anchor-index.ts";
 import {
   createProjectedWorldEdge,
@@ -232,11 +233,14 @@ export function projectCanonicalWorldOccurrences(
       const edgeTemporalWeight = Math.max(existing?.temporalWeight ?? 0, temporalWeight);
       const edgeRetained = Boolean(existing?.retained || retained);
       const style = relationshipStyle(edgeRelationship);
+      const { predicate } = edgeRelationship;
+      const label = relationshipDisplayLabel(edgeRelationship.attributes, predicate);
       edgesById.set(
         edgeRelationship.id,
         createProjectedWorldEdge({
           id: edgeRelationship.id,
-          label: edgeRelationship.predicate,
+          label,
+          ...(label !== predicate ? { predicate } : {}),
           ...(style ? { style } : {}),
           sourceInstanceId,
           targetInstanceId,
