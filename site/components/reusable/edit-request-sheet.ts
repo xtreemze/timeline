@@ -58,12 +58,12 @@ export class ReusableEditRequestSheetElement extends LitElement {
   static override styles = css`
     :host { display:none; position:fixed; inset:0; z-index:2300; font:inherit; color:var(--ink,CanvasText) }
     :host([open]) { display:grid; align-items:end; justify-items:center }
-    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--ink,#000) 45%,transparent) }
+    .scrim { position:absolute; inset:0; background:color-mix(in srgb,var(--ink) 45%,transparent) }
     .sheet {
       position:relative; box-sizing:border-box; inline-size:min(100%,38rem); max-block-size:92dvh; overflow:auto;
       display:grid; gap:.7rem; padding:1rem; border-radius:1rem 1rem 0 0;
       background:var(--panel,Canvas); color:var(--ink,CanvasText); border:1px solid var(--line,GrayText);
-      box-shadow:var(--shadow,0 8px 30px #0004); overscroll-behavior:contain;
+      box-shadow:var(--shadow); overscroll-behavior:contain;
     }
     @media (min-width:700px) { :host([open]) { align-items:center } .sheet { border-radius:1rem } }
     header { display:flex; align-items:center; justify-content:space-between; gap:.5rem }
@@ -86,7 +86,7 @@ export class ReusableEditRequestSheetElement extends LitElement {
     .row { display:flex; flex-wrap:wrap; gap:.5rem }
     .files { margin:0; padding:0; list-style:none; display:grid; gap:.3rem }
     .files li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:.85rem }
-    .error { color:var(--danger,#b00020); margin:0; font-size:.85rem }
+    .error { color:var(--danger); margin:0; font-size:.85rem }
     .warn { color:var(--muted,GrayText); margin:0; font-size:.85rem }
     output { display:block; white-space:pre-wrap; word-break:break-word; font:.78rem/1.4 ui-monospace,monospace; max-block-size:14rem; overflow:auto;
       padding:.6rem; border:1px solid var(--line,GrayText); border-radius:.5rem; background:var(--paper-2,var(--paper,Canvas)) }
