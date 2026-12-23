@@ -49,7 +49,7 @@
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: clamp(0.78rem, 1.25vw, 0.92rem);
+  font-size: clamp(var(--text-xs), 1.25vw, var(--text-sm));
   font-weight: 790;
   letter-spacing: -0.025em;
   text-overflow: ellipsis;
@@ -229,7 +229,7 @@
   text-align: right;
 }
 .timeline-surface {
-  --timeline-date-size: clamp(1.05rem, 2.2vw, 1.65rem);
+  --timeline-date-size: clamp(var(--text-md), 2.2vw, 1.65rem);
   /* Tick labels, four relationship lanes, then calendar endpoints. Neither
      overflow chips nor calendar glyphs may claim the other band. */
   --timeline-rail-offset: 16px;
@@ -807,7 +807,7 @@
 
 .timeline-event-detail .timeline-focus-time {
   margin-block-start: 0.08rem;
-  font-size: clamp(0.66rem, 2.5cqi, 0.78rem);
+  font-size: clamp(var(--text-2xs), 2.5cqi, var(--text-xs));
   line-height: 1.25;
 }
 
@@ -824,7 +824,7 @@
 
 .timeline-event-detail .timeline-focus-description {
   max-inline-size: none;
-  font-size: clamp(0.84rem, 2.7cqi, 0.96rem);
+  font-size: clamp(var(--text-sm), 2.7cqi, var(--text-md));
   line-height: 1.48;
 }
 
@@ -853,7 +853,7 @@
   }
 
   .timeline-event-detail .timeline-focus-title {
-    font-size: clamp(1.08rem, 7cqi, 1.5rem);
+    font-size: clamp(var(--text-md), 7cqi, var(--text-xl));
   }
 }
 .timeline-cluster-terminal {
@@ -1296,7 +1296,7 @@ luum-occurrence-deck {
 }
 
 .timeline-occurrence-deck-context-label {
-  font-size: clamp(1rem, 4cqi, 1.6rem);
+  font-size: clamp(var(--text-md), 4cqi, 1.6rem);
   font-weight: 760;
 }
 
@@ -1355,7 +1355,7 @@ luum-occurrence-deck {
 }
 .timeline-focus-kicker {
   margin: 0;
-  font: 780 clamp(0.82rem, 1.1vw, 1rem) / 1.2 var(--font-figure);
+  font: 780 clamp(var(--text-sm), 1.1vw, var(--text-md)) / 1.2 var(--font-figure);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   opacity: 0.9;
@@ -1374,7 +1374,7 @@ luum-occurrence-deck {
 }
 .timeline-focus-time {
   margin: 0.3rem 0 0;
-  font: 740 clamp(0.9rem, 1.35vw, 1.15rem) / 1.25 var(--font-figure);
+  font: 740 clamp(var(--text-sm), 1.35vw, var(--text-lg)) / 1.25 var(--font-figure);
   font-variant-numeric: tabular-nums;
 }
 .timeline-focus-precision-flag {
@@ -1505,7 +1505,7 @@ luum-occurrence-deck {
 .timeline-focus-place-name {
   margin: 0;
   color: var(--ink);
-  font-size: clamp(0.96rem, 1.5vw, 1.18rem);
+  font-size: clamp(var(--text-md), 1.5vw, var(--text-lg));
   line-height: 1.58;
 }
 .timeline-focus-place-coordinates,
@@ -1962,7 +1962,7 @@ luum-occurrence-deck {
   }
 
   .presentation-stage:fullscreen .timeline-focus-time {
-    font-size: clamp(0.64rem, 2.7cqi, 0.82rem);
+    font-size: clamp(var(--text-2xs), 2.7cqi, var(--text-sm));
   }
 
   .presentation-stage:fullscreen .timeline-focus-tags {
@@ -1982,13 +1982,13 @@ luum-occurrence-deck {
 
   .presentation-stage:fullscreen .timeline-focus-section-heading {
     margin-bottom: 0.35rem;
-    font-size: clamp(0.92rem, 4vw, 1.25rem);
+    font-size: clamp(var(--text-sm), 4vw, var(--text-lg));
     line-height: 1;
   }
 
   .presentation-stage:fullscreen .timeline-focus-description,
   .presentation-stage:fullscreen .timeline-focus-place-name {
-    font-size: clamp(0.7rem, 2.8vw, 0.86rem);
+    font-size: clamp(var(--text-2xs), 2.8vw, var(--text-sm));
     line-height: 1.35;
   }
 
@@ -4085,7 +4085,7 @@ luum-occurrence-deck {
 
   #app-shell .timeline-focus-section-heading {
     margin-bottom: 0.42rem;
-    font-size: clamp(1.12rem, 7vw, 1.55rem);
+    font-size: clamp(var(--text-md), 7vw, 1.55rem);
     line-height: 0.96;
   }
 
