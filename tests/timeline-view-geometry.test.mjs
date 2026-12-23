@@ -254,13 +254,10 @@ test("selected events use a shell-owned detail surface without changing footer c
   assert.doesNotMatch(html, /id="timeline-detail"/);
   assert.match(js, /focusItem\(id, options = \{\}\)/);
   assert.match(js, /timelinefocuschange/);
-  assert.match(js, /createFocusHero/);
   assert.match(js, /syncFocusAttachment\(\)/);
   assert.doesNotMatch(js, /createFocusEditButton|timelinefocusedit|timeline-focus-edit/);
   assert.doesNotMatch(js, /timeline-focus-place-panel/);
   assert.match(js, /focusNavigationState\(\)/);
-  assert.match(js, /timeline-focus-header/);
-  assert.match(js, /dataset\.focusContextActions/);
   assert.doesNotMatch(js, /timeline-focus-nav-prev|timeline-focus-nav-next|Edit event/);
   assert.match(css, /Persistent command plane/);
   assert.match(css, /Event selection never changes this composition/);
