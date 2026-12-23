@@ -4,18 +4,18 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "vite-plus/test";
+import { createToolRunner, handleMessage, QUERY_TOOLS } from "../scripts/lib/lum-query-mcp.mjs";
 import { CypherError, runCypher } from "../src/application/cypher-subset.ts";
 import { auditProjectFacts, namesProbablySame } from "../src/application/project-fact-audit.ts";
-import { exportProjectAsProvenanceJsonLd } from "../src/application/project-provenance-export.ts";
+import { createEmptyProjectInterchange } from "../src/application/project-interchange.ts";
 import { buildPropertyGraph } from "../src/application/project-property-graph.ts";
+import { exportProjectAsProvenanceJsonLd } from "../src/application/project-provenance-export.ts";
 import { createQueryService } from "../src/application/project-query-service.ts";
 import {
   describeTemporalExtent,
   formatTemporalPoint,
   parseTemporalSpan,
 } from "../src/application/temporal-notation.ts";
-import { createEmptyProjectInterchange } from "../src/application/project-interchange.ts";
-import { createToolRunner, handleMessage, QUERY_TOOLS } from "../scripts/lib/lum-query-mcp.mjs";
 
 const day = (value) => ({ type: "instant", start: { value, precision: "day" }, end: null });
 
