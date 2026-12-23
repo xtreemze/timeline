@@ -183,9 +183,18 @@ export function playbackIntervals(
     if (!startUtc || !endUtc) return [];
     const minutes = Math.round((end.instant - start.instant) / 60_000);
     const duration = minutes ? durationLabel(minutes) : "<1m";
-    const placeId = "placeId" in interval && typeof interval.placeId === "string" ? interval.placeId : null;
-    return [{ label: interval.label.trim(), firstStep, lastStep, duration, startUtc, endUtc,
-      ...(placeId ? { placeId } : {}),
-    }];
+    const placeId =
+      "placeId" in interval && typeof interval.placeId === "string" ? interval.placeId : null;
+    return [
+      {
+        label: interval.label.trim(),
+        firstStep,
+        lastStep,
+        duration,
+        startUtc,
+        endUtc,
+        ...(placeId ? { placeId } : {}),
+      },
+    ];
   });
 }
