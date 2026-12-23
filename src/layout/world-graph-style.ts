@@ -317,6 +317,9 @@ export function worldNodeStyle(
   });
 }
 
+/** Default place pin radius: large enough that its glyph reads on a phone at arm's length. */
+const WORLD_PLACE_DEFAULT_RADIUS_PX = 18;
+
 interface WorldPlaceMarkerMetrics {
   readonly radius: number;
   readonly borderWidth: number;
@@ -344,7 +347,7 @@ function worldPlaceMarkerMetrics(placeStyle: unknown): WorldPlaceMarkerMetrics {
   const authoredRadius =
     number(marker["radius"], 4, 32) ??
     number(own["radius"], 4, 32) ??
-    (authoredDiameter === null ? 12 : authoredDiameter / 2);
+    (authoredDiameter === null ? WORLD_PLACE_DEFAULT_RADIUS_PX : authoredDiameter / 2);
 
   return Object.freeze({
     radius: Math.round(authoredRadius),
@@ -402,7 +405,9 @@ export function worldPlaceStyle(
       state === "active" ? "active" : emphasized ? "ambient" : "subdued",
       fillHue,
     ),
-    foreground: state === "active" ? palette.paper : palette.line,
+    // A pin glyph is drawn on the pin's own fill, which the palette keeps opposite to the paper, so
+    // the paper colour is the one that always contrasts with it.
+    foreground: palette.paper,
     borderWidth: metrics.borderWidth,
     shape: metrics.shape,
     icon: text(marker["icon"] ?? own["icon"], 48) ?? "place",

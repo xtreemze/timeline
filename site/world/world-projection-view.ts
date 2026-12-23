@@ -22,6 +22,7 @@ import {
   type OccurrenceNodeSemanticStyle,
   relationshipOccurrenceSemanticStyles,
 } from "../../src/presentation/occurrence-semantic-color.ts";
+import { semanticIconForPlaceKind } from "../../src/presentation/semantic-icons.ts";
 import {
   type CanonicalProjectedOccurrence,
   projectCanonicalOccurrences,
@@ -71,6 +72,7 @@ interface InputPlace {
   readonly name?: unknown;
   readonly geometry?: unknown;
   readonly accuracyMeters?: unknown;
+  readonly kind?: unknown;
   readonly icon?: unknown;
   readonly markerShape?: unknown;
   readonly marker?: unknown;
@@ -223,7 +225,12 @@ function placePresentationStyle(raw: InputPlace): Readonly<Record<string, unknow
     ...(isRecord(mapStyle.marker) ? mapStyle.marker : {}),
     ...(isRecord(directStyle.marker) ? directStyle.marker : {}),
   });
-  const icon = text(raw.icon) || text(directMarker.icon) || text(attributes.icon);
+  const icon =
+    text(raw.icon) ||
+    text(directMarker.icon) ||
+    text(attributes.icon) ||
+    semanticIconForPlaceKind(raw.kind ?? attributes.kind) ||
+    "";
   const markerShape =
     text(raw.markerShape) || text(directMarker.shape) || text(attributes.markerShape);
   const resolvedMarker =
