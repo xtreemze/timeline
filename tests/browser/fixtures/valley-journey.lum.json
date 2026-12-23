@@ -1,0 +1,500 @@
+{
+  "$schema": "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+  "format": "lum-project",
+  "interchangeVersion": 1,
+  "schemaVersion": 3,
+  "projectKey": "valley-journey-fixture",
+  "revision": 1,
+  "savedAt": "2026-01-01T00:00:00.000Z",
+  "project": {
+    "schemaVersion": 3,
+    "entities": [
+      {
+        "id": "ada",
+        "type": "person",
+        "name": "Ada Marrow",
+        "alternateNames": [],
+        "sourceIds": [],
+        "attributes": {}
+      },
+      {
+        "id": "northline",
+        "type": "object",
+        "name": "Northline Express",
+        "alternateNames": [],
+        "sourceIds": [],
+        "attributes": {
+          "icon": "train"
+        }
+      },
+      {
+        "id": "ferry",
+        "type": "object",
+        "name": "Harbor Ferry",
+        "alternateNames": [],
+        "sourceIds": [],
+        "attributes": {
+          "icon": "ship"
+        }
+      },
+      {
+        "id": "guild",
+        "type": "organization",
+        "name": "Quay Guild",
+        "alternateNames": [],
+        "sourceIds": [],
+        "attributes": {}
+      }
+    ],
+    "relationships": [
+      {
+        "id": "r1",
+        "subjectId": "ada",
+        "predicate": "boards",
+        "objectId": "northline",
+        "placeId": "pl-quay",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T09:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "itemIds": [
+          "oc-board"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "label": "boards the night train"
+        }
+      },
+      {
+        "id": "r2",
+        "subjectId": "northline",
+        "predicate": "carries",
+        "objectId": "ada",
+        "placeId": "pl-station",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T10:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "itemIds": [
+          "oc-arrive"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "label": "carries to the hill station"
+        }
+      },
+      {
+        "id": "r3",
+        "subjectId": "ada",
+        "predicate": "crosses with",
+        "objectId": "ferry",
+        "placeId": "pl-landing",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T12:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "itemIds": [
+          "oc-ferry"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "label": "crosses on the ferry"
+        }
+      },
+      {
+        "id": "r4",
+        "subjectId": "guild",
+        "predicate": "hosts",
+        "objectId": "ada",
+        "placeId": "pl-town",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-02T18:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "itemIds": [
+          "oc-guild"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "label": "hosts a supper for"
+        }
+      }
+    ],
+    "occurrences": [
+      {
+        "id": "oc-board",
+        "title": "Ada boards the Northline train",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T09:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "placeId": "pl-quay",
+        "participantContexts": [
+          {
+            "entityId": "ada",
+            "roleType": "Rider"
+          },
+          {
+            "entityId": "northline"
+          }
+        ],
+        "relationshipIds": [
+          "r1"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "description": "Synthetic fixture event."
+        }
+      },
+      {
+        "id": "oc-arrive",
+        "title": "The Northline train reaches Millbrook",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T10:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "placeId": "pl-station",
+        "participantContexts": [
+          {
+            "entityId": "ada"
+          },
+          {
+            "entityId": "northline"
+          }
+        ],
+        "relationshipIds": [
+          "r2"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "description": "Synthetic fixture event."
+        }
+      },
+      {
+        "id": "oc-ferry",
+        "title": "Ada crosses on the Harbor Ferry",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-01T12:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "placeId": "pl-landing",
+        "participantContexts": [
+          {
+            "entityId": "ada"
+          },
+          {
+            "entityId": "ferry"
+          }
+        ],
+        "relationshipIds": [
+          "r3"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "description": "Synthetic fixture event."
+        }
+      },
+      {
+        "id": "oc-guild",
+        "title": "The Quay Guild hosts a supper",
+        "time": {
+          "type": "instant",
+          "start": {
+            "value": "2026-03-02T18:00Z",
+            "precision": "minute"
+          },
+          "end": null
+        },
+        "placeId": "pl-town",
+        "participantContexts": [
+          {
+            "entityId": "ada"
+          },
+          {
+            "entityId": "guild"
+          }
+        ],
+        "relationshipIds": [
+          "r4"
+        ],
+        "sourceIds": [
+          "src-diary"
+        ],
+        "confidence": null,
+        "attributes": {
+          "description": "Synthetic fixture event."
+        }
+      }
+    ],
+    "places": [
+      {
+        "id": "pl-quay",
+        "name": "Harbor Quay",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            5,
+            46
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "kind": "harbor"
+        }
+      },
+      {
+        "id": "pl-station",
+        "name": "Millbrook Station",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            13.000000000000007,
+            46
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "kind": "station"
+        }
+      },
+      {
+        "id": "pl-landing",
+        "name": "Old Ferry Landing",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            18.000000000000007,
+            43.99999999999997
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "kind": "harbor"
+        }
+      },
+      {
+        "id": "pl-town",
+        "name": "Hill Town",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            24.000000000000004,
+            48.00000000000003
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "kind": "town"
+        }
+      },
+      {
+        "id": "rt-rail",
+        "name": "Rail line (tracked pieces)",
+        "geometry": {
+          "type": "MultiLineString",
+          "coordinates": [
+            [
+              [
+                5.9999999999999964,
+                46
+              ],
+              [
+                6.999999999999993,
+                46
+              ]
+            ],
+            [
+              [
+                10.999999999999996,
+                46
+              ],
+              [
+                11.999999999999993,
+                46
+              ]
+            ]
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "route": {
+            "status": "observed",
+            "mode": "rail",
+            "coverage": "partial-observations"
+          }
+        }
+      },
+      {
+        "id": "rt-rail-gaps",
+        "name": "Rail line (untracked stretches)",
+        "geometry": {
+          "type": "MultiLineString",
+          "coordinates": [
+            [
+              [
+                5,
+                46
+              ],
+              [
+                5.500000000000007,
+                47.000000000000014
+              ],
+              [
+                5.9999999999999964,
+                46
+              ]
+            ],
+            [
+              [
+                6.999999999999993,
+                46
+              ],
+              [
+                9.000000000000004,
+                48.00000000000003
+              ],
+              [
+                10.999999999999996,
+                46
+              ]
+            ],
+            [
+              [
+                11.999999999999993,
+                46
+              ],
+              [
+                12.5,
+                47.000000000000014
+              ],
+              [
+                13.000000000000007,
+                46
+              ]
+            ]
+          ]
+        },
+        "sourceIds": [],
+        "attributes": {
+          "crs": "OGC:CRS84",
+          "route": {
+            "status": "estimated",
+            "mode": "rail",
+            "coverage": "untracked-connector"
+          }
+        }
+      }
+    ],
+    "sources": [
+      {
+        "id": "src-diary",
+        "title": "Synthetic travel diary",
+        "kind": "document",
+        "note": "Fictional fixture source.",
+        "attributes": {
+          "publishedAt": "2026",
+          "publisher": "Fixture"
+        }
+      }
+    ],
+    "categories": [
+      {
+        "id": "travel",
+        "name": "Travel",
+        "color": "#38BDF8",
+        "attributes": {}
+      }
+    ],
+    "stories": [
+      {
+        "id": "story-journey",
+        "title": "The valley journey",
+        "description": "A fictional rail and ferry trip with a tracking gap.",
+        "occurrenceIds": [
+          "oc-board",
+          "oc-arrive",
+          "oc-ferry",
+          "oc-guild"
+        ],
+        "placeIds": [
+          "pl-quay",
+          "pl-station",
+          "pl-landing",
+          "pl-town",
+          "rt-rail",
+          "rt-rail-gaps"
+        ],
+        "attributes": {
+          "readingLevel": "sequence",
+          "playbackLegs": [
+            {
+              "routeId": "rt-rail",
+              "fromPlaceId": "pl-quay",
+              "toPlaceId": "pl-station",
+              "start": {
+                "occurrenceId": "oc-board"
+              },
+              "end": {
+                "occurrenceId": "oc-arrive"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
