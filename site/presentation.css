@@ -422,6 +422,7 @@ h4 {
 }
 
 .example-shell {
+  display: block;
   border: 1px solid var(--line);
   border-radius: 1rem;
   overflow: hidden;

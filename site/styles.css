@@ -3178,7 +3178,7 @@ body {
   gap: 0.45rem;
 }
 
-.app-editor-sheet > .tabs {
+.app-editor-sheet .tabs {
   position: sticky;
   z-index: 7;
   top: var(--workspace-surface-header-block-size);
@@ -3189,7 +3189,7 @@ body {
   border-bottom: 1px solid var(--line);
   background: var(--paper);
 }
-.app-editor-sheet > .tabs .tab {
+.app-editor-sheet .tabs .tab {
   min-width: 0;
   min-height: 40px;
   padding: 0.45rem 0.3rem;
@@ -3199,12 +3199,12 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.app-editor-sheet > .tabs .tab.is-active {
+.app-editor-sheet .tabs .tab[aria-selected="true"] {
   background: var(--paper-2);
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.app-editor-sheet > .editor-section {
+.app-editor-sheet .editor-section {
   --sheet-columns: 6;
   padding: 0.7rem 0.65rem 1rem;
 }

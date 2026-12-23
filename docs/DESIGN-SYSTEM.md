@@ -58,5 +58,8 @@ Before handing UI work over:
 Decision (Carlos, 14 Dec 2026, issue #1232): the headless [UI SDK](https://ui-sdk.dev) (`@ui-sdk/core`, Apache-2.0, beta, pinned exactly) is the preferred behaviour layer for interaction primitives, adopted where it reduces complexity. It supplies behaviour (focus, keys, popups, announcements); styling stays with the tokens and Tailwind above, and domain state, command dispatch and the timeline/globe gestures stay in Lūm.
 
 - **Pilot (composer):** `announce` from `@ui-sdk/core` now tells screen readers how many suggestions match and what was added or removed. The wording is pure and unit-tested in `composer-announcements.ts`; the live region is covered by `tests/browser/reusable-lit-components.spec.ts`.
-- **Next candidates:** roving focus and popup behaviour for menus and popovers, only after parity evidence on touch, IME and focus restore.
+- **Scope (Carlos, 23 Dec 2026):** use it throughout Lūm, not only where convenient. Parts that stay custom say why here.
+- **Tabs:** `site/ui/lum-tabs.ts` defines `lum-tabs`, `lum-tabs-list`, `lum-tab` (wraps a native button) and `lum-tabs-panel` with `createParts` from `@ui-sdk/web`. Every tab set uses them; style the selected tab with `[aria-selected="true"]`, never an `is-active` class. `tests/browser/ui-sdk-tabs.spec.ts` holds the keyboard contract. List controller methods in the root's `api`, or `element.api` is empty.
+- **Next:** the project menu, calendar, dialogs and sheets, then suggestion lists.
+- **Stays custom:** `TimelineView.renderFocus` in `site/timeline-view.ts` still builds Context/Evidence tabs by hand, but nothing calls it. Remove it rather than migrate it.
 - Use `@ui-sdk/core` behaviours through thin Lit adapters; do not adopt the light-DOM `@ui-sdk/web` elements inside shadow DOM components without a parity test.

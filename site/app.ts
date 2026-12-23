@@ -195,6 +195,7 @@ import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
 import { TimelineView } from "./timeline-view.ts";
+import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
 import { createSettledTemporalWindowSink } from "./world/settled-temporal-window.ts";
 import { selectPrimarySpatialViewFactory } from "./world/world-view-selection.ts";
 
@@ -635,8 +636,7 @@ const els = {
   exportInterchange: requiredElement<HTMLButtonElement>("#export-interchange"),
   exportMarkdown: requiredElement<HTMLButtonElement>("#export-markdown"),
   clear: requiredElement<HTMLButtonElement>("#clear-timeline"),
-  tabs: requiredElements<HTMLElement>(".tab"),
-  panels: requiredElements<HTMLElement>(".editor-section"),
+  editorTabs: requiredElement<LumTabsElement>("#editor-tabs"),
 
   itemForm: requiredElement<HTMLFormElement>("#item-form"),
   itemId: requiredElement<HTMLInputElement>("#item-id"),
@@ -3114,13 +3114,7 @@ function setActivePanel(name, { open = true } = {}) {
     graph: "Edit graph data",
   };
   if (els.editorSurfaceTitle) els.editorSurfaceTitle.textContent = editorLabels[name] || "Edit";
-  for (const tab of els.tabs) {
-    const active = tab.dataset.panel === name;
-    tab.classList.toggle("is-active", active);
-    tab.setAttribute("aria-selected", String(active));
-    tab.tabIndex = active ? 0 : -1;
-  }
-  for (const panel of els.panels) panel.hidden = panel.id !== `panel-${name}`;
+  els.editorTabs.api.select(name);
   if (open) setEditorSurfaceOpen(true);
 }
 
@@ -7431,18 +7425,8 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-els.tabs.forEach((tab) => {
-  tab.addEventListener("click", () => setActivePanel(tab.dataset.panel));
-  tab.addEventListener("keydown", (event) => {
-    if (![/ArrowLeft/, /ArrowRight/].some((pattern) => pattern.test(event.key))) return;
-    event.preventDefault();
-    const current = els.tabs.indexOf(tab);
-    const delta = event.key === "ArrowRight" ? 1 : -1;
-    const next = els.tabs[(current + delta + els.tabs.length) % els.tabs.length];
-    if (!next) return;
-    setActivePanel(next.dataset.panel);
-    next.focus();
-  });
+onTabSelect(els.editorTabs, (name) => {
+  if (name !== ui.activePanel) setActivePanel(name);
 });
 
 els.graphNodeIcon.addEventListener("input", syncGraphNodeIconPreview);

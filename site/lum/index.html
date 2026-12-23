@@ -106,14 +106,15 @@
             <button id="control-panel-close" class="workspace-icon-button" type="button" data-semantic-icon="close" aria-label="Close editor" title="Close editor"><span class="sr-only">Close editor</span></button>
           </div>
         </header>
-        <div class="tabs" role="tablist" aria-label="Editor sections">
-          <button class="tab is-active" id="tab-items" role="tab" aria-selected="true" aria-controls="panel-items" data-panel="items" type="button">Items</button>
-          <button class="tab" id="tab-stories" role="tab" aria-selected="false" aria-controls="panel-stories" data-panel="stories" type="button">Stories</button>
-          <button class="tab" id="tab-categories" role="tab" aria-selected="false" aria-controls="panel-categories" data-panel="categories" type="button">Categories</button>
-          <button class="tab" id="tab-graph" role="tab" aria-selected="false" aria-controls="panel-graph" data-panel="graph" type="button">Graph</button>
-        </div>
+        <lum-tabs id="editor-tabs" default-value="items">
+        <lum-tabs-list class="tabs" aria-label="Editor sections">
+          <lum-tab value="items"><button class="tab" id="tab-items" type="button">Items</button></lum-tab>
+          <lum-tab value="stories"><button class="tab" id="tab-stories" type="button">Stories</button></lum-tab>
+          <lum-tab value="categories"><button class="tab" id="tab-categories" type="button">Categories</button></lum-tab>
+          <lum-tab value="graph"><button class="tab" id="tab-graph" type="button">Graph</button></lum-tab>
+        </lum-tabs-list>
 
-        <section id="panel-items" class="editor-section" role="tabpanel" aria-labelledby="tab-items">
+        <lum-tabs-panel id="panel-items" class="editor-section" value="items" keep-mounted>
           <div class="section-heading">
             <div>
               <p class="kicker">Chronology item</p>
@@ -789,9 +790,9 @@
             </div>
           </form>
           <p class="privacy-note">Chronology items provide narrative/presentation context. Canonical graph time and place belong to edges: edge.time drives timeline projection and edge.placeId resolves reusable WGS 84 / CRS84 place geometry for maps. Imported text is always rendered as text, never HTML.</p>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-stories" class="editor-section" role="tabpanel" aria-labelledby="tab-stories" hidden>
+        <lum-tabs-panel id="panel-stories" class="editor-section" value="stories" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Narrative path</p>
@@ -840,9 +841,9 @@
           <div class="divider"></div>
           <div class="subheading-row"><h3>Saved stories</h3><span id="saved-story-count">0</span></div>
           <div id="story-list" class="story-list"></div>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-categories" class="editor-section" role="tabpanel" aria-labelledby="tab-categories" hidden>
+        <lum-tabs-panel id="panel-categories" class="editor-section" value="categories" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Classification</p>
@@ -871,9 +872,9 @@
           </form>
           <p id="category-form-error" class="form-error" role="alert" hidden></p>
           <div id="category-list" class="category-list"></div>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-graph" class="editor-section" role="tabpanel" aria-labelledby="tab-graph" hidden>
+        <lum-tabs-panel id="panel-graph" class="editor-section" value="graph" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Node-edge model</p>
@@ -1205,7 +1206,8 @@
           <div id="graph-place-list" class="graph-record-list"></div>
           <div class="subheading-row"><h3>Edges</h3><span id="graph-edge-count">0</span></div>
           <div id="graph-edge-list" class="graph-record-list"></div>
-        </section>
+        </lum-tabs-panel>
+        </lum-tabs>
       </aside>
 
         <aside id="timeline-browser-sheet" class="timeline-browser-sheet app-browser-sheet" role="dialog" aria-modal="false" aria-labelledby="timeline-heading" aria-hidden="true" hidden>
