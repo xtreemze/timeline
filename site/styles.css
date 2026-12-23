@@ -4692,7 +4692,7 @@ body {
    the walkthrough folds away (still mounted, so its scroll position and step survive) and returns
    exactly as it was when the reader closes. Wider portrait screens have room for both. */
 @media (orientation: portrait) {
-  .app-shell:has(.occurrence-reader:not([hidden])) .guide-panel[data-shown] {
+  .app-shell:has(.occurrence-reader[data-shown]) .guide-panel[data-shown] {
     max-block-size: 0;
     margin-block: 0;
     visibility: hidden;
@@ -4700,7 +4700,7 @@ body {
   }
 }
 @media (orientation: portrait) and (min-width: 700px) {
-  .app-shell:has(.occurrence-reader:not([hidden])) .guide-panel[data-shown] {
+  .app-shell:has(.occurrence-reader[data-shown]) .guide-panel[data-shown] {
     max-block-size: min(42dvh, 24rem);
     margin-block: max(0.25rem, env(safe-area-inset-top)) 0.25rem;
     visibility: visible;
