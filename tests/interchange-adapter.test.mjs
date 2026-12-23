@@ -635,6 +635,13 @@ test("assessments on an occurrence survive import onto the timeline item", () =>
   assert.deepEqual(timeline.items[0].assessments, assessments);
 });
 
+test("a date note on an occurrence survives import onto the timeline item", () => {
+  const envelope = canonicalEnvelopeFixture();
+  envelope.project.occurrences[0].attributes.dateNote = "Start date confirmed in two sources.";
+  const { timeline } = adapter.lumInterchangeToTimeline(envelope);
+  assert.equal(timeline.items[0].dateNote, "Start date confirmed in two sources.");
+});
+
 test("opening a canonical envelope carries an event's significance and moments onto its timeline item", () => {
   const fixture = canonicalEnvelopeFixture();
   const moment = {
