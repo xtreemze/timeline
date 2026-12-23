@@ -60,6 +60,7 @@ import {
   worldNodeStyle,
   worldNodeVisualFootprintRadiusPx,
   worldPlaceFootprintRadiusPx,
+  worldPlaceVisualFootprintRadiusPx,
   worldPlaceStyle,
 } from "../../src/layout/world-graph-style.ts";
 import {
@@ -7389,10 +7390,8 @@ export class DeckWorldSurface implements WorldSurface {
       ),
     );
     const renderedPlaceClusters = clusterPhase === "collapsed" ? topologyClusters : [];
-    const renderedPlaces = placeDatumsForClusterPresentation(
-      places,
-      renderedPlaceClusters,
-      this.#focus,
+    const renderedPlaces = this.#declutteredPlaces(
+      placeDatumsForClusterPresentation(places, renderedPlaceClusters, this.#focus),
     );
 
     const focus = this.#focus;
@@ -8554,6 +8553,54 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   /** Near-side places only (markers skip depth testing), reusing the array. */
+  /**
+   * Place pins sit on their true anchors, so nearby places would cover each other's glyphs. At the
+   * current zoom the pin that comes first (selected, then emphasized, then register order) keeps its
+   * spot and a pin that would overlap it waits until zooming in separates them. Anchors never move.
+   */
+  #declutteredPlaces(datums: readonly DeckWorldPlaceDatum[]): readonly DeckWorldPlaceDatum[] {
+    if (datums.length < 2 || datums.length > DeckWorldSurface.#PLACE_DECLUTTER_CAP) return datums;
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport) return datums;
+    const ranked = datums
+      .map((datum, index) => ({ datum, index }))
+      .sort(
+        (a, b) =>
+          Number(b.datum.selected) - Number(a.datum.selected) ||
+          Number(b.datum.emphasized) - Number(a.datum.emphasized) ||
+          a.index - b.index,
+      );
+    const kept: { x: number; y: number; r: number }[] = [];
+    const keep = new Set<DeckWorldPlaceDatum>();
+    for (const { datum } of ranked) {
+      const projected = viewport.project([...datum.position]);
+      const x = projected[0];
+      const y = projected[1];
+      if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x + y)) {
+        keep.add(datum);
+        continue;
+      }
+      const r =
+        worldBillboardScale(viewport, datum.position) *
+        worldPlaceVisualFootprintRadiusPx(datum.style);
+      const covered =
+        !datum.selected &&
+        kept.some(
+          (other) =>
+            Math.hypot(other.x - x, other.y - y) <
+            (other.r + r) * DeckWorldSurface.#PLACE_PIN_OVERLAP,
+        );
+      if (covered) continue;
+      kept.push({ x, y, r });
+      keep.add(datum);
+    }
+    return keep.size === datums.length ? datums : Object.freeze(datums.filter((d) => keep.has(d)));
+  }
+
+  static readonly #PLACE_DECLUTTER_CAP = 400;
+  /** Two pins may touch a little (their heads are narrower than their footprint) before one waits. */
+  static readonly #PLACE_PIN_OVERLAP = 0.75;
+
   #cameraFacingPlaces(datums: readonly DeckWorldPlaceDatum[]): readonly DeckWorldPlaceDatum[] {
     const visible = datums.filter((datum) => this.#facesCamera(datum.position));
     const previous = this.#visiblePlaceCache;
