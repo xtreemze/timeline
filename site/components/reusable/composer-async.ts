@@ -8,39 +8,6 @@ import { describeSuggestions } from "./composer-announcements.ts";
 
 export type ComposerStatus = "ready" | "loading" | "error";
 
-export interface ActiveCandidate {
-  readonly id: string;
-  readonly disabled?: boolean;
-}
-
-/**
- * Index of the option that should be active after the option list changed.
- * Keeps the previously active option by stable id; if it vanished or is disabled, picks the
- * nearest enabled option to the previous index (ties go to the following option). Returns 0
- * when nothing is enabled, in which case the composer exposes no active descendant.
- */
-export function reconcileActiveIndex(
-  options: readonly ActiveCandidate[],
-  activeId: string | undefined,
-  previousIndex: number,
-): number {
-  if (!options.length) return 0;
-  if (activeId !== undefined) {
-    const index = options.findIndex((option) => option.id === activeId);
-    if (index >= 0 && !options[index]?.disabled) return index;
-  }
-  const anchor = Math.max(0, Math.min(previousIndex, options.length - 1));
-  for (let distance = 0; distance < options.length; distance += 1) {
-    if (anchor + distance < options.length && !options[anchor + distance]?.disabled) {
-      return anchor + distance;
-    }
-    if (anchor - distance >= 0 && !options[anchor - distance]?.disabled) {
-      return anchor - distance;
-    }
-  }
-  return 0;
-}
-
 export interface LatestOnlyRequest {
   readonly signal: AbortSignal;
   isCurrent(): boolean;

@@ -190,6 +190,9 @@ importers:
       '@ui-sdk/core':
         specifier: 0.1.0-beta.25
         version: 0.1.0-beta.25
+      '@ui-sdk/web':
+        specifier: 0.1.0-beta.25
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)
       d3-dag:
         specifier: 2.0.0
         version: 2.0.0
@@ -1559,6 +1562,11 @@ packages:
 
   '@ui-sdk/core@0.1.0-beta.25':
     resolution: {integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==}
+
+  '@ui-sdk/web@0.1.0-beta.25':
+    resolution: {integrity: sha512-Nb2uax3QkYkQjvpL48hMmSv/7BV1HYeYFnUcvjSwuKAnvm2ZVbkp+Qsfu7y03f127N+vg/RD5HjufzkUJDLSDw==}
+    peerDependencies:
+      '@ui-sdk/core': ^0.1.0-beta.25
 
   '@vitest/browser-preview@5.0.1':
     resolution: {integrity: sha512-NagNnZD6A8ccl+pycLWX2b/e9YJtH5NuDUyiiadQjptMRuZVBAB9r9I3itdKm6exxtcl+rOTv2rWt6vu5uOm1A==}
@@ -3386,6 +3394,10 @@ snapshots:
     optional: true
 
   '@ui-sdk/core@0.1.0-beta.25': {}
+
+  '@ui-sdk/web@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)':
+    dependencies:
+      '@ui-sdk/core': 0.1.0-beta.25
 
   '@vitest/browser-preview@5.0.1(@voidzero-dev/vite-plus-core@1.0.0(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2))(vitest@5.0.1)':
     dependencies:
