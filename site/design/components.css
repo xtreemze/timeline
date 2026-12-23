@@ -75,6 +75,10 @@
   box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
+.field :is(input, select, textarea)[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
 .button {
   appearance: none;
   border: 1px solid transparent;

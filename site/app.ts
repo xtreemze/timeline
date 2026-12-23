@@ -89,6 +89,7 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { setFormError as setError } from "./ui/form-error.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -2260,11 +2261,6 @@ function getVisibleItems() {
     });
   }
   return items;
-}
-
-function setError(element, message = "") {
-  element.textContent = message;
-  element.hidden = !message;
 }
 
 function syncApplicationSurfaces() {
@@ -7286,14 +7282,12 @@ els.graphNodeForm.addEventListener("submit", (event) => {
   const name = els.graphNodeName.value.trim();
   const type = els.graphNodeType.value.trim() || "entity";
   if (!name) {
-    setError(els.graphNodeError, "A node name is required.");
-    els.graphNodeName.focus();
+    setError(els.graphNodeError, "A node name is required.", els.graphNodeName);
     return;
   }
   const nodeValidation = graph.validateEntityNode({ name, type });
   if (!nodeValidation.valid) {
-    setError(els.graphNodeError, nodeValidation.message);
-    els.graphNodeType.focus();
+    setError(els.graphNodeError, nodeValidation.message, els.graphNodeType);
     return;
   }
   const alternateNames = parseLineList(els.graphNodeAlternateNames.value, {
@@ -7454,14 +7448,13 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
     setError(
       els.graphEdgeError,
       "Choose two different entities. An edge cannot originate from and target the same node.",
+      els.graphEdgeObject,
     );
-    els.graphEdgeObject.focus();
     return;
   }
   const predicateValidation = graph.validateActionPredicate(predicate);
   if (!predicateValidation.valid) {
-    setError(els.graphEdgeError, predicateValidation.message);
-    els.graphEdgePredicate.focus();
+    setError(els.graphEdgeError, predicateValidation.message, els.graphEdgePredicate);
     return;
   }
   const itemIds = [...els.graphEdgeItemIds.selectedOptions].map((option) => option.value);
@@ -7469,8 +7462,7 @@ els.graphEdgeForm.addEventListener("submit", (event) => {
   const confidenceText = els.graphEdgeConfidence.value.trim();
   const confidence = confidenceText === "" ? null : Number(confidenceText);
   if (confidence !== null && (!Number.isFinite(confidence) || confidence < 0 || confidence > 1)) {
-    setError(els.graphEdgeError, "Confidence must be between 0 and 1.");
-    els.graphEdgeConfidence.focus();
+    setError(els.graphEdgeError, "Confidence must be between 0 and 1.", els.graphEdgeConfidence);
     return;
   }
   let attributes: ReturnType<typeof parseJsonObject>;
@@ -7688,14 +7680,13 @@ els.itemForm.addEventListener("submit", async (event) => {
       error instanceof Error
         ? error.message
         : "Check the temporal, media, tag, or evidence values.",
+      els.itemDateRange,
     );
-    els.itemDateRange.focus();
     return;
   }
 
   if (!title) {
-    setError(els.itemFormError, "A title is required.");
-    els.itemTitle.focus();
+    setError(els.itemFormError, "A title is required.", els.itemTitle);
     return;
   }
 
@@ -7705,8 +7696,8 @@ els.itemForm.addEventListener("submit", async (event) => {
     setError(
       els.itemFormError,
       "Lane must be a whole number from 0 through 31, or left blank for automatic placement.",
+      els.itemLane,
     );
-    els.itemLane.focus();
     return;
   }
 
@@ -7937,8 +7928,7 @@ els.storyForm.addEventListener("submit", (event) => {
   setError(els.storyFormError);
   const title = els.storyTitle.value.trim();
   if (!title) {
-    setError(els.storyFormError, "A story title is required.");
-    els.storyTitle.focus();
+    setError(els.storyFormError, "A story title is required.", els.storyTitle);
     return;
   }
   if (!storyDraftIds.length) {
@@ -8000,8 +7990,7 @@ els.categoryForm.addEventListener("submit", (event) => {
   setError(els.categoryFormError);
   const name = els.categoryName.value.trim();
   if (!name) {
-    setError(els.categoryFormError, "A category name is required.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "A category name is required.", els.categoryName);
     return;
   }
   const editingId = els.categoryId.value;
@@ -8010,8 +7999,7 @@ els.categoryForm.addEventListener("submit", (event) => {
       category.id !== editingId && category.name.toLocaleLowerCase() === name.toLocaleLowerCase(),
   );
   if (duplicate) {
-    setError(els.categoryFormError, "Category names must be unique.");
-    els.categoryName.focus();
+    setError(els.categoryFormError, "Category names must be unique.", els.categoryName);
     return;
   }
   const category = {
