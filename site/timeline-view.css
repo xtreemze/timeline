@@ -5567,8 +5567,8 @@ luum-occurrence-deck {
   inset-block-end: var(--workspace-footer-block-size, 64px);
 }
 
-/* The header reserves physical space in both world modes; Guide open/close only
-   affects overlay contents, never the canvas bounds or its backing buffer. */
+/* Guide open/close affects overlay contents only. Clearance from the heading
+   belongs to the overlay, not the existing World bounds or backing buffer. */
 #app-shell #presentation-stage {
   --guide-gutter: max(0.5rem, env(safe-area-inset-left));
   --workspace-title-clearance: calc(
@@ -5595,13 +5595,6 @@ luum-occurrence-deck {
     var(--relations-block-rail, var(--mobile-relations-block-rail, 0px)) -
     0.5rem
   );
-}
-#app-shell[data-graph-open="true"]
-  #presentation-stage:has(
-    > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
-  )
-  > .graph-lens:not([hidden]) {
-  inset-block-start: var(--workspace-title-clearance);
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .workspace-world-overlays:has(> .guide-panel[data-shown]) {

@@ -804,7 +804,7 @@ test("the address restores the guide waypoint and map coordinates", async ({ pag
   await expect.poll(camera).toBe(saved);
 });
 
-test("Guide visibility preserves the World canvas and the heading reserves the top edge", async ({
+test("Guide visibility preserves the existing World bounds and clears the heading", async ({
   page,
 }) => {
   page.on("dialog", (dialog) => dialog.accept());
@@ -873,8 +873,13 @@ test("Guide visibility preserves the World canvas and the heading reserves the t
   await expect(guide).toBeVisible();
   await expect.poll(geometry).toEqual(opened);
   const title = await heading.boundingBox();
+  const stage = await page.locator("#presentation-stage").boundingBox();
   expect(title).not.toBeNull();
-  if (title) expect(opened.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(stage).not.toBeNull();
+  if (!title || !stage) throw new Error("Presentation geometry unavailable");
+  // The overlay clears the heading without reducing the independent World area.
+  expect(guideBox.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(Math.abs(opened.y - stage.y)).toBeLessThanOrEqual(3);
 });
 
 test("dismissing the Guide before choosing a step preserves the reader's world zoom", async ({

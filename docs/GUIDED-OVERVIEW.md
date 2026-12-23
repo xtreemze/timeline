@@ -50,7 +50,7 @@ This is disposable presentation state: it never adds a chart story or changes th
 ## Design rules
 
 - Facts first. Chapter text states what is recorded; hypotheses and findings stay in their own sections of the event detail.
-- Mobile first: the project heading and chronology rail reserve physical space outside the World canvas. The guide and playback status share a bounded overlay under the heading, stacked in portrait or side by side on short landscape screens. Opening or closing the guide does not change canvas geometry. Selecting a chapter collapses the list into a stepper; controls retain 44px targets, with no hover requirement.
+- Mobile first: the Guide leaves the existing World and chronology-rail geometry unchanged. The guide and playback status share a bounded overlay clear of the project heading, stacked in portrait or side by side on short landscape screens. Opening or closing the guide does not change canvas geometry. Selecting a chapter collapses the list into a stepper; controls retain 44px targets, with no hover requirement.
 - No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
 - The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.
 
