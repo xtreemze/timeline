@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
-
 import { DEFAULT_D3_WORLD_FORCE_TUNING } from "../src/layout/d3-world-force-simulation.ts";
 import { createWorldDagLayout } from "../src/layout/world-dag-layout.ts";
 import {
@@ -10,18 +9,21 @@ import {
   createWorldProjection,
   worldInstanceId,
 } from "../src/projection/world-projection.ts";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 function instance(id) {
   return createProjectedWorldInstance({
     id: worldInstanceId(id, `occ-${id}`),
     canonicalId: id,
     occurrenceId: `occ-${id}`,
-    geographicAnchors: [{
-      placeId: "place",
-      longitude: 18,
-      latitude: 59,
-      influence: 1,
-    }],
+    geographicAnchors: [
+      {
+        placeId: "place",
+        longitude: 18,
+        latitude: 59,
+        influence: 1,
+      },
+    ],
     temporalWeight: 1,
     visualWeight: 1,
     retained: false,
@@ -53,9 +55,12 @@ test("default force collision is a strict hard-body constraint", () => {
 });
 
 test("landscape timeline uses vertical arrows for granular semantic zoom", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   const keyboardStart = source.indexOf('this.surface.addEventListener("keydown"');
-  const keyboardEnd = source.indexOf('document.addEventListener("graphselectionchange"', keyboardStart);
+  const keyboardEnd = source.indexOf(
+    'document.addEventListener("graphselectionchange"',
+    keyboardStart,
+  );
   const keyboard = source.slice(keyboardStart, keyboardEnd);
   assert.match(keyboard, /orientation === "horizontal"[\s\S]*ArrowUp[\s\S]*zoom/i);
   assert.match(keyboard, /orientation === "horizontal"[\s\S]*ArrowDown[\s\S]*zoom/i);
@@ -63,7 +68,10 @@ test("landscape timeline uses vertical arrows for granular semantic zoom", async
 });
 
 test("world cluster activation scatters members in place without camera focus", async () => {
-  const source = await readFile(new URL("../site/world/deck-world-surface.ts", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../site/world/deck-world-surface.ts", import.meta.url),
+    "utf8",
+  );
   const start = source.indexOf("readonly #handleDeckClick");
   const end = source.indexOf("#focusHit(", start);
   const click = source.slice(start, end);
