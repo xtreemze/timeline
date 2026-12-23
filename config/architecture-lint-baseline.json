@@ -23,7 +23,7 @@
     "site/interchange-adapter.ts": {
       "any": 0,
       "asAny": 0,
-      "nonNull": 1
+      "nonNull": 0
     },
     "site/memgraph-interchange.ts": {
       "any": 35,
