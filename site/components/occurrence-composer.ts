@@ -1248,7 +1248,9 @@ export class LuumOccurrenceComposerElement extends LitElement {
   private selectionSeeded = false;
   private sessionKey = "";
   private footerResize: ResizeObserver | null = null;
-  private revealedFooterScrollLeft: number | null = null;
+  private revealedFooterTarget: number | null = null;
+  private footerPanned = false;
+  private footerScrollObserver: AbortController | null = null;
 
   constructor() {
     super();
@@ -1549,43 +1551,69 @@ export class LuumOccurrenceComposerElement extends LitElement {
     return this.shadowRoot?.activeElement instanceof HTMLInputElement;
   }
 
-  revealMobileInputLane(): void {
-    if (!this.active) return;
-    const footer = this.closest<HTMLElement>(".app-footer-bar");
+  private mobileInputLaneTarget(footer: HTMLElement): number | null {
+    if (!this.active) return null;
     const lane = this.renderRoot.querySelector<HTMLElement>(".input-row");
-    if (!(footer && lane)) return;
-    // Responsive composition stays in CSS; measured overflow is the semantic signal that
-    // this footer needs horizontal lane recentring.
-    if (footer.scrollWidth <= footer.clientWidth) return;
+    if (!lane || footer.scrollWidth <= footer.clientWidth) return null;
     const visualViewport = window.visualViewport;
     const viewportLeft = visualViewport?.offsetLeft ?? 0;
     const viewportWidth = visualViewport?.width ?? window.innerWidth;
     const laneRect = lane.getBoundingClientRect();
     // Only the viewport-wide mobile lane needs to take ownership of footer scroll.
-    if (laneRect.width < viewportWidth - 2) return;
+    if (laneRect.width < viewportWidth - 2) return null;
     const delta = laneRect.left + laneRect.width / 2 - (viewportLeft + viewportWidth / 2);
     const maximum = Math.max(0, footer.scrollWidth - footer.clientWidth);
-    footer.scrollTo({
-      left: Math.max(0, Math.min(maximum, footer.scrollLeft + delta)),
-      behavior: "auto",
-    });
-    this.revealedFooterScrollLeft = footer.scrollLeft;
+    return Math.max(0, Math.min(maximum, footer.scrollLeft + delta));
+  }
+
+  revealMobileInputLane(): void {
+    const footer = this.closest<HTMLElement>(".app-footer-bar");
+    if (!footer) return;
+    const target = this.mobileInputLaneTarget(footer);
+    if (target === null) return;
+    footer.scrollTo({ left: target, behavior: "auto" });
+    this.revealedFooterTarget = target;
+    this.footerPanned = false;
+  }
+
+  private stopFooterGeometryObservation(): void {
+    this.footerResize?.disconnect();
+    this.footerResize = null;
+    this.footerScrollObserver?.abort();
+    this.footerScrollObserver = null;
+    this.revealedFooterTarget = null;
+    this.footerPanned = false;
   }
 
   private observeFooterGeometry(): void {
-    this.footerResize?.disconnect();
+    this.stopFooterGeometryObservation();
     const footer = this.closest<HTMLElement>(".app-footer-bar");
     if (!footer) return;
-    // Late renderer controls and font metrics can resize the scrollable dock
-    // after focus has already centered the lane. Track actual layout changes,
-    // not scroll events, so deliberate horizontal panning remains independent.
+    const recordPanAtStableTarget = (target: number) => {
+      if (this.revealedFooterTarget !== null && Math.abs(target - this.revealedFooterTarget) <= 2) {
+        this.footerPanned = Math.abs(footer.scrollLeft - target) > 2;
+      }
+    };
+    this.footerScrollObserver = new AbortController();
+    footer.addEventListener(
+      "scroll",
+      () => {
+        const target = this.mobileInputLaneTarget(footer);
+        if (target !== null) recordPanAtStableTarget(target);
+      },
+      { passive: true, signal: this.footerScrollObserver.signal },
+    );
+    // Late renderer controls and font metrics can resize the scrollable dock.
+    // A center target moves with leading-zone geometry, independent of scroll offset.
+    // Preserve a previously panned lane, but do not mistake native re-snap during
+    // layout change for reader intent. At an unchanged target, detect pan even
+    // before the asynchronous scroll event has been delivered.
     this.footerResize = new ResizeObserver(() => {
-      // A late control resize must not reclaim a lane that has been deliberately panned
-      // away from its last explicit reveal. A subsequent explicit reveal can recenter it.
-      if (
-        this.revealedFooterScrollLeft !== null &&
-        Math.abs(footer.scrollLeft - this.revealedFooterScrollLeft) > 2
-      ) {
+      const target = this.mobileInputLaneTarget(footer);
+      if (target === null) return;
+      recordPanAtStableTarget(target);
+      if (this.footerPanned) {
+        this.revealedFooterTarget = target;
         return;
       }
       this.revealMobileInputLane();
@@ -1593,11 +1621,8 @@ export class LuumOccurrenceComposerElement extends LitElement {
     this.footerResize.observe(footer);
     for (const child of footer.children) this.footerResize.observe(child);
   }
-
   override disconnectedCallback(): void {
-    this.footerResize?.disconnect();
-    this.footerResize = null;
-    this.revealedFooterScrollLeft = null;
+    this.stopFooterGeometryObservation();
     super.disconnectedCallback();
   }
 
@@ -1626,9 +1651,7 @@ export class LuumOccurrenceComposerElement extends LitElement {
   }
 
   hide(): void {
-    this.footerResize?.disconnect();
-    this.footerResize = null;
-    this.revealedFooterScrollLeft = null;
+    this.stopFooterGeometryObservation();
     this.sessionKey = this.currentContextKey();
     this.active = false;
     this.externalError = "";
