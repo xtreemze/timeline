@@ -71,3 +71,27 @@ test("chips are one of three sizes: --size-chip-s, -m or -l", () => {
     `Use var(--size-chip-s | m | l) for --chip-size:\n${found.join("\n")}`,
   );
 });
+
+// A fluid size may still stretch with the viewport, but its smallest end is a scale step, so a
+// phone always sits on the scale. Its largest end may be a display ceiling above the biggest step
+// (1.5rem); anything that stays below that is bounded by --text-* steps at both ends. Headlines
+// above 1.7rem and the marketing hero copy keep their own range.
+const FLUID_FONT_SIZE =
+  /(?:font-size|font|--timeline-date-size):[^;{}]*?clamp\(([^;{}]*?)\)\s*(?:\/|;|$)/gm;
+const FLUID_DISPLAY_ALLOWED = new Set(["site/styles.css: clamp(1rem, 1.35vw, 1.18rem)"]);
+
+test("fluid type sizes are bounded by --text-* steps", () => {
+  const found = [];
+  for (const { path, text } of styles) {
+    for (const match of text.matchAll(FLUID_FONT_SIZE)) {
+      const bounds = [...match[1].matchAll(/([\d.]+)rem\b/g)].map((part) => Number(part[1]));
+      if (bounds.length === 0 || Math.max(...bounds) > 1.7) continue;
+      const largest = Math.max(...bounds);
+      const smallestIsLiteral = /^\s*[\d.]+rem\b/.test(match[1]);
+      if (largest > 1.5 && !smallestIsLiteral) continue;
+      if (FLUID_DISPLAY_ALLOWED.has(`${path}: clamp(${match[1].trim()})`)) continue;
+      found.push(`${path}: clamp(${match[1].trim()})`);
+    }
+  }
+  assert.deepEqual(found, [], `Bound the clamp() with var(--text-*) steps:\n${found.join("\n")}`);
+});
