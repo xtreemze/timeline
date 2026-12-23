@@ -60,6 +60,8 @@ import {
   tickSceneKey,
   visibleIntervalAnchor,
 } from "../src/projection/temporal-scene.ts";
+// Registers <luum-occurrence-deck>, which the focused detail surface renders.
+import "./components/occurrence-media-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./components/occurrence-media-deck.ts";
 import { LuumEventCardElement } from "./components/timeline-event-card.ts";
 import {
