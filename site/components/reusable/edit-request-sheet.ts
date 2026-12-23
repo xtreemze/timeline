@@ -68,11 +68,11 @@ export class ReusableEditRequestSheetElement extends LitElement {
     }
     @media (min-width:700px) { .sheet { inset:0; margin:auto; block-size:fit-content; border-radius:1rem } }
     header { display:flex; align-items:center; justify-content:space-between; gap:.5rem }
-    h2 { margin:0; font-size:1.05rem }
+    h2 { margin:0; font-size:var(--text-md, 1rem) }
     .chips { display:flex; flex-wrap:wrap; gap:.35rem; margin:0; padding:0; list-style:none }
-    .chips li { display:inline-flex; align-items:center; gap:.25rem; padding:.2rem .2rem .2rem .55rem; border:1px solid var(--line,GrayText); border-radius:99rem; font-size:.8rem; color:var(--muted,GrayText) }
+    .chips li { display:inline-flex; align-items:center; gap:.25rem; padding:.2rem .2rem .2rem .55rem; border:1px solid var(--line,GrayText); border-radius:99rem; font-size:var(--text-xs, 0.75rem); color:var(--muted,GrayText) }
     .chips .chip-remove { min-block-size:44px; min-inline-size:44px; padding:0; border:0; background:transparent; color:var(--muted,GrayText) }
-    label { display:grid; gap:.25rem; font-size:.85rem; color:var(--muted,GrayText) }
+    label { display:grid; gap:.25rem; font-size:var(--text-sm, 0.875rem); color:var(--muted,GrayText) }
     select, textarea, input[type=file] {
       font:inherit; color:var(--ink,CanvasText); background:var(--paper,Canvas);
       border:1px solid var(--line-strong,var(--line,GrayText)); border-radius:.5rem; padding:.55rem; box-sizing:border-box; inline-size:100%;
@@ -82,14 +82,16 @@ export class ReusableEditRequestSheetElement extends LitElement {
       min-block-size:44px; min-inline-size:44px; padding:0 .9rem; font:inherit; cursor:pointer;
       color:var(--ink,CanvasText); background:var(--paper,Canvas); border:1px solid var(--line-strong,var(--line,GrayText)); border-radius:.5rem;
     }
-    button.primary { background:var(--accent,Highlight); color:var(--paper,Canvas); border-color:transparent }
+    button.primary { background:var(--accent,Highlight); color:var(--paper,Canvas); border-color:transparent; font-weight:700 }
+    button.close { padding:0; border-color:transparent; background:transparent; color:var(--muted,GrayText); font-size:var(--text-lg, 1.25rem); line-height:1 }
+    button.close:hover { background:var(--panel,Canvas); color:var(--ink,CanvasText) }
     button:focus-visible, select:focus-visible, textarea:focus-visible { outline:2px solid var(--focus,Highlight); outline-offset:2px }
     .row { display:flex; flex-wrap:wrap; gap:.5rem }
     .files { margin:0; padding:0; list-style:none; display:grid; gap:.3rem }
-    .files li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:.85rem }
-    .error { color:var(--danger); margin:0; font-size:.85rem }
-    .warn { color:var(--muted,GrayText); margin:0; font-size:.85rem }
-    output { display:block; white-space:pre-wrap; word-break:break-word; font:.78rem/1.4 var(--font-figure,monospace); max-block-size:14rem; overflow:auto;
+    .files li { display:flex; justify-content:space-between; align-items:center; gap:.5rem; font-size:var(--text-sm, 0.875rem) }
+    .error { color:var(--danger); margin:0; font-size:var(--text-sm, 0.875rem) }
+    .warn { color:var(--muted,GrayText); margin:0; font-size:var(--text-sm, 0.875rem) }
+    output { display:block; white-space:pre-wrap; word-break:break-word; font:var(--text-xs, 0.75rem)/1.4 var(--font-figure,monospace); max-block-size:14rem; overflow:auto;
       padding:.6rem; border:1px solid var(--line,GrayText); border-radius:.5rem; background:var(--paper-2,var(--paper,Canvas)) }
   `;
 
@@ -155,7 +157,7 @@ export class ReusableEditRequestSheetElement extends LitElement {
       <ui-dialog-content class="sheet" aria-label=${this.heading} initial-focus="textarea[name=note]" keep-mounted hidden>
         <header>
           <h2>${this.heading}</h2>
-          <button type="button" aria-label="Close" @click=${() => this.close()}>✕</button>
+          <button type="button" class="close" aria-label="Close" @click=${() => this.close()}>✕</button>
         </header>
         ${
           this.targets.length
