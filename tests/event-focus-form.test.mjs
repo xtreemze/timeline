@@ -63,26 +63,21 @@ test("item Edit exposes hue controls for every supported tag and assigned catego
 test("form and focus markup use one range input and no small popover detail", async () => {
   const html = await readFile(new URL("../site/lum/index.html", import.meta.url), "utf8");
   assert.match(html, /id="item-date-range"/);
-  assert.match(html, /id="item-calendar-popover"[^>]*popover="auto"/);
+  assert.match(html, /<ui-popover-content id="item-calendar-popover"/);
   assert.match(html, /id="timeline-focus-view"/);
   assert.doesNotMatch(html, /id="timeline-detail"/);
 });
 
-test("the custom calendar keeps keyboard navigation while Lit owns declarative cell rendering", async () => {
+test("the calendar grid, its keys and its popover come from the UI SDK", async () => {
   const [source, html] = await Promise.all([
     readFile(new URL("../site/date-range-picker.ts", import.meta.url), "utf8"),
     readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
   ]);
-  assert.match(source, /ArrowLeft/);
-  assert.match(source, /ArrowRight/);
-  assert.match(source, /ArrowUp/);
-  assert.match(source, /ArrowDown/);
-  assert.match(source, /PageUp/);
-  assert.match(source, /PageDown/);
-  assert.match(source, /from "lit"/);
-  assert.match(source, /lit\/directives\/repeat\.js/);
-  assert.match(source, /renderLit\(/);
-  assert.doesNotMatch(source, /document\.createElement\("button"\)/);
+  // Keyboard behaviour itself is exercised in tests/browser/date-range-calendar.spec.ts.
+  assert.match(source, /@ui-sdk\/web\/calendar/);
+  assert.match(source, /@ui-sdk\/web\/popover/);
+  assert.doesNotMatch(source, /PageUp|role="grid"|showPopover/);
+  assert.equal(html.match(/<ui-calendar /g)?.length, 2);
   assert.match(html, /id="item-calendar-year"/);
 });
 

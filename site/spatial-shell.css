@@ -462,8 +462,8 @@
   mask-image: linear-gradient(
     to right,
     transparent 0,
-    #000 var(--dock-fade-start),
-    #000 calc(100% - var(--dock-fade-end)),
+    black var(--dock-fade-start),
+    black calc(100% - var(--dock-fade-end)),
     transparent 100%
   );
   animation: dock-edge-fade linear both;
@@ -474,8 +474,8 @@
   mask-image: linear-gradient(
     to left,
     transparent 0,
-    #000 var(--dock-fade-start),
-    #000 calc(100% - var(--dock-fade-end)),
+    black var(--dock-fade-start),
+    black calc(100% - var(--dock-fade-end)),
     transparent 100%
   );
 }
@@ -668,10 +668,7 @@
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font:
-    700 0.72rem / 1 "Monaspace Krypton Timeline",
-    ui-monospace,
-    monospace;
+  font: 700 0.72rem / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
@@ -715,8 +712,8 @@
     mask-image: linear-gradient(
       to right,
       transparent 0,
-      #000 var(--dock-fade-start),
-      #000 calc(100% - var(--dock-fade-end)),
+      black var(--dock-fade-start),
+      black calc(100% - var(--dock-fade-end)),
       transparent 100%
     );
     animation: dock-edge-fade linear both;
@@ -727,8 +724,8 @@
     mask-image: linear-gradient(
       to left,
       transparent 0,
-      #000 var(--dock-fade-start),
-      #000 calc(100% - var(--dock-fade-end)),
+      black var(--dock-fade-start),
+      black calc(100% - var(--dock-fade-end)),
       transparent 100%
     );
   }
@@ -1016,9 +1013,9 @@
   padding: 0.78rem 0.9rem;
   background: linear-gradient(
     to top,
-    rgba(0, 0, 0, 0.82) 0%,
-    rgba(0, 0, 0, 0.26) 58%,
-    rgba(0, 0, 0, 0.04) 84%
+    color-mix(in srgb, var(--scrim) 82%, transparent) 0%,
+    color-mix(in srgb, var(--scrim) 26%, transparent) 58%,
+    color-mix(in srgb, var(--scrim) 4%, transparent) 84%
   );
 }
 
@@ -1174,9 +1171,8 @@
 
 /* Generated/source-derived project proposals are staged outside canonical state
    until the user explicitly approves the exact fingerprinted candidate. */
-#app-shell[data-import-review-open="true"] > .project-import-review-sheet {
+.project-import-review-sheet {
   position: fixed;
-  z-index: 1550;
   inset: 0 0 var(--workspace-footer-block-size, 64px);
   display: grid;
   place-items: center;
@@ -1190,10 +1186,6 @@
   background: color-mix(in srgb, var(--ink) 30%, transparent);
   backdrop-filter: blur(7px);
   isolation: isolate;
-}
-
-#app-shell[data-import-review-open="false"] > .project-import-review-sheet {
-  display: none;
 }
 
 .project-import-review-panel {
@@ -1269,7 +1261,7 @@
   z-index: 2200;
   inset: auto;
   inline-size: min(360px, calc(100% - 16px));
-  max-block-size: min(560px, calc(100dvh - 16px));
+  max-block-size: min(560px, var(--available-height, calc(100dvh - 16px)));
   margin: 0;
   padding: 0.7rem;
   overflow: auto;
@@ -1282,11 +1274,8 @@
   container-type: inline-size;
 }
 
-.world-layout-inspector::backdrop {
-  background: transparent;
-}
-
 .world-layout-inspector-title {
+  display: block;
   margin: 0 0 0.55rem;
   font: inherit;
   font-weight: 650;
@@ -1316,6 +1305,24 @@
 .world-layout-inspector-row > select,
 .world-layout-inspector-row > input {
   min-inline-size: 0;
+  min-block-size: 36px;
+  accent-color: var(--accent);
+}
+
+.world-layout-inspector-row > select {
+  padding-inline: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 80%, transparent);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+@media (pointer: coarse) {
+  .world-layout-inspector-row > :is(select, input),
+  .world-layout-inspector-actions > button {
+    min-block-size: var(--size-control);
+  }
 }
 
 .world-layout-inspector-range {
