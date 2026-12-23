@@ -3,6 +3,8 @@
  * Main entry point coordinating all modules, UI state, and persistence
  */
 
+import type { UiCalendarElement } from "@ui-sdk/web/calendar";
+import type { UiPopoverElement } from "@ui-sdk/web/popover";
 import { isLongPeriod } from "../src/application/long-period.ts";
 import {
   authorOccurrence,
@@ -656,12 +658,9 @@ const els = {
   itemConnectorEndpoint: requiredElement<HTMLSelectElement>("#item-connector-endpoint"),
   itemLane: requiredElement<HTMLInputElement>("#item-lane"),
   itemDateRange: requiredElement<HTMLInputElement>("#item-date-range"),
-  itemCalendarPopover: requiredElement<HTMLElement>("#item-calendar-popover"),
-  itemCalendarGrid: requiredElement<HTMLElement>("#item-calendar-grid"),
-  itemCalendarMonth: requiredElement<HTMLElement>("#item-calendar-month"),
+  itemCalendar: requiredElement<UiPopoverElement>("#item-calendar"),
+  itemCalendarBody: requiredElement<UiCalendarElement>("#item-calendar ui-calendar"),
   itemCalendarYear: requiredElement<HTMLInputElement>("#item-calendar-year"),
-  itemCalendarPrev: requiredElement<HTMLButtonElement>("#item-calendar-prev"),
-  itemCalendarNext: requiredElement<HTMLButtonElement>("#item-calendar-next"),
   itemCalendarClear: requiredElement<HTMLButtonElement>("#item-calendar-clear"),
   itemStartDate: requiredElement<HTMLInputElement>("#item-start-date"),
   itemStartTime: requiredElement<HTMLInputElement>("#item-start-time"),
@@ -803,12 +802,9 @@ const els = {
   graphEdgeTimeKind: requiredElement<HTMLSelectElement>("#graph-edge-time-kind"),
   graphEdgeDateField: requiredElement<HTMLLabelElement>("#graph-edge-date-field"),
   graphEdgeDateRange: requiredElement<HTMLInputElement>("#graph-edge-date-range"),
-  graphEdgeCalendarPopover: requiredElement<HTMLElement>("#graph-edge-calendar-popover"),
-  graphEdgeCalendarGrid: requiredElement<HTMLElement>("#graph-edge-calendar-grid"),
-  graphEdgeCalendarMonth: requiredElement<HTMLElement>("#graph-edge-calendar-month"),
+  graphEdgeCalendar: requiredElement<UiPopoverElement>("#graph-edge-calendar"),
+  graphEdgeCalendarBody: requiredElement<UiCalendarElement>("#graph-edge-calendar ui-calendar"),
   graphEdgeCalendarYear: requiredElement<HTMLInputElement>("#graph-edge-calendar-year"),
-  graphEdgeCalendarPrev: requiredElement<HTMLButtonElement>("#graph-edge-calendar-prev"),
-  graphEdgeCalendarNext: requiredElement<HTMLButtonElement>("#graph-edge-calendar-next"),
   graphEdgeCalendarClear: requiredElement<HTMLButtonElement>("#graph-edge-calendar-clear"),
   graphEdgeStartDate: requiredElement<HTMLInputElement>("#graph-edge-start-date"),
   graphEdgeEndDate: requiredElement<HTMLInputElement>("#graph-edge-end-date"),
@@ -1186,12 +1182,9 @@ applicationSelection.subscribe((change) => {
 });
 const dateRangePicker = dateRangeFactory.create({
   input: els.itemDateRange,
-  popover: els.itemCalendarPopover,
-  grid: els.itemCalendarGrid,
-  heading: els.itemCalendarMonth,
+  popover: els.itemCalendar,
+  calendar: els.itemCalendarBody,
   yearInput: els.itemCalendarYear,
-  previousButton: els.itemCalendarPrev,
-  nextButton: els.itemCalendarNext,
   clearButton: els.itemCalendarClear,
   startInput: els.itemStartDate,
   endInput: els.itemEndDate,
@@ -1199,12 +1192,9 @@ const dateRangePicker = dateRangeFactory.create({
 });
 const graphEdgeDatePicker = dateRangeFactory.create({
   input: els.graphEdgeDateRange,
-  popover: els.graphEdgeCalendarPopover,
-  grid: els.graphEdgeCalendarGrid,
-  heading: els.graphEdgeCalendarMonth,
+  popover: els.graphEdgeCalendar,
+  calendar: els.graphEdgeCalendarBody,
   yearInput: els.graphEdgeCalendarYear,
-  previousButton: els.graphEdgeCalendarPrev,
-  nextButton: els.graphEdgeCalendarNext,
   clearButton: els.graphEdgeCalendarClear,
   startInput: els.graphEdgeStartDate,
   endInput: els.graphEdgeEndDate,

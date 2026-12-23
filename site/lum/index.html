@@ -216,24 +216,31 @@
                 <input id="item-start-date" type="hidden">
                 <input id="item-end-date" type="hidden">
 
-                <div id="item-calendar-popover" class="range-calendar" popover="auto" role="dialog" aria-label="Choose calendar date or date range">
-                  <div class="range-calendar-header">
-                    <button id="item-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button>
-                    <div class="range-calendar-period">
-                      <strong id="item-calendar-month">September</strong>
-                      <label class="range-calendar-year-wrap">
-                        <span class="sr-only">Calendar year</span>
-                        <input id="item-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
-                      </label>
+                <ui-popover id="item-calendar" modal="false">
+                  <ui-popover-content id="item-calendar-popover" class="range-calendar" anchor="#item-date-range" side="bottom" align="start" side-offset="6" collision-padding="8" initial-focus="[data-slot='calendar-day'][tabindex='0']" aria-label="Choose calendar date or date range" keep-mounted hidden>
+                    <ui-calendar class="range-calendar-body" min="0001-01-01" max="9999-12-31" week-starts-on="1" fixed-weeks>
+                      <div class="range-calendar-header">
+                        <ui-calendar-previous><button id="item-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button></ui-calendar-previous>
+                        <div class="range-calendar-period">
+                          <ui-calendar-month-select><select id="item-calendar-month" class="range-calendar-month" aria-label="Calendar month"></select></ui-calendar-month-select>
+                          <label class="range-calendar-year-wrap">
+                            <span class="sr-only">Calendar year</span>
+                            <input id="item-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
+                          </label>
+                        </div>
+                        <ui-calendar-next><button id="item-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button></ui-calendar-next>
+                      </div>
+                      <ui-calendar-grid class="range-calendar-grid">
+                        <ui-calendar-weekdays><template><ui-calendar-weekday class="range-calendar-weekday"></ui-calendar-weekday></template></ui-calendar-weekdays>
+                        <ui-calendar-weeks><template><ui-calendar-day class="range-calendar-day"></ui-calendar-day></template></ui-calendar-weeks>
+                      </ui-calendar-grid>
+                    </ui-calendar>
+                    <div class="range-calendar-footer">
+                      <span id="item-calendar-help">Choose a date.</span>
+                      <button id="item-calendar-clear" class="button ghost" type="button">Clear</button>
                     </div>
-                    <button id="item-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button>
-                  </div>
-                  <div id="item-calendar-grid" class="range-calendar-grid" role="grid" aria-label="Calendar days"></div>
-                  <div class="range-calendar-footer">
-                    <span id="item-calendar-help">Choose a date.</span>
-                    <button id="item-calendar-clear" class="button ghost" type="button">Clear</button>
-                  </div>
-                </div>
+                  </ui-popover-content>
+                </ui-popover>
 
                 <div class="temporal-clock-grid">
                   <section class="temporal-clock-section" aria-labelledby="start-time-heading">
@@ -1174,24 +1181,31 @@
               </label>
               <input id="graph-edge-start-date" type="hidden">
               <input id="graph-edge-end-date" type="hidden">
-              <div id="graph-edge-calendar-popover" class="range-calendar" popover="auto" role="dialog" aria-label="Choose relationship active date or range">
-                <div class="range-calendar-header">
-                  <button id="graph-edge-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button>
-                  <div class="range-calendar-period">
-                    <strong id="graph-edge-calendar-month">September</strong>
-                    <label class="range-calendar-year-wrap">
-                      <span class="sr-only">Calendar year</span>
-                      <input id="graph-edge-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
-                    </label>
+              <ui-popover id="graph-edge-calendar" modal="false">
+                <ui-popover-content id="graph-edge-calendar-popover" class="range-calendar" anchor="#graph-edge-date-range" side="bottom" align="start" side-offset="6" collision-padding="8" initial-focus="[data-slot='calendar-day'][tabindex='0']" aria-label="Choose relationship active date or range" keep-mounted hidden>
+                  <ui-calendar class="range-calendar-body" min="0001-01-01" max="9999-12-31" week-starts-on="1" fixed-weeks>
+                    <div class="range-calendar-header">
+                      <ui-calendar-previous><button id="graph-edge-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button></ui-calendar-previous>
+                      <div class="range-calendar-period">
+                        <ui-calendar-month-select><select id="graph-edge-calendar-month" class="range-calendar-month" aria-label="Calendar month"></select></ui-calendar-month-select>
+                        <label class="range-calendar-year-wrap">
+                          <span class="sr-only">Calendar year</span>
+                          <input id="graph-edge-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
+                        </label>
+                      </div>
+                      <ui-calendar-next><button id="graph-edge-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button></ui-calendar-next>
+                    </div>
+                    <ui-calendar-grid class="range-calendar-grid">
+                      <ui-calendar-weekdays><template><ui-calendar-weekday class="range-calendar-weekday"></ui-calendar-weekday></template></ui-calendar-weekdays>
+                      <ui-calendar-weeks><template><ui-calendar-day class="range-calendar-day"></ui-calendar-day></template></ui-calendar-weeks>
+                    </ui-calendar-grid>
+                  </ui-calendar>
+                  <div class="range-calendar-footer">
+                    <span>Relation active time</span>
+                    <button id="graph-edge-calendar-clear" class="button ghost" type="button">Clear</button>
                   </div>
-                  <button id="graph-edge-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button>
-                </div>
-                <div id="graph-edge-calendar-grid" class="range-calendar-grid" role="grid" aria-label="Calendar days"></div>
-                <div class="range-calendar-footer">
-                  <span>Relation active time</span>
-                  <button id="graph-edge-calendar-clear" class="button ghost" type="button">Clear</button>
-                </div>
-              </div>
+                </ui-popover-content>
+              </ui-popover>
             </fieldset>
 
             <p id="graph-edge-error" class="form-error" role="alert" hidden></p>
