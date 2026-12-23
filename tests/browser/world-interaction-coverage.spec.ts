@@ -1208,7 +1208,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     };
     const before = await page.screenshot({ clip });
 
-    const labelled = await setScene(true);
+    await setScene(true);
     await expect
       .poll(async () => Buffer.compare(await page.screenshot({ clip }), before) !== 0, {
         message: "entity label text should become visible beside its world instance",
@@ -1239,8 +1239,9 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       const { directedEdgeArrowhead } = await import(helpersModulePath);
       const surface = window.__worldPerfHarness.surface;
       const rendered = surface.getRenderedInstancePositions();
-      const from = rendered.get("source::meeting");
-      const to = rendered.get("target::meeting");
+      const positionOf = (id: string) => [...rendered].find(([key]) => String(key) === id)?.[1];
+      const from = positionOf("source::meeting");
+      const to = positionOf("target::meeting");
       if (!from || !to) return null;
       const [, tip] = directedEdgeArrowhead(
         [from.longitude, from.latitude, from.altitudeMeters],
