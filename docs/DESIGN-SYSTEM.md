@@ -60,6 +60,7 @@ Decision (Carlos, 14 Dec 2026, issue #1232): the headless [UI SDK](https://ui-sd
 - **Pilot (composer):** `announce` from `@ui-sdk/core` now tells screen readers how many suggestions match and what was added or removed. The wording is pure and unit-tested in `composer-announcements.ts`; the live region is covered by `tests/browser/reusable-lit-components.spec.ts`.
 - **Scope (Carlos, 23 Dec 2026):** use it throughout Lūm, not only where convenient. Parts that stay custom say why here.
 - **Tabs:** `site/ui/lum-tabs.ts` defines `lum-tabs`, `lum-tabs-list`, `lum-tab` (wraps a native button) and `lum-tabs-panel` with `createParts` from `@ui-sdk/web`. Every tab set uses them; style the selected tab with `[aria-selected="true"]`, never an `is-active` class. `tests/browser/ui-sdk-tabs.spec.ts` holds the keyboard contract. List controller methods in the root's `api`, or `element.api` is empty.
-- **Next:** the project menu, calendar, dialogs and sheets, then suggestion lists.
+- **Menu:** `site/ui/lum-menu.ts` defines `lum-menu`, `lum-menu-trigger`, `lum-menu-content`, `lum-menu-item` (wraps a native button or link, which keeps its own click listener and `hidden`) and `lum-menu-group`. The SDK places the menu, so the host sets only its size and look. `tests/browser/project-menu-a11y.spec.ts` holds the contract.
+- **Next:** the calendar, dialogs and sheets, then suggestion lists.
 - **Stays custom:** `TimelineView.renderFocus` in `site/timeline-view.ts` still builds Context/Evidence tabs by hand, but nothing calls it. Remove it rather than migrate it.
 - Use `@ui-sdk/core` behaviours through thin Lit adapters; do not adopt the light-DOM `@ui-sdk/web` elements inside shadow DOM components without a parity test.

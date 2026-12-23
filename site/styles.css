@@ -2839,25 +2839,16 @@ body {
   display: none;
 }
 
-.project-menu-toggle {
-  anchor-name: --project-menu-anchor;
-}
 .app-project-tool img {
   display: block;
   width: 22px;
   height: 22px;
 }
 
-.project-menu[popover] {
-  inset: auto;
-  top: var(--project-menu-top, max(0.5rem, env(safe-area-inset-top)));
-  inset-inline-start: var(--project-menu-left, max(0.5rem, env(safe-area-inset-left)));
-  inset-inline-end: auto;
-  bottom: auto;
+.project-menu {
   box-sizing: border-box;
-  inline-size: min(340px, calc(100% - 0.8rem), var(--project-menu-max-width, 340px));
-  max-inline-size: var(--project-menu-max-width, calc(100% - 0.8rem));
-  max-block-size: min(620px, var(--project-menu-max-height, calc(100dvh - 1rem)));
+  inline-size: min(340px, var(--available-width, 340px));
+  max-block-size: min(620px, var(--available-height, calc(100dvh - 1rem)));
   margin: 0;
   padding: 0.45rem;
   overflow: auto;
@@ -2867,9 +2858,6 @@ body {
   color: var(--ink);
   box-shadow: var(--shadow);
   overscroll-behavior: contain;
-}
-.project-menu[popover]::backdrop {
-  background: transparent;
 }
 .project-menu-header {
   padding: 0.375rem 0.5rem 0.5rem;
