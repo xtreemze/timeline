@@ -89,6 +89,8 @@ test("inference remains reviewable and stale proposals cannot mutate canonical s
 test("inference review exposes semantic icon suggestion provenance without auto-committing it", async () => {
   const app = await readAppSource();
 
+  assert.match(app, /renderInferenceProposal\(proposal, els\)/);
+  assert.match(app, /export function renderInferenceProposal/);
   assert.match(app, /candidate\.semanticIconSuggestion/);
   assert.match(app, /Suggested semantic icon/);
   assert.match(app, /inferred · high confidence/);
