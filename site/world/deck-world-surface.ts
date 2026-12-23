@@ -61,6 +61,7 @@ import {
   worldNodeVisualFootprintRadiusPx,
   worldPlaceFootprintRadiusPx,
   worldPlaceStyle,
+  worldPlaceVisualFootprintRadiusPx,
 } from "../../src/layout/world-graph-style.ts";
 import {
   frameWorldGroup,
@@ -3285,6 +3286,9 @@ export class DeckWorldSurface implements WorldSurface {
   #groupObstacles: readonly { readonly x: number; readonly y: number; readonly r: number }[] =
     Object.freeze([]);
   #groupObstacleSignature = "";
+  /** Drawn place pin heads on screen, kept clear of by the entity markers. */
+  #placePinObstacles: readonly { readonly x: number; readonly y: number; readonly r: number }[] =
+    Object.freeze([]);
   /** Group markers as drawn, with their real on-screen radius, for taps. */
   #drawnGroupMarkers: readonly {
     readonly datum: DeckWorldClusterDatum;
@@ -6933,6 +6937,12 @@ export class DeckWorldSurface implements WorldSurface {
       y: obstacle.y,
       radius: obstacle.r,
     }));
+    const pinObstacles = this.#placePinObstacles.map((obstacle, index) => ({
+      id: `place-pin:${index}`,
+      x: obstacle.x,
+      y: obstacle.y,
+      radius: obstacle.r,
+    }));
     const result = spreadWorldPixels(
       [
         ...candidates.map((candidate) => ({
@@ -6942,6 +6952,7 @@ export class DeckWorldSurface implements WorldSurface {
           radius: candidate.radius,
         })),
         ...groupObstacles,
+        ...pinObstacles,
       ],
       {
         gapPx: this.#groupIsOpen() ? WORLD_OPEN_GROUP_GAP_PX : WORLD_NODE_SCREEN_GAP_PX,
@@ -6957,6 +6968,7 @@ export class DeckWorldSurface implements WorldSurface {
         pinned: new Set([
           ...candidates.filter((c) => c.pinned).map((c) => String(c.instance.id)),
           ...groupObstacles.map((obstacle) => obstacle.id),
+          ...pinObstacles.map((obstacle) => obstacle.id),
         ]),
         initial,
         // An opened group stays inside the part of the map the viewer can see.
@@ -7389,10 +7401,8 @@ export class DeckWorldSurface implements WorldSurface {
       ),
     );
     const renderedPlaceClusters = clusterPhase === "collapsed" ? topologyClusters : [];
-    const renderedPlaces = placeDatumsForClusterPresentation(
-      places,
-      renderedPlaceClusters,
-      this.#focus,
+    const renderedPlaces = this.#declutteredPlaces(
+      placeDatumsForClusterPresentation(places, renderedPlaceClusters, this.#focus),
     );
 
     const focus = this.#focus;
@@ -8554,6 +8564,62 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   /** Near-side places only (markers skip depth testing), reusing the array. */
+  /**
+   * Place pins sit on their true anchors, so nearby places would cover each other's glyphs. At the
+   * current zoom the pin that comes first (selected, then emphasized, then register order) keeps its
+   * spot and a pin that would overlap it waits until zooming in separates them. Anchors never move.
+   */
+  #declutteredPlaces(datums: readonly DeckWorldPlaceDatum[]): readonly DeckWorldPlaceDatum[] {
+    if (datums.length < 2 || datums.length > DeckWorldSurface.#PLACE_DECLUTTER_CAP) return datums;
+    const viewport = this.#deck.getViewports()[0];
+    if (!viewport) return datums;
+    const ranked = datums
+      .map((datum, index) => ({ datum, index }))
+      .sort(
+        (a, b) =>
+          Number(b.datum.selected) - Number(a.datum.selected) ||
+          Number(b.datum.emphasized) - Number(a.datum.emphasized) ||
+          a.index - b.index,
+      );
+    const kept: { x: number; y: number; r: number }[] = [];
+    const keep = new Set<DeckWorldPlaceDatum>();
+    for (const { datum } of ranked) {
+      const lifted = liftedPlaceIconPosition(datum.position, this.#camera.zoom);
+      const projected = viewport.project([...lifted]);
+      const x = projected[0];
+      const y = projected[1];
+      if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x + y)) {
+        keep.add(datum);
+        continue;
+      }
+      const r =
+        worldBillboardScale(viewport, lifted) * worldPlaceVisualFootprintRadiusPx(datum.style);
+      // The pin's tip stands on the anchor, so its round head is about 1.1 radii above it.
+      const head = { x, y: y - r * 1.1, r: r * 0.85 };
+      const covered =
+        !datum.selected &&
+        (kept.some(
+          (other) =>
+            Math.hypot(other.x - head.x, other.y - head.y) <
+            (other.r + head.r) * DeckWorldSurface.#PLACE_PIN_OVERLAP,
+        ) ||
+          // A group's count and ring are drawn over its place; the pin gives way to them.
+          this.#groupObstacles.some(
+            (group) =>
+              Math.hypot(group.x - head.x, group.y - head.y) < group.r * 0.5 + head.r * 0.8,
+          ));
+      if (covered) continue;
+      kept.push(head);
+      keep.add(datum);
+    }
+    this.#placePinObstacles = Object.freeze(kept);
+    return keep.size === datums.length ? datums : Object.freeze(datums.filter((d) => keep.has(d)));
+  }
+
+  static readonly #PLACE_DECLUTTER_CAP = 400;
+  /** Two pins may touch a little (their heads are narrower than their footprint) before one waits. */
+  static readonly #PLACE_PIN_OVERLAP = 0.75;
+
   #cameraFacingPlaces(datums: readonly DeckWorldPlaceDatum[]): readonly DeckWorldPlaceDatum[] {
     const visible = datums.filter((datum) => this.#facesCamera(datum.position));
     const previous = this.#visiblePlaceCache;
