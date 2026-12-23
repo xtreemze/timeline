@@ -58,6 +58,8 @@ test("arrow, Home, End and page keys move between days", async ({ page }) => {
   await page.keyboard.press("Escape");
   await expect(page.locator("#item-calendar-popover")).toBeHidden();
   await expect(page.locator("#item-start-date")).toHaveValue("2026-09-16");
+  // Escape closes the calendar only, not the editor around it.
+  await expect(page.locator("#item-date-range")).toBeVisible();
 });
 
 test("a range takes two presses in either order, and Clear empties it", async ({ page }) => {

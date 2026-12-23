@@ -1307,12 +1307,13 @@
           </div>
         </aside>
 
-      <aside id="project-import-review-sheet" class="project-import-review-sheet" role="dialog" aria-modal="true" aria-labelledby="project-import-review-title" aria-describedby="project-import-review-summary" aria-hidden="true" hidden>
+      <ui-dialog id="project-import-review" close-on-outside-press="false">
+      <ui-dialog-content id="project-import-review-sheet" class="project-import-review-sheet" aria-describedby="project-import-review-summary" initial-focus="#project-import-review-close" keep-mounted hidden>
         <section class="project-import-review-panel">
           <header class="app-surface-header">
             <div>
               <p class="kicker">Verify import</p>
-              <h2 id="project-import-review-title">Review generated project</h2>
+              <ui-dialog-title><h2 id="project-import-review-title">Review generated project</h2></ui-dialog-title>
             </div>
             <button id="project-import-review-close" class="workspace-icon-button" type="button" data-semantic-icon="close" aria-label="Close generated project review" title="Close generated project review"><span class="sr-only">Close generated project review</span></button>
           </header>
@@ -1351,7 +1352,8 @@
             <button id="project-import-review-approve" class="button primary" type="button">Approve and replace project</button>
           </div>
         </section>
-      </aside>
+      </ui-dialog-content>
+      </ui-dialog>
 
       <div id="reading-hint" class="reading-hint" role="note" aria-label="How to read this timeline" hidden>
         <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.</p>
@@ -1545,9 +1547,11 @@
 
       </section>
     </section>
-    <dialog id="hosted-account-dialog" class="hosted-account-dialog" aria-labelledby="hosted-account-title">
-      <form id="hosted-account-form" method="dialog" novalidate>
-        <h2 id="hosted-account-title">Account</h2>
+    <ui-dialog id="hosted-account">
+    <ui-dialog-backdrop class="hosted-account-backdrop" hidden></ui-dialog-backdrop>
+    <ui-dialog-content id="hosted-account-dialog" class="hosted-account-dialog" initial-focus="#hosted-account-address" keep-mounted hidden>
+      <form id="hosted-account-form" novalidate>
+        <ui-dialog-title><h2 id="hosted-account-title">Account</h2></ui-dialog-title>
         <p id="hosted-account-help">Enter your trusted Lūm workspace address. Sign-in happens there, in a new tab.</p>
         <label for="hosted-account-address">Private workspace address</label>
         <input id="hosted-account-address" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hosted-account-help hosted-account-error" required>
@@ -1562,7 +1566,8 @@
           <button id="hosted-account-launch" type="submit">Open private workspace</button>
         </div>
       </form>
-    </dialog>
+    </ui-dialog-content>
+    </ui-dialog>
   </main>
 
 
