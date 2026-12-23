@@ -5877,8 +5877,7 @@ luum-occurrence-deck {
   --workspace-title-block-size: calc(2 * var(--size-control) + 2px);
 }
 
-#app-shell[data-reading="false"]
-  .timeline-project-heading:has(.story-focus[data-shown]) {
+#app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
   flex-wrap: wrap;
 }
 
@@ -5907,8 +5906,7 @@ luum-occurrence-deck {
     --workspace-title-block-size: calc(var(--size-control) + 2px);
   }
 
-  #app-shell[data-reading="false"]
-    .timeline-project-heading:has(.story-focus[data-shown]) {
+  #app-shell[data-reading="false"] .timeline-project-heading:has(.story-focus[data-shown]) {
     flex-wrap: wrap;
   }
   #app-shell[data-reading="false"]
@@ -5916,8 +5914,7 @@ luum-occurrence-deck {
     > #timeline-view:is([data-orientation="portrait"], [data-orientation="landscape"])
     :is(
       .story-focus-header:not([hidden], [data-structure]),
-      .timeline-project-heading:has(.story-focus[data-shown])
-        > .timeline-project-title
+      .timeline-project-heading:has(.story-focus[data-shown]) > .timeline-project-title
     ) {
     flex: 1 0 100%;
   }
