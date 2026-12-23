@@ -42,9 +42,10 @@ export class ReusableComposerElement extends LitElement {
       scroll-snap-type:inline proximity;
     }
     .field:focus-within { border-color:var(--composer-focus,Highlight); outline:2px solid color-mix(in srgb,var(--composer-focus,Highlight) 35%,transparent); outline-offset:-2px }
+    :host([disabled]) .field { opacity:.6; cursor:not-allowed }
     .chip {
       --chip-size:28px; display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; min-block-size:var(--chip-size);
-      max-inline-size:min(16rem,65cqi); box-sizing:border-box; padding:0 0 0 calc((var(--chip-size) - .62rem) / 2 - 1px); overflow:hidden;
+      max-inline-size:min(16rem,65%); box-sizing:border-box; padding-inline-start:calc((var(--chip-size) - .62rem) / 2 - 1px); overflow:hidden;
       border:1px solid color-mix(in srgb,var(--chip-accent,CanvasText) 34%,transparent);
       border-radius:999px; background:color-mix(in srgb,var(--chip-accent,CanvasText) 8%,Canvas);
       font-size:.78em; font-weight:650; white-space:nowrap; scroll-snap-align:center;
@@ -59,23 +60,24 @@ export class ReusableComposerElement extends LitElement {
     .swatch { flex:0 0 auto; inline-size:.62rem; block-size:.62rem; border-radius:50%; background:var(--item-accent,currentColor) }
     input { flex:1 1 8rem; min-inline-size:5rem; min-block-size:34px; padding:0 .28rem; border:0; outline:0; background:transparent; color:inherit; font:inherit }
     .popup {
-      box-sizing:border-box; inline-size:var(--anchor-width,100%); max-block-size:min(var(--composer-list-max-height,18rem),var(--available-height,55dvh));
+      box-sizing:border-box; inline-size:min(var(--anchor-width,100%),100dvw - 1rem); max-block-size:min(var(--composer-list-max-height,18rem),var(--available-height,55dvh));
       margin:0; padding:0; overflow-y:auto; overscroll-behavior:contain; color:inherit;
       border:1px solid var(--composer-border,color-mix(in srgb,CanvasText 22%,Canvas));
       border-radius:var(--composer-radius,.58rem); background:var(--composer-surface,Canvas);
       box-shadow:0 .55rem 1.4rem color-mix(in srgb,CanvasText 14%,transparent); scrollbar-gutter:stable;
     }
     .option {
-      display:grid; grid-template-columns:1.25rem minmax(0,1fr); gap:.5rem; align-items:center;
+      position:relative; display:grid; grid-template-columns:1.25rem minmax(0,1fr); gap:.5rem; align-items:center;
       box-sizing:border-box; min-block-size:var(--composer-target-size,44px); padding:.48rem .62rem;
       border-block-end:1px solid color-mix(in srgb,CanvasText 10%,transparent);
       text-align:start; cursor:pointer; --item-accent:var(--composer-focus,Highlight);
     }
     .option[data-highlighted] { background:color-mix(in srgb,var(--item-accent) 9%,var(--composer-surface,Canvas)); outline:0 }
-    .option[data-selected] { box-shadow:inset 3px 0 0 var(--item-accent) }
+    .option[data-selected]::before { content:""; position:absolute; inset-block:0; inset-inline-start:0; inline-size:3px; background:var(--item-accent) }
     .option[data-disabled] { color:var(--composer-muted,GrayText); cursor:default }
-    .copy { display:grid; min-inline-size:0 }
-    .label,.detail { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .mark { display:grid; place-items:center }
+    .copy { display:grid; justify-items:start; min-inline-size:0 }
+    .label,.detail { overflow:hidden; max-inline-size:100%; text-overflow:ellipsis; white-space:nowrap }
     .label { font-weight:650 }
     .detail,.empty { color:var(--composer-muted,GrayText); font-size:.78em }
     .empty,.status { padding:.72rem }
@@ -248,7 +250,7 @@ export class ReusableComposerElement extends LitElement {
             (option) => html`
             <ui-combobox-chip value=${option.id} class="chip" part="chip" style=${option.color ? `--chip-accent:${option.color}` : nothing}>
               ${option.color ? html`<span class="swatch" style=${`--item-accent:${option.color}`} aria-hidden="true"></span>` : nothing}
-              <span class="chip-label">${option.label}</span>
+              <span class="chip-label" dir="auto">${option.label}</span>
               <ui-combobox-chip-remove><button type="button" part="chip-remove" aria-label=${`Remove ${option.label}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></ui-combobox-chip-remove>
             </ui-combobox-chip>
           `,
@@ -266,8 +268,8 @@ export class ReusableComposerElement extends LitElement {
                 class="option" part="option" value=${option.id} label=${option.label}
                 ?disabled=${option.disabled} style=${option.color ? `--item-accent:${option.color}` : nothing}
               >
-                <span aria-hidden="true">${option.iconLabel ?? (option.color ? html`<span class="swatch"></span>` : "")}</span>
-                <span class="copy"><span class="label">${option.label}</span>${option.detail ? html`<span class="detail">${option.detail}</span>` : nothing}</span>
+                <span class="mark" aria-hidden="true">${option.iconLabel ?? (option.color ? html`<span class="swatch"></span>` : "")}</span>
+                <span class="copy"><span class="label" dir="auto">${option.label}</span>${option.detail ? html`<span class="detail" dir="auto">${option.detail}</span>` : nothing}</span>
               </ui-combobox-item>
             `,
             )}

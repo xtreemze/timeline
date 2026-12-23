@@ -55,6 +55,7 @@ export class LuumEmbedTimelineElement extends LitElement {
         position: relative;
         z-index: 1;
         display: grid;
+        grid-template-columns: minmax(0, 1fr);
         grid-template-rows: auto auto 1fr;
         gap: 0.3rem;
         min-block-size: 7.2rem;
@@ -64,6 +65,7 @@ export class LuumEmbedTimelineElement extends LitElement {
         background: var(--_luum-paper);
         color: inherit;
         box-shadow: var(--_luum-shadow);
+        overflow-wrap: anywhere;
         text-align: start;
         cursor: pointer;
         view-transition-name: match-element;
@@ -106,6 +108,15 @@ export class LuumEmbedTimelineElement extends LitElement {
         line-height: 1.45;
       }
 
+      [part="empty"] {
+        margin: 0;
+        padding: 0.75rem 0.8rem;
+        border: 2px solid var(--_luum-line);
+        border-radius: var(--_luum-radius);
+        background: var(--_luum-paper);
+        color: var(--_luum-muted);
+      }
+
       @media (prefers-reduced-motion: reduce) {
         [part="surface"] {
           scroll-behavior: auto;
@@ -141,7 +152,12 @@ export class LuumEmbedTimelineElement extends LitElement {
   }
 
   protected override render() {
-    const count = Math.max(1, this.items.length);
+    if (!this.items.length) {
+      return html`<div part="surface" role="region" aria-label=${this.ariaLabel}>
+        <p part="empty">No events to show</p>
+      </div>`;
+    }
+    const count = this.items.length;
     return html`
       <div
         part="surface"
