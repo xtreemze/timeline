@@ -34,9 +34,9 @@ export function setFooterWorkspaceStatus(mode: FooterWorkspaceMode): void {
   if (!(slot && button && status)) return;
   slot.hidden = false;
   button.hidden = mode !== "local";
-  status.hidden = mode === "local";
-  if (mode === "local") return;
+  status.hidden = false;
   const messages = {
+    local: ["Local project", "Local project, no online workspace connected"],
     embedded: ["Embedded project", "Embedded project, no private workspace account claimed"],
     "hosted-pending": ["Verifying workspace", "Waiting for a verified private workspace snapshot"],
     "hosted-verified": ["Private workspace", "Verified private workspace, read-only snapshot"],

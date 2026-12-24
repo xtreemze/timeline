@@ -515,21 +515,9 @@
   margin-inline-start: auto;
 }
 
-.app-footer-bar .toolbar-control.workspace-account-control {
-  display: inline-flex;
-  flex: 0 0 auto;
-  inline-size: auto;
-  min-inline-size: var(--toolbar-control-size);
-  max-inline-size: none;
-  padding-inline: 0.45rem;
-  gap: 0.25rem;
-  align-items: center;
-  font-size: var(--text-xs);
-  white-space: nowrap;
-}
-
-/* Keep native hidden state authoritative even against the toolbar's higher-priority
-   display rules, so an embedded reader cannot expose the local login action. */
+/* The account action keeps the canonical centered atomic button; its label is
+   the adjacent status. Native hidden still wins over toolbar display rules so
+   an embedded reader cannot expose the local login action. */
 .app-footer-view > .view-control-group.app-footer-account[hidden],
 .app-footer-bar .toolbar-control.workspace-account-control[hidden],
 .app-footer-bar .workspace-account-status[hidden] {

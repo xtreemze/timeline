@@ -87,7 +87,7 @@ test("full-width footer declares local project status and uses the existing acco
     dock.evaluate((element) => {
       const rect = element.getBoundingClientRect();
       const view = element.querySelector("#timeline-view-controls");
-      const account = element.querySelector("#workspace-account-open");
+      const account = element.querySelector("#workspace-account-slot");
       const viewRect = view?.getBoundingClientRect();
       const accountRect = account?.getBoundingClientRect();
       return {
@@ -114,8 +114,13 @@ test("full-width footer declares local project status and uses the existing acco
     name: "Local project, open private workspace account",
   });
   await expect(account).toBeVisible();
-  await expect(account).toHaveText("Local project");
-  await expect(dock.locator("#workspace-account-status")).toBeHidden();
+  const status = dock.locator("#workspace-account-status");
+  await expect(status).toHaveText("Local project");
+  await expect(status).toBeVisible();
+  await expect(status).toHaveAttribute(
+    "aria-label",
+    "Local project, no online workspace connected",
+  );
   const initial = await geometry();
   // Desktop's reading view must own the real remaining footer width, not the
   // old 320px composer column with an empty third column beside it.
@@ -165,14 +170,17 @@ test("full-width footer declares local project status and uses the existing acco
   expect(
     await account.evaluate((element) => {
       const rect = element.getBoundingClientRect();
-      const label = element.querySelector("span")?.getBoundingClientRect();
+      const label = element.parentElement
+        ?.querySelector("#workspace-account-status")
+        ?.getBoundingClientRect();
       const icon = element.querySelector(".semantic-icon")?.getBoundingClientRect();
       return Boolean(
         label &&
           icon &&
-          icon.left >= rect.left &&
-          label.right <= rect.right &&
-          icon.right <= label.left + 1,
+          Math.abs(rect.width - rect.height) <= 1 &&
+          Math.abs(icon.x + icon.width / 2 - (rect.x + rect.width / 2)) <= 0.75 &&
+          Math.abs(icon.y + icon.height / 2 - (rect.y + rect.height / 2)) <= 0.75 &&
+          label.right <= rect.left + 1,
       );
     }),
   ).toBe(true);
@@ -186,7 +194,7 @@ test("full-width footer declares local project status and uses the existing acco
   expect(launches).toBe(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(account).toBeFocused();
-  await expect(account).toHaveText("Local project");
+  await expect(status).toHaveText("Local project");
   await account.press("Enter");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
