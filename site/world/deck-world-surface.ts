@@ -3245,6 +3245,9 @@ export class DeckWorldSurface implements WorldSurface {
   });
   #temporalPreviewActive = false;
   #temporalCommit = false;
+  // Reduced motion removes exits immediately. Remember only poses during a
+  // scrub so a reversal through an empty frame can still restore placement.
+  #scrubPoses = new Map<WorldInstanceId, WorldRenderContinuitySample>();
   #hasProjection = false;
   #temporalNodes = new WorldTemporalVisibility<WorldInstanceId>(190, 0, 40);
   #temporalEdges = new WorldTemporalVisibility<RelationshipId>(150, 45, 0);
@@ -5507,6 +5510,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#temporalCommit = temporal ?? this.#temporalPreviewActive;
     if (this.#temporalCommit) this.#retargetTemporalProjection(projection);
     else if (temporal === false) this.#clearTemporalAnimation();
+    this.#scrubPoses.clear();
     this.#temporalPreviewActive = false;
     this.#projection = projection;
     this.#topologyIndex.replace(projection);
@@ -5539,10 +5543,21 @@ export class DeckWorldSurface implements WorldSurface {
 
   #retargetTemporalProjection(next: WorldProjection): void {
     const view = this.#container.ownerDocument?.defaultView;
-    if (
-      prefersReducedMotion() ||
-      !(view?.requestAnimationFrame ?? globalThis.requestAnimationFrame)
-    ) {
+    if (prefersReducedMotion()) {
+      this.#clearTemporalAnimation();
+      for (const [id, sample] of this.#projectionHandoffPresentation) {
+        if (this.#scrubPoses.size >= WORLD_TEMPORAL_TRANSITION_LIMIT) break;
+        this.#scrubPoses.set(id, sample);
+      }
+      for (const { id } of next.instances) {
+        const pose = this.#scrubPoses.get(id);
+        if (pose && !this.#projectionHandoffPresentation.has(id)) {
+          this.#projectionHandoffPresentation.set(id, pose);
+        }
+      }
+      return;
+    }
+    if (!(view?.requestAnimationFrame ?? globalThis.requestAnimationFrame)) {
       this.#clearTemporalAnimation();
       return;
     }
@@ -6439,6 +6454,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#nodeStyles.clear();
     this.#edgeStyles.clear();
     this.#lineClipCache.clear();
+    this.#scrubPoses.clear();
     this.#lastVisibleRelationships = [];
     this.#temporalLabels.clear();
     this.#visibleLabelCache = [];
