@@ -13,6 +13,17 @@ interface DateSlot {
   animations: Animation[];
 }
 
+/** One small detent per rendered change, never a delayed or queued pulse. */
+export class TimelineDateDetent {
+  private lastAt = Number.NEGATIVE_INFINITY;
+
+  admit(changed: boolean, userInitiated: boolean, now: number): boolean {
+    if (!changed || !userInitiated || now - this.lastAt < 140) return false;
+    this.lastAt = now;
+    return true;
+  }
+}
+
 export class TimelineViewportDates {
   readonly root: HTMLDivElement;
   private readonly slots = new Map<string, DateSlot>();
@@ -55,12 +66,13 @@ export class TimelineViewportDates {
     } | null,
     viewport: { start: number; end: number },
     reducedMotion: boolean,
-  ): void {
+  ): boolean {
+    let changed = false;
     this.root.hidden = !plan;
     if (!plan) {
       this.edgeTimes.clear();
       for (const slot of this.slots.values()) this.setSlot(slot, "", false, 0);
-      return;
+      return false;
     }
     for (const edge of ["left", "right"] as const) {
       const time = edge === "left" ? viewport.start : viewport.end;
@@ -71,16 +83,30 @@ export class TimelineViewportDates {
         const slot = this.slots.get(`${edge}:${unit}`);
         if (!slot) continue;
         const visible = unit === "year" || (unit === "month" ? plan.showMonth : plan.showDay);
+        const wasVisible = !slot.field.hidden;
         slot.field.hidden = !visible;
-        this.setSlot(slot, plan[edge][unit], visible && !reducedMotion, direction);
+        const changedValue = this.setSlot(
+          slot,
+          plan[edge][unit],
+          visible && !reducedMotion,
+          direction,
+        );
+        changed ||= visible && wasVisible && changedValue;
       }
     }
+    return changed;
   }
 
-  private setSlot(slot: DateSlot, next: string, animateChanges: boolean, direction: number): void {
+  private setSlot(
+    slot: DateSlot,
+    next: string,
+    animateChanges: boolean,
+    direction: number,
+  ): boolean {
     const { current, outgoing } = slot;
     const previous = current.textContent ?? "";
-    if (previous === next) return;
+    if (previous === next) return false;
+    const changedValue = Boolean(direction && previous && next);
     // Cancel what this slot started rather than asking the document (getAnimations flushes
     // style, which costs tens of milliseconds in a drag frame).
     for (const animation of slot.animations) animation.cancel();
@@ -97,7 +123,7 @@ export class TimelineViewportDates {
       !next ||
       typeof current.animate !== "function"
     )
-      return;
+      return changedValue;
     outgoing.textContent = previous;
     outgoing.hidden = false;
     const timing = { duration: 180, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
@@ -126,5 +152,6 @@ export class TimelineViewportDates {
       },
       { once: true },
     );
+    return changedValue;
   }
 }

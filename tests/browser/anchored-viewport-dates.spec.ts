@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { touchscreen } from "../support/touch-gestures.ts";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -206,4 +207,124 @@ for (const colorScheme of ["light", "dark"] as const) {
       });
     });
   }
+}
+
+for (const orientation of ["horizontal", "vertical"] as const) {
+  test(`visible calendar boundaries give one user-owned detent (${orientation})`, async ({
+    page,
+  }, testInfo) => {
+    await page.addInitScript(() => {
+      const pulses: unknown[] = [];
+      Object.defineProperty(globalThis, "__dateHaptics", { value: pulses });
+      Object.defineProperty(Navigator.prototype, "vibrate", {
+        configurable: true,
+        value: (pattern: unknown) => {
+          pulses.push(pattern);
+          return true;
+        },
+      });
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.goto("/lum/");
+    await page.waitForFunction(
+      () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+    );
+    await page.locator("#import-json").setInputFiles({
+      name: "calendar.lum.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(project)),
+    });
+    const hint = page.getByRole("button", { name: "Got it" });
+    if (await hint.isVisible()) await hint.click();
+    const datePulses = () =>
+      page.evaluate(
+        () =>
+          (globalThis as { __dateHaptics?: unknown[] }).__dateHaptics?.filter(
+            (pulse) => pulse === 4,
+          ).length ?? 0,
+      );
+    const move = async (hour: number) =>
+      page.evaluate(
+        ({ orientation, hour }) => {
+          const root = document.querySelector("#timeline-view") as HTMLElement & {
+            ensureTimelineController(): {
+              setOrientation(value: string, options: { persist: boolean }): void;
+              viewport: { start: number; end: number };
+              commitInteraction(): void;
+            };
+          };
+          const controller = root.ensureTimelineController();
+          controller.setOrientation(orientation, { persist: false });
+          controller.viewport = {
+            start: Date.UTC(2010, 8, 1, hour),
+            end: Date.UTC(2010, 8, 6, hour),
+          };
+          controller.commitInteraction();
+        },
+        { orientation, hour },
+      );
+    const day = (edge: string) =>
+      page.locator(`[data-date-edge="${edge}"] [data-date-unit="day"] [data-date-current]`);
+    await move(4);
+    await expect(day("left")).toHaveText("1");
+    await expect(day("right")).toHaveText("6");
+    expect(await datePulses()).toBe(0);
+    const surface = page.locator(".timeline-surface");
+    await surface.focus();
+    const key = orientation === "horizontal" ? "ArrowRight" : "ArrowDown";
+    await page.keyboard.press(key);
+    await expect(day("left")).toHaveText("1");
+    await expect(day("right")).toHaveText("6");
+    expect(await datePulses()).toBe(0);
+    await page.keyboard.press(key);
+    await expect(day("left")).toHaveText("2");
+    await expect(day("right")).toHaveText("7");
+    await expect.poll(datePulses).toBe(1);
+    // Programmatic restoration of different dates is deliberately silent.
+    await move(12);
+    await expect(day("left")).toHaveText("1");
+    expect(await datePulses()).toBe(1);
+    await page.waitForTimeout(160);
+    const start = await surface.evaluate((element, horizontal) => {
+      const rect = element.getBoundingClientRect();
+      for (const cross of [0.8, 0.7, 0.9, 0.2, 0.3]) {
+        const x = rect.x + rect.width * (horizontal ? 0.65 : cross);
+        const y = rect.y + rect.height * (horizontal ? cross : 0.65);
+        const hit = document.elementFromPoint(x, y);
+        if (hit && element.contains(hit) && !hit.closest("button, a, input"))
+          return { x, y, length: horizontal ? rect.width : rect.height };
+      }
+      return null;
+    }, orientation === "horizontal");
+    if (!start) throw new Error("No trusted background pan point.");
+    const horizontal = orientation === "horizontal";
+    const finger = testInfo.project.use.hasTouch ? await touchscreen(page) : null;
+    if (finger) await finger.move([start]);
+    else {
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+    }
+    const moveBy = async (delta: number) => {
+      const point = {
+        x: start.x - (horizontal ? delta : 0),
+        y: start.y - (horizontal ? 0 : delta),
+      };
+      if (finger) await finger.move([point]);
+      else await page.mouse.move(point.x, point.y);
+    };
+    // Cross the real 12px touch slop before reaching a calendar boundary.
+    await moveBy(16);
+    await expect(day("left")).toHaveText("1");
+    expect(await datePulses()).toBe(1);
+    await moveBy(start.length * 0.25);
+    await expect(day("left")).not.toHaveText("1");
+    await expect.poll(datePulses).toBe(2);
+    if (finger) await finger.end();
+    else await page.mouse.up();
+    await expect
+      .poll(() => page.locator("#timeline-view").getAttribute("data-scene-state"))
+      .not.toBe("interacting");
+    expect(await datePulses()).toBe(2);
+  });
 }

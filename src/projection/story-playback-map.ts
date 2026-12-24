@@ -4,6 +4,7 @@ import {
   type PlaybackStep,
   playbackAnchorIndex,
   playbackEase,
+  playbackReferenceClock,
 } from "./timeline-playback.ts";
 
 interface MapPlace {
@@ -38,6 +39,19 @@ interface RouteSegment {
   readonly gap: boolean;
 }
 
+interface RecordedTrack {
+  readonly paths: StoryRoute["paths"];
+  readonly times: readonly (readonly number[])[];
+}
+
+export interface StoryPlaybackTrail {
+  readonly paths: StoryRoute["paths"];
+  readonly coverageGap: boolean;
+  readonly track: RecordedTrack;
+  readonly pathIndex: number;
+  readonly pointCount: number;
+}
+
 interface MapLeg {
   readonly start: number;
   readonly end: number;
@@ -46,6 +60,7 @@ interface MapLeg {
   readonly label: string;
   readonly segments: readonly RouteSegment[];
   readonly flight: boolean;
+  readonly track?: RecordedTrack;
 }
 
 interface MapHold {
@@ -199,8 +214,10 @@ export function storyPlaybackMap(
       const route = routesById.get(leg.routeId);
       const from = stops.get(leg.fromPlaceId);
       const to = stops.get(leg.toPlaceId);
-      const start = steps[playbackAnchorIndex(steps, leg.start)]?.instant;
-      const end = steps[playbackAnchorIndex(steps, leg.end)]?.instant;
+      const startStep = steps[playbackAnchorIndex(steps, leg.start)];
+      const endStep = steps[playbackAnchorIndex(steps, leg.end)];
+      const start = startStep?.instant;
+      const end = endStep?.instant;
       if (
         !route ||
         route.status === "missed" ||
@@ -214,7 +231,35 @@ export function storyPlaybackMap(
 
       const segments = routeSegments(route, from.coordinate, to.coordinate, connectors);
       const flight = "travelMode" in leg && leg.travelMode === "flight";
-      if (segments.length) legs.push({ start, end, from, to, label: route.name, segments, flight });
+      const times = route.waypointTimes;
+      const firstSample = times?.[0]?.[0];
+      const lastSample = times?.at(-1)?.at(-1);
+      const track =
+        times &&
+        firstSample !== undefined &&
+        lastSample !== undefined &&
+        start <= firstSample &&
+        lastSample <= end &&
+        startStep &&
+        endStep &&
+        startStep.point.certainty !== "approximate" &&
+        endStep.point.certainty !== "approximate" &&
+        playbackReferenceClock(startStep.point, start) &&
+        playbackReferenceClock(endStep.point, end)
+          ? { paths: route.paths, times }
+          : undefined;
+      if (segments.length) {
+        legs.push({
+          start,
+          end,
+          from,
+          to,
+          label: route.name,
+          segments,
+          flight,
+          ...(track ? { track } : {}),
+        });
+      }
     }
   }
   legs.sort((left, right) => left.start - right.start);
@@ -230,6 +275,7 @@ export function storyPlaybackMap(
 export function storyPlaybackPosition(
   map: StoryPlaybackMap,
   instant: number,
+  trail = storyPlaybackTrail(map, instant, null),
 ): StoryPlaybackPosition | null {
   const hold = map.holds.find(({ start, end }) => instant >= start && instant <= end);
   if (hold) return hold.position;
@@ -240,6 +286,18 @@ export function storyPlaybackPosition(
     return arrived?.to ?? map.legs[0]?.from ?? null;
   }
   if (instant === leg.start) return leg.from;
+  if (leg.track) {
+    const sample =
+      trail?.track === leg.track
+        ? leg.track.paths[trail.pathIndex]?.[trail.pointCount - 1]
+        : undefined;
+    return {
+      coordinate: sample ?? leg.from.coordinate,
+      regional: true,
+      label: sample ? leg.label : leg.from.label,
+      mode: !sample || trail?.coverageGap ? "gap" : "route",
+    };
+  }
   const last = leg.segments.at(-1);
   if (!last) return leg.from;
   const progress = (instant - leg.start) / (leg.end - leg.start);
@@ -265,4 +323,40 @@ export function storyPlaybackPosition(
       cruise: zoomProgress,
     },
   };
+}
+
+/** Reveal positions only when their explicit source timestamps are reached. */
+export function storyPlaybackTrail(
+  map: StoryPlaybackMap,
+  instant: number,
+  previous: StoryPlaybackTrail | null,
+): StoryPlaybackTrail | null {
+  const track = map.legs.find(({ start, end }) => instant >= start && instant <= end)?.track;
+  if (!track) return null;
+  const pathIndex = track.times.findLastIndex(
+    (row) => instant >= (row[0] ?? Number.POSITIVE_INFINITY),
+  );
+  const times = track.times[pathIndex];
+  const path = track.paths[pathIndex];
+  if (!(times && path)) return null;
+  let first = 0;
+  let last = times.length;
+  while (first < last) {
+    const middle = (first + last) >>> 1;
+    if (instant >= (times[middle] ?? Number.POSITIVE_INFINITY)) first = middle + 1;
+    else last = middle;
+  }
+  const pointCount = first;
+  const coverageGap =
+    pathIndex + 1 < track.times.length && instant > (times.at(-1) ?? Number.POSITIVE_INFINITY);
+  if (
+    previous?.track === track &&
+    previous.pathIndex === pathIndex &&
+    previous.pointCount === pointCount &&
+    previous.coverageGap === coverageGap
+  )
+    return previous;
+  const paths = track.paths.slice(0, pathIndex);
+  if (pointCount >= 2) paths.push(pointCount === path.length ? path : path.slice(0, pointCount));
+  return { paths, track, pathIndex, pointCount, coverageGap };
 }

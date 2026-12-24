@@ -162,6 +162,12 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
     if (moments.length === 0) continue;
     const id = str(occurrence["id"]);
     const parent = bounds(occurrence["time"]);
+    const attributes = occurrence["attributes"] as Rec | undefined;
+    const mediaMomentIds = new Set(
+      list(attributes?.["media"])
+        .map((entry) => str(entry?.["momentId"]))
+        .filter(Boolean),
+    );
     const seen = new Set<string>();
     const bad = (message: string): void => {
       findings.push({
@@ -179,6 +185,23 @@ export function auditEventComposition(occurrences: readonly unknown[]): AuditFin
       else if (seen.has(mid)) bad(`Moment ${mid} of ${id} is a duplicate id.`);
       seen.add(mid);
       if (!str(moment["name"]).trim()) bad(`Moment ${label} of ${id} has no name.`);
+      const words =
+        `${str(moment["name"])} ${str(moment["description"])}`.match(
+          /\p{L}[\p{L}\p{M}\p{N}]*(?:[’'-][\p{L}\p{M}\p{N}]+)*|\p{N}+/gu,
+        )?.length ?? 0;
+      const hasMedia = mediaMomentIds.has(mid) || list(moment["media"]).length > 0;
+      if (mid && (hasMedia || words > 5)) {
+        findings.push({
+          kind: "moment-event-review",
+          severity: "warning",
+          recordKind: "occurrence",
+          id,
+          related: [mid],
+          message: `Moment ${mid} ${hasMedia ? "has attached media" : "is longer than a five-word tick label"}.`,
+          suggestion:
+            "Review it for a separately sourced event; retain its time, parent context and evidence. Keep a short tick only if it adds distinct context.",
+        });
+      }
       const at = bounds(moment["time"]);
       if (!at) bad(`Moment ${label} of ${id} has no usable date.`);
       else if (parent && (at.from < parent.from || at.to > parent.to)) {
