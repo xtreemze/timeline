@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.4 (2026-12-24)
+
+- Journeys: playback moves along recorded waypoint times when a route has them, and still crosses untracked gaps by the estimated connector (#1408 reworked as #1500).
+- Reader: imported tags beyond six stay and scroll in one strip; the search-like precision banner is gone; each source is one line, and a linked PDF opens at its page (#1400 reworked as #1503).
+- Guide: dismissing the Guide no longer resizes the map (#1482). Selecting a marker no longer moves it or its neighbours (#1490). Small globe rotations keep the node arrangement (#1502).
+- Map: cluster markers show only the centred count, without the repeated outside label (#1479). Timeline artwork uses small Commons thumbnails, so a slow phone connection starts faster (#1472). Map scrubbing reuses lookup tables (#1407).
+- Display views: the scrollbar shows the section colours (#1495). The reading footer uses the full width and shows the real project account status (#1498).
+- Composer: a panned lane survives a late dock resize (#1478). Hosted: the resume preference stays on this device (#1406).
+- Foundations, not yet in the interface: manual presentation steps (#1481), mixed node and edge selection (#1484), radial exploration ranking (#1487), private attachment contract (#1464), native macOS trackpad haptics pilot (#1461).
+- Diagnostics and reliability: synthetic startup and GL diagnostics (#1471); Playwright traces kept when browser checks fail (#1429).
+- Known: long relationship labels can be clipped at the phone screen edge (#1477); two browser gesture tests can miss on a first attempt under load (#1499).
+
 ## 0.6.3 (2026-12-24)
 
 - Map: markers hold their spacing while the map is dragged or coasting, even when the timeline refreshes at the same time, so they no longer jump (#1409, #1486).
