@@ -75,7 +75,7 @@ const gestureItems = [
   },
 ];
 
-async function importGestureFixture(page, { editable = false } = {}) {
+async function importGestureFixture(page, { editable = false, relationshipPeriod = false } = {}) {
   // The typed integration seam is already used by the touch-browser suite.
   // Wait for app initialization, not the sample count rendered during startup.
   await page.waitForFunction(
@@ -106,6 +106,22 @@ async function importGestureFixture(page, { editable = false } = {}) {
                   itemIds: ["gesture-point"],
                   time: { type: "instant", start: { value: "2000-01-01", precision: "day" } },
                 },
+                ...(relationshipPeriod
+                  ? [
+                      {
+                        id: "gesture-period",
+                        subjectId: "observer",
+                        predicate: "observes",
+                        objectId: "object",
+                        itemIds: ["gesture-range"],
+                        time: {
+                          type: "interval",
+                          start: { value: "2000-08-01", precision: "day" },
+                          end: { value: "2000-10-01", precision: "day" },
+                        },
+                      },
+                    ]
+                  : []),
               ],
             }
           : {}),
@@ -349,6 +365,105 @@ test.describe("Timeline interaction contracts", () => {
     await expect(page.locator("#timeline-focus-view")).toBeHidden();
     expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([]);
   });
+
+  for (const orientation of ["landscape", "portrait"] as const) {
+    for (const kind of ["occurrence", "relationship"] as const) {
+      test(`dragging a ${kind} period pans the ${orientation} timeline, then a tap selects it`, async ({
+        page,
+      }, testInfo) => {
+        await importGestureFixture(page, { editable: true, relationshipPeriod: true });
+        await installOccurrenceActivationRecorder(page);
+        await page.evaluate(() => {
+          globalThis.__relationshipActivations = [];
+          document
+            .querySelector("#timeline-view")
+            ?.addEventListener("timelinerelationshipselect", (event) => {
+              globalThis.__relationshipActivations.push((event as CustomEvent).detail.selection.id);
+            });
+        });
+        await ensureTimelineOrientation(page, orientation);
+        const baseline = await fitGestureTimeline(page);
+        const surface = page.locator(".timeline-surface");
+        const selector =
+          kind === "occurrence"
+            ? '.timeline-range-segment[data-id="gesture-range"]'
+            : '.timeline-relation-segment[data-relationship-id="gesture-period"]';
+        const period = page.locator(selector);
+        await expect(period).toBeVisible();
+        const [box, bounds] = await Promise.all([period.boundingBox(), surface.boundingBox()]);
+        if (!box || !bounds) throw new Error("Period geometry is missing.");
+        const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        const horizontal = orientation === "landscape";
+        const midpoint = horizontal ? bounds.x + bounds.width / 2 : bounds.y + bounds.height / 2;
+        const direction = (horizontal ? start.x : start.y) > midpoint ? -1 : 1;
+        const distance = Math.min(64, (horizontal ? bounds.width : bounds.height) * 0.18);
+        const spot = (fraction: number) => ({
+          x: start.x + (horizontal ? direction * distance * fraction : 0),
+          y: start.y + (horizontal ? 0 : direction * distance * fraction),
+        });
+        await period.evaluate((element) => {
+          element.addEventListener(
+            "pointerdown",
+            () => {
+              element.dataset.periodDragStarted = "true";
+            },
+            { once: true },
+          );
+        });
+        await clearViewportEvents(page);
+        const finger = testInfo.project.use.hasTouch ? await touchscreen(page) : null;
+        if (finger) await finger.move([start]);
+        else {
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+        }
+        await expect(period).toHaveAttribute("data-period-drag-started", "true");
+        for (const fraction of [0.4, 0.7, 1]) {
+          const point = spot(fraction);
+          if (finger) await finger.move([point]);
+          else await page.mouse.move(point.x, point.y);
+          await expect
+            .poll(
+              async () =>
+                (await viewportEvents(page)).filter(
+                  (event) =>
+                    !event.committed &&
+                    (event.viewport.start - baseline.viewport.start) * direction < 0,
+                ).length,
+            )
+            .toBeGreaterThan(0);
+        }
+        const live = (await viewportEvents(page)).filter((event) => !event.committed);
+        expect(new Set(live.map((event) => event.viewport.start)).size).toBeGreaterThan(1);
+        expect(live.every((event) => span(event) === span(baseline))).toBe(true);
+        if (finger) await finger.end();
+        else await page.mouse.up();
+        await settleTimeline(page);
+        await expect
+          .poll(async () => (await viewportEvents(page)).filter((event) => event.committed).length)
+          .toBeGreaterThan(0);
+        const after = (await viewportEvents(page)).filter((event) => event.committed).at(-1);
+        expect((after.viewport.start - baseline.viewport.start) * direction).toBeLessThan(0);
+        expect(span(after)).toBe(span(baseline));
+        expect(await page.evaluate(() => globalThis.__occurrenceActivations)).toEqual([]);
+        expect(await page.evaluate(() => globalThis.__relationshipActivations)).toEqual([]);
+        await expect(page.locator("#timeline-focus-view")).toBeHidden();
+        await expect(page.locator("#occurrence-composer")).not.toHaveAttribute("active", "");
+        await fitGestureTimeline(page);
+        if (testInfo.project.use.hasTouch) await period.tap();
+        else await period.click();
+        if (kind === "relationship") {
+          await expect(period).toHaveAttribute("aria-pressed", "true");
+          expect(await page.evaluate(() => globalThis.__relationshipActivations)).toEqual([
+            "gesture-period",
+          ]);
+        } else
+          await expect
+            .poll(() => page.evaluate(() => globalThis.__occurrenceActivations))
+            .toEqual(["gesture-range"]);
+      });
+    }
+  }
 
   test("event card activation exposes composer-owned occurrence detail", async ({ page }) => {
     await importGestureFixture(page, { editable: true });
