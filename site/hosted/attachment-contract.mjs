@@ -23,6 +23,11 @@ const PLAYBACK = new Set([
   "video/webm",
 ]);
 const MAX_CHUNK_BYTES = 1024 * 1024;
+const PURPOSE_ROLES = Object.freeze({
+  view: new Set(["original", "preview", "playback"]),
+  download: new Set(["original"]),
+  waveform: new Set(["waveform"]),
+});
 
 function validScope(scope) {
   return (
@@ -64,6 +69,21 @@ function validRepresentation(representation, scope) {
   return false;
 }
 
+function validGrants(grants, representations) {
+  if (!grants || typeof grants !== "object" || Object.keys(grants).length !== 3) return false;
+  const byId = new Map(representations.map((entry) => [entry.id, entry]));
+  return Object.entries(PURPOSE_ROLES).every(([purpose, roles]) => {
+    if (!Object.hasOwn(grants, purpose)) return false;
+    const ids = grants[purpose];
+    return (
+      Array.isArray(ids) &&
+      ids.length <= representations.length &&
+      new Set(ids).size === ids.length &&
+      ids.every((id) => typeof id === "string" && roles.has(byId.get(id)?.role))
+    );
+  });
+}
+
 function viewable(representation, supportedTypes) {
   // A positive image decode or media canPlayType test is evidence for a
   // capability, not a UA string, file extension or assumption.
@@ -81,7 +101,7 @@ export function resolveAttachment({
   supportedImageTypes = [],
   supportedMediaTypes = [],
 }) {
-  if (!validScope(scope) || !["download", "view", "waveform"].includes(purpose))
+  if (!validScope(scope) || typeof purpose !== "string" || !Object.hasOwn(PURPOSE_ROLES, purpose))
     return { status: "invalid" };
   if (manifest == null) return { status: "unknown" };
   if (
@@ -93,26 +113,33 @@ export function resolveAttachment({
     manifest.representations.length > 32 ||
     manifest.representations.some((entry) => !validRepresentation(entry, scope)) ||
     new Set(manifest.representations.map((entry) => entry.id)).size !==
-      manifest.representations.length
+      manifest.representations.length ||
+    !validGrants(manifest.grants, manifest.representations)
   )
     return { status: "invalid" };
   const originals = manifest.representations.filter((entry) => entry.role === "original");
-  if (originals.length !== 1) return { status: "invalid" };
-  const original = originals[0];
+  if (originals.length > 1) return { status: "invalid" };
+  // The trusted gateway supplies only metadata the current session may see.
+  // Presence of a descriptor is NOT permission to request its bytes. Grants
+  // are per-purpose routing hints; the gateway remains the authorization owner.
+  const permittedIds = new Set(manifest.grants[purpose]);
+  const permitted = manifest.representations.filter((entry) => permittedIds.has(entry.id));
+  if (permitted.length === 0) return { status: "denied" };
+  const original = permitted.find((entry) => entry.role === "original");
   const supported = [...supportedImageTypes, ...supportedMediaTypes];
   let selected;
   if (purpose === "download") selected = original;
-  if (purpose === "waveform")
-    selected = manifest.representations.find((entry) => entry.role === "waveform");
+  if (purpose === "waveform") selected = permitted.find((entry) => entry.role === "waveform");
   if (purpose === "view") {
-    selected = viewable(original, supported)
-      ? original
-      : manifest.representations.find(
-          (entry) =>
-            (entry.role === "preview" || entry.role === "playback") &&
-            // PNG is the required baseline fallback; other derivatives need a positive capability.
-            (entry.mimeType === "image/png" || viewable(entry, supported)),
-        );
+    selected =
+      original && viewable(original, supported)
+        ? original
+        : permitted.find(
+            (entry) =>
+              (entry.role === "preview" || entry.role === "playback") &&
+              // PNG is the required baseline fallback; other derivatives need a positive capability.
+              (entry.mimeType === "image/png" || viewable(entry, supported)),
+          );
   }
   if (!selected) return { status: "unsupported" };
   // Project only allowed metadata. Never carry transport URLs, tokens, storage paths, or unknown fields.
