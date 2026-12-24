@@ -190,3 +190,79 @@ test("standalone occurrences never become SemanticGraphIndex nodes", () => {
     ["r-ab"],
   );
 });
+
+test("off-view exploration ranks authored structures ahead of events and degree", () => {
+  const entities = [
+    "root",
+    "family",
+    "org",
+    "event",
+    "fallback",
+    "visible",
+    "far",
+    "x",
+    "y",
+    "z",
+  ].map(entity);
+  const relationships = [
+    relationship("r-family", "family", "root"),
+    relationship("r-family2", "root", "family", "met"),
+    relationship("r-org", "root", "org"),
+    relationship("r-event", "root", "event"),
+    relationship("r-fallback", "root", "fallback"),
+    relationship("r-visible", "root", "visible"),
+    relationship("r-x", "fallback", "x"),
+    relationship("r-y", "fallback", "y"),
+    relationship("r-z", "fallback", "z"),
+    relationship("r-far", "family", "far"),
+  ];
+  const groups = {
+    structures: [
+      ["root", "family"],
+      ["org", "far", "visible"],
+    ],
+    events: [["root", "event"]],
+  };
+  const input = { visibleEntityIds: new Set(["visible"]), groups };
+  const index = createSemanticGraphIndex(project(entities, relationships));
+  const results = index.explorationCandidates(entityId("root"), input);
+  assert.deepEqual(
+    results.map(({ entityId: id }) => id),
+    ["family", "org", "event", "fallback"],
+  );
+  assert.deepEqual(results[0].relationshipIds, ["r-family", "r-family2"]);
+  assert.equal(results[3].distinctNeighborCount, 4);
+  assert.deepEqual(
+    createSemanticGraphIndex(
+      project([...entities].reverse(), [...relationships].reverse()),
+    ).explorationCandidates(entityId("root"), input),
+    results,
+  );
+});
+
+test("off-view exploration returns at most eight unique direct neighbors with stable ties", () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `n-${String(i).padStart(2, "0")}`);
+  const index = createSemanticGraphIndex(
+    project(
+      ["root", ...ids].map(entity),
+      ids.map((id) => relationship(`r-${id}`, "root", id)),
+    ),
+  );
+  const input = {
+    visibleEntityIds: new Set(["n-00", "n-01"]),
+    groups: { structures: [], events: [] },
+  };
+  assert.deepEqual(
+    index.explorationCandidates(entityId("root"), input).map(({ entityId: id }) => id),
+    ids.slice(2, 10),
+  );
+  assert.deepEqual(
+    index
+      .explorationCandidates(entityId("root"), { ...input, limit: 3 })
+      .map(({ entityId: id }) => id),
+    ids.slice(2, 5),
+  );
+  assert.equal(index.explorationCandidates(entityId("root"), { ...input, limit: 100 }).length, 8);
+  assert.equal(index.explorationCandidates(entityId("root"), { ...input, limit: 0 }).length, 0);
+  assert.deepEqual(index.explorationCandidates(entityId("missing"), input), []);
+});
