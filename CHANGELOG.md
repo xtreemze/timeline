@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5 (2026-12-24)
+
+- Download: the WebGPU renderer option and its adapter are gone, since the map uses deck.gl on WebGL only (#1511). The chart layout solvers (about 35 KB compressed) now load only when someone picks an expert layout option (#1512).
+- Charts: the default layout now comes from Lūm's own layered layout. Layers match the previous layout and crossings are within about 2% across generated tests; node order within a layer can differ slightly. Zherebko, grid and the simplex and quadratic coordinate options are unchanged and load on demand.
+
 ## 0.6.4 (2026-12-24)
 
 - Journeys: playback moves along recorded waypoint times when a route has them, and still crosses untracked gaps by the estimated connector (#1408 reworked as #1500).
