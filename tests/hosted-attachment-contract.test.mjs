@@ -27,7 +27,11 @@ const preview = {
   bytes: 200,
   derivedFrom: sourceSha,
 };
-const manifest = { ...scope, representations: [original, preview] };
+const manifest = {
+  ...scope,
+  representations: [original, preview],
+  grants: { view: ["original-1", "view-1"], download: ["original-1"], waveform: [] },
+};
 
 test("original and derivative keep independent byte identities; unknown JXL decoding uses available preview", () => {
   assert.equal(
@@ -50,7 +54,11 @@ test("original and derivative keep independent byte identities; unknown JXL deco
   assert.equal(
     contract.resolveAttachment({
       scope,
-      manifest: { ...manifest, representations: [original] },
+      manifest: {
+        ...manifest,
+        representations: [original],
+        grants: { view: ["original-1"], download: ["original-1"], waveform: [] },
+      },
       purpose: "view",
     }).status,
     "unsupported",
@@ -175,7 +183,11 @@ test("playback and peaks remain separate derivatives of a fixed original", () =>
     mimeType: "application/json",
     sha256: "d".repeat(64),
   };
-  const mediaManifest = { ...manifest, representations: [mediaOriginal, playable, peaks] };
+  const mediaManifest = {
+    ...manifest,
+    representations: [mediaOriginal, playable, peaks],
+    grants: { view: ["original-1", "playback-1"], download: ["original-1"], waveform: ["peaks-1"] },
+  };
   assert.equal(
     contract.resolveAttachment({
       scope,
@@ -274,4 +286,188 @@ test("server metadata cannot introduce provider URL, credentials or opaque unkno
     "role",
     "sha256",
   ]);
+});
+
+test("derivative-only manifest omits original descriptor and never requests original bytes", () => {
+  const playable = { ...preview, id: "playback-1", role: "playback", mimeType: "video/mp4" };
+  const authorized = {
+    ...scope,
+    representations: [playable],
+    grants: { view: ["playback-1"], download: [], waveform: [] },
+  };
+  const resolved = contract.resolveAttachment({
+    scope,
+    manifest: authorized,
+    purpose: "view",
+    supportedMediaTypes: ["video/mp4"],
+  });
+  assert.equal(resolved.status, "resolved");
+  assert.equal(resolved.representation.id, "playback-1");
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: authorized, purpose: "download" }).status,
+    "denied",
+  );
+  const plan = contract.planAttachmentRange({
+    appOrigin: "https://example.test",
+    scope,
+    representation: resolved.representation,
+    start: 0,
+    end: 9,
+  });
+  assert.equal(
+    plan.url,
+    "https://example.test/v1/projects/synthetic-project/attachments/artifact-1/playback-1?revision=3",
+  );
+});
+
+test("original metadata cannot authorize view or download; a playable permitted derivative wins", () => {
+  const mediaOriginal = { ...original, mimeType: "video/mp4" };
+  const playable = { ...preview, id: "playback-1", role: "playback", mimeType: "video/mp4" };
+  const metadataOnly = {
+    ...scope,
+    representations: [mediaOriginal, playable],
+    grants: { view: ["playback-1"], download: [], waveform: [] },
+  };
+  const result = contract.resolveAttachment({
+    scope,
+    manifest: metadataOnly,
+    purpose: "view",
+    supportedMediaTypes: ["video/mp4"],
+  });
+  assert.equal(result.representation?.id, "playback-1");
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: metadataOnly, purpose: "download" }).status,
+    "denied",
+  );
+});
+
+test("manifest permissions fail closed for absent, malformed, duplicate or unbound grants", () => {
+  const base = { ...manifest };
+  for (const grants of [
+    undefined,
+    { view: ["unlisted"], download: [], waveform: [] },
+    { view: ["original-1", "original-1"], download: [], waveform: [] },
+    { view: [], download: ["view-1"], waveform: [] },
+    { view: [], download: [], waveform: ["view-1"] },
+    { view: ["view-1"], download: [], waveform: [], other: ["original-1"] },
+    { view: "view-1", download: [], waveform: [] },
+  ]) {
+    assert.equal(
+      contract.resolveAttachment({
+        scope,
+        manifest: { ...base, grants },
+        purpose: "view",
+        supportedImageTypes: ["image/jxl"],
+      }).status,
+      "invalid",
+    );
+  }
+});
+
+test("valid grants remain purpose-specific and empty authorization is denied rather than unsupported", () => {
+  const peaks = {
+    ...preview,
+    id: "peaks-1",
+    role: "waveform",
+    mimeType: "application/json",
+    sha256: "d".repeat(64),
+  };
+  const scoped = {
+    ...scope,
+    representations: [original, preview, peaks],
+    grants: { view: ["view-1"], download: [], waveform: ["peaks-1"] },
+  };
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: scoped, purpose: "view" }).representation.id,
+    "view-1",
+  );
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: scoped, purpose: "waveform" }).representation.id,
+    "peaks-1",
+  );
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: scoped, purpose: "download" }).status,
+    "denied",
+  );
+  const none = { ...scope, representations: [], grants: { view: [], download: [], waveform: [] } };
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: none, purpose: "view" }).status,
+    "denied",
+  );
+});
+
+test("permission does not fall back to unsupported or withheld original", () => {
+  const descriptor = { ...original, mimeType: "video/mp4" };
+  const playable = { ...preview, id: "playback-1", role: "playback", mimeType: "video/webm" };
+  const restricted = {
+    ...scope,
+    representations: [descriptor, playable],
+    grants: { view: ["playback-1"], download: [], waveform: [] },
+  };
+  assert.equal(
+    contract.resolveAttachment({
+      scope,
+      manifest: restricted,
+      purpose: "view",
+      supportedMediaTypes: ["video/mp4"],
+    }).status,
+    "unsupported",
+  );
+  const badLineage = {
+    ...restricted,
+    representations: [{ ...playable, derivedFrom: previewSha }],
+  };
+  assert.equal(
+    contract.resolveAttachment({
+      scope,
+      manifest: badLineage,
+      purpose: "view",
+      supportedMediaTypes: ["video/webm"],
+    }).status,
+    "invalid",
+  );
+  const missingHash = { ...scope, originalSha256: undefined };
+  assert.equal(
+    contract.resolveAttachment({
+      scope: missingHash,
+      manifest: restricted,
+      purpose: "view",
+      supportedMediaTypes: ["video/webm"],
+    }).status,
+    "invalid",
+  );
+});
+
+test("original-byte view permission does not imply explicit download UI permission", () => {
+  const viewOnly = {
+    ...scope,
+    representations: [original],
+    grants: { view: ["original-1"], download: [], waveform: [] },
+  };
+  assert.equal(
+    contract.resolveAttachment({
+      scope,
+      manifest: viewOnly,
+      purpose: "view",
+      supportedImageTypes: ["image/jxl"],
+    }).representation.id,
+    "original-1",
+  );
+  assert.equal(
+    contract.resolveAttachment({ scope, manifest: viewOnly, purpose: "download" }).status,
+    "denied",
+  );
+  const duplicate = {
+    ...viewOnly,
+    representations: [original, { ...original, id: "other-original" }],
+  };
+  assert.equal(
+    contract.resolveAttachment({
+      scope,
+      manifest: duplicate,
+      purpose: "view",
+      supportedImageTypes: ["image/jxl"],
+    }).status,
+    "invalid",
+  );
 });
