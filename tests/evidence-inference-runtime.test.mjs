@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readAppSource } from "./support/app-source.mjs";
 
 globalThis.document = { baseURI: "https://example.test/" };
 await import("../site/evidence-store-shim.ts");
@@ -46,7 +47,7 @@ test("image evidence and extraction provenance survive normalization", () => {
 test("evidence extraction loads on demand with Vite's PDF worker asset", async () => {
   const [entry, app] = await Promise.all([
     readFile(new URL("../src/evidence-extraction-entry.js", import.meta.url), "utf8"),
-    readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
+    readAppSource(),
   ]);
   assert.match(app, /import\("\.\.\/src\/evidence-extraction-entry\.js"\)/);
   assert.match(entry, /import pdfWorkerUrl from "pdfjs-dist\/build\/pdf\.worker\.mjs\?url"/);
@@ -56,7 +57,7 @@ test("evidence extraction loads on demand with Vite's PDF worker asset", async (
 test("visible extraction and inference controls are wired to application handlers", async () => {
   const [html, app] = await Promise.all([
     readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
-    readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
+    readAppSource(),
   ]);
 
   assert.match(html, /id="item-inference-run"/);
@@ -74,7 +75,7 @@ test("visible extraction and inference controls are wired to application handler
 });
 
 test("inference remains reviewable and stale proposals cannot mutate canonical state", async () => {
-  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const app = await readAppSource();
 
   assert.match(app, /data-inference-relationship/);
   assert.match(app, /selectedInferenceRelationshipKeys/);
@@ -86,8 +87,10 @@ test("inference remains reviewable and stale proposals cannot mutate canonical s
 });
 
 test("inference review exposes semantic icon suggestion provenance without auto-committing it", async () => {
-  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const app = await readAppSource();
 
+  assert.match(app, /renderInferenceProposal\(proposal, els\)/);
+  assert.match(app, /export function renderInferenceProposal/);
   assert.match(app, /candidate\.semanticIconSuggestion/);
   assert.match(app, /Suggested semantic icon/);
   assert.match(app, /inferred · high confidence/);
@@ -99,7 +102,7 @@ test("inference review exposes semantic icon suggestion provenance without auto-
 });
 
 test("app migration preserves the established default category fallback", async () => {
-  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const app = await readAppSource();
   for (const id of [
     "incident",
     "witness",
@@ -121,7 +124,7 @@ test("app migration preserves the established default category fallback", async 
 test("story place selections are normalized, edited, and saved", async () => {
   const [html, app] = await Promise.all([
     readFile(new URL("../site/lum/index.html", import.meta.url), "utf8"),
-    readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
+    readAppSource(),
   ]);
 
   assert.match(html, /id="story-place-picker"/);
@@ -133,7 +136,7 @@ test("story place selections are normalized, edited, and saved", async () => {
 });
 
 test("evidence form accepts images and preserves extracted provenance", async () => {
-  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  const app = await readAppSource();
 
   assert.match(app, /const fileKind = evidenceFileKind\(file\)/);
   assert.match(app, /mime\.startsWith\("image\/"\)/);

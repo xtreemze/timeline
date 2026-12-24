@@ -1,5 +1,5 @@
 const EXTRACTION_SCHEMA_VERSION = "timeline-evidence-extraction-v1";
-const TOOL_VERSION = "1";
+const TOOL_VERSION = "2";
 const MIN_NATIVE_PDF_TEXT = 48;
 const MAX_SEGMENT_TEXT = 20000;
 const MAX_PDF_PAGES = 120;
@@ -285,7 +285,19 @@ export function createEvidenceExtraction({
 
     try {
       const document = await loadingTask.promise;
-      const pageCount = Math.min(Number(document.numPages) || 0, options.maxPages || MAX_PDF_PAGES);
+      const pdfPageCount = Number(document.numPages) || 0;
+      const requestedPageLimit =
+        Number.isSafeInteger(options.maxPages) && options.maxPages > 0
+          ? options.maxPages
+          : MAX_PDF_PAGES;
+      const pageCount = Math.min(pdfPageCount, requestedPageLimit, MAX_PDF_PAGES);
+      // Reserve a slot for the first uninspected page before normalizer bounds apply.
+      if (pdfPageCount > pageCount) {
+        unresolved.push({
+          locator: { kind: "page", page: pageCount + 1 },
+          reason: "PDF extraction page cap reached. This and later pages were not inspected.",
+        });
+      }
       for (let pageNumber = 1; pageNumber <= pageCount; pageNumber += 1) {
         abortIfNeeded(options.signal);
         options.onProgress?.({ phase: "pdf-page", page: pageNumber, total: pageCount });

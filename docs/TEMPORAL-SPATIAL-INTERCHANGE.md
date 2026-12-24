@@ -207,3 +207,23 @@ Opening a network basemap sends tile requests to the selected provider. This net
 References:
 - https://leafletjs.com/download.html
 - https://operations.osmfoundation.org/policies/tiles/
+
+### Recorded journey playback
+
+A story's `attributes.playbackLegs` associates its route with dated occurrence
+or moment anchors and known end places. The route geometry always remains a
+reference layer. For an observed route only, `attributes.route.waypointTimes`
+can opt into a recorded-progress trail: provide one array per LineString
+(`[ [timestamp, ...] ]`) or MultiLineString segment, with one recorded time per
+coordinate. Use actual source timestamps with seconds or minutes and an explicit
+UTC offset or `Z`. Preserve the source citations on the route place.
+
+Times must increase strictly in authored coordinate order and fall within the
+leg's zoned, non-approximate anchors. Missing or unusable times leave the route
+static. Start a new MultiLineString segment where coverage is missing; the
+trail never fills that gap. The existing timeline playhead reveals recorded
+positions and the line segments between consecutive samples, not an estimated
+position between samples. Reduced motion updates the view at dated steps only.
+Use these timestamps for existing sparse route reference geometry. Dense source
+tracks remain trajectory artifacts with referenced storage. The trail is a
+temporary view, not an occurrence, revision, or edit.

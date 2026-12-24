@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.3 (2026-12-24)
+
+- Map: markers hold their spacing while the map is dragged or coasting, even when the timeline refreshes at the same time, so they no longer jump (#1409, #1486).
+- Map: an event's relationship line shows its authored label instead of the predicate when the node is selected (#1359); new train and ship glyphs for rail and water travel (#1396); journey playback follows estimated connectors across tracking gaps (#1402).
+- Evidence: a PDF cut off at the page limit is no longer reported as fully extracted (#1366). Hosted retrieval contracts and the ranked-hit certificate are documented (#1364, #1365, #1367).
+- Reliability: the 1k map-speed check compares against the same run's 10k result, so a slow test server no longer blocks a release, with a loose absolute limit kept as a safety net (#1456).
+- A fictional valley journey fixture for phone checks of labels, glyphs and playback gaps (#1491).
+- Code quality: the main app file split into focused modules (#1465, #1467, #1473, #1488).
+- Known: long relationship labels can be clipped at the phone screen edge or overlap a place label (#1477).
+
 ## 0.6.2 (2026-12-23)
 
 - Composer: a date typed after a place is no longer lost; dates in words such as "4 March 2012" or "March 2012" are read with the precision typed, a date it cannot read is reported, and the draft says plainly when no date was given and where the event will be saved (#1451, #1452).
