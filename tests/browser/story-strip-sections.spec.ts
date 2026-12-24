@@ -153,13 +153,16 @@ async function measure(page: Page) {
         end: rtl ? -box.left : box.right,
       };
     });
+    const firstGroup = groups[0];
     const last = groups.at(-1);
-    if (!groups.length || !last) throw new Error("Missing section geometry");
-    const first = groups[0].start;
+    if (!firstGroup || !last) throw new Error("Missing section geometry");
+    const first = firstGroup.start;
     const total = last.end - first;
     const expected = groups.map((group, i) => {
-      const left = i === 0 ? first : (groups[i - 1].end + group.start) / 2;
-      const right = i === groups.length - 1 ? group.end : (group.end + groups[i + 1].start) / 2;
+      const previous = groups[i - 1];
+      const next = groups[i + 1];
+      const left = previous ? (previous.end + group.start) / 2 : first;
+      const right = next ? (group.end + next.start) / 2 : group.end;
       return (right - left) / total;
     });
     const segments = [...bar.querySelectorAll(".story-strip-scroll-segment")].map((segment) => ({
@@ -189,7 +192,10 @@ async function assertGeometry(page: Page) {
       return Math.max(
         Math.abs(m.width - m.expectedWidth),
         Math.abs(m.start - m.expectedStart),
-        ...m.segments.map((seg, i) => Math.abs(seg.fraction - m.expected[i])),
+        ...m.segments.map((seg, i) => {
+          const expected = m.expected[i];
+          return expected === undefined ? Infinity : Math.abs(seg.fraction - expected);
+        }),
       );
     })
     .toBeLessThan(0.012);
@@ -304,7 +310,9 @@ test("actual track shows every section and its thumb follows native scroll, drag
   await assertGeometry(page);
   await strip.evaluate((element) => {
     const rows = element.querySelectorAll(".story-strip-group");
-    element.prepend(rows[rows.length - 1]);
+    const last = rows[rows.length - 1];
+    if (!last) throw new Error("Missing section to reorder");
+    element.prepend(last);
   });
   await expect.poll(async () => (await measure(page)).segments[0]?.label).toBe("Journeys");
   await assertGeometry(page);

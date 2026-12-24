@@ -4,8 +4,9 @@
  * and forwards direct manipulation to the nav.
  */
 export function bindStoryStripScrollbar(rail: HTMLElement, track: HTMLElement): () => void {
-  const segments = track.querySelector<HTMLElement>(".story-strip-scroll-segments");
-  if (!segments) return () => {};
+  const segmentHost = track.querySelector<HTMLElement>(".story-strip-scroll-segments");
+  if (!segmentHost) return () => {};
+  const segments = segmentHost;
 
   let groups: HTMLElement[] = [];
   let frame = 0;
@@ -47,8 +48,11 @@ export function bindStoryStripScrollbar(rail: HTMLElement, track: HTMLElement): 
         end: rtl ? -box.left : box.right,
       };
     });
-    const first = boxes[0].start;
-    const last = boxes[boxes.length - 1].end;
+    const firstBox = boxes[0];
+    const lastBox = boxes.at(-1);
+    if (!firstBox || !lastBox) return;
+    const first = firstBox.start;
+    const last = lastBox.end;
     const width = last - first;
     if (width <= 0) return;
     // The gap between two adjacent groups belongs half to each, so all of the
