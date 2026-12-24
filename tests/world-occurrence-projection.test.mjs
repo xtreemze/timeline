@@ -3,6 +3,7 @@ import { test } from "vite-plus/test";
 
 import { SpatialAnchorIndex } from "../src/projection/spatial-anchor-index.ts";
 import {
+  createWorldOccurrenceProjector,
   projectCanonicalWorldOccurrences,
   projectWorldOccurrences,
 } from "../src/projection/world-occurrence-projection.ts";
@@ -384,4 +385,29 @@ test("World edges display authored labels while retaining the verb for semantic 
   assert.equal(edge.label, "reviews the application");
   assert.equal(edge.predicate, "reviews");
   assert.equal(projection.edges.find(({ id }) => id === "blank").label, "met");
+});
+
+test("the prepared projector visits the relationship collection once for repeated temporal windows", () => {
+  const links = [relationship({ id: "first" }), relationship({ id: "second" })];
+  const anchors = new SpatialAnchorIndex([], links);
+  let visits = 0;
+  const relationships = {
+    *[Symbol.iterator]() {
+      for (const link of links) {
+        visits += 1;
+        yield link;
+      }
+    },
+  };
+  const project = { relationships, occurrences: [] };
+  const prepared = createWorldOccurrenceProjector(project, anchors);
+  const ordinary = { relationships: links, occurrences: [] };
+  for (const activeIds of [["first"], ["second"], [], ["first", "second"]]) {
+    const options = { temporalWeights: new Map([["first", 0.25]]) };
+    assert.deepEqual(
+      prepared(activeIds, options),
+      projectCanonicalWorldOccurrences(ordinary, activeIds, anchors, options),
+    );
+  }
+  assert.equal(visits, links.length);
 });
