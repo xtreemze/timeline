@@ -382,6 +382,13 @@ test.describe("Timeline interaction contracts", () => {
             });
         });
         await ensureTimelineOrientation(page, orientation);
+        // The orientation attribute changes before the native View Transition
+        // snapshot releases pointer hit-testing. Wait for that real lifecycle,
+        // not an arbitrary sleep or a retry of the gesture.
+        await page.evaluate(async () => {
+          const transition = Reflect.get(document, "activeViewTransition") as ViewTransition | null;
+          await transition?.finished;
+        });
         const baseline = await fitGestureTimeline(page);
         const surface = page.locator(".timeline-surface");
         const selector =
@@ -390,6 +397,9 @@ test.describe("Timeline interaction contracts", () => {
             : '.timeline-relation-segment[data-relationship-id="gesture-period"]';
         const period = page.locator(selector);
         await expect(period).toBeVisible();
+        // Playwright's trial verifies a stable, exposed hit target without
+        // activating it. The actual input below is still a native drag.
+        await period.click({ trial: true });
         const [box, bounds] = await Promise.all([period.boundingBox(), surface.boundingBox()]);
         if (!box || !bounds) throw new Error("Period geometry is missing.");
         const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -401,15 +411,36 @@ test.describe("Timeline interaction contracts", () => {
           x: start.x + (horizontal ? direction * distance * fraction : 0),
           y: start.y + (horizontal ? 0 : direction * distance * fraction),
         });
-        await period.evaluate((element) => {
-          element.addEventListener(
+        await page.evaluate((selector) => {
+          globalThis.__periodDragStart = null;
+          document.addEventListener(
             "pointerdown",
-            () => {
-              element.dataset.periodDragStarted = "true";
+            (event) => {
+              const hit = event.target instanceof Element ? event.target.closest(selector) : null;
+              const actual =
+                event.target instanceof Element ? event.target.closest("button") : null;
+              const bounds = hit?.getBoundingClientRect();
+              globalThis.__periodDragStart = {
+                trusted: event.isTrusted,
+                pointerType: event.pointerType,
+                exactPeriod: Boolean(hit),
+                insideRectangle: Boolean(
+                  bounds &&
+                    event.clientX >= bounds.left &&
+                    event.clientX <= bounds.right &&
+                    event.clientY >= bounds.top &&
+                    event.clientY <= bounds.bottom,
+                ),
+                activeTransition: Boolean(Reflect.get(document, "activeViewTransition")),
+                actualTarget:
+                  actual?.getAttribute("aria-label") ??
+                  (event.target instanceof Element ? event.target.tagName : null),
+                client: [event.clientX, event.clientY],
+              };
             },
-            { once: true },
+            { capture: true, once: true },
           );
-        });
+        }, selector);
         await clearViewportEvents(page);
         const finger = testInfo.project.use.hasTouch ? await touchscreen(page) : null;
         if (finger) await finger.move([start]);
@@ -417,7 +448,15 @@ test.describe("Timeline interaction contracts", () => {
           await page.mouse.move(start.x, start.y);
           await page.mouse.down();
         }
-        await expect(period).toHaveAttribute("data-period-drag-started", "true");
+        await expect
+          .poll(() => page.evaluate(() => globalThis.__periodDragStart))
+          .toMatchObject({
+            trusted: true,
+            pointerType: finger ? "touch" : "mouse",
+            exactPeriod: true,
+            insideRectangle: true,
+            activeTransition: false,
+          });
         for (const fraction of [0.4, 0.7, 1]) {
           const point = spot(fraction);
           if (finger) await finger.move([point]);
