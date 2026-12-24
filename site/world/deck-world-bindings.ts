@@ -12,7 +12,6 @@ import {
   FlyToInterpolator,
   _GlobeController as GlobeController,
   _GlobeView as GlobeView,
-  type LayersList,
   MapController,
   MapView,
   OrthographicView,
