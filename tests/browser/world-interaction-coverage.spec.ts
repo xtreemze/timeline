@@ -927,6 +927,106 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     expect(snapshot.selection).toEqual({ kind: "entity", id: result.entityId });
   });
 
+  test("single pointer selection retains the rendered node and camera position", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const before = await page.evaluate(async () => {
+      const path = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection } = await import(path);
+      const { surface } = window.__worldPerfHarness;
+      const make = (id: string, visualAltitude: number) =>
+        createProjectedWorldInstance({
+          id: `${id}::stack`,
+          canonicalId: id,
+          occurrenceId: "stack",
+          geographicAnchors: [
+            { placeId: "place-stack", longitude: 12, latitude: 30, influence: 1 },
+          ],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+          visualAltitude,
+        });
+      surface.setCamera({ longitude: 12, latitude: 30, zoom: 5, bearing: 0, pitch: 0 });
+      surface.setProjection(
+        createWorldProjection({
+          instances: [make("a-ground", 0), make("b-elevated", 150_000)],
+          edges: [],
+        }),
+      );
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const samples = [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+        id,
+        position: sample.position,
+        point: surface.project(sample.position),
+      }));
+      return {
+        camera: surface.getCamera(),
+        samples,
+        displaced: surface.getPlacementDiagnostics().displaced,
+        selection: surface.getAccessibleSnapshot().selection,
+      };
+    });
+    expect(before.displaced).toBeGreaterThan(0);
+    expect(before.selection).toBeNull();
+    for (const [id, selected] of [
+      ["b-elevated", true],
+      ["a-ground", true],
+      ["a-ground", false],
+    ] as const) {
+      const target = before.samples.find((sample) => sample.id === `${id}::stack`);
+      if (!target?.point) throw new Error("Rendered target point missing");
+      const point = target.point;
+      const hit = await page.evaluate(
+        (point) => window.__worldPerfHarness.surface.pick(point),
+        point,
+      );
+      expect(hit).toMatchObject({ kind: "entity", entityId: id });
+      if (testInfo.project.use.hasTouch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.__worldPerfHarness.surface.getAccessibleSnapshot().selection),
+        )
+        .toEqual(selected ? { kind: "entity", id } : null);
+      // Allow selection paint to settle; intentionally separate a repeat click
+      // from any native double-click/double-tap focus gesture.
+      await page.waitForTimeout(600);
+      const after = await page.evaluate(() => {
+        const { surface } = window.__worldPerfHarness;
+        return {
+          camera: surface.getCamera(),
+          samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+            id,
+            position: sample.position,
+            point: surface.project(sample.position),
+          })),
+        };
+      });
+      expect(after.camera).toEqual(before.camera);
+      for (const sample of before.samples) {
+        const next = after.samples.find((item) => item.id === sample.id);
+        if (!sample.point || !next?.point)
+          throw new Error("Rendered marker missing after selection");
+        expect(next.position, `marker ${sample.id} changed geographic render position`).toEqual(
+          sample.position,
+        );
+        expect(
+          Math.hypot(next.point.x - sample.point.x, next.point.y - sample.point.y),
+          `marker ${sample.id} moved during pure selection`,
+        ).toBeLessThanOrEqual(1);
+      }
+      const retainedHit = await page.evaluate(
+        (point) => window.__worldPerfHarness.surface.pick(point),
+        point,
+      );
+      expect(retainedHit).toMatchObject({ kind: "entity", entityId: id });
+    }
+  });
+
   test("depth-aware picking distinguishes spread elevated and ground instances on a shared canonical ray", async ({
     page,
   }) => {

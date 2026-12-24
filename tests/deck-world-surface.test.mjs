@@ -5207,18 +5207,32 @@ test("spacing offsets stay fixed while the camera pans within one zoom band", ()
   assert.deepEqual(after, before, "panning must not re-solve or move any marker geographically");
 });
 
-test("a selected marker keeps its true position and reports placement diagnostics", () => {
+test("selection changes emphasis without moving settled spread markers or re-solving placement", () => {
   const zoom = 7.5;
   const center = { longitude: 18.0686, latitude: 59.3293 };
   const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
   const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
   const instances = pileInstances(12, 18.0686, 59.3293);
   surface.setProjection(createWorldProjection({ instances, edges: [] }));
-  surface.setSelection({ kind: "entity", id: "e0" });
-  const e0 = markerPixels(calls, view).find((m) => m.id === instances[0].id);
-  const truth = view.project([18.0686, 59.3293, 0]);
-  assert.ok(Math.hypot(e0.px[0] - truth[0], e0.px[1] - truth[1]) < 1e-6);
+  const before = markerPixels(calls, view);
   const diagnostics = surface.getPlacementDiagnostics();
+  const e0 = before.find((m) => m.id === instances[0].id);
+  const truth = view.project([18.0686, 59.3293, 0]);
+  assert.ok(Math.hypot(e0.px[0] - truth[0], e0.px[1] - truth[1]) > 1, "fixture must be spread");
+  for (const selection of [{ kind: "entity", id: "e0" }, { kind: "entity", id: "e1" }, null]) {
+    surface.setSelection(selection);
+    assert.deepEqual(surface.getAccessibleSnapshot().selection, selection);
+    assert.deepEqual(
+      markerPixels(calls, view),
+      before,
+      "pure selection must not move any settled marker",
+    );
+    assert.strictEqual(
+      surface.getPlacementDiagnostics(),
+      diagnostics,
+      "pure selection must reuse placement",
+    );
+  }
   assert.equal(diagnostics.participants, 12);
   assert.equal(typeof diagnostics.truncated, "boolean");
 });
