@@ -1,5 +1,6 @@
 export type ApplicationSelectionKind = "entity" | "relationship" | "place";
 export type ApplicationSelectionSource = "world" | "timeline" | "app";
+export type ApplicationSelectionIntent = "replace" | "toggle" | "retain";
 
 export interface ApplicationSelection {
   readonly kind: ApplicationSelectionKind;
@@ -10,6 +11,8 @@ export interface ApplicationSelection {
 export interface ApplicationSelectionChange {
   readonly selection: ApplicationSelection | null;
   readonly source: ApplicationSelectionSource;
+  readonly members?: readonly ApplicationSelection[];
+  readonly intent?: ApplicationSelectionIntent;
 }
 
 export interface TimelineSelectionRelationship {
@@ -102,6 +105,11 @@ export function selectionForTimelineFocus(
     : null;
 }
 
+/** Canonical tagged identity for membership; itemId is single-selection context, not another member. */
+function sameMember(left: ApplicationSelection, right: ApplicationSelection): boolean {
+  return left.kind === right.kind && left.id === right.id;
+}
+
 /**
  * Renderer-neutral canonical application selection.
  *
@@ -111,22 +119,40 @@ export function selectionForTimelineFocus(
  */
 export class ApplicationSelectionController {
   #selection: ApplicationSelection | null = null;
+  #members: readonly ApplicationSelection[] = Object.freeze([]);
   readonly #listeners = new Set<ApplicationSelectionListener>();
 
   get current(): ApplicationSelection | null {
     return this.#selection;
   }
 
+  /** A frozen, insertion-ordered projection of the single canonical selection owner. */
+  get members(): readonly ApplicationSelection[] {
+    return this.#members;
+  }
+
   select(
     selection: ApplicationSelection | null | undefined,
     source: ApplicationSelectionSource = "app",
+    intent: "replace" | "toggle" = "replace",
   ): boolean {
     const next = normalizeSelection(selection);
-    if (sameSelection(next, this.#selection)) return false;
-    this.#selection = next;
-    const change = Object.freeze({ selection: next, source });
-    for (const listener of this.#listeners) listener(change);
-    return true;
+    if (intent === "toggle") {
+      // A modifier background click, place or aggregate is not an additive canonical node/edge.
+      if (!next || (next.kind !== "entity" && next.kind !== "relationship")) return false;
+      const graphMembers = this.#members.filter((member) => member.kind !== "place");
+      const existing = graphMembers.find((member) => sameMember(member, next));
+      const members = existing
+        ? graphMembers.filter((member) => !sameMember(member, next))
+        : [...graphMembers, next];
+      const previousPrimary = this.#selection;
+      const primary =
+        previousPrimary && members.some((member) => sameMember(member, previousPrimary))
+          ? previousPrimary
+          : (members.at(-1) ?? null);
+      return this.#publish(primary, members, source, intent);
+    }
+    return this.#publish(next, next ? [next] : [], source, intent);
   }
 
   clear(source: ApplicationSelectionSource = "app"): boolean {
@@ -139,9 +165,31 @@ export class ApplicationSelectionController {
   }
 
   retain(valid: Readonly<Record<ApplicationSelectionKind, ReadonlySet<string>>>): boolean {
-    const selection = this.#selection;
-    if (!selection || valid[selection.kind].has(selection.id)) return false;
-    return this.clear("app");
+    const members = this.#members.filter((member) => valid[member.kind].has(member.id));
+    const primary =
+      this.#selection && valid[this.#selection.kind].has(this.#selection.id)
+        ? this.#selection
+        : (members.at(-1) ?? null);
+    return this.#publish(primary, members, "app", "retain");
+  }
+
+  #publish(
+    selection: ApplicationSelection | null,
+    members: readonly ApplicationSelection[],
+    source: ApplicationSelectionSource,
+    intent: ApplicationSelectionIntent,
+  ): boolean {
+    if (
+      sameSelection(selection, this.#selection) &&
+      members.length === this.#members.length &&
+      members.every((member, index) => sameSelection(member, this.#members[index] ?? null))
+    )
+      return false;
+    this.#selection = selection;
+    this.#members = Object.freeze([...members]);
+    const change = Object.freeze({ selection, source, members: this.#members, intent });
+    for (const listener of this.#listeners) listener(change);
+    return true;
   }
 }
 

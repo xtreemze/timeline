@@ -249,7 +249,7 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
     return "/v1/projects/" + encodeURIComponent(key) + "/" + resource;
   }
 
-  async function request(path, method, body, noContent = false) {
+  async function request(path, method, body) {
     const token = await getAccessToken();
     if (typeof token !== "string" || !token || /\s/.test(token))
       throw new HostedError("Sign in again.", 401);
@@ -267,10 +267,6 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
       body,
       signal: AbortSignal.timeout(60000),
     });
-    if (noContent && response.ok) {
-      if (response.status !== 204) throw new HostedError("Unexpected hosted response format.");
-      return;
-    }
     return parseResponse(response);
   }
 
@@ -295,22 +291,18 @@ export function createTransferSession({ config, getAccessToken, fetchImpl = glob
         if (
           !isRecord(entry) ||
           typeof entry.projectKey !== "string" ||
-          !PROJECT_KEY.test(entry.projectKey)
+          !PROJECT_KEY.test(entry.projectKey) ||
+          typeof entry.resumeId !== "string" ||
+          !HEX_DIGEST.test(entry.resumeId)
         )
           throw new HostedError("Malformed project catalog.");
-        return { projectKey: entry.projectKey };
+        return { projectKey: entry.projectKey, resumeId: entry.resumeId };
       });
       const keys = new Set(projects.map(({ projectKey }) => projectKey));
-      if (
-        keys.size !== projects.length ||
-        (result.lastProjectKey !== null && !keys.has(result.lastProjectKey))
-      )
+      const ids = new Set(projects.map(({ resumeId }) => resumeId));
+      if (keys.size !== projects.length || ids.size !== projects.length)
         throw new HostedError("Malformed project catalog.");
-      return { projects, lastProjectKey: result.lastProjectKey };
-    },
-    async rememberProject(key) {
-      checkProjectKey(key);
-      await request("/v1/projects/last-opened", "PUT", JSON.stringify({ projectKey: key }), true);
+      return { projects };
     },
     async revision(key) {
       const raw = await request(projectPath(key, "revision"), "GET");

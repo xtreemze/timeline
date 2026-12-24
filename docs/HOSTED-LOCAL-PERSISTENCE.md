@@ -187,27 +187,34 @@ bounded response size; it is not an SEL or production benchmark.
 See [local stack](LOCAL-STACK.md), [hosted agent tools](HOSTED-AGENT-TOOLS.md)
 and [project persistence](PROJECT-PERSISTENCE.md) for precise contracts.
 
-### Account project catalog and last-opened preference
+### Account project catalog and device-only resume
 
-`GET /v1/projects` returns the signed-in account's accepted project keys with current
-snapshot export grants, and its last-opened key only while it is still available.
-The catalog is bounded to 128 grant candidates; it does not list database records or
-project titles, expose identity claims, or provide access to projects. The existing
-`GET /v1/default-project` remains a separate configured first-visit fallback.
+`GET /v1/projects` returns the signed-in account’s accepted project keys and opaque
+account-bound resume identifiers, limited to current snapshot export grants. The
+catalog is bounded to 128 grant candidates and does not expose identity claims or
+project titles. A successful explicit selection stores only one resume identifier
+in this browser’s origin-local storage. Nothing is written to the server or Earth.
+A later launch matches the identifier against a freshly authorized catalog before
+loading a snapshot; the snapshot independently rechecks access and verifies its
+digest. Sign-out, account changes, and loss of access clear the remembered selection.
+A definitive project denial clears only the matching saved identifier, not a
+different choice saved in another tab. Temporary request failures leave the
+preference intact without granting access.
+No private project content is added to offline storage. Browsers can share storage
+between tabs and an installed app of the same origin; other profiles and devices
+do not sync this preference.
 
-`PUT /v1/projects/last-opened` accepts only `{"projectKey":"…"}` and returns 204
-after checking the target's accepted head and export grant. This preference is
-separate from project content and scoped to the issuer/subject pair under an opaque
-record ID. A preference is not a grant. Revoked or unpublished keys are not returned.
-A successful authorized `GET /v1/projects/{key}/revision` returns only the current
-project key, revision, digest and saved timestamp; it does not read the project
-document. Fetch the snapshot separately and verify its digest before rendering it.
-All three endpoints are protected and use `Cache-Control: no-store`.
+`GET /v1/projects/{key}/revision` returns only the current project key, revision,
+digest and saved timestamp; it does not read the project document. Both endpoints
+are protected and use `Cache-Control: no-store`. `GET /v1/default-project` remains a
+compatibility fallback for older deployments.
 
-For an existing deployment, have the authorized operator review and explicitly
-apply [the additive account catalog migration](../hosted/server/schema-account-catalog.surql)
-on the approved namespace/database before enabling account preference writes.
-It adds an issuer/subject grant lookup index and a permissions-none preference table.
-Bundled operator initialization includes the same migration. Neither the API runtime nor
-the external Earth preflight applies DDL, changes grants or migrates project data. The
-existing snapshot and default-project paths do not depend on the preference table.
+The additive [catalog index](../hosted/server/schema-account-catalog.surql) is included
+in bundled operator initialization. No preference table or runtime DDL is needed.
+
+Roll out the hosted API and frontend together. The preceding catalog version
+exposes a server-owned preference instead of per-entry resume identifiers; the
+new client does not use or migrate that preference. The new API no longer reads
+or writes the legacy table. Updating the deployment does not drop a legacy table
+or delete its existing records. Treat any cleanup as a separate reviewed
+operation. Revert the frontend and API as a pair if rollback is necessary.
