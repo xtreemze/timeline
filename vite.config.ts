@@ -15,8 +15,8 @@ export default defineConfig({
   // deck.gl ships its TypeScript source in the package. Resolving the public layers
   // entry to that source keeps individual layer modules visible to Rolldown, so the
   // TextLayer graph can be split instead of collapsing behind one oversized module.
-  // This intentionally preserves the normal (including WebGPU) implementation rather
-  // than switching to the lighter WebGL-only export condition.
+  // This intentionally preserves the normal implementation rather than switching to
+  // the lighter WebGL-only export condition.
   resolve: {
     alias: [{ find: /^@deck\.gl\/layers$/, replacement: deckLayersSourceEntry }],
   },
@@ -44,12 +44,6 @@ export default defineConfig({
         codeSplitting: {
           includeDependenciesRecursively: false,
           groups: [
-            {
-              name: "luma-webgpu",
-              test: /node_modules[\\/]@luma\.gl[\\/]webgpu[\\/]/,
-              maxSize: 300_000,
-              priority: 40,
-            },
             {
               name: "pdf-runtime",
               test: /node_modules[\\/]pdfjs-dist[\\/]/,

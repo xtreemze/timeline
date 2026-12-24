@@ -36,7 +36,7 @@ test("deployed GitHub Pages boots and renders the WorldSurface", async ({ page }
     .toBeGreaterThan(0.2);
 
   const renderer = page.locator("[data-world-renderer]").first();
-  await expect(renderer).toHaveAttribute("data-world-renderer", /webgl|webgpu/);
+  await expect(renderer).toHaveAttribute("data-world-renderer", "webgl");
 
   const fit = page.getByRole("button", { name: "Fit to content" });
   await expect(fit).toBeVisible();
