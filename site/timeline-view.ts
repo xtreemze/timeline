@@ -147,7 +147,7 @@ import type {
   TouchTapState,
   WheelGestureMode,
 } from "./timeline-view/types.ts";
-import { TimelineViewportDates } from "./timeline-viewport-dates.ts";
+import { TimelineDateDetent, TimelineViewportDates } from "./timeline-viewport-dates.ts";
 
 export class TimelineViewController {
   root: HTMLElement;
@@ -230,6 +230,8 @@ export class TimelineViewController {
   pendingDirtyMeasurements = 0;
   pendingBufferExpanded = false;
   pendingInputStartedAt: number | null = null;
+  private pendingDateFeedback = false;
+  private readonly dateDetent = new TimelineDateDetent();
   pointerDrag: PointerDragState | null = null;
   touchPointers = new Map<number, TouchPointerState>();
   pinch: PinchState | null = null;
@@ -327,8 +329,12 @@ export class TimelineViewController {
     this.orientationToggle?.addEventListener("click", () => {
       this.setOrientation(this.orientation === "horizontal" ? "vertical" : "horizontal");
     });
-    this.zoomOutButton?.addEventListener("click", () => this.nudgeSemanticZoom(-10));
-    this.zoomInButton?.addEventListener("click", () => this.nudgeSemanticZoom(10));
+    this.zoomOutButton?.addEventListener("click", (event) =>
+      this.nudgeSemanticZoom(-10, event.isTrusted),
+    );
+    this.zoomInButton?.addEventListener("click", (event) =>
+      this.nudgeSemanticZoom(10, event.isTrusted),
+    );
     this.relationshipAccessButton?.addEventListener("click", () => {
       const anchor = this.relationshipAccessButton;
       if (!anchor) return;
@@ -340,8 +346,8 @@ export class TimelineViewController {
       if (ids.length)
         this.openRelationshipMembers(ids, anchor, `${ids.length} relationships in view`);
     });
-    this.zoomSlider?.addEventListener("input", () => {
-      this.markInputForNextRender();
+    this.zoomSlider?.addEventListener("input", (event) => {
+      this.markInputForNextRender(event.isTrusted);
       this.setSemanticZoom(Number(this.zoomSlider?.value || 0), false);
     });
     this.zoomSlider?.addEventListener("change", () => {
@@ -408,7 +414,7 @@ export class TimelineViewController {
           this.interactionVelocity = 0;
         }
 
-        this.markInputForNextRender();
+        this.markInputForNextRender(event.isTrusted);
         this.scheduleInteractionRender();
 
         globalThis.clearTimeout(this.wheelCommitTimer);
@@ -758,6 +764,7 @@ export class TimelineViewController {
     });
 
     this.surface.addEventListener("pointermove", (event) => {
+      let feedbackAlreadyEmitted = false;
       const empty = this.emptyPress;
       if (
         empty?.pointerId === event.pointerId &&
@@ -794,7 +801,10 @@ export class TimelineViewController {
             tap.cancelled = true;
             this.lastTouchTap = null;
             cancelLongPress();
-            if (!this.pinch) void motion.pulseHaptic("drag");
+            if (!this.pinch) {
+              feedbackAlreadyEmitted = true;
+              void motion.pulseHaptic("drag");
+            }
             if (tap.interactive && !this.pointerDrag && !this.pinch) {
               // A finger may start on a large occurrence target and still mean
               // to move the chronology. Promote the pending tap to a camera
@@ -822,13 +832,14 @@ export class TimelineViewController {
         const detent = Math.trunc(Math.log2(nextSpan / originalSpan));
         if (detent !== this.pinchDetent) {
           this.pinchDetent = detent;
+          feedbackAlreadyEmitted = true;
           void motion.pulseHaptic("tick");
         }
         const start = this.pinch.anchorTime - nextSpan * geometry.ratio;
         this.zoomedOutSinceCommit ||= nextSpan > this.viewport.end - this.viewport.start;
         this.viewport = { start, end: start + nextSpan };
         this.interactionVelocity = 0;
-        this.markInputForNextRender();
+        this.markInputForNextRender(event.isTrusted && !feedbackAlreadyEmitted);
         this.scheduleInteractionRender();
         return;
       }
@@ -850,7 +861,7 @@ export class TimelineViewController {
       this.viewport = target;
       const pointerVelocity = motion.estimatePointerVelocity(drag.samples);
       this.interactionVelocity = -((pointerVelocity / usable) * span);
-      this.markInputForNextRender();
+      this.markInputForNextRender(event.isTrusted && !feedbackAlreadyEmitted);
       this.scheduleInteractionRender();
     });
 
@@ -976,6 +987,7 @@ export class TimelineViewController {
         const span = Math.max(MIN_SPAN_MS, (this.viewport.end - this.viewport.start) * factor);
         this.zoomedOutSinceCommit = !zoomIn;
         this.viewport = { start: center - span / 2, end: center + span / 2 };
+        this.markInputForNextRender(event.isTrusted);
         this.commitInteraction();
       };
       if (event.key === "+" || event.key === "=" || event.key === "-") {
@@ -1006,6 +1018,7 @@ export class TimelineViewController {
         const sign = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
         const delta = (this.viewport.end - this.viewport.start) * 0.12 * sign;
         this.viewport = { start: this.viewport.start + delta, end: this.viewport.end + delta };
+        this.markInputForNextRender(event.isTrusted);
         this.commitInteraction();
       }
     });
@@ -1497,7 +1510,7 @@ export class TimelineViewController {
       : `Focus to isolate, ${Math.round(normalized)} percent`;
   }
 
-  nudgeSemanticZoom(delta: number): void {
+  nudgeSemanticZoom(delta: number, userInitiated = false): void {
     if (!this.zoomSlider || this.zoomSlider.disabled) return;
     const current = Number(this.zoomSlider.value || 0);
     const next = clamp(
@@ -1505,7 +1518,7 @@ export class TimelineViewController {
       Number(this.zoomSlider.min || 0),
       Number(this.zoomSlider.max || 100),
     );
-    this.markInputForNextRender();
+    this.markInputForNextRender(userInitiated);
     this.setSemanticZoom(next, true);
   }
 
@@ -1690,7 +1703,8 @@ export class TimelineViewController {
     this.pendingInputStartedAt = null;
   }
 
-  markInputForNextRender(): void {
+  markInputForNextRender(dateFeedback = false): void {
+    this.pendingDateFeedback = dateFeedback;
     if (this.pendingInputStartedAt === null) {
       this.pendingInputStartedAt = performance.now();
     }
@@ -1830,11 +1844,23 @@ export class TimelineViewController {
     this.resolveTickLabelCollisions(keepTicks, padding, usable);
     // The only ambient calendar context is the fixed viewport edge display.
     // It owns six stable slots and never follows projected occurrence positions.
-    this.viewportDates.update(
+    const datesChanged = this.viewportDates.update(
       clustering.planViewportDateLabels(this.viewport, authoritativeSpec),
       this.viewport,
       Boolean(this.reducedMotionQuery?.matches),
     );
+    // Date fields may change together (day/month/year or both edges). One
+    // trusted navigation frame owns one detent; playback and layout do not.
+    if (
+      this.dateDetent.admit(
+        datesChanged,
+        this.pendingDateFeedback && !this.playbackPreview,
+        performance.now(),
+      )
+    ) {
+      void motion.pulseHaptic("date");
+    }
+    this.pendingDateFeedback = false;
 
     if (!this.retention.active) {
       for (const [key, node] of this.tickScene) {
@@ -2227,6 +2253,7 @@ export class TimelineViewController {
       end - start < MIN_SPAN_MS
     )
       return false;
+    this.pendingDateFeedback = false;
     this.zoomedOutSinceCommit = false;
     this.viewport = { start, end };
     this.viewportInitialized = true;
@@ -3396,6 +3423,7 @@ export class TimelineViewController {
     const started = performance.now();
     const inputStartedAt = this.pendingInputStartedAt;
     this.renderScene();
+    this.pendingDateFeedback = false;
     this.syncFocusedPresentation();
     const finished = performance.now();
     this.pendingInputStartedAt = null;
@@ -4610,6 +4638,7 @@ export class TimelineViewController {
   private playbackPreview = false;
 
   previewPlaybackViewport(from: TemporalWindow, to: TemporalWindow, ratio: number): void {
+    this.pendingDateFeedback = false;
     if (this.reducedMotionQuery?.matches || ratio <= 0) return;
     if (from.start === to.start && from.end === to.end) return;
     if (!this.playbackPreview) {
