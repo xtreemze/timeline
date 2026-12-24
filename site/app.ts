@@ -6898,8 +6898,10 @@ els.itemForm.addEventListener("submit", async (event) => {
     evidenceIds: evidenceRecords.map((record) => record.id),
   };
   if (media.length) item.media = media;
-  if (tags.length) item.tags = tags;
   const existingItem = state.items.find((candidate) => candidate.id === item.id);
+  // This form edits a fixed set of slots; do not erase additional imported tags.
+  const retainedTags = existingItem?.tags?.slice(els.itemTagRows.length) ?? [];
+  if (tags.length || retainedTags.length) item.tags = [...tags, ...retainedTags];
   const retainedSecondaryCategoryIds = (existingItem?.categoryIds ?? []).filter(
     (categoryId) =>
       categoryId !== existingItem?.categoryId &&
@@ -7947,6 +7949,7 @@ window.addEventListener(
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (event.defaultPrevented || event.isComposing || surfaceKeyboardTargetIsEditable(event))
       return;
+    if (event.target instanceof Element && event.target.closest(".occurrence-reader-chips")) return;
     event.preventDefault();
     event.stopPropagation();
     stepOccurrenceReader(event.key === "ArrowRight" ? 1 : -1);
@@ -7957,6 +7960,10 @@ window.addEventListener(
 // A horizontal swipe on the details panel moves to the next or previous event.
 let readerSwipe: { id: number; x: number; y: number } | null = null;
 els.occurrenceReaderBody.addEventListener("pointerdown", (event) => {
+  if (event.target instanceof Element && event.target.closest(".occurrence-reader-chips")) {
+    readerSwipe = null;
+    return;
+  }
   readerSwipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
 });
 els.occurrenceReaderBody.addEventListener("pointercancel", () => {
@@ -8449,7 +8456,9 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  if (!privateReader) void restoreView();
+  // Restoring clears pending bookmark writes. Queue the imported view explicitly,
+  // rather than depending on a subsequent camera resize to trigger its first save.
+  if (!privateReader) void restoreView().then(queueView);
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
