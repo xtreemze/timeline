@@ -13,6 +13,7 @@
  *  - same-day-cluster: cards on one day sharing a place or person, probably one event;
  *  - nested-event: a dated card lies inside a longer card at its place or with its people, and should be a moment of it;
  *  - invalid-moment: a moment of a compound event is unnamed, undated, duplicated or outside its parent;
+ *  - moment-event-review: a long or media-backed moment may need a separate event;
  *  - invalid-structure: authored clustering (partOf, cluster, clusterLead) names a missing parent, nests deeper than one level or breaks the group rules;
  *  - crowded-region: many unrated, unstructured events in one stretch, flagged with a suggestion for an agent;
  *  - invalid-assessment, unattributed-finding, unsupported-assessment: see event-assessments.ts;
@@ -56,6 +57,7 @@ export const AUDIT_KINDS = [
   "same-day-cluster",
   "nested-event",
   "invalid-moment",
+  "moment-event-review",
   "invalid-structure",
   "crowded-region",
   "invalid-assessment",
