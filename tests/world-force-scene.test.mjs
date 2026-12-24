@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 
-import { createWorldDagLayoutTargets } from "../src/layout/world-dag-layout.ts";
+import {
+  createWorldDagLayoutTargets,
+  loadWorldDagExpertEngine,
+} from "../src/layout/world-dag-layout.ts";
 import {
   createWorldForceScene,
   DEFAULT_WORLD_FORCE_SCENE_POLICY,
@@ -17,6 +20,9 @@ import {
   createWorldProjection,
   worldInstanceId,
 } from "../src/projection/world-projection.ts";
+
+// Expert operators (Zherebko, grid, simplex) and the automatic dense family load on demand.
+await loadWorldDagExpertEngine();
 
 function sampleProjection() {
   const alice = worldInstanceId("alice", "meeting");
