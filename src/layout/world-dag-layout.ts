@@ -1,20 +1,3 @@
-import {
-  coordCenter,
-  coordGreedy,
-  coordQuad,
-  coordSimplex,
-  type Decross,
-  decrossOpt,
-  decrossTwoLayer,
-  type GraphNode,
-  graphConnect,
-  grid,
-  layeringLongestPath,
-  layeringSimplex,
-  sugiyama,
-  zherebko,
-} from "d3-dag";
-
 import type { PlaceId, RelationshipId } from "../domain/ids.ts";
 import type {
   ProjectedWorldEdge,
@@ -23,6 +6,13 @@ import type {
   WorldInstanceId,
   WorldProjection,
 } from "../projection/world-projection.ts";
+import {
+  type LayeredLayoutResult,
+  type LayeredLink,
+  type LayeredSlot,
+  layoutLayeredDag,
+} from "./layered-dag.ts";
+import type { WorldDagExpertOptions } from "./world-dag-expert.ts";
 
 export interface WorldDagLayoutNodeSize {
   readonly widthMeters: number;
@@ -178,7 +168,58 @@ interface LocalDagEdge {
   readonly retained: boolean;
 }
 
-type DagLinkData = readonly [source: string, target: string, relationshipId: RelationshipId | null];
+type DagRelationshipData = RelationshipId | null;
+
+type DagExpertModule = typeof import("./world-dag-expert.ts");
+let dagExpertModule: DagExpertModule | null = null;
+let dagExpertLoading: Promise<DagExpertModule> | null = null;
+
+/**
+ * The d3-dag operators behind the layout inspector's expert choices load on
+ * demand so the default chart path never downloads the LP and QP solvers.
+ */
+export function loadWorldDagExpertEngine(): Promise<void> {
+  dagExpertLoading ??= import("./world-dag-expert.ts").then((module) => {
+    dagExpertModule = module;
+    for (const listener of [...dagExpertListeners]) listener();
+    return module;
+  });
+  return dagExpertLoading.then(() => undefined);
+}
+
+const dagExpertListeners = new Set<() => void>();
+let dagExpertFallbacks = 0;
+
+/** How many layouts used the default path while the expert engine was loading. */
+export function worldDagExpertFallbackCount(): number {
+  return dagExpertFallbacks;
+}
+
+/**
+ * Calls `listener` once the expert engine has loaded. A layout that asked for
+ * an expert operator before then used the default path, so hosts re-run it.
+ */
+export function onWorldDagExpertEngineLoaded(listener: () => void): () => void {
+  dagExpertListeners.add(listener);
+  return () => dagExpertListeners.delete(listener);
+}
+
+export function worldDagExpertEngineLoaded(): boolean {
+  return dagExpertModule !== null;
+}
+
+/** True when these settings need operators outside the default chart path. */
+export function worldDagLayoutNeedsExpertEngine(settings: {
+  readonly algorithm?: WorldDagLayoutAlgorithm | undefined;
+  readonly strategy?: WorldDagLayoutStrategy | undefined;
+  readonly coordinate?: WorldDagCoordinateStrategy | undefined;
+}): boolean {
+  return (
+    (settings.algorithm !== undefined && settings.algorithm !== "sugiyama") ||
+    (settings.coordinate !== undefined && settings.coordinate !== "greedy") ||
+    settings.strategy === "simplex-two-layer-greedy"
+  );
+}
 
 interface LayoutIndex {
   readonly instancesByPlace: ReadonlyMap<PlaceId, readonly ProjectedWorldInstance[]>;
@@ -1136,35 +1177,24 @@ function candidateScore(candidate: CandidateLayout): number {
   );
 }
 
-function priorOrderInitializer(
+function priorOrderKey(
   previousTargets: ReadonlyMap<string, WorldDagLayoutTarget>,
   orientation: WorldDagLayoutOrientation,
-): Decross<string, DagLinkData> {
-  return (layers) => {
-    const crossCoordinate = (target: WorldDagLayoutTarget | undefined): number => {
-      if (!target) return Number.POSITIVE_INFINITY;
-      // d3-dag orders nodes along its X axis. After a left-to-right rotation,
-      // that axis maps to negative local north; otherwise it maps to local east.
-      return orientation === "left-to-right" ? -target.northMeters : target.eastMeters;
-    };
-    const value = (node: (typeof layers)[number][number]): number => {
-      const data = node.data;
-      if (data.role === "node") {
-        return crossCoordinate(previousTargets.get(data.node.data));
-      }
-      const source = previousTargets.get(data.link.source.data);
-      const target = previousTargets.get(data.link.target.data);
-      const sourceValue = crossCoordinate(source);
-      const targetValue = crossCoordinate(target);
-      if (Number.isFinite(sourceValue) && Number.isFinite(targetValue)) {
-        return (sourceValue + targetValue) / 2;
-      }
-      return Number.isFinite(sourceValue) ? sourceValue : targetValue;
-    };
-
-    for (const layer of layers) {
-      layer.sort((left, right) => value(left) - value(right));
+): (slot: LayeredSlot) => number {
+  const crossCoordinate = (target: WorldDagLayoutTarget | undefined): number => {
+    if (!target) return Number.POSITIVE_INFINITY;
+    // The layout orders nodes along its X axis. After a left-to-right rotation,
+    // that axis maps to negative local north; otherwise it maps to local east.
+    return orientation === "left-to-right" ? -target.northMeters : target.eastMeters;
+  };
+  return (slot) => {
+    if (slot.kind === "node") return crossCoordinate(previousTargets.get(slot.id));
+    const sourceValue = crossCoordinate(previousTargets.get(slot.source));
+    const targetValue = crossCoordinate(previousTargets.get(slot.target));
+    if (Number.isFinite(sourceValue) && Number.isFinite(targetValue)) {
+      return (sourceValue + targetValue) / 2;
     }
+    return Number.isFinite(sourceValue) ? sourceValue : targetValue;
   };
 }
 
@@ -1322,7 +1352,7 @@ function runLayoutCandidate(
       ? (Object.freeze([gap[1], gap[0]]) as readonly [number, number])
       : gap;
 
-  const links: DagLinkData[] = [];
+  const links: Array<readonly [string, string, DagRelationshipData]> = [];
   if (placeObstacles.length === 0) {
     for (const id of nodeIds) {
       if ((indegree.get(id) ?? 0) === 0) links.push([rootId, String(id), null]);
@@ -1349,38 +1379,54 @@ function runLayoutCandidate(
     links.push([String(edge.sourceId), String(edge.targetId), edge.relationshipId]);
   }
 
-  const graph = graphConnect()(links);
-  const nodeSize = (node: GraphNode<string, DagLinkData>): readonly [number, number] =>
-    dagSizes.get(node.data) ?? [1, 1];
+  const dagLinks: LayeredLink<DagRelationshipData>[] = links.map(([source, target, data]) => ({
+    source,
+    target,
+    data,
+  }));
+  const nodeSize = (id: string): readonly [number, number] => dagSizes.get(id) ?? [1, 1];
+  const passes = nodeIds.length > 64 ? 8 : nodeIds.length > 24 ? 16 : 24;
+  const priorOrder = priorOrderKey(previousTargets, orientation);
 
-  let dimensions: { readonly width: number; readonly height: number };
-  if (algorithm === "zherebko") {
-    dimensions = zherebko().nodeSize(nodeSize).gap(dagGap)(graph);
-  } else if (algorithm === "grid") {
-    dimensions = grid().nodeSize(nodeSize).gap(dagGap)(graph);
+  let layoutResult: LayeredLayoutResult<DagRelationshipData>;
+  const defaultPath = algorithm === "sugiyama" && layering === "longest" && coordinate === "greedy";
+  if (defaultPath) {
+    layoutResult = layoutLayeredDag(dagLinks, {
+      gap: dagGap,
+      nodeSize,
+      decross: decross === "opt" ? "exact" : "two-layer",
+      passes,
+      priorOrder,
+    });
+  } else if (dagExpertModule) {
+    const expert: WorldDagExpertOptions = {
+      gap: dagGap,
+      nodeSize,
+      algorithm,
+      layering,
+      decross: decross === "opt" ? "exact" : "two-layer",
+      coordinate,
+      passes,
+      priorOrder,
+    };
+    layoutResult = dagExpertModule.layoutWorldDagExpert(dagLinks, expert);
   } else {
-    const defaultTwoLayer = decrossTwoLayer();
-    const twoLayer = defaultTwoLayer
-      .passes(nodeIds.length > 64 ? 8 : nodeIds.length > 24 ? 16 : 24)
-      .inits([priorOrderInitializer(previousTargets, orientation), ...defaultTwoLayer.inits()]);
-    const baseLayout = sugiyama()
-      .layering(layering === "longest" ? layeringLongestPath() : layeringSimplex())
-      .decross(decross === "opt" ? decrossOpt() : twoLayer)
-      .nodeSize(nodeSize)
-      .gap(dagGap);
-    const layout =
-      coordinate === "simplex"
-        ? baseLayout.coord(coordSimplex())
-        : coordinate === "quad"
-          ? baseLayout.coord(coordQuad())
-          : coordinate === "center"
-            ? baseLayout.coord(coordCenter())
-            : baseLayout.coord(coordGreedy());
-    dimensions = layout(graph);
+    // The expert operators are still downloading: lay out with the default
+    // path now. Hosts re-run the layout once the engine has loaded.
+    dagExpertFallbacks += 1;
+    void loadWorldDagExpertEngine();
+    layoutResult = layoutLayeredDag(dagLinks, {
+      gap: dagGap,
+      nodeSize,
+      decross: "two-layer",
+      passes,
+      priorOrder,
+    });
   }
+  const dimensions = { width: layoutResult.width, height: layoutResult.height };
 
-  const graphNodes = [...graph.nodes()];
-  const root = graphNodes.find((node) => node.data === rootId);
+  const graphNodeIds = layoutResult.nodeIds;
+  const root = layoutResult.positions.get(rootId);
   if (!root) {
     return Object.freeze({
       name,
@@ -1408,11 +1454,12 @@ function runLayoutCandidate(
   };
 
   const targets = Object.freeze(
-    graphNodes
-      .map((node) => {
-        const [eastMeters, northMeters] = toWorldCoordinates(node.x, node.y);
+    graphNodeIds
+      .map((id) => {
+        const position = layoutResult.positions.get(id) as { x: number; y: number };
+        const [eastMeters, northMeters] = toWorldCoordinates(position.x, position.y);
         return Object.freeze({
-          id: node.data,
+          id,
           eastMeters,
           northMeters,
         });
@@ -1424,8 +1471,8 @@ function runLayoutCandidate(
     edges.map((edge) => [String(edge.relationshipId), edge] as const),
   );
   const routes: RawRoute[] = [];
-  for (const link of graph.links()) {
-    const relationshipId = link.data[2];
+  for (const link of layoutResult.links) {
+    const relationshipId = link.data;
     if (!relationshipId) continue;
     const semantic = edgeByRelationship.get(String(relationshipId));
     if (!semantic) continue;
