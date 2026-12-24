@@ -60,6 +60,7 @@ import {
   tickSceneKey,
   visibleIntervalAnchor,
 } from "../src/projection/temporal-scene.ts";
+import { timelinePreviewSource } from "./timeline-preview-source.ts";
 // Registers <luum-occurrence-deck>, which the focused detail surface renders.
 import "./components/occurrence-media-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./components/occurrence-media-deck.ts";
@@ -3056,10 +3057,11 @@ export class TimelineViewController {
       if (media?.src) {
         const image = document.createElement("img");
         image.className = "timeline-cluster-image";
-        image.src = media.src;
         image.alt = "";
         image.decoding = "async";
         image.loading = "lazy";
+        image.fetchPriority = "low";
+        image.src = timelinePreviewSource(media.src);
         tile.append(image);
         const badge = document.createElement("span");
         badge.className = "timeline-cluster-icon-badge";
