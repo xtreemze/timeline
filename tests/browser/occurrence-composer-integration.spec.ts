@@ -379,7 +379,42 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
   expect(panned.panelLeft).toBeLessThan(initial.panelLeft - 1);
   expect(Math.abs(panned.panelLeft - panned.laneLeft)).toBeLessThanOrEqual(2);
 
+  const resizeFooterZone = async (selector: string, expand: boolean) => {
+    await footer.evaluate(
+      async (element: HTMLElement, { selector, expand }) => {
+        const zone = element.querySelector<HTMLElement>(selector);
+        if (!zone) throw new Error("footer zone unavailable");
+        const oldWidth = zone.getBoundingClientRect().width;
+        await new Promise<void>((resolve) => {
+          const observer = new ResizeObserver(() => {
+            if (Math.abs(zone.getBoundingClientRect().width - oldWidth) < 32) return;
+            observer.disconnect();
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          });
+          observer.observe(zone);
+          if (expand) zone.style.minWidth = `${oldWidth + 64}px`;
+          else zone.style.removeProperty("min-width");
+        });
+      },
+      { selector, expand },
+    );
+  };
+  // Late renderer controls can expand the trailing footer zone while the reader is panning.
+  await resizeFooterZone(".app-footer-view", true);
+  const resized = await geometry();
+  expect(resized.footerScrollWidth).toBeGreaterThan(panned.footerScrollWidth);
+  expect(resized.footerScrollLeft).toBe(panned.footerScrollLeft);
+  expect(resized.laneLeft).toBeLessThan(initial.laneLeft - 1);
+  expect(Math.abs(resized.panelLeft - resized.laneLeft)).toBeLessThanOrEqual(2);
+  // A changed center target must not revoke a pan that was already observed.
+  for (const grow of [true, false]) {
+    await resizeFooterZone(".app-footer-actions", grow);
+    const reflowed = await geometry();
+    expect(reflowed.laneLeft).toBeLessThan(initial.laneLeft - 1);
+    expect(Math.abs(reflowed.panelLeft - reflowed.laneLeft)).toBeLessThanOrEqual(2);
+  }
   await footer.evaluate((element: HTMLElement) => {
+    element.querySelector<HTMLElement>(".app-footer-view")?.style.removeProperty("min-width");
     element.style.removeProperty("scroll-snap-type");
   });
   await composer.evaluate((element: HTMLElement & { revealMobileInputLane?: () => void }) => {
@@ -399,6 +434,26 @@ test("mobile composer fills one viewport lane, follows pan, and snaps centered",
   expect(Math.abs(snapped.panelCenter - snapped.viewportCenter)).toBeLessThanOrEqual(2);
   expect(Math.abs(snapped.panelLeft - snapped.laneLeft)).toBeLessThanOrEqual(2);
 
+  // Native snap can change scrollLeft when the leading zone reflows, without user pan.
+  const expectCentered = async () => {
+    await expect
+      .poll(async () => {
+        const current = await geometry();
+        return Math.max(
+          Math.abs(current.laneCenter - current.viewportCenter),
+          Math.abs(current.panelCenter - current.viewportCenter),
+        );
+      })
+      .toBeLessThanOrEqual(2);
+  };
+  for (const grow of [true, false]) {
+    await resizeFooterZone(".app-footer-actions", grow);
+    await expectCentered();
+  }
+  await page.setViewportSize({ width: 500, height: 844 });
+  await expectCentered();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectCentered();
   // Android keyboard geometry may change after focus. Lifting the footer must not
   // lose the horizontally centered composer lane.
   await page.evaluate(() => {
