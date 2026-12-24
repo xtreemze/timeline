@@ -60,9 +60,11 @@ import {
 import {
   previewPlaybackStops,
   type StoryPlaybackMap,
+  type StoryPlaybackTrail,
   storyPlaybackMap,
   storyPlaybackPosition,
   storyPlaybackStop,
+  storyPlaybackTrail,
 } from "../src/projection/story-playback-map.ts";
 import { type RouteCoordinate, storyRoutes } from "../src/projection/story-routes.ts";
 import {
@@ -677,6 +679,7 @@ let playback: {
   readonly map: StoryPlaybackMap;
   readonly stops: readonly (RouteCoordinate | undefined)[];
   initialMapZoom?: number;
+  trail?: StoryPlaybackTrail | null;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
 } | null = null;
@@ -2942,18 +2945,21 @@ function fitTimelineOverview(): void {
 }
 
 function closeGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const exitingWaypoint = panel?.currentIndex != null || guideUi.currentEventId !== null;
   guideUi.open = false;
   guideUi.currentEventId = null;
   guideUi.returnFromStory = false;
-  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (panel) {
     panel.currentIndex = null;
     panel.chaptersOpen = true;
   }
   syncGuide();
-  clearNavigationFocus();
-  syncGuideRoutes();
-  fitTimelineOverview();
+  if (exitingWaypoint) {
+    clearNavigationFocus();
+    syncGuideRoutes();
+    fitTimelineOverview();
+  }
   document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
 }
 
@@ -5796,7 +5802,7 @@ function syncJourneyRoutes(story: StoryRecord | null): void {
     estimated: "Estimated route",
     schematic: "Airport endpoints",
     missed: "Scheduled, missed",
-    observed: "Recorded aircraft positions",
+    observed: "Recorded positions",
   };
   const routeLabels = routes.map((route) => `${route.name} · ${labels[route.status]}`);
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
@@ -6062,7 +6068,8 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
 
     const reducedMotion = playbackReducedMotion.matches;
     const mapInstant = reducedMotion ? current.instant : (candidateTime ?? current.instant);
-    const authoredPosition = storyPlaybackPosition(session.map, mapInstant);
+    session.trail = storyPlaybackTrail(session.map, mapInstant, session.trail ?? null);
+    const authoredPosition = storyPlaybackPosition(session.map, mapInstant, session.trail);
     const position =
       authoredPosition ??
       previewPlaybackStops(
@@ -6081,12 +6088,18 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
                 ...position,
                 opening: { zoom: session.initialMapZoom, progress: progressFraction },
               },
+          session.trail,
         );
       } else {
-        temporalGraphView?.setStoryPlaybackPosition?.(position);
+        temporalGraphView?.setStoryPlaybackPosition?.(position, session.trail);
       }
     }
-    const mapStatus = authoredPosition?.mode === "gap" ? "Track coverage gap" : "";
+    const mapStatus =
+      authoredPosition?.mode === "gap"
+        ? "Track coverage gap"
+        : session.trail?.paths.length
+          ? "Recorded track so far"
+          : "";
     if (els.playbackMapStatus.textContent !== mapStatus)
       els.playbackMapStatus.textContent = mapStatus;
     els.playbackMapStatus.hidden = !mapStatus;
@@ -6100,7 +6113,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   paint(autoState);
   if (!autoState.running || autoState.paused) {
     timelineView?.finishPlaybackPreview();
-    temporalGraphView?.setStoryPlaybackPosition?.(null);
+    temporalGraphView?.setStoryPlaybackPosition?.(null, session.trail);
     return;
   }
   if (!next) return;
@@ -8456,8 +8469,7 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  // Restoring clears pending bookmark writes. Queue the imported view explicitly,
-  // rather than depending on a subsequent camera resize to trigger its first save.
+  // Restoring clears pending bookmark writes; the canvas no longer resizes to queue one.
   if (!privateReader) void restoreView().then(queueView);
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`

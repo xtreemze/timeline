@@ -125,7 +125,10 @@ import {
   type WorldTemporalWindow,
   worldSelectionFromHit,
 } from "../../src/layout/world-surface.ts";
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type {
+  StoryPlaybackCamera,
+  StoryPlaybackTrail,
+} from "../../src/projection/story-playback-map.ts";
 import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type {
   ProjectedWorldInstance,
@@ -186,6 +189,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   coastlines: "lum-world-coastlines",
   borders: "lum-world-borders",
   storyRoutes: "lum-world-story-routes",
+  recordedJourneyTrail: "lum-world-recorded-journey-trail",
 });
 
 interface DeckRuntimeViewState {
@@ -3213,6 +3217,7 @@ export class DeckWorldSurface implements WorldSurface {
   >();
   #storyRoutes: readonly StoryRoutePath[] = [];
   #storyPlaybackFollowing = false;
+  #storyPlaybackTrail: StoryPlaybackTrail | null = null;
   #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
@@ -5398,7 +5403,12 @@ export class DeckWorldSurface implements WorldSurface {
     this.#focusRegion(positions);
   }
 
-  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+  setStoryPlaybackPosition(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void {
+    const trailChanged = this.#storyPlaybackTrail !== (trail ?? null);
+    this.#storyPlaybackTrail = trail ?? null;
     const wasFollowing = this.#storyPlaybackFollowing;
     this.#storyPlaybackFollowing = position !== null;
     if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
@@ -5406,8 +5416,8 @@ export class DeckWorldSurface implements WorldSurface {
     }
     if (wasFollowing !== this.#storyPlaybackFollowing) {
       this.#syncClusterLifecycle();
-      this.#render();
     }
+    if (trailChanged || wasFollowing !== this.#storyPlaybackFollowing) this.#render();
     if (!position) return;
 
     const [longitude, latitude] = position.coordinate;
@@ -6103,6 +6113,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#directionDatumCache = new Map();
     this.#labelDatumCache = new Map();
     this.#storyRoutes = [];
+    this.#storyPlaybackTrail = null;
     this.#playbackStopFrames = new WeakMap();
     this.#overviewGroups = null;
     this.#spreadCache = null;
@@ -6822,9 +6833,9 @@ export class DeckWorldSurface implements WorldSurface {
    * adjustment measured with the deck viewport itself, so globe curvature,
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
-   * band, orientation band, selection, drag, projection or roughly half a
-   * screen of panning changes. Camera gestures and inertia reuse the settled
-   * placement instead of solving against a moving or one-frame-old viewport.
+   * band, orientation band, drag, projection or roughly half a screen of
+   * panning changes. Selection is emphasis only. Camera gestures and inertia
+   * reuse settled placement instead of solving against a moving viewport.
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
@@ -6860,7 +6871,6 @@ export class DeckWorldSurface implements WorldSurface {
       return this.#spreadCache.offsets;
     }
     const { width, height } = this.#viewportSize();
-    const selectedId = this.#selection?.kind === "entity" ? this.#selection.id : "";
     const cell = Math.max(1e-6, worldPixelsToDegrees(Math.max(width, 1), zoom));
     const key = [
       Math.round(zoom * 4),
@@ -6870,7 +6880,6 @@ export class DeckWorldSurface implements WorldSurface {
       Math.floor(this.#camera.latitude / cell),
       Math.round(width),
       Math.round(height),
-      selectedId,
       this.#activeDragInstanceId ?? "",
       this.#projectionHandoffPresentation.size,
       this.#clusterPhase,
@@ -6934,9 +6943,9 @@ export class DeckWorldSurface implements WorldSurface {
             attributes: instance.style ? { style: instance.style } : undefined,
             visualWeight: instance.visualWeight,
           }),
-        pinned:
-          instance.id === this.#activeDragInstanceId ||
-          (selectedId !== "" && instance.canonicalId === selectedId),
+        // A selected marker keeps its existing rendered position. Only an
+        // acquired drag pin is physical input to the spread solver.
+        pinned: instance.id === this.#activeDragInstanceId,
       });
     }
 
@@ -7785,6 +7794,21 @@ export class DeckWorldSurface implements WorldSurface {
                   }
                 : {}),
               updateTriggers: { getColor: this.#palette },
+            }),
+          ]
+        : []),
+      ...(this.#storyPlaybackTrail?.paths.length
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+              data: this.#storyPlaybackTrail.paths,
+              pickable: false,
+              getPath: (path: readonly RouteCoordinate[]) => path,
+              getColor: worldColorBytes(this.#palette.focus),
+              getWidth: 5,
+              widthUnits: "pixels",
+              positionFormat: "XY",
+              wrapLongitude: true,
             }),
           ]
         : []),

@@ -4716,29 +4716,41 @@ body {
   min-height: 0;
 }
 
-/* The guide is a layout-owned dock, not an overlay on chronology.
-   Both timeline and world retain their existing shared stage below it. */
-.guide-panel {
-  grid-area: guide;
+/* Guide and journey chrome share an overlay layer, not a row of the stage.
+   The transparent space stays available to the World and the timeline. */
+.workspace-world-overlays {
+  position: absolute;
+  z-index: 1062;
+  inset-block: var(--workspace-title-clearance) 0;
+  inset-inline: 0;
   box-sizing: border-box;
-  min-inline-size: 0;
-  /* A phone keeps the map and timeline usable: the chapter list scrolls inside a short panel. */
-  max-block-size: min(30dvh, 16rem);
-  margin: max(0.25rem, env(safe-area-inset-top)) 0.5rem 0.25rem;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  pointer-events: none;
 }
-@media (min-width: 700px) {
-  .guide-panel {
-    max-block-size: min(42dvh, 24rem);
-  }
+.workspace-world-overlays > .guide-panel {
+  box-sizing: border-box;
+  inline-size: min(25rem, var(--guide-available-inline));
+  min-inline-size: 0;
+  max-block-size: min(30dvh, 16rem, var(--guide-available-block));
+  margin-inline-start: var(--guide-gutter);
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
 }
 .guide-panel[hidden] {
   display: none;
 }
-/* On a portrait phone the reader and the walkthrough cannot share the height: the reader takes it,
-   the walkthrough folds away (still mounted, so its scroll position and step survive) and returns
-   exactly as it was when the reader closes. Wider portrait screens have room for both. */
-@media (orientation: portrait) {
+
+@media (min-width: 700px) {
+  .workspace-world-overlays > .guide-panel {
+    max-block-size: min(42dvh, 24rem, var(--guide-available-block));
+  }
+}
+/* Retain the mounted narrow portrait Guide while the occurrence reader owns its space. */
+@media (orientation: portrait) and (max-width: 699px) {
   .app-shell:has(.occurrence-reader[data-shown]) .guide-panel[data-shown] {
     max-block-size: 0;
     margin-block: 0;
@@ -4746,39 +4758,6 @@ body {
     pointer-events: none;
   }
 }
-@media (orientation: portrait) and (min-width: 700px) {
-  .app-shell:has(.occurrence-reader[data-shown]) .guide-panel[data-shown] {
-    max-block-size: min(42dvh, 24rem);
-    margin-block: max(0.25rem, env(safe-area-inset-top)) 0.25rem;
-    visibility: visible;
-    pointer-events: auto;
-  }
-}
-#app-shell > .timeline-panel:has(> .guide-panel[data-shown]) {
-  display: grid;
-  grid-template: "guide" auto "stage" minmax(0, 1fr) / minmax(0, 1fr);
-}
-#app-shell
-  > .timeline-panel:has(> .guide-panel[data-shown])
-  > #presentation-stage:not(:fullscreen) {
-  grid-area: stage;
-  position: relative;
-  inset: auto;
-  width: 100%;
-  height: 100%;
-  min-block-size: 0;
-}
-@media (orientation: landscape) and (max-height: 500px) {
-  #app-shell > .timeline-panel:has(> .guide-panel[chapters-open][data-shown]) {
-    grid-template: "guide stage" minmax(0, 1fr) / minmax(15rem, 32%) minmax(0, 1fr);
-  }
-  .guide-panel[chapters-open] {
-    align-self: start;
-    max-block-size: calc(100dvh - var(--workspace-footer-block-size) - 0.5rem);
-    margin-inline-end: 0;
-  }
-}
-
 /* Assessments: reasoning and authority findings sit below the facts and are labelled by status. */
 .occurrence-reader-assessments {
   margin: 0.5rem 0;
