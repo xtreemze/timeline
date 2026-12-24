@@ -69,7 +69,6 @@ import {
   guidedTimelinePlayback,
   PLAYBACK_DWELL_FRACTION,
   type PlaybackInterval,
-  type PlaybackPoint,
   type PlaybackStep,
   playbackEase,
   playbackIntervals,
@@ -78,7 +77,12 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { evidenceFileKind, openEvidenceSource } from "./evidence-source-opener.ts";
 import { renderInferenceProposal } from "./inference-draft-view.ts";
+import {
+  collectPortableEvidenceEntries,
+  reconcilePortableEvidence,
+} from "./portable-project-evidence.ts";
 import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
@@ -87,6 +91,8 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { renderTimelineItemCard } from "./timeline-item-card.ts";
+import { authoredPlaybackMoments, playbackOccurrences } from "./timeline-playback-data.ts";
 import { setFormError as setError } from "./ui/form-error.ts";
 import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
@@ -147,7 +153,6 @@ import {
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
 import {
-  assertPortableSourceChecksum,
   createPortableProjectFile,
   PORTABLE_PROJECT_MIME,
   readPortableProjectFile,
@@ -3500,124 +3505,14 @@ function renderTimeline() {
 }
 
 function renderItem(item, activeStory) {
-  const category = getCategory(item.categoryId);
-  const li = document.createElement("li");
-  li.className = `timeline-item${item.kind === "range" ? " is-range" : ""}`;
-  li.dataset.id = item.id;
-  li.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-
-  let storyIndex = -1;
-  if (activeStory) {
-    storyIndex = activeStory.itemIds.indexOf(item.id);
-    const currentId = activeStory.itemIds[ui.storyCursor];
-    li.classList.toggle("is-current", item.id === currentId);
-    li.classList.toggle("story-dimmed", item.id !== currentId);
-  }
-
-  const dateWrap = document.createElement("div");
-  dateWrap.className = "timeline-date";
-  const start = formatDateParts(item.start);
-  const startDate = document.createElement("strong");
-  startDate.textContent = start.date;
-  dateWrap.append(startDate);
-  const detail = document.createElement("span");
-  if (item.kind === "range") {
-    detail.textContent = `${start.time ? `${start.time} · ` : ""}→ ${formatDateInline(item.end)}`;
-    detail.className = "range-end";
-  } else {
-    detail.textContent = start.time;
-  }
-  if (detail.textContent) dateWrap.append(detail);
-
-  const marker = document.createElement("div");
-  marker.className = "timeline-marker";
-  marker.setAttribute("aria-hidden", "true");
-
-  const card = document.createElement("article");
-  card.className = "timeline-card";
-
-  const top = document.createElement("div");
-  top.className = "timeline-card-top";
-  const heading = document.createElement("h3");
-  heading.textContent = item.title;
-  const actions = document.createElement("div");
-  actions.className = "card-actions";
-
-  if (activeStory && storyIndex !== ui.storyCursor) {
-    const focus = actionButton("Focus", "story-focus", `Focus ${item.title}`);
-    focus.dataset.storyIndex = String(storyIndex);
-    actions.append(focus);
-  }
-  actions.append(actionButton("Focus", "focus-item", `Focus ${item.title}`));
-  top.append(heading, actions);
-
-  const firstMedia = item.media?.[0];
-  if (firstMedia) {
-    const thumb = document.createElement("img");
-    thumb.className = "timeline-card-media";
-    thumb.src = firstMedia.src;
-    thumb.alt = firstMedia.alt || "";
-    thumb.loading = "lazy";
-    card.append(thumb);
-  }
-  card.append(top);
-
-  if (item.description) {
-    const description = document.createElement("p");
-    description.textContent = item.description;
-    card.append(description);
-  }
-
-  const meta = document.createElement("div");
-  meta.className = "card-meta";
-  const categoryBadge = document.createElement("span");
-  categoryBadge.className = "category";
-  categoryBadge.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-  categoryBadge.textContent = category.name;
-  const kindBadge = document.createElement("span");
-  kindBadge.className = "kind-badge";
-  kindBadge.textContent = item.kind;
-  meta.append(categoryBadge, kindBadge);
-
-  const itemPlace = placeForItem(item.id);
-  const locationLabel = itemPlace?.name || itemPlace?.geographicIdentifier;
-  if (locationLabel) {
-    const placeBadge = document.createElement("span");
-    placeBadge.className = "location-badge";
-    placeBadge.textContent = locationLabel;
-    meta.append(placeBadge);
-  }
-
-  for (const tag of item.tags || []) {
-    const tagElement = presentation.createTag(tag);
-    if (tagElement) meta.append(tagElement);
-  }
-
-  const evidenceCount = item.evidenceIds?.length || 0;
-  if (evidenceCount) {
-    const evidenceBadge = document.createElement("span");
-    evidenceBadge.className = "evidence-count-badge";
-    evidenceBadge.textContent = `${evidenceCount} ${evidenceCount === 1 ? "source" : "sources"}`;
-    meta.append(evidenceBadge);
-  }
-
-  if (activeStory && storyIndex >= 0) {
-    const step = document.createElement("span");
-    step.className = "story-step";
-    step.textContent = `Story step ${storyIndex + 1}`;
-    meta.append(step);
-  } else {
-    const memberships = storyMembershipCount(item.id);
-    if (memberships) {
-      const membership = document.createElement("span");
-      membership.className = "story-membership";
-      membership.textContent = `In ${memberships} ${memberships === 1 ? "story" : "stories"}`;
-      meta.append(membership);
-    }
-  }
-  card.append(meta);
-  li.append(dateWrap, marker, card);
-  return li;
+  return renderTimelineItemCard(item, activeStory, ui.storyCursor, {
+    getCategory,
+    placeForItem,
+    storyMembershipCount,
+    formatDateParts,
+    formatDateInline,
+    actionButton,
+  });
 }
 
 function actionButton(label, action, ariaLabel, extraClass = "") {
@@ -3900,18 +3795,6 @@ function evidenceRowParts(row) {
     extractionPreview: row.querySelector(".evidence-extraction-preview"),
     extractionText: row.querySelector(".evidence-extraction-preview pre"),
   };
-}
-
-function evidenceFileKind(file) {
-  if (!file) return null;
-  const mime = String(file.type || "").toLowerCase();
-  const name = "name" in file ? String(file.name || "").toLowerCase() : "";
-  if (mime === "application/pdf" || /\.pdf$/i.test(name)) return "pdf";
-  if (mime.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|avif)$/i.test(name)) return "image";
-  if (mime.startsWith("audio/") || /\.(?:mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i.test(name))
-    return "audio";
-  if (mime.startsWith("video/") || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(name)) return "video";
-  return null;
 }
 
 function extractableEvidenceFile(file) {
@@ -5943,19 +5826,6 @@ function playbackScope(): string {
   ]);
 }
 
-function playbackPoint(value: unknown): PlaybackPoint | null {
-  if (!value || typeof value !== "object" || !("value" in value) || typeof value.value !== "string")
-    return null;
-  const point = value as PlaybackPoint;
-  return { ...point, sortKey: temporal.sortKey(value) };
-}
-
-function authoredPlaybackMoments(item: TimelineItemRecord): unknown[] {
-  const composition = item.extensions?.eventComposition;
-  if (!composition || typeof composition !== "object" || !("moments" in composition)) return [];
-  return Array.isArray(composition.moments) ? composition.moments : [];
-}
-
 function prepareTimelinePlayback(): boolean {
   const activeStory = getStory(ui.activeStoryId);
   const selectedId = timelineView?.focusedItemId();
@@ -5980,28 +5850,7 @@ function prepareTimelinePlayback(): boolean {
   if (!activeStory && !waypoints?.length && selected && authoredPlaybackMoments(selected).length)
     items = [selected];
 
-  const occurrences = items.flatMap((item) => {
-    const point = playbackPoint(item.time?.start);
-    if (!point) return [];
-    const moments = authoredPlaybackMoments(item).flatMap((moment) => {
-      if (
-        !moment ||
-        typeof moment !== "object" ||
-        !("time" in moment) ||
-        !("id" in moment) ||
-        !("name" in moment)
-      )
-        return [];
-      const start =
-        moment.time && typeof moment.time === "object" && "start" in moment.time
-          ? playbackPoint(moment.time.start)
-          : null;
-      return start && typeof moment.id === "string" && typeof moment.name === "string"
-        ? [{ id: moment.id, name: moment.name, point: start }]
-        : [];
-    });
-    return [{ id: item.id, title: item.title, point, moments }];
-  });
+  const occurrences = playbackOccurrences(items);
   const steps = waypoints?.length
     ? guidedTimelinePlayback(occurrences, waypoints)
     : timelinePlayback(occurrences);
@@ -8489,58 +8338,15 @@ async function openEvidenceRecord(id: string, page?: number) {
     showStatus(`Evidence ${id} is not available in this project.`);
     return;
   }
-  if (record.file?.blobKey) {
-    try {
-      const blob = await evidenceStore.getBlob(record.file.blobKey);
-      if (!blob) {
-        showStatus("The local evidence file is not available in this browser.");
-        return;
-      }
-      const kind = evidenceFileKind({
-        type: record.file.mimeType || blob.type,
-        name: record.file.name,
-      });
-      if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({
-          kind,
-          blob,
-          title: record.title,
-          fileName: record.file.name,
-          ...(page ? { initialPage: page } : {}),
-        });
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const locator = page && record.file.mimeType === "application/pdf" ? `#page=${page}` : "";
-      window.open(url + locator, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return;
-    } catch (error) {
-      console.warn("Could not open local evidence:", error);
-      showStatus("Could not open the local evidence file.");
-      return;
-    }
-  }
-  if (record.url) {
-    const kind =
-      record.type === "pdf" || record.type === "image"
-        ? record.type
-        : evidenceFileKind({ name: new URL(record.url).pathname });
-    if (kind === "pdf" || kind === "image") {
-      openMediaExplorer({ kind, src: record.url, title: record.title });
-      return;
-    }
-    window.open(record.url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  const linkedItem = state.items.find((item) => item.evidenceIds?.includes(id));
-  if (linkedItem) {
-    setInvestigationSurfaceOpen(false);
-    timelineView?.focusItem(linkedItem.id);
-    showStatus(`Focused ${linkedItem.title || linkedItem.id} for source ${record.title}.`);
-    return;
-  }
-  showStatus(`Source ${record.title} has metadata only; no local file or URL is available.`);
+  await openEvidenceSource(record, page, {
+    getBlob: (blobKey) => evidenceStore.getBlob(blobKey),
+    showStatus,
+    findLinkedItem: () => state.items.find((item) => item.evidenceIds?.includes(id)),
+    focusLinkedItem: (item) => {
+      setInvestigationSurfaceOpen(false);
+      timelineView?.focusItem(item.id);
+    },
+  });
 }
 
 els.timelineViewRoot.addEventListener("timelineevidenceopen", async (event) => {
@@ -9011,45 +8817,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       return false;
     }
     if (portable) {
-      const records = new Map(
-        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
-      );
-      const blobs = new Map<string, Blob>();
-      for (const asset of portable.assets) {
-        const blobKey = `evidence:sha256:${asset.sha256}`;
-        blobs.set(blobKey, asset.blob);
-        const file = {
-          blobKey,
-          name: asset.name,
-          size: asset.blob.size,
-          mimeType: asset.blob.type,
-          sha256: asset.sha256,
-        };
-        if (!asset.sourceIds.length) {
-          const id = `portable-${asset.sha256}`;
-          if (records.has(id))
-            throw new Error("A portable evidence file conflicts with a project source ID.");
-          const type = file.mimeType.startsWith("image/")
-            ? "image"
-            : file.mimeType === "application/pdf"
-              ? "pdf"
-              : "document";
-          const record = evidenceStore.normalizeRecord({
-            id,
-            title: asset.name || asset.sha256,
-            type,
-            file,
-          });
-          if (record) records.set(id, record);
-        }
-        for (const id of asset.sourceIds) {
-          const record = records.get(id);
-          if (!record)
-            throw new Error(`The portable project references an unknown evidence source (${id}).`);
-          assertPortableSourceChecksum(record, asset.sha256);
-          records.set(id, { ...record, file });
-        }
-      }
+      const { records, blobs } = reconcilePortableEvidence(imported, portable);
       // Validate the graph before writing any package files, then commit the files together.
       const candidate = normalizeTimeline(
         { ...imported, evidence: [...records.values()] },
@@ -9129,18 +8897,9 @@ function canonicalProjectFilename(): string {
 
 async function portableProjectDownload(): Promise<File | null> {
   const project = state;
-  const entries = new Map<string, { blob: Blob; name: string; sourceIds: string[] }>();
-  for (const { id, file } of project.evidence) {
-    if (!file?.blobKey) continue;
-    const existing = entries.get(file.blobKey);
-    if (existing) {
-      existing.sourceIds.push(id);
-      continue;
-    }
-    const blob = await evidenceStore.getBlob(file.blobKey);
-    if (!blob) throw new Error(`The evidence file for ${id} is missing from this browser.`);
-    entries.set(file.blobKey, { blob, name: file.name || id, sourceIds: [id] });
-  }
+  const entries = await collectPortableEvidenceEntries(project.evidence, (key) =>
+    evidenceStore.getBlob(key),
+  );
   if (!entries.size) return null;
   const bytes = await createPortableProjectFile(project, [...entries.values()]);
   return new File([bytes], `${slug(project.title)}.lum`, { type: PORTABLE_PROJECT_MIME });
