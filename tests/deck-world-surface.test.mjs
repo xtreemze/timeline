@@ -2313,6 +2313,7 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
     };
 
     const { calls, runtime } = harness();
+    runtime.createTextLayer = (props) => ({ type: "text", props });
     const surface = new DeckWorldSurface(
       { style: {}, clientWidth: 360, clientHeight: 780 },
       runtime,
@@ -2332,6 +2333,25 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
       (datum) => datum.kind === "cluster" && (datum.placeIds?.length ?? 0) > 1,
     );
     assert.ok(aggregate, "mobile fixture begins as a multi-place aggregate");
+
+    const assertOnlyCenteredCount = () => {
+      const counts = renderedLayer(calls, DECK_WORLD_LAYER_IDS.clusterCounts).props;
+      const count = counts.data.find((datum) => datum.clusterId === aggregate.clusterId);
+      assert.ok(count, "the aggregate keeps its centered member count");
+      assert.equal(counts.getText(count), String(aggregate.clusterMembers.length));
+      const labels = renderedLayers(calls).find(
+        (layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels,
+      );
+      assert.ok(
+        !labels?.props.data.some(
+          (datum) => datum.kind === "cluster-label" && datum.clusterId === aggregate.clusterId,
+        ),
+        "a multi-place aggregate must not repeat its count in an outside label",
+      );
+    };
+    assertOnlyCenteredCount();
+    calls.deckProps.onHover({ object: aggregate });
+    assertOnlyCenteredCount();
 
     calls.deckProps.onClick({ object: aggregate });
 
@@ -5521,6 +5541,41 @@ test("selected story lines reach deck.gl without adding pickable historical occu
     calls.setProps
       .at(-1)
       .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.storyRoutes),
+  );
+  surface.destroy();
+});
+
+test("recorded journey trail uses a separate non-pickable layer without joining gaps", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime);
+  const paths = [
+    [
+      [4, 50],
+      [5, 50],
+    ],
+    [
+      [8, 50],
+      [9, 50],
+    ],
+  ];
+  surface.setStoryRoutes([{ id: "track", name: "Track", status: "observed", paths }]);
+  const trail = { paths };
+  surface.setStoryPlaybackPosition(null, trail);
+  const layer = calls.pathLayers.findLast(
+    ({ props }) => props.id === DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+  );
+  assert.equal(layer.props.data, paths);
+  assert.equal(layer.props.getPath(paths[0]), paths[0]);
+  assert.equal(layer.props.pickable, false);
+  assert.equal(layer.props.wrapLongitude, true);
+  const renders = calls.setProps.length;
+  surface.setStoryPlaybackPosition(null, trail);
+  assert.equal(calls.setProps.length, renders, "unchanged samples do not rebuild deck layers");
+  surface.setStoryPlaybackPosition(null);
+  assert.ok(
+    calls.setProps
+      .at(-1)
+      .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.recordedJourneyTrail),
   );
   surface.destroy();
 });

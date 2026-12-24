@@ -246,6 +246,7 @@ interface HapticPattern {
 }
 
 function hapticPattern(kind: string): HapticPattern {
+  if (kind === "date") return { duration: 8, magnitude: 0.1, vibration: 4 };
   if (kind === "cluster") return { duration: 14, magnitude: 0.18, vibration: 8 };
   if (kind === "drag") return { duration: 26, magnitude: 0.32, vibration: 12 };
   if (kind === "release") return { duration: 22, magnitude: 0.24, vibration: 10 };
@@ -256,7 +257,8 @@ function hapticPattern(kind: string): HapticPattern {
 export async function pulseHaptic(kind: string = "tick"): Promise<boolean> {
   if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
   const pattern = hapticPattern(kind);
-  if (await gamepadPulse(pattern.duration, pattern.magnitude)) return true;
+  // A calendar detent belongs to direct navigation, not an unrelated controller.
+  if (kind !== "date" && (await gamepadPulse(pattern.duration, pattern.magnitude))) return true;
   if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
     try {
       return Boolean(navigator.vibrate(pattern.vibration));

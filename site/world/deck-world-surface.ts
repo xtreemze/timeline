@@ -125,7 +125,10 @@ import {
   type WorldTemporalWindow,
   worldSelectionFromHit,
 } from "../../src/layout/world-surface.ts";
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type {
+  StoryPlaybackCamera,
+  StoryPlaybackTrail,
+} from "../../src/projection/story-playback-map.ts";
 import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type {
   ProjectedWorldInstance,
@@ -186,6 +189,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   coastlines: "lum-world-coastlines",
   borders: "lum-world-borders",
   storyRoutes: "lum-world-story-routes",
+  recordedJourneyTrail: "lum-world-recorded-journey-trail",
 });
 
 interface DeckRuntimeViewState {
@@ -2672,32 +2676,28 @@ function labelDatums(input: {
       clustersAtPlace.set(placeId, (clustersAtPlace.get(placeId) ?? 0) + 1);
     }
   }
-  const clusterLabelText = (cluster: DeckWorldClusterDatum): string => {
+  // The marker's independent centered count is the sole visible numeric summary.
+  // Keep meaningful place/sub-group names, but never emit a second aggregate label.
+  const clusterLabelText = (cluster: DeckWorldClusterDatum): string | undefined => {
     const placeIds = cluster.placeIds ?? [];
-    const memberCount = cluster.clusterMembers.length;
-    const siblingGroup =
-      placeIds.length === 1 && (clustersAtPlace.get(placeIds[0] as PlaceId) ?? 0) > 1;
+    if (placeIds.length !== 1) return undefined;
+    const [placeId] = placeIds;
+    const siblingGroup = (clustersAtPlace.get(placeId as PlaceId) ?? 0) > 1;
     const lead = siblingGroup ? input.clusterLeadLabel?.(cluster) : undefined;
-    // Several sub-groups share one place: name each by its leading member.
-    if (lead) return `${lead} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-    if (placeIds.length === 1) {
-      const [placeId] = placeIds;
-      const place = placeId ? placeById.get(placeId) : undefined;
-      if (place?.label) {
-        return `${place.label} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-      }
-    }
-    if (placeIds.length > 1) return `${placeIds.length} places · ${memberCount} nodes`;
-    return `${memberCount} node${memberCount === 1 ? "" : "s"}`;
+    return lead || (placeId ? placeById.get(placeId)?.label : undefined) || undefined;
   };
-  const clusters = selectPrioritizedLabels(input.clusters, {
-    budget,
-    isPinned: () => false,
-    importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
-    key: (cluster) => cluster.clusterId,
-  });
+  const clusters = selectPrioritizedLabels(
+    input.clusters.filter((cluster) => clusterLabelText(cluster)),
+    {
+      budget,
+      isPinned: () => false,
+      importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
+      key: (cluster) => cluster.clusterId,
+    },
+  );
   for (const cluster of clusters) {
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const emphasized = clusterInteracted(cluster);
     const key = `cluster:${cluster.clusterId}`;
     markerRadiusByKey.set(key, input.clusterMarkerRadiusPx(cluster));
@@ -2873,6 +2873,7 @@ function labelDatums(input: {
     const key = `cluster:${cluster.clusterId}`;
     if (placedByKey.has(key)) continue;
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const prior = input.previous.get(key);
     const datum =
       prior && labelDatumUnchanged(prior, text, cluster.position, true)
@@ -3213,6 +3214,7 @@ export class DeckWorldSurface implements WorldSurface {
   >();
   #storyRoutes: readonly StoryRoutePath[] = [];
   #storyPlaybackFollowing = false;
+  #storyPlaybackTrail: StoryPlaybackTrail | null = null;
   #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
@@ -5398,7 +5400,12 @@ export class DeckWorldSurface implements WorldSurface {
     this.#focusRegion(positions);
   }
 
-  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+  setStoryPlaybackPosition(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void {
+    const trailChanged = this.#storyPlaybackTrail !== (trail ?? null);
+    this.#storyPlaybackTrail = trail ?? null;
     const wasFollowing = this.#storyPlaybackFollowing;
     this.#storyPlaybackFollowing = position !== null;
     if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
@@ -5406,8 +5413,8 @@ export class DeckWorldSurface implements WorldSurface {
     }
     if (wasFollowing !== this.#storyPlaybackFollowing) {
       this.#syncClusterLifecycle();
-      this.#render();
     }
+    if (trailChanged || wasFollowing !== this.#storyPlaybackFollowing) this.#render();
     if (!position) return;
 
     const [longitude, latitude] = position.coordinate;
@@ -6103,6 +6110,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#directionDatumCache = new Map();
     this.#labelDatumCache = new Map();
     this.#storyRoutes = [];
+    this.#storyPlaybackTrail = null;
     this.#playbackStopFrames = new WeakMap();
     this.#overviewGroups = null;
     this.#spreadCache = null;
@@ -7832,6 +7840,21 @@ export class DeckWorldSurface implements WorldSurface {
                   }
                 : {}),
               updateTriggers: { getColor: this.#palette },
+            }),
+          ]
+        : []),
+      ...(this.#storyPlaybackTrail?.paths.length
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+              data: this.#storyPlaybackTrail.paths,
+              pickable: false,
+              getPath: (path: readonly RouteCoordinate[]) => path,
+              getColor: worldColorBytes(this.#palette.focus),
+              getWidth: 5,
+              widthUnits: "pixels",
+              positionFormat: "XY",
+              wrapLongitude: true,
             }),
           ]
         : []),

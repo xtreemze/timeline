@@ -497,6 +497,16 @@ jobs:
       - run: pnpm exec playwright install --with-deps chromium
       - name: Run interaction browser tests
         run: pnpm exec playwright test --config=playwright.config.ts tests/playwright/interaction.spec.ts
+      - name: Upload interaction browser evidence
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # actions/upload-artifact@v4
+        with:
+          name: interaction-browser-evidence
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 14
 
   contextual-authoring-browser:
     runs-on: ubuntu-latest
