@@ -20,7 +20,7 @@
 }
 
 .media-explorer::backdrop {
-  background: color-mix(in srgb, #000 65%, transparent);
+  background: color-mix(in srgb, var(--scrim) 65%, transparent);
 }
 
 .media-explorer header {
@@ -36,7 +36,7 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 1rem;
+  font-size: var(--text-md);
   margin: 0;
 }
 
@@ -82,7 +82,7 @@
   border: 1px solid var(--line, GrayText);
   border-radius: 0.5rem;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 

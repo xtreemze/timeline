@@ -16,6 +16,7 @@
   <link rel="manifest" href="../manifest.webmanifest">
   <link rel="apple-touch-icon" href="../pwa-icon-192.png">
   <link rel="icon" href="../icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/leaflet.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/timeline-view.css">
@@ -29,9 +30,11 @@
     <section id="app-shell" class="app-shell" aria-label="Lūm application" data-mode="view" data-editor-open="false" data-browser-open="false" data-graph-open="true">
       <nav class="app-tool-dock app-footer-bar" aria-label="Workspace controls">
         <div class="app-footer-zone app-footer-actions" role="group" aria-label="Primary workspace actions">
-          <button id="project-menu-toggle" class="toolbar-control app-tool app-project-tool project-menu-toggle" type="button" data-semantic-icon="folder" popovertarget="project-menu" aria-haspopup="menu" aria-controls="project-menu" aria-expanded="false" aria-label="Project actions" title="Project actions">
+          <lum-menu-trigger for="project-menu-root">
+          <button id="project-menu-toggle" class="toolbar-control app-tool app-project-tool project-menu-toggle" type="button" data-semantic-icon="folder" aria-label="Project actions" title="Project actions">
             <span class="app-tool-label sr-only">Project</span>
           </button>
+          </lum-menu-trigger>
           <button id="editor-toggle" class="toolbar-control app-tool" type="button" data-semantic-icon="edit" aria-controls="control-panel" aria-expanded="false" aria-label="Edit timeline" title="Edit timeline">
             <span class="app-tool-label sr-only">Edit</span>
           </button>
@@ -105,14 +108,15 @@
             <button id="control-panel-close" class="workspace-icon-button" type="button" data-semantic-icon="close" aria-label="Close editor" title="Close editor"><span class="sr-only">Close editor</span></button>
           </div>
         </header>
-        <div class="tabs" role="tablist" aria-label="Editor sections">
-          <button class="tab is-active" id="tab-items" role="tab" aria-selected="true" aria-controls="panel-items" data-panel="items" type="button">Items</button>
-          <button class="tab" id="tab-stories" role="tab" aria-selected="false" aria-controls="panel-stories" data-panel="stories" type="button">Stories</button>
-          <button class="tab" id="tab-categories" role="tab" aria-selected="false" aria-controls="panel-categories" data-panel="categories" type="button">Categories</button>
-          <button class="tab" id="tab-graph" role="tab" aria-selected="false" aria-controls="panel-graph" data-panel="graph" type="button">Graph</button>
-        </div>
+        <lum-tabs id="editor-tabs" default-value="items">
+        <lum-tabs-list class="tabs" aria-label="Editor sections">
+          <lum-tab value="items"><button class="tab" id="tab-items" type="button">Items</button></lum-tab>
+          <lum-tab value="stories"><button class="tab" id="tab-stories" type="button">Stories</button></lum-tab>
+          <lum-tab value="categories"><button class="tab" id="tab-categories" type="button">Categories</button></lum-tab>
+          <lum-tab value="graph"><button class="tab" id="tab-graph" type="button">Graph</button></lum-tab>
+        </lum-tabs-list>
 
-        <section id="panel-items" class="editor-section" role="tabpanel" aria-labelledby="tab-items">
+        <lum-tabs-panel id="panel-items" class="editor-section" value="items" keep-mounted>
           <div class="section-heading">
             <div>
               <p class="kicker">Chronology item</p>
@@ -212,24 +216,31 @@
                 <input id="item-start-date" type="hidden">
                 <input id="item-end-date" type="hidden">
 
-                <div id="item-calendar-popover" class="range-calendar" popover="auto" role="dialog" aria-label="Choose calendar date or date range">
-                  <div class="range-calendar-header">
-                    <button id="item-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button>
-                    <div class="range-calendar-period">
-                      <strong id="item-calendar-month">September</strong>
-                      <label class="range-calendar-year-wrap">
-                        <span class="sr-only">Calendar year</span>
-                        <input id="item-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
-                      </label>
+                <ui-popover id="item-calendar" modal="false">
+                  <ui-popover-content id="item-calendar-popover" class="range-calendar" anchor="#item-date-range" side="bottom" align="start" side-offset="6" collision-padding="8" initial-focus="[data-slot='calendar-day'][tabindex='0']" aria-label="Choose calendar date or date range" keep-mounted hidden>
+                    <ui-calendar class="range-calendar-body" min="0001-01-01" max="9999-12-31" week-starts-on="1" fixed-weeks>
+                      <div class="range-calendar-header">
+                        <ui-calendar-previous><button id="item-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button></ui-calendar-previous>
+                        <div class="range-calendar-period">
+                          <ui-calendar-month-select><select id="item-calendar-month" class="range-calendar-month" aria-label="Calendar month"></select></ui-calendar-month-select>
+                          <label class="range-calendar-year-wrap">
+                            <span class="sr-only">Calendar year</span>
+                            <input id="item-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
+                          </label>
+                        </div>
+                        <ui-calendar-next><button id="item-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button></ui-calendar-next>
+                      </div>
+                      <ui-calendar-grid class="range-calendar-grid">
+                        <ui-calendar-weekdays><template><ui-calendar-weekday class="range-calendar-weekday"></ui-calendar-weekday></template></ui-calendar-weekdays>
+                        <ui-calendar-weeks><template><ui-calendar-day class="range-calendar-day"></ui-calendar-day></template></ui-calendar-weeks>
+                      </ui-calendar-grid>
+                    </ui-calendar>
+                    <div class="range-calendar-footer">
+                      <span id="item-calendar-help">Choose a date.</span>
+                      <button id="item-calendar-clear" class="button ghost" type="button">Clear</button>
                     </div>
-                    <button id="item-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button>
-                  </div>
-                  <div id="item-calendar-grid" class="range-calendar-grid" role="grid" aria-label="Calendar days"></div>
-                  <div class="range-calendar-footer">
-                    <span id="item-calendar-help">Choose a date.</span>
-                    <button id="item-calendar-clear" class="button ghost" type="button">Clear</button>
-                  </div>
-                </div>
+                  </ui-popover-content>
+                </ui-popover>
 
                 <div class="temporal-clock-grid">
                   <section class="temporal-clock-section" aria-labelledby="start-time-heading">
@@ -788,9 +799,9 @@
             </div>
           </form>
           <p class="privacy-note">Chronology items provide narrative/presentation context. Canonical graph time and place belong to edges: edge.time drives timeline projection and edge.placeId resolves reusable WGS 84 / CRS84 place geometry for maps. Imported text is always rendered as text, never HTML.</p>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-stories" class="editor-section" role="tabpanel" aria-labelledby="tab-stories" hidden>
+        <lum-tabs-panel id="panel-stories" class="editor-section" value="stories" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Narrative path</p>
@@ -839,9 +850,9 @@
           <div class="divider"></div>
           <div class="subheading-row"><h3>Saved stories</h3><span id="saved-story-count">0</span></div>
           <div id="story-list" class="story-list"></div>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-categories" class="editor-section" role="tabpanel" aria-labelledby="tab-categories" hidden>
+        <lum-tabs-panel id="panel-categories" class="editor-section" value="categories" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Classification</p>
@@ -870,9 +881,9 @@
           </form>
           <p id="category-form-error" class="form-error" role="alert" hidden></p>
           <div id="category-list" class="category-list"></div>
-        </section>
+        </lum-tabs-panel>
 
-        <section id="panel-graph" class="editor-section" role="tabpanel" aria-labelledby="tab-graph" hidden>
+        <lum-tabs-panel id="panel-graph" class="editor-section" value="graph" keep-mounted hidden>
           <div class="section-heading">
             <div>
               <p class="kicker">Node-edge model</p>
@@ -1170,24 +1181,31 @@
               </label>
               <input id="graph-edge-start-date" type="hidden">
               <input id="graph-edge-end-date" type="hidden">
-              <div id="graph-edge-calendar-popover" class="range-calendar" popover="auto" role="dialog" aria-label="Choose relationship active date or range">
-                <div class="range-calendar-header">
-                  <button id="graph-edge-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button>
-                  <div class="range-calendar-period">
-                    <strong id="graph-edge-calendar-month">September</strong>
-                    <label class="range-calendar-year-wrap">
-                      <span class="sr-only">Calendar year</span>
-                      <input id="graph-edge-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
-                    </label>
+              <ui-popover id="graph-edge-calendar" modal="false">
+                <ui-popover-content id="graph-edge-calendar-popover" class="range-calendar" anchor="#graph-edge-date-range" side="bottom" align="start" side-offset="6" collision-padding="8" initial-focus="[data-slot='calendar-day'][tabindex='0']" aria-label="Choose relationship active date or range" keep-mounted hidden>
+                  <ui-calendar class="range-calendar-body" min="0001-01-01" max="9999-12-31" week-starts-on="1" fixed-weeks>
+                    <div class="range-calendar-header">
+                      <ui-calendar-previous><button id="graph-edge-calendar-prev" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-left" aria-label="Previous month" title="Previous month"><span class="sr-only">Previous month</span></button></ui-calendar-previous>
+                      <div class="range-calendar-period">
+                        <ui-calendar-month-select><select id="graph-edge-calendar-month" class="range-calendar-month" aria-label="Calendar month"></select></ui-calendar-month-select>
+                        <label class="range-calendar-year-wrap">
+                          <span class="sr-only">Calendar year</span>
+                          <input id="graph-edge-calendar-year" class="range-calendar-year" type="number" min="1" max="9999" step="1" inputmode="numeric" aria-label="Calendar year">
+                        </label>
+                      </div>
+                      <ui-calendar-next><button id="graph-edge-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button></ui-calendar-next>
+                    </div>
+                    <ui-calendar-grid class="range-calendar-grid">
+                      <ui-calendar-weekdays><template><ui-calendar-weekday class="range-calendar-weekday"></ui-calendar-weekday></template></ui-calendar-weekdays>
+                      <ui-calendar-weeks><template><ui-calendar-day class="range-calendar-day"></ui-calendar-day></template></ui-calendar-weeks>
+                    </ui-calendar-grid>
+                  </ui-calendar>
+                  <div class="range-calendar-footer">
+                    <span>Relation active time</span>
+                    <button id="graph-edge-calendar-clear" class="button ghost" type="button">Clear</button>
                   </div>
-                  <button id="graph-edge-calendar-next" class="icon-button range-calendar-nav" type="button" data-semantic-icon="chevron-right" aria-label="Next month" title="Next month"><span class="sr-only">Next month</span></button>
-                </div>
-                <div id="graph-edge-calendar-grid" class="range-calendar-grid" role="grid" aria-label="Calendar days"></div>
-                <div class="range-calendar-footer">
-                  <span>Relation active time</span>
-                  <button id="graph-edge-calendar-clear" class="button ghost" type="button">Clear</button>
-                </div>
-              </div>
+                </ui-popover-content>
+              </ui-popover>
             </fieldset>
 
             <p id="graph-edge-error" class="form-error" role="alert" hidden></p>
@@ -1204,7 +1222,8 @@
           <div id="graph-place-list" class="graph-record-list"></div>
           <div class="subheading-row"><h3>Edges</h3><span id="graph-edge-count">0</span></div>
           <div id="graph-edge-list" class="graph-record-list"></div>
-        </section>
+        </lum-tabs-panel>
+        </lum-tabs>
       </aside>
 
         <aside id="timeline-browser-sheet" class="timeline-browser-sheet app-browser-sheet" role="dialog" aria-modal="false" aria-labelledby="timeline-heading" aria-hidden="true" hidden>
@@ -1288,12 +1307,13 @@
           </div>
         </aside>
 
-      <aside id="project-import-review-sheet" class="project-import-review-sheet" role="dialog" aria-modal="true" aria-labelledby="project-import-review-title" aria-describedby="project-import-review-summary" aria-hidden="true" hidden>
+      <ui-dialog id="project-import-review" close-on-outside-press="false">
+      <ui-dialog-content id="project-import-review-sheet" class="project-import-review-sheet" aria-describedby="project-import-review-summary" initial-focus="#project-import-review-close" keep-mounted hidden>
         <section class="project-import-review-panel">
           <header class="app-surface-header">
             <div>
               <p class="kicker">Verify import</p>
-              <h2 id="project-import-review-title">Review generated project</h2>
+              <ui-dialog-title><h2 id="project-import-review-title">Review generated project</h2></ui-dialog-title>
             </div>
             <button id="project-import-review-close" class="workspace-icon-button" type="button" data-semantic-icon="close" aria-label="Close generated project review" title="Close generated project review"><span class="sr-only">Close generated project review</span></button>
           </header>
@@ -1332,7 +1352,8 @@
             <button id="project-import-review-approve" class="button primary" type="button">Approve and replace project</button>
           </div>
         </section>
-      </aside>
+      </ui-dialog-content>
+      </ui-dialog>
 
       <div id="reading-hint" class="reading-hint" role="note" aria-label="How to read this timeline" hidden>
         <p id="reading-hint-text" style="margin:0">Click any event to read it. Use the arrow keys to move between events. Choose a story in the title bar.</p>
@@ -1369,18 +1390,19 @@
       <luum-edit-request-sheet id="edit-request-sheet"></luum-edit-request-sheet>
 
       <section class="timeline-panel" aria-label="Timeline presentation">
-        <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
-
         <section id="presentation-stage" class="presentation-stage" data-stage-shape="stacked" data-timeline-orientation="horizontal" aria-label="Timeline presentation with contextual relation graph and place map">
-          <div class="journey-playback-overlay">
-            <div id="timeline-playback-progress" hidden>
-              <div id="timeline-playback-step" aria-live="polite" aria-atomic="true"></div>
-              <div class="playback-clocks">
-                <span id="timeline-playback-clock" aria-hidden="true"></span>
-                <span id="timeline-playback-source-clock" aria-hidden="true"></span>
-                <span id="timeline-playback-map" hidden></span>
+          <div class="workspace-world-overlays">
+            <lum-guide id="guide-panel" class="guide-panel" hidden></lum-guide>
+            <div class="journey-playback-overlay">
+              <div id="timeline-playback-progress" hidden>
+                <div id="timeline-playback-step" aria-live="polite" aria-atomic="true"></div>
+                <div class="playback-clocks">
+                  <span id="timeline-playback-clock" aria-hidden="true"></span>
+                  <span id="timeline-playback-source-clock" aria-hidden="true"></span>
+                  <span id="timeline-playback-map" hidden></span>
+                </div>
+                <div id="timeline-playback-interval" aria-live="polite" hidden></div>
               </div>
-              <div id="timeline-playback-interval" aria-live="polite" hidden></div>
             </div>
           </div>
           <luum-timeline id="timeline-view" class="timeline-view" aria-label="Interactive timeline">
@@ -1422,72 +1444,74 @@
                 <span id="story-count">0 stories</span>
                 <span id="category-count">0 categories</span>
               </div>
-            <div id="project-menu" class="project-menu" popover="auto" role="menu" aria-label="Project actions" aria-describedby="project-menu-description">
+            <lum-menu id="project-menu-root" modal="false">
+            <lum-menu-content id="project-menu" class="project-menu" side="top" align="center" side-offset="8" collision-padding="8" keep-mounted aria-label="Project actions" aria-describedby="project-menu-description">
               <header class="project-menu-header" aria-hidden="true">
                 <strong id="project-menu-title">Project</strong>
                 <span id="project-menu-description" class="sr-only">Local project file and workspace actions</span>
               </header>
               <div class="project-actions">
-                <section class="project-menu-group" role="group" aria-labelledby="project-start-label">
+                <lum-menu-group class="project-menu-group" aria-labelledby="project-start-label">
                   <p id="project-start-label" class="project-menu-label">Start</p>
-                  <button id="load-sample" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="magic" aria-label="Load example Replace the current workspace" title="Load example" data-project-menu-close>
+                  <lum-menu-item><button id="load-sample" class="project-menu-action" type="button" data-semantic-icon="magic" aria-label="Load example Replace the current workspace" title="Load example">
                     <span>Load example</span><small>Replace the current workspace</small>
-                  </button>
-                </section>
-                <section class="project-menu-group" role="group" aria-labelledby="project-mode-label">
+                  </button></lum-menu-item>
+                </lum-menu-group>
+                <lum-menu-group class="project-menu-group" aria-labelledby="project-mode-label">
                   <p id="project-mode-label" class="project-menu-label">Mode</p>
-                  <button id="editing-mode-toggle" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="edit" aria-label="Turn editing on" title="Turn editing on" data-project-menu-close>
+                  <lum-menu-item><button id="editing-mode-toggle" class="project-menu-action" type="button" data-semantic-icon="edit" aria-label="Turn editing on" title="Turn editing on">
                     <span>Turn editing on</span>
-                  </button>
-                </section>
-                <section id="hosted-account-group" class="project-menu-group" role="group" aria-label="Private workspace" hidden>
-                  <button id="hosted-account-open" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="person" aria-label="Account Sign in to a private workspace" title="Account" aria-haspopup="dialog" aria-controls="hosted-account-dialog">
+                  </button></lum-menu-item>
+                </lum-menu-group>
+                <lum-menu-group id="hosted-account-group" class="project-menu-group" aria-label="Private workspace" hidden>
+                  <lum-menu-item><button id="hosted-account-open" class="project-menu-action" type="button" data-semantic-icon="person" aria-label="Account Sign in to a private workspace" title="Account" aria-haspopup="dialog" aria-controls="hosted-account-dialog">
                     <span>Account</span><small>Sign in to a private workspace</small>
-                  </button>
-                </section>
-                <section class="project-menu-group" role="group" aria-labelledby="project-import-label">
+                  </button></lum-menu-item>
+                </lum-menu-group>
+                <lum-menu-group class="project-menu-group" aria-labelledby="project-import-label">
                   <p id="project-import-label" class="project-menu-label">Import</p>
-                  <button id="import-json-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="object" aria-label="Open project" title="Open project" data-project-menu-close>
+                  <lum-menu-item><button id="import-json-trigger" class="project-menu-action" type="button" data-semantic-icon="folder" aria-label="Open project" title="Open project">
                     <span>Open project</span>
-                  </button>
-                  <button id="import-interchange-trigger" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Import interchange" title="Import interchange" data-project-menu-close>
+                  </button></lum-menu-item>
+                  <lum-menu-item><button id="import-interchange-trigger" class="project-menu-action" type="button" data-semantic-icon="upload" aria-label="Import interchange" title="Import interchange">
                     <span>Import interchange</span>
-                  </button>
+                  </button></lum-menu-item>
                   <input id="import-json" type="file" multiple accept="application/vnd.lum.project,application/vnd.lum.project+json,application/json,application/x-luum+json,.lum.json,.lum,.lum-manifest.json,.luum,.json,image/*" hidden>
                   <input id="import-interchange" type="file" accept="application/json,application/xml,text/xml,.json,.xml" hidden>
-                </section>
-                <section class="project-menu-group" role="group" aria-labelledby="project-export-label">
+                </lum-menu-group>
+                <lum-menu-group class="project-menu-group" aria-labelledby="project-export-label">
                   <p id="project-export-label" class="project-menu-label">Export</p>
-                  <button id="export-json" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="object" aria-label="Save project" title="Save project" data-project-menu-close>
+                  <lum-menu-item><button id="export-json" class="project-menu-action" type="button" data-semantic-icon="download" aria-label="Save project" title="Save project">
                     <span>Save project</span>
-                  </button>
-                  <button id="copy-view-link" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Copy view link" title="Copy view link for readers with the same project" data-project-menu-close>
+                  </button></lum-menu-item>
+                  <lum-menu-item><button id="copy-view-link" class="project-menu-action" type="button" data-semantic-icon="link" aria-label="Copy view link" title="Copy view link for readers with the same project">
                     <span>Copy view link</span>
-                  </button>
-                  <button id="share-project" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Share project JSON" title="Share project JSON (local evidence files excluded)" data-project-menu-close hidden>
+                  </button></lum-menu-item>
+                  <lum-menu-item><button id="share-project" class="project-menu-action" type="button" data-semantic-icon="share" aria-label="Share project JSON" title="Share project JSON (local evidence files excluded)" hidden>
                     <span>Share project JSON</span>
-                  </button>
-                  <button id="export-interchange" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="relation" aria-label="Export interchange JSON" title="Export interchange JSON" data-project-menu-close>
+                  </button></lum-menu-item>
+                  <lum-menu-item><button id="export-interchange" class="project-menu-action" type="button" data-semantic-icon="code" aria-label="Export interchange JSON" title="Export interchange JSON">
                     <span>Export interchange JSON</span>
-                  </button>
-                  <button id="export-markdown" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="note" aria-label="Export Markdown" title="Export Markdown" data-project-menu-close>
+                  </button></lum-menu-item>
+                  <lum-menu-item><button id="export-markdown" class="project-menu-action" type="button" data-semantic-icon="note" aria-label="Export Markdown" title="Export Markdown">
                     <span>Export Markdown</span>
-                  </button>
-                </section>
-                <section class="project-menu-group" role="group" aria-labelledby="project-other-label">
+                  </button></lum-menu-item>
+                </lum-menu-group>
+                <lum-menu-group class="project-menu-group" aria-labelledby="project-other-label">
                   <p id="project-other-label" class="project-menu-label">Project</p>
-                  <button id="install-app" class="project-menu-action" type="button" role="menuitem" data-semantic-icon="magic" aria-label="Install Lūm" title="Install Lūm" data-project-menu-close hidden>
+                  <lum-menu-item><button id="install-app" class="project-menu-action" type="button" data-semantic-icon="magic" aria-label="Install Lūm" title="Install Lūm" hidden>
                     <span>Install Lūm</span>
-                  </button>
-                  <a class="project-menu-action" href="https://github.com/xtreemze/timeline" role="menuitem" data-semantic-icon="note" data-project-menu-close>
+                  </button></lum-menu-item>
+                  <lum-menu-item><a class="project-menu-action" href="https://github.com/xtreemze/timeline" data-semantic-icon="note">
                     <span>GitHub</span>
-                  </a>
-                  <button id="clear-timeline" class="project-menu-action is-danger" type="button" role="menuitem" data-semantic-icon="danger" aria-label="Clear project Remove local project data" title="Clear project" data-project-menu-close>
+                  </a></lum-menu-item>
+                  <lum-menu-item><button id="clear-timeline" class="project-menu-action is-danger" type="button" data-semantic-icon="danger" aria-label="Clear project Remove local project data" title="Clear project">
                     <span>Clear project</span><small>Remove local project data</small>
-                  </button>
-                </section>
+                  </button></lum-menu-item>
+                </lum-menu-group>
               </div>
-            </div>
+            </lum-menu-content>
+            </lum-menu>
 
             </header>
                     <p id="timeline-surface-help" class="sr-only">Tap or click a timeline point or range to select that occurrence. Double-tap or double-click an occurrence to center and zoom on its time without reopening its details. Double-tap or double-click empty time to zoom at that temporal position. Drag along the time axis to pan with inertia. Scroll or pinch over the timeline for slow pointer-anchored zoom. The timeline View controls run from whole chronology context, through the focused event with two neighboring events, to an isolated focused-event time window that preserves intersecting timeline items. Home fits the currently visible or filtered chronology; Shift+Home fits the full chronology. Selecting an event enters a full focused composition. In focused presentation mode, Left and Right move between events, Up and Down move between photographs, Space or media Play/Pause toggles automatic advance, and Escape or Browser Back returns. Standard gamepads and TV remote D-pads use the same commands. Any manual interaction pauses automatic advance. Press F while the presentation stage has focus to enter or leave full screen; the timeline and relation graph remain visible, with focused detail arranged beside the graph and place context shown when the focused event provides it.</p>
@@ -1524,9 +1548,11 @@
 
       </section>
     </section>
-    <dialog id="hosted-account-dialog" class="hosted-account-dialog" aria-labelledby="hosted-account-title">
-      <form id="hosted-account-form" method="dialog" novalidate>
-        <h2 id="hosted-account-title">Account</h2>
+    <ui-dialog id="hosted-account">
+    <ui-dialog-backdrop class="hosted-account-backdrop" hidden></ui-dialog-backdrop>
+    <ui-dialog-content id="hosted-account-dialog" class="hosted-account-dialog" initial-focus="#hosted-account-address" keep-mounted hidden>
+      <form id="hosted-account-form" novalidate>
+        <ui-dialog-title><h2 id="hosted-account-title">Account</h2></ui-dialog-title>
         <p id="hosted-account-help">Enter your trusted Lūm workspace address. Sign-in happens there, in a new tab.</p>
         <label for="hosted-account-address">Private workspace address</label>
         <input id="hosted-account-address" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="hosted-account-help hosted-account-error" required>
@@ -1541,7 +1567,8 @@
           <button id="hosted-account-launch" type="submit">Open private workspace</button>
         </div>
       </form>
-    </dialog>
+    </ui-dialog-content>
+    </ui-dialog>
   </main>
 
 

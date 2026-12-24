@@ -1,7 +1,7 @@
 {
   "name": "lum",
   "private": true,
-  "version": "0.6.0",
+  "version": "0.6.3",
   "type": "module",
   "engines": {
     "node": ">=24.0.0",
@@ -159,6 +159,7 @@
     "@luma.gl/webgl": "9.4.2",
     "@luma.gl/webgpu": "9.4.2",
     "@ui-sdk/core": "0.1.0-beta.25",
+    "@ui-sdk/web": "0.1.0-beta.25",
     "d3-dag": "2.0.0",
     "d3-force": "3.0.1",
     "leaflet": "1.9.4",

@@ -8,7 +8,10 @@ import type {
   WorldForceTuning,
 } from "../../src/layout/world-force-simulation.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../../src/layout/world-surface.ts";
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type {
+  StoryPlaybackCamera,
+  StoryPlaybackTrail,
+} from "../../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../../src/projection/story-routes.ts";
 import { LuumWorldSurfaceElement } from "../components/world-surface-element.ts";
 import { createDeckWorldRuntime, type DeckWorldBindings } from "./deck-world-runtime.ts";
@@ -35,7 +38,10 @@ export interface WorldApplicationView {
   setModel(model: WorldViewModel): void;
   setStoryRoutes(routes: readonly StoryRoute[]): void;
   fitStoryRoutes(): void;
-  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void;
+  setStoryPlaybackPosition(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void;
   setWindow(viewport: WorldViewViewport | null): void;
   previewWindow(viewport: WorldViewViewport | null): void;
   setFocus(id: string | number | null, framing?: WorldFocusFraming): void;
@@ -146,8 +152,11 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
     this.#surface.fitStoryRoutes();
   }
 
-  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
-    this.#surface.setStoryPlaybackPosition(position);
+  setStoryPlaybackPosition(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void {
+    this.#surface.setStoryPlaybackPosition(position, trail);
   }
 
   setWindow(viewport: WorldViewViewport | null): void {
@@ -365,6 +374,9 @@ class ScheduledWorldProjectionView implements WorldApplicationView {
 function revealInitialWorldZoom(controls: HTMLElement): void {
   const zoom = controls.querySelector<HTMLElement>('[aria-label="World zoom"]');
   if (!zoom) return;
+  // Someone who already opened a menu or focused a control here keeps it in place.
+  const dock = controls.closest(".app-footer-bar");
+  if (dock?.querySelector(':focus, [aria-expanded="true"]')) return;
   for (const selector of [".app-footer-view", ".app-footer-bar"]) {
     const scroller = controls.closest<HTMLElement>(selector);
     if (!scroller || scroller.scrollWidth <= scroller.clientWidth) continue;

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "vite-plus/test";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 test("retained occurrences synchronize hover focus and selection without rerendering", async () => {
   const [source, css] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/timeline-view.css", import.meta.url), "utf8"),
   ]);
 
@@ -39,14 +40,20 @@ test("connector and point emphasis follows the retained occurrence state", async
 });
 
 test("interaction positioning performs no per-card layout read and freezes label topology", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   const positionStart = source.indexOf("  positionRecord(");
   const positionEnd = source.indexOf("  createTimelineTick(", positionStart);
   const positionBody = source.slice(positionStart, positionEnd);
   assert.equal((positionBody.match(/getBoundingClientRect/g) ?? []).length, 2);
-  assert.match(positionBody, /const sideCorrectionStart =\s*!this\.retention\.active &&[\s\S]*?\? terminal\.getBoundingClientRect\(\)/);
-  assert.match(positionBody, /if \(sideCorrectionStart\) \{\s*const sideCorrectionEnd = terminal\.getBoundingClientRect\(\)/);
+  assert.match(
+    positionBody,
+    /const sideCorrectionStart =\s*!this\.retention\.active &&[\s\S]*?\? terminal\.getBoundingClientRect\(\)/,
+  );
+  assert.match(
+    positionBody,
+    /if \(sideCorrectionStart\) \{\s*const sideCorrectionEnd = terminal\.getBoundingClientRect\(\)/,
+  );
   assert.doesNotMatch(positionBody, /querySelector/);
   assert.match(positionBody, /committedLaneLimit\(this\.orientation, crossExtent, primaryLength\)/);
   assert.match(positionBody, /labelBeforeForPosition/);
@@ -66,7 +73,7 @@ test("interaction positioning performs no per-card layout read and freezes label
 });
 
 test("retained card semantic work is dataset-scoped and cross geometry is cached", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /itemEpoch = 0/);
   assert.match(source, /this\.itemEpoch \+= 1/);
@@ -105,7 +112,7 @@ test("retained card semantic work is dataset-scoped and cross geometry is cached
 });
 
 test("continuous input publishes viewport state only from the rendered animation frame", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /scheduleInteractionRender\(\): void/);
   assert.match(source, /this\.pendingViewportEmit = true;[\s\S]{0,100}this\.scheduleRender\(\)/);
@@ -128,7 +135,7 @@ test("continuous input publishes viewport state only from the rendered animation
 });
 
 test("interaction surface geometry is cached for the epoch and invalidated at commit", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /interactionSurfaceRect: DOMRect \| null = null/);
   assert.match(
@@ -143,7 +150,10 @@ test("interaction surface geometry is cached for the epoch and invalidated at co
   const commitEnd = source.indexOf("  scheduleInteractionRender(", commitStart);
   const commitBody = source.slice(commitStart, commitEnd);
   assert.match(commitBody, /this\.interactionSurfaceRect = null/);
-  assert.ok(commitBody.indexOf("this.interactionSurfaceRect = null") < commitBody.indexOf("this.retention = commitRetention"));
+  assert.ok(
+    commitBody.indexOf("this.interactionSurfaceRect = null") <
+      commitBody.indexOf("this.retention = commitRetention"),
+  );
   const refreshStart = source.indexOf("  refreshLayout(): void {");
   const refreshEnd = source.indexOf("  runStructuralTransaction(", refreshStart);
   const refreshBody = source.slice(refreshStart, refreshEnd);
@@ -166,7 +176,7 @@ test("interaction surface geometry is cached for the epoch and invalidated at co
 });
 
 test("retained commits flush the final interaction frame and replan before their only committed paint", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
   const commitStart = source.indexOf("  commitInteraction(): void {");
   const commitEnd = source.indexOf("  scheduleInteractionRender(): void {", commitStart);
   const commitBody = source.slice(commitStart, commitEnd);
@@ -196,7 +206,7 @@ test("retained commits flush the final interaction frame and replan before their
 });
 
 test("committed rail and primary card corrections are short, cancelable, and reduced-motion aware", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /LAYOUT_CORRECTION_DURATION_MS = 140/);
   assert.match(source, /layoutCorrectionAnimations = new Map</);
@@ -219,7 +229,7 @@ test("committed rail and primary card corrections are short, cancelable, and red
 });
 
 test("stable interaction-frame metadata writes are coalesced", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /lastReadoutKey = ""/);
 
@@ -250,7 +260,7 @@ test("stable interaction-frame metadata writes are coalesced", async () => {
 });
 
 test("structural axis relocation keeps the retained scene visually continuous", async () => {
-  const source = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const source = await readTimelineViewSource();
 
   assert.match(source, /lastRenderedAxisCross: number \| null = null/);
   assert.match(source, /lastRenderedAxisOrientation: Orientation \| null = null/);

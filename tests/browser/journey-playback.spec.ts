@@ -231,6 +231,11 @@ test("journey playback selects timed moments, skips a gap and exposes the route"
   page,
   isMobile,
 }, testInfo) => {
+  // This test renders every moving frame of both zoom ramps under a fake clock. It takes
+  // about 14 s on an idle machine, so a CI runner twice as slow, or any loaded machine,
+  // ran into the fixed 30 s limit (the progress panel was still at "4 / 5"). Triple the
+  // time budget; every assertion stays as it was.
+  test.slow();
   const { progress, wait, pageState } = await startJourney(page);
   await expect(page.locator("#story-focus-position")).toBeHidden();
   await expect(page.locator("#timeline-playback-meter")).toHaveCount(0);
@@ -648,4 +653,150 @@ test("a guided chapter links moment ticks and map edges through journey playback
       ).toBe(true);
     }
   }
+});
+
+test("recorded journey reveals a segmented trail from the existing playhead", async ({
+  page,
+}, testInfo) => {
+  const utc = (minute: string) => `2026-01-01T10:${minute}Z`;
+  const instant = (minute: string) => ({
+    type: "instant",
+    start: { value: utc(minute), precision: "minute" },
+    end: null,
+  });
+  const point = (id: string, coordinates: number[]) => ({
+    id,
+    name: id,
+    geometry: { type: "Point", coordinates },
+    sourceIds: [],
+    attributes: {},
+  });
+  const project = {
+    $schema: "https://xtreemze.github.io/timeline/schemas/lum-project-v1.schema.json",
+    format: "lum-project",
+    interchangeVersion: 1,
+    schemaVersion: 3,
+    projectKey: "recorded-journey-fixture",
+    revision: 1,
+    savedAt: "2026-01-01T00:00:00.000Z",
+    project: {
+      schemaVersion: 3,
+      entities: [
+        {
+          id: "rider",
+          name: "Rider",
+          type: "person",
+          alternateNames: [],
+          sourceIds: [],
+          attributes: {},
+        },
+      ],
+      relationships: [],
+      sources: [],
+      categories: [],
+      occurrences: [
+        { id: "departure", title: "Departure", time: instant("00") },
+        { id: "arrival", title: "Arrival", time: instant("50") },
+      ].map((item) => ({
+        ...item,
+        attributes: {},
+        participantContexts: [{ entityId: "rider" }],
+        relationshipIds: [],
+        sourceIds: [],
+        confidence: null,
+      })),
+      places: [
+        point("origin", [2, 45]),
+        point("destination", [12, 45]),
+        {
+          id: "track",
+          name: "Recorded ride",
+          sourceIds: [],
+          geometry: {
+            type: "MultiLineString",
+            coordinates: [
+              [
+                [2, 45],
+                [5, 48],
+              ],
+              [
+                [10, 48],
+                [12, 45],
+              ],
+            ],
+          },
+          attributes: {
+            route: {
+              status: "observed",
+              waypointTimes: [
+                [utc("00"), utc("04")],
+                [utc("40"), utc("50")],
+              ],
+            },
+          },
+        },
+      ],
+      stories: [
+        {
+          id: "ride",
+          title: "Recorded-ride fixture",
+          occurrenceIds: ["departure", "arrival"],
+          placeIds: ["origin", "destination", "track"],
+          attributes: {
+            playbackLegs: [
+              {
+                routeId: "track",
+                fromPlaceId: "origin",
+                toPlaceId: "destination",
+                travelMode: "road",
+                start: { occurrenceId: "departure" },
+                end: { occurrenceId: "arrival" },
+              },
+            ],
+          },
+        },
+      ],
+    },
+  };
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.removeItem("lum:editing"));
+  await page.addInitScript(() => {
+    document.addEventListener("worldviewportchange", (event) => {
+      const { camera } = (event as CustomEvent<{ camera: { longitude: number; latitude: number } }>)
+        .detail;
+      document.documentElement.dataset.journeyCenter = [camera.longitude, camera.latitude].join(
+        ",",
+      );
+    });
+  });
+  await page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(() => "TimelineAgentAPI" in globalThis);
+  await page.locator("#import-json").setInputFiles({
+    name: "recorded-journey.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+  await page.getByRole("button", { name: "Got it", exact: true }).click();
+  await page.locator("#story-strip").getByRole("button", { name: "Recorded-ride fixture" }).click();
+  const interval = page.locator("#timeline-auto-seconds");
+  await interval.fill("2");
+  await interval.press("Tab");
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await page.locator("#timeline-auto-toggle").click();
+  await expect(page.locator("#timeline-playback-step")).toContainText("Departure");
+  await page.clock.runFor(80);
+  await page.clock.fastForward(1100);
+  const status = page.locator("#timeline-playback-map");
+  if (testInfo.project.use.reducedMotion === "reduce") {
+    await expect(status).toBeHidden();
+    await expect(page.locator("html")).toHaveAttribute("data-journey-center", "2,45");
+  } else {
+    await expect(status).toHaveText("Track coverage gap");
+    await expect(page.locator("html")).toHaveAttribute("data-journey-center", "5,48");
+  }
+  await page.clock.fastForward(1000);
+  await expect(page.locator("#timeline-playback-step")).toContainText("Arrival");
+  await expect(status).toHaveText("Recorded track so far");
+  await expect(page.locator("html")).toHaveAttribute("data-journey-center", "12,45");
 });

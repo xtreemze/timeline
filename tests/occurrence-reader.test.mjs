@@ -33,7 +33,11 @@ const item = {
   tags: [{ label: "Release", icon: "gate", hue: 0 }],
   evidenceIds: ["E-0017"],
   media: [
-    { src: "data:image/png;base64,AAAA", alt: "Front page", caption: "The Daily Ledger, 6 May 2012" },
+    {
+      src: "data:image/png;base64,AAAA",
+      alt: "Front page",
+      caption: "The Daily Ledger, 6 May 2012",
+    },
   ],
 };
 
@@ -54,8 +58,8 @@ test("reader model gathers what a reader needs, with no editing affordance", () 
 
 test("date labels follow the recorded precision and ranges", () => {
   assert.equal(
-    occurrenceDateLabel({ start: "2010", time: { start: { value: "2010", precision: "year" } } }),
-    "2010",
+    occurrenceDateLabel({ start: "2012", time: { start: { value: "2012", precision: "year" } } }),
+    "2012",
   );
   assert.equal(
     occurrenceDateLabel({
@@ -383,4 +387,11 @@ test("explicit PDF and image evidence can use the media viewer without changing 
   assert.equal(model.sourceLinks.get("image").preview, true);
   assert.equal(model.sourceLinks.get("website").preview, undefined);
   assert.equal(model.sourceLinks.has("unsafe"), false);
+});
+
+test("the reader model carries a date note and is empty when there is none", () => {
+  const note = "Start date confirmed in two sources.";
+  const model = occurrenceReaderModel({ ...item, dateNote: note }, state);
+  assert.equal(model.dateNote, note);
+  assert.equal(occurrenceReaderModel(item, state).dateNote, "");
 });

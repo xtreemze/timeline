@@ -59,6 +59,11 @@ export const SEMANTIC_ICON_NAMES = Object.freeze([
   "gate",
   "market",
   "castle",
+  "city",
+  "town",
+  "village",
+  "airport",
+  "region",
   "view",
   "organization",
   "authority",
@@ -71,6 +76,8 @@ export const SEMANTIC_ICON_NAMES = Object.freeze([
   "call",
   "protection",
   "vehicle",
+  "train",
+  "ship",
   "clock",
   "question",
   "flag",
@@ -150,6 +157,8 @@ const SEMANTIC_ICON_ALIASES = new Map<string, SemanticIconName>([
   ["phone", "call"],
   ["car", "vehicle"],
   ["airplane", "flight"],
+  ["railway", "train"],
+  ["ferry", "ship"],
   ["payment", "money"],
   ["asylum", "protection"],
   ["deadline", "clock"],
@@ -164,6 +173,42 @@ const SEMANTIC_ICON_ALIASES = new Map<string, SemanticIconName>([
   ["pdf", "evidence"],
   ["file", "evidence"],
   ["location", "place"],
+  ["house", "home"],
+  ["residence", "home"],
+]);
+
+/**
+ * The kind of a place (`attributes.kind` on a place record) and the glyph its map marker shows.
+ * Kinds are plain nouns; a kind without an entry here keeps the generic `place` pin glyph.
+ */
+const PLACE_KIND_ICONS = new Map<string, SemanticIconName>([
+  ["country", "region"],
+  ["region", "region"],
+  ["state", "region"],
+  ["province", "region"],
+  ["department", "region"],
+  ["district", "region"],
+  ["city", "city"],
+  ["capital", "city"],
+  ["metropolis", "city"],
+  ["town", "town"],
+  ["village", "village"],
+  ["municipality", "town"],
+  ["airport", "airport"],
+  ["airfield", "airport"],
+  ["house", "home"],
+  ["home", "home"],
+  ["residence", "home"],
+  ["dwelling", "home"],
+  ["building", "organization"],
+  ["office", "organization"],
+  ["court", "court"],
+  ["border", "gate"],
+  ["gate", "gate"],
+  ["road", "road"],
+  ["route", "road"],
+  ["market", "market"],
+  ["forest", "forest"],
 ]);
 
 const ENTITY_TYPE_DEFAULTS = new Map<string, SemanticIconName>([
@@ -218,6 +263,11 @@ export function semanticIconLabel(value: unknown): string {
 
 export function defaultSemanticIconForEntityType(value: unknown): SemanticIconName | null {
   return ENTITY_TYPE_DEFAULTS.get(normalizedKey(value)) ?? null;
+}
+
+/** Glyph for a place kind such as city, town, airport or house; null when the kind is unknown. */
+export function semanticIconForPlaceKind(value: unknown): SemanticIconName | null {
+  return PLACE_KIND_ICONS.get(normalizedKey(value)) ?? null;
 }
 
 export function normalizeEntityPresentationAttributes(value: unknown): Record<string, unknown> {

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.6.3 (2026-12-24)
+
+- Map: markers hold their spacing while the map is dragged or coasting, even when the timeline refreshes at the same time, so they no longer jump (#1409, #1486).
+- Map: an event's relationship line shows its authored label instead of the predicate when the node is selected (#1359); new train and ship glyphs for rail and water travel (#1396); journey playback follows estimated connectors across tracking gaps (#1402).
+- Evidence: a PDF cut off at the page limit is no longer reported as fully extracted (#1366). Hosted retrieval contracts and the ranked-hit certificate are documented (#1364, #1365, #1367).
+- Reliability: the 1k map-speed check compares against the same run's 10k result, so a slow test server no longer blocks a release, with a loose absolute limit kept as a safety net (#1456).
+- A fictional valley journey fixture for phone checks of labels, glyphs and playback gaps (#1491).
+- Code quality: the main app file split into focused modules (#1465, #1467, #1473, #1488).
+- Known: long relationship labels can be clipped at the phone screen edge or overlap a place label (#1477).
+
+## 0.6.2 (2026-12-23)
+
+- Composer: a date typed after a place is no longer lost; dates in words such as "4 March 2012" or "March 2012" are read with the precision typed, a date it cannot read is reported, and the draft says plainly when no date was given and where the event will be saved (#1451, #1452).
+- Map: place pins keep clear of entity nodes and of group counts; markers show place-type icons, centred on the pin head; a node and pin spacing that holds when places are close together (#1442, #1457, #1459).
+- Reader: an event's date note appears as its own labelled section (#1453).
+- Design system: shared tokens, bundled fonts, chip and gutter sizes on tokens, UI SDK tabs, menus, calendar, dialogs and the suggestion list, and phone dock fixes from the design audit (#1433 to #1448, #1454).
+- Code quality: interchange, case reasoning and the timeline view split into focused modules (#1440, #1441, #1443, #1445).
+
+## 0.6.1 (2026-12-22)
+
+- Map: crowded places cluster into sub-groups; tapping a cluster opens one group and the back control steps out; dense clusters get more room to settle and zoom toward the densest place (#1413, #1420).
+- Suggest change works from a long-press multi-selection, with a stable project identity (#1414).
+- Composer: async suggestion contract and shared listbox accessibility wiring (#1416, #1419).
+- Timeline controls stay reachable; story, focus and touch navigation fixes (#1422).
+- Reliability: the offline service worker registers even when the app loads late (#1411); dragging no longer reads animations on every frame (#1424); input latency and benchmark certification measured over more samples (#1425, #1426, #1427).
+
 ## 0.5.1 (2026-12-14)
 
 - Faster map: production D3 force setup certified and accelerated, passive force suspended while the camera moves, dense DAG layouts bounded (#1186, #1191, #1189).

@@ -4,6 +4,7 @@ import { test } from "vite-plus/test";
 import { createSettledTemporalWindowSink } from "../site/world/settled-temporal-window.ts";
 import { WorldProjectionView } from "../site/world/world-projection-view.ts";
 import { activeOccurrenceIds } from "../src/projection/spatiotemporal-projection.ts";
+import { readTimelineViewSource } from "./support/timeline-view-source.mjs";
 
 function harness() {
   let projection = null;
@@ -251,7 +252,7 @@ test("activeOccurrenceIds is the deterministic logical set for a temporal extent
 
 test("TimelineSurface publishes activation from the logical viewport, never from retention or render windows", async () => {
   const [view, app] = await Promise.all([
-    readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8"),
+    readTimelineViewSource(),
     readFile(new URL("../site/app.ts", import.meta.url), "utf8"),
   ]);
 
@@ -284,7 +285,7 @@ test("application composition supplies the same canonical occurrence model to Ti
   assert.ok(renderGraphEditorStart >= 0 && renderGraphEditorEnd > renderGraphEditorStart);
   const renderGraphEditor = app.slice(renderGraphEditorStart, renderGraphEditorEnd);
   const spatialModel =
-    /const spatialModel = \{([\s\S]*?)\n  \};/.exec(renderGraphEditor)?.[1] ?? "";
+    /const spatialModel = \{([\s\S]*?)\n {2}\};/.exec(renderGraphEditor)?.[1] ?? "";
   assert.match(
     spatialModel,
     /occurrences:\s*canonicalProjectionOccurrences\(\)/,
@@ -299,7 +300,7 @@ test("application composition supplies the same canonical occurrence model to Ti
 });
 
 test("TimelineSurface keeps canonical occurrence activation distinct from relationship bands", async () => {
-  const view = await readFile(new URL("../site/timeline-view.ts", import.meta.url), "utf8");
+  const view = await readTimelineViewSource();
   assert.match(view, /occurrences\?: TimelineOccurrenceIdentity\[\]/);
   assert.match(view, /this\.occurrences = Array\.isArray\(options\.occurrences\)/);
   assert.match(view, /isolatedViewportOccurrenceIds\(this\.occurrences, this\.viewport\)/);
@@ -376,7 +377,20 @@ test("refreshing the model removes deleted picked events and resumes window acti
 
 test("focusing a standalone occurrence without relationships replaces the active window", () => {
   const { view, getProjection } = harness();
-  view.setModel({ ...model, occurrences: [{ id: "solo", title: "Solo", time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } }, participantContexts: [{ entityId: "alice" }], relationshipIds: [], confidence: 1, attributes: {} }] });
+  view.setModel({
+    ...model,
+    occurrences: [
+      {
+        id: "solo",
+        title: "Solo",
+        time: { type: "instant", start: { value: "2026-09-23T10:00:00Z" } },
+        participantContexts: [{ entityId: "alice" }],
+        relationshipIds: [],
+        confidence: 1,
+        attributes: {},
+      },
+    ],
+  });
   view.setWindow({ ...window, activeOccurrenceIds: ["meeting"] });
   view.setFocus("solo");
   assert.deepEqual(edgeIds(getProjection()), []);
