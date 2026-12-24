@@ -9,6 +9,8 @@
  * specs need. Not part of the production build input (see `vite.config.ts`
  * `rollupOptions.input`).
  */
+
+export { D3WorldForceSimulation } from "../src/layout/d3-world-force-simulation.ts";
 export { preserveWorldProjectionRenderContinuity } from "../src/layout/world-geographic-position.ts";
 export { directedEdgeArrowhead } from "../src/layout/world-semantic-presentation.ts";
 export {

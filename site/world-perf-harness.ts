@@ -37,6 +37,7 @@ declare global {
        * setProjection, so a Playwright spec can distinguish canonical
        * geographic anchors from presentation-only derived offsets applied
        * by the harness's drag sink below. */
+      getLayers(): readonly unknown[];
       getProjection(): WorldProjection;
       /** Build a renderer-neutral delta outside timed measurement regions. */
       diffProjection(next: WorldProjection): WorldProjectionDelta;
@@ -75,11 +76,23 @@ class ObservedGlobeController extends GlobeController {
     };
   }
 }
-const runtime = createDeckWorldRuntime(
-  new URLSearchParams(location.search).has("nativeTransitionClock")
-    ? { ...realDeckWorldBindings, globeControllerType: () => ObservedGlobeController }
-    : realDeckWorldBindings,
-);
+let renderedLayers: readonly unknown[] = [];
+const runtime = createDeckWorldRuntime({
+  ...realDeckWorldBindings,
+  ...(new URLSearchParams(location.search).has("nativeTransitionClock")
+    ? { globeControllerType: () => ObservedGlobeController }
+    : {}),
+  deck(props) {
+    const deck = realDeckWorldBindings.deck(props);
+    return {
+      ...deck,
+      setProps(next) {
+        deck.setProps(next);
+        if (Array.isArray(next.layers)) renderedLayers = next.layers;
+      },
+    };
+  },
+});
 const surface = new DeckWorldSurface(
   container,
   runtime,
@@ -108,9 +121,9 @@ function currentProjection(): WorldProjection {
   });
 }
 
-surface.setProjection = (projection: WorldProjection) => {
+surface.setProjection = (projection: WorldProjection, temporal?: boolean) => {
   replaceHarnessProjection(projection);
-  originalSetProjection(projection);
+  originalSetProjection(projection, temporal);
 };
 
 function applyProjectionDelta(delta: WorldProjectionDelta): void {
@@ -202,6 +215,7 @@ window.__worldPerfHarness = {
   getNativeTransitionTime: () => nativeTransitionTime,
   surface,
   ready: true,
+  getLayers: () => renderedLayers,
   getProjection: currentProjection,
   diffProjection: (next) => diffWorldProjection(currentProjection(), next),
   applyProjectionDelta,

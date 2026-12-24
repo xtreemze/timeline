@@ -143,20 +143,6 @@ export function resolveWorldLocalLayoutPosition(
   });
 }
 
-/**
- * Carries the current derived world position into a newly committed projection.
- *
- * Temporal projection commits intentionally replace canonical anchors/weights,
- * but the renderer must not briefly reset surviving nodes to those anchors
- * before the force solver publishes its first frame. Rebase each surviving
- * instance's derived local offset into the new anchor frame so the committed
- * handoff starts at the position the user was already seeing. The force scene
- * then relaxes from this state toward the new topology; entering instances use
- * their normal deterministic seed.
- *
- * This runs only at committed projection boundaries. High-frequency temporal
- * previews remain presentation-only and never pay this O(n) reconciliation.
- */
 const LOGICAL_METERS_NOISE = 1e-6;
 
 /**
@@ -168,6 +154,11 @@ function settleLogicalMeters(recovered: number, previous: number): number {
   return Math.abs(recovered - previous) < LOGICAL_METERS_NOISE ? previous : recovered;
 }
 
+/**
+ * Carries the displayed pose of surviving and returning instances into the
+ * next anchor frame. When the timeline settles, the solver can relax from
+ * that pose toward the new topology. New instances use their normal seeds.
+ */
 export function preserveWorldProjectionRenderContinuity(
   previous: WorldProjection,
   next: WorldProjection,
@@ -180,10 +171,9 @@ export function preserveWorldProjectionRenderContinuity(
   let changed = false;
 
   const instances = next.instances.map((instance) => {
-    const prior = previousById.get(instance.id);
-    if (!prior) return instance;
-
     const continuity = renderedContinuity?.get(instance.id);
+    const prior = previousById.get(instance.id) ?? (continuity ? instance : undefined);
+    if (!prior) return instance;
     const rendered = continuity?.position ?? legacyRenderedPositions?.get(instance.id);
     const priorPosition = rendered
       ? (Object.freeze([

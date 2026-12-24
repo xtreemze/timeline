@@ -4,6 +4,7 @@ import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   WORLD_CAMERA_MAX_ZOOM,
 } from "../../src/layout/world-spatial-mode.ts";
+import type { WorldInstanceId } from "../../src/projection/world-projection.ts";
 import { pinch, swipe, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
 
 const { INERTIA_TAU_MS, RELEASE_SAMPLE_WINDOW_MS } = TimelineMotion;
@@ -994,6 +995,395 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       ),
       "the committed temporal boundary must not visibly snap the node",
     ).toBeLessThan(0.5);
+  });
+
+  test("rapid temporal reversal preserves a surviving node and makes faded exits unpickable", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const result = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const controllerModule = "/world/world-view-controller.ts";
+      const {
+        createProjectedWorldInstance,
+        createProjectedWorldEdge,
+        createWorldProjection,
+        D3WorldForceSimulation,
+      } = await import(helpers);
+      const { WorldViewRuntimeController } = await import(controllerModule);
+      const { surface } = window.__worldPerfHarness;
+      const controller = new WorldViewRuntimeController({
+        surface,
+        forceBackend: new D3WorldForceSimulation(),
+      });
+      const instance = (id: string, longitude: number) =>
+        createProjectedWorldInstance({
+          canonicalId: id,
+          label: id,
+          geographicAnchors: [
+            { placeId: `place-${id}-${longitude}`, longitude, latitude: 0, influence: 1 },
+          ],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+        });
+      const survivor = instance("survivor", 0);
+      const old = instance("departing", 1.15);
+      const newcomer = instance("incoming", -1.15);
+      const endpoint = instance("survivor", 0.4);
+      const relation = (id: string, target: string) =>
+        createProjectedWorldEdge({
+          id,
+          sourceInstanceId: survivor.id,
+          targetInstanceId: target,
+          temporalWeight: 1,
+          visible: true,
+          retained: false,
+        });
+      const first = createWorldProjection({
+        instances: [survivor, old],
+        edges: [relation("old-edge", old.id)],
+      });
+      const second = createWorldProjection({
+        instances: [endpoint, newcomer],
+        edges: [relation("new-edge", newcomer.id)],
+      });
+      surface.setCamera({ longitude: 0, latitude: 0, zoom: 6, bearing: 0, pitch: 0 });
+      controller.setProjection(first);
+      const frame = () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        );
+      await frame();
+      const livePosition = (id: WorldInstanceId) => {
+        const world = surface.getRenderedInstancePositions().get(id);
+        const point = world && surface.project(world);
+        if (!point) throw new Error(`The live graph is missing ${id}.`);
+        return point;
+      };
+      const at = livePosition(survivor.id);
+      const oldPoint = livePosition(old.id);
+      controller.previewProjection(second);
+      const next = livePosition(survivor.id);
+      const exiting = surface.getTemporalRenderContinuity().has(old.id);
+      const oldPick = surface.pick(oldPoint);
+      const logicalEdges = surface
+        .getAccessibleSnapshot()
+        .relationships.map(({ relationshipId }) => relationshipId);
+      controller.previewProjection(createWorldProjection({ instances: [], edges: [] }));
+      const empty = surface.getAccessibleSnapshot().entities.length;
+      controller.previewProjection(first);
+      const reversed = livePosition(survivor.id);
+      const revived = livePosition(old.id);
+      controller.setProjection(first, true);
+      const committed = livePosition(survivor.id);
+      return {
+        reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+        exiting,
+        oldPick,
+        logicalEdges,
+        empty,
+        displacement: Math.max(
+          ...[next, reversed, committed].map((point) => Math.hypot(point.x - at.x, point.y - at.y)),
+        ),
+        revivedDrift: Math.hypot(revived.x - oldPoint.x, revived.y - oldPoint.y),
+      };
+    });
+    expect(result.exiting).toBe(!result.reducedMotion);
+    expect(result.oldPick?.kind).not.toBe("entity");
+    expect(result.logicalEdges).toEqual(["new-edge"]);
+    expect(result.empty).toBe(0);
+    expect(result.displacement).toBeLessThan(0.5);
+    expect(result.revivedDrift).toBeLessThan(0.5);
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.__worldPerfHarness.surface.getTemporalRenderContinuity().size),
+      )
+      .toBe(2);
+    if (testInfo.project.use.hasTouch) {
+      await testInfo.attach("timeline-light-phone", {
+        body: await page.screenshot({ scale: "css" }),
+        contentType: "image/png",
+      });
+    }
+  });
+
+  test("dense timeline reversals keep rendered geometry and labels together during globe motion", async ({
+    page,
+    isMobile,
+  }, testInfo) => {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "no-preference" });
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const audit = await page.evaluate(async () => {
+      const helpers = "/world-test-helpers.mjs";
+      const controllerModule = "/world/world-view-controller.ts";
+      const {
+        createProjectedWorldInstance,
+        createProjectedWorldEdge,
+        createWorldProjection,
+        D3WorldForceSimulation,
+      } = await import(helpers);
+      const { WorldViewRuntimeController } = await import(controllerModule);
+      const { surface, getLayers } = window.__worldPerfHarness;
+      const controller = new WorldViewRuntimeController({
+        surface,
+        forceBackend: new D3WorldForceSimulation(),
+      });
+      const instances = Array.from({ length: 28 }, (_, index) => {
+        const group = index % 4;
+        const angle = (Math.floor(index / 4) * Math.PI * 2) / 7;
+        return createProjectedWorldInstance({
+          canonicalId: `dense-member-${index}`,
+          label: index === 0 ? "Central contact" : `Contact ${index}`,
+          kind: "person",
+          geographicAnchors: [
+            {
+              placeId: `dense-sector-${group}`,
+              longitude: (group - 1.5) * 0.095,
+              latitude: 0,
+              influence: 1,
+            },
+          ],
+          localOffset: { eastMeters: 950 * Math.cos(angle), northMeters: 950 * Math.sin(angle) },
+          temporalWeight: 1,
+          visualWeight: index === 0 ? 1 : 0.5,
+          retained: false,
+        });
+      });
+      const [central, departing] = instances;
+      const reanchored = createProjectedWorldInstance({
+        ...central,
+        geographicAnchors: [
+          { placeId: "later-sector", longitude: 0.04, latitude: 0, influence: 1 },
+        ],
+      });
+      const edges = instances.slice(1).map((instance, index) =>
+        createProjectedWorldEdge({
+          id: `dense-edge-${index}`,
+          label: "met",
+          sourceInstanceId: instances[(index + 4) % 4].id,
+          targetInstanceId: instance.id,
+          temporalWeight: 1,
+          visible: true,
+          retained: false,
+        }),
+      );
+      const full = createWorldProjection({ instances, edges });
+      const middle = createWorldProjection({
+        instances: [reanchored, ...instances.slice(1)],
+        edges: edges.slice(1),
+      });
+      const later = createWorldProjection({
+        instances: [reanchored, ...instances.slice(2, 22)],
+        edges: edges.slice(1, 21).filter((edge) => edge.sourceInstanceId !== departing.id),
+      });
+      const camera = { longitude: 0, latitude: 0, zoom: 9.6, bearing: 0, pitch: 0 };
+      surface.setCamera(camera);
+      controller.setProjection(full);
+      surface.setSelection({ kind: "entity", id: central.canonicalId });
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+
+      type Position = readonly [number, number, number];
+      type PaintRow = {
+        key?: string;
+        relationshipId?: string;
+      };
+      type Layer = {
+        id: string;
+        props: {
+          data: PaintRow[];
+          getPath?: (row: PaintRow) => Position[];
+          getPixelOffset?: (row: PaintRow) => [number, number];
+        };
+      };
+      const layer = (id: string) =>
+        (getLayers() as Layer[]).find((candidate) => candidate.id === id)?.props;
+      const currentPosition = (id: WorldInstanceId) => {
+        const position = surface.getTemporalRenderContinuity().get(id)?.position;
+        if (!position) throw new Error(`Missing render continuity for ${id}`);
+        return position;
+      };
+      const screen = (position: Parameters<typeof surface.project>[0]) => {
+        const point = surface.project(position);
+        if (!point) throw new Error("The globe could not project a dense fixture position.");
+        return point;
+      };
+      const toScreen = ([longitude, latitude, altitudeMeters]: Position) =>
+        screen({ longitude, latitude, altitudeMeters });
+      const separation = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+        Math.hypot(a.x - b.x, a.y - b.y);
+      const scrubDrift = (before: ReturnType<typeof surface.getRenderedInstancePositions>) => {
+        let largest = 0;
+        for (const [id, position] of surface.getRenderedInstancePositions()) {
+          const previous = before.get(id);
+          if (previous) largest = Math.max(largest, separation(screen(previous), screen(position)));
+        }
+        return largest;
+      };
+      const labelOffset = () => {
+        const labels = layer("lum-world-labels");
+        const datum = labels?.data.find((row) => row.key === `entity:${central.id}`);
+        return datum && labels?.getPixelOffset?.(datum);
+      };
+      const departingEdge = () => {
+        const overlay = layer("lum-world-temporal-paths");
+        const row = overlay?.data.find(({ relationshipId }) => relationshipId === edges[0].id);
+        return row && overlay?.getPath?.(row);
+      };
+      const initial = currentPosition(central.id);
+      const initialLabels = layer("lum-world-labels")?.data.length ?? 0;
+      const offsets = [labelOffset()];
+      const jumps: number[] = [];
+      let endpointGap = 0;
+      let sampledExits = 0;
+      let peakMembers = 0;
+      const windows = [middle, later, middle, full, later, middle, full];
+      for (const [step, projection] of windows.entries()) {
+        const previous = surface.getRenderedInstancePositions();
+        controller.previewProjection(projection);
+        jumps.push(scrubDrift(previous));
+        surface.setCamera({
+          ...camera,
+          longitude: (step % 2 ? 1 : -1) * 0.016,
+          latitude: step * 0.002,
+          zoom: camera.zoom + (step % 3) * 0.14,
+        });
+        const path = departingEdge();
+        const endpoint = path?.at(-1);
+        if (endpoint) {
+          sampledExits += 1;
+          endpointGap = Math.max(
+            endpointGap,
+            separation(toScreen(endpoint), screen(currentPosition(departing.id))),
+          );
+        }
+        peakMembers = Math.max(peakMembers, surface.getAccessibleSnapshot().entities.length);
+        offsets.push(labelOffset());
+      }
+      controller.setProjection(full, true);
+      const final = currentPosition(central.id);
+      document.addEventListener("dense-scrub", (event) => {
+        const detail = (event as CustomEvent<{ index: number; jump: number }>).detail;
+        const before = surface.getRenderedInstancePositions();
+        controller.previewProjection(windows[detail.index]);
+        detail.jump = scrubDrift(before);
+      });
+      return {
+        initialLabels,
+        jumps,
+        endpointGap,
+        sampledExits,
+        peakMembers,
+        offsets,
+        drift: separation(screen(initial), screen(final)),
+      };
+    });
+    await testInfo.attach("dense-timeline-geometry", {
+      body: JSON.stringify(audit, null, 2),
+      contentType: "application/json",
+    });
+    expect(audit.peakMembers).toBe(28);
+    expect(audit.initialLabels).toBeGreaterThan(3);
+    expect(audit.sampledExits).toBeGreaterThan(0);
+    expect
+      .soft(Math.max(...audit.jumps), "scrubbing alone moves a surviving marker")
+      .toBeLessThan(0.5);
+    expect.soft(audit.endpointGap, "a fading edge detaches from its endpoint").toBeLessThan(0.5);
+    expect.soft(audit.offsets.every(Boolean), "the persistent label drops out").toBe(true);
+    expect
+      .soft(
+        audit.offsets.slice(1).every((offset, index) => {
+          const previous = audit.offsets[index];
+          // The label may slide inward by one marker gap as it meets the viewport.
+          return (
+            offset && previous && Math.hypot(offset[0] - previous[0], offset[1] - previous[1]) <= 8
+          );
+        }),
+        `the persistent label jumps between slots: ${JSON.stringify(audit.offsets)}`,
+      )
+      .toBe(true);
+    expect
+      .soft(audit.drift, "zooming the re-anchored survivor accumulates position error")
+      .toBeLessThan(5);
+
+    const camera = () => page.evaluate(() => window.__worldPerfHarness.surface.getCamera());
+    const before = await camera();
+    const scrub = (index: number) =>
+      page.evaluate((target) => {
+        const detail = { index: target, jump: Number.POSITIVE_INFINITY };
+        document.dispatchEvent(new CustomEvent("dense-scrub", { detail }));
+        return detail.jump;
+      }, index);
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Missing viewport for the dense timeline gestures.");
+    const x = viewport.width / 2;
+    const y = viewport.height * 0.72;
+    const gestureJumps: number[] = [];
+    let beforeTurn: number;
+    if (isMobile) {
+      const touch = await touchscreen(page);
+      try {
+        await touch.move([
+          { x: x - 28, y },
+          { x: x + 28, y },
+        ]);
+        gestureJumps.push(await scrub(0));
+        await touch.move([
+          { x: x - 36, y },
+          { x: x + 36, y },
+        ]);
+        gestureJumps.push(await scrub(1));
+        await touch.move([
+          { x: x - 46, y },
+          { x: x + 46, y },
+        ]);
+        gestureJumps.push(await scrub(0));
+      } finally {
+        await touch.end();
+      }
+      await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+      beforeTurn = (await camera()).longitude;
+      const turn = await touchscreen(page);
+      try {
+        await turn.move([{ x, y }]);
+        await turn.move([{ x: x + 30, y }]);
+        gestureJumps.push(await scrub(1));
+        await turn.move([{ x: x + 110, y: y + 10 }]);
+        gestureJumps.push(await scrub(3));
+      } finally {
+        await turn.end();
+      }
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, -160);
+      gestureJumps.push(await scrub(0), await scrub(1), await scrub(0));
+      await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+      beforeTurn = (await camera()).longitude;
+      await page.mouse.down();
+      try {
+        await page.mouse.move(x + 24, y, { steps: 3 });
+        gestureJumps.push(await scrub(1));
+        await page.mouse.move(x + 54, y + 10, { steps: 3 });
+        gestureJumps.push(await scrub(3));
+      } finally {
+        await page.mouse.up();
+      }
+    }
+    await expect.poll(async () => (await camera()).zoom).toBeGreaterThan(before.zoom + 0.05);
+    await expect
+      .poll(async () => Math.abs((await camera()).longitude - beforeTurn))
+      .toBeGreaterThan(0.01);
+    expect(
+      gestureJumps.every((jump) => jump < 0.5),
+      JSON.stringify(gestureJumps),
+    ).toBe(true);
+    if (testInfo.project.use.hasTouch) {
+      const path = testInfo.outputPath("dense-timeline-dark-phone.png");
+      await page.screenshot({ path, scale: "css" });
+      await testInfo.attach("dense-timeline-dark-phone", { path, contentType: "image/png" });
+    }
   });
 
   test("picking resolves a click at a known entity's projected screen point", async ({ page }) => {

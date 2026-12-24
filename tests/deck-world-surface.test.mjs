@@ -5815,3 +5815,122 @@ test("geographic marker spacing survives a full layer refresh during camera drag
   assert.notDeepEqual(sceneGeometry(), geometryBeforeDrag);
   surface.destroy();
 });
+test("timeline exits paint through an unpickable overlay and can reverse from the current opacity", () => {
+  let time = 0;
+  const frames = new Map();
+  let nextFrame = 0;
+  const container = {
+    ownerDocument: {
+      defaultView: {
+        performance: { now: () => time },
+        requestAnimationFrame(callback) {
+          frames.set(++nextFrame, callback);
+          return nextFrame;
+        },
+        cancelAnimationFrame(handle) {
+          frames.delete(handle);
+        },
+      },
+    },
+  };
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface(container, runtime, {
+    longitude: 18,
+    latitude: 59,
+    zoom: 6,
+    bearing: 0,
+    pitch: 0,
+  });
+  const full = projection();
+  const partial = createWorldProjection({ instances: [full.instances[0]], edges: [] });
+  surface.setProjection(full);
+  surface.previewProjection(partial);
+  assert.equal(surface.getAccessibleSnapshot().entities.length, 1);
+  assert.deepEqual(surface.getAccessibleSnapshot().relationships, []);
+
+  const frame = (timestamp) => {
+    time = timestamp;
+    for (const [handle, callback] of [...frames]) {
+      frames.delete(handle);
+      callback(time);
+    }
+  };
+  const edgeLayer = () => renderedLayer(calls, "lum-world-temporal-paths").props;
+  const edges = () => edgeLayer().data.filter((row) => row.relationshipId === "meeting");
+  const alpha = () => edgeLayer().getColor(edges()[0])[3];
+  assert.equal(edgeLayer().pickable, false);
+  const opaque = alpha();
+  frame(70);
+  const fading = alpha();
+  assert.ok(fading > 0 && fading < opaque);
+  surface.previewProjection(full);
+  assert.ok(Math.abs(alpha() - fading) <= 1, "reversing starts from the displayed alpha");
+  frame(500);
+  assert.ok(!renderedLayers(calls).some((layer) => layer.props.id === "lum-world-temporal-paths"));
+
+  const incoming = createProjectedWorldInstance({
+    ...full.instances[1],
+    id: worldInstanceId("incoming", "other-meeting"),
+    canonicalId: "incoming",
+  });
+  surface.previewProjection(
+    createWorldProjection({
+      instances: [full.instances[0], incoming],
+      edges: [
+        createProjectedWorldEdge({
+          ...full.edges[0],
+          id: "incoming-edge",
+          targetInstanceId: incoming.id,
+        }),
+      ],
+    }),
+  );
+  frame(525);
+  const markerLayer = renderedLayer(calls, "lum-world-temporal-markers").props;
+  const enteringMarker = markerLayer.data.find((row) => row.datum.entityId === "incoming");
+  assert.ok(
+    markerLayer.getFillColor(enteringMarker)[3] > 0,
+    "the incoming node is already fading in",
+  );
+  const delayedEdge = edgeLayer().data.find((row) => row.relationshipId === "incoming-edge");
+  assert.equal(
+    edgeLayer().getColor(delayedEdge)[3],
+    0,
+    "the edge waits for its endpoints to appear",
+  );
+  frame(615);
+  const enteredEdge = edgeLayer().data.find((row) => row.relationshipId === "incoming-edge");
+  assert.ok(edgeLayer().getColor(enteredEdge)[3] > 0);
+  surface.destroy();
+  assert.equal(frames.size, 0);
+});
+
+test("a fading edge follows the last rendered position of a subsequently departing endpoint", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface(
+    {
+      ownerDocument: { defaultView: { requestAnimationFrame: () => 1 } },
+    },
+    runtime,
+    { longitude: 18.0686, latitude: 59.3293, zoom: 6, bearing: 0, pitch: 0 },
+  );
+  const full = projection();
+  const [alice, bob] = full.instances;
+  const layerPath = () => {
+    const layer = renderedLayer(calls, "lum-world-temporal-paths").props;
+    return layer.getPath(layer.data.find((row) => row.relationshipId === "meeting"));
+  };
+  surface.setProjection(full);
+  surface.previewProjection(createWorldProjection({ instances: [alice, bob], edges: [] }));
+  const firstEndpoint = layerPath().at(-1);
+  const moved = createProjectedWorldInstance({
+    ...bob,
+    localOffset: { eastMeters: 3_000, northMeters: 800 },
+  });
+  surface.previewProjection(createWorldProjection({ instances: [alice, moved], edges: [] }));
+  const currentEndpoint = layerPath().at(-1);
+  assert.notDeepEqual(currentEndpoint, firstEndpoint);
+  surface.previewProjection(createWorldProjection({ instances: [alice], edges: [] }));
+  assert.deepEqual(layerPath().at(-1), currentEndpoint);
+  surface.destroy();
+});
