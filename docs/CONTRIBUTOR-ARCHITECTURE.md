@@ -88,15 +88,11 @@ Depth picking and renderer-specific drag/zoom APIs remain behind adapters; appli
 
 ## Renderer certification
 
-WebGL2 is the production default. The mandatory Timeline view workflow retains
-production world visibility, renderer health, interactions, and performance
-checks. Native WebGPU is experimental and can be requested explicitly via
-`?renderer=webgpu`. Its independent [certification workflow](../.github/workflows/experimental-webgpu.yml)
-runs on demand and weekly. The native canvas probe, world pixel checks and
-fallback recovery checks remain fatal within that workflow, with screenshots
-preserved on failure. Its result is not a mandatory PR gate and successful
-WebGL2 fallback does not certify native WebGPU. Do not promote WebGPU to the
-default until native rendering and interaction parity are demonstrated.
+WebGL2 through deck.gl is the only world renderer (Carlos, 22 Dec 2026). WebGPU
+is experimental upstream and was removed with its adapter, certification
+workflow and `?renderer=webgpu` option. The mandatory Timeline view workflow
+retains production world visibility, renderer health, interactions and
+performance checks.
 
 ## Responsive/mobile rules
 

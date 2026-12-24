@@ -28,7 +28,7 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm check:quality
-      - run: pnpm exec vp test run --config vitest.config.ts tests/delivery.test.mjs tests/world-webgpu-runtime.test.mjs
+      - run: pnpm exec vp test run --config vitest.config.ts tests/delivery.test.mjs
       - run: node scripts/verify-sdk.mjs
 
   test-accompaniment:
