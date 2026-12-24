@@ -16,8 +16,6 @@ import {
   assessmentsOf,
   type EventAssessment,
 } from "../src/application/event-assessments.ts";
-import { auditTimelinePrecision, describePrecisionReasons } from "../src/domain/precision-audit.ts";
-import { createIcon } from "./event-presentation.ts";
 
 interface ReaderMoment {
   readonly id?: string;
@@ -129,8 +127,6 @@ export interface OccurrenceReaderModel {
   >;
   readonly localSources: ReadonlyMap<string, string>;
   readonly sourcePages: ReadonlyMap<string, number>;
-  /** Plain-language weaknesses in the date or sourcing; empty when rigorous. */
-  readonly precisionNote: string;
   readonly media: readonly {
     readonly src: string;
     readonly alt: string;
@@ -276,11 +272,6 @@ export function occurrenceReaderModel(item: ReaderItem, state: ReaderState): Occ
     sourceLinks,
     localSources,
     sourcePages,
-    precisionNote: (auditTimelinePrecision({ items: [item] }).flags[0]?.reasons ?? [])
-      .map((reason) =>
-        reason === "unsourced" ? "No event source attached" : describePrecisionReasons([reason]),
-      )
-      .join("; "),
     media: (item.media ?? [])
       .filter((entry) => typeof entry?.src === "string" && entry.src)
       .map((entry) => ({
@@ -338,7 +329,16 @@ export function renderOccurrenceReader(
   body.append(meta);
   if (model.category || model.tags.length) {
     const chips = element(doc, "ul", "occurrence-reader-chips");
+    chips.setAttribute("role", "list");
     chips.setAttribute("aria-label", "Category and tags");
+    chips.tabIndex = 0;
+    chips.addEventListener("keydown", (event) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      event.preventDefault();
+      event.stopPropagation();
+      chips.scrollBy({ left: ((event.key === "ArrowRight" ? 1 : -1) * chips.clientWidth) / 2 });
+    });
     if (model.category) {
       const chip = element(doc, "li", "occurrence-reader-chip is-category", model.category.name);
       chip.style.setProperty("--chip-color", model.category.color);
@@ -346,15 +346,6 @@ export function renderOccurrenceReader(
     }
     for (const tag of model.tags) chips.append(element(doc, "li", "occurrence-reader-chip", tag));
     body.append(chips);
-  }
-  if (model.precisionNote) {
-    const flag = element(doc, "p", "occurrence-reader-precision");
-    flag.title = `Needs sharpening: ${model.precisionNote}`;
-    flag.append(
-      createIcon("search", { size: 14 }),
-      element(doc, "span", undefined, model.precisionNote),
-    );
-    body.append(flag);
   }
   for (const paragraph of model.paragraphs)
     body.append(element(doc, "p", "occurrence-reader-text", paragraph));
@@ -472,70 +463,39 @@ export function renderOccurrenceReader(
     body.append(block);
   }
   if (model.sources.length) {
-    const citations = element(doc, "p", "occurrence-reader-sources");
-    if (
-      !model.sourceLinks.size &&
-      !(
-        actions && model.sources.some((id) => model.localSources.has(id) || actions.sourceTitle(id))
-      )
-    ) {
-      citations.textContent = `Event sources: ${model.sources.join(", ")}`;
-    } else {
-      citations.append("Event sources: ");
-      for (const [index, sourceId] of model.sources.entries()) {
-        if (index) citations.append(", ");
-        const localTitle = model.localSources.get(sourceId);
-        if (localTitle && actions) {
-          const button = element(
-            doc,
-            "button",
-            "occurrence-reader-source-file",
-            `${sourceId} · ${localTitle}`,
-          );
-          button.type = "button";
-          button.addEventListener("click", () =>
-            actions.openSource(sourceId, model.sourcePages.get(sourceId)),
-          );
-          citations.append(button);
-          continue;
-        }
-        const source = model.sourceLinks.get(sourceId);
-        if (!source) {
-          const title = actions?.sourceTitle(sourceId);
-          if (actions && title) {
-            const button = element(doc, "button", "occurrence-reader-source", title);
-            button.type = "button";
-            button.title = sourceId;
-            button.addEventListener("click", () =>
-              actions.openSource(sourceId, model.sourcePages.get(sourceId)),
-            );
-            citations.append(button);
-          } else citations.append(sourceId);
-          continue;
-        }
-        if (actions && source.preview) {
-          const button = element(doc, "button", "occurrence-reader-source-file", source.title);
-          button.type = "button";
-          button.title = sourceId;
-          button.addEventListener("click", () =>
-            actions.openSource(sourceId, model.sourcePages.get(sourceId)),
-          );
-          citations.append(button, " ");
-        }
-        const preview = actions && source.preview;
-        const link = element(
-          doc,
-          "a",
-          undefined,
-          preview ? "Open original" : `${sourceId} · ${source.title}`,
+    const citations = element(doc, "section", "occurrence-reader-sources");
+    citations.append(element(doc, "h3", "occurrence-reader-source-heading", "Event sources"));
+    const list = element(doc, "ul", "occurrence-reader-source-list");
+    list.setAttribute("role", "list");
+    list.setAttribute("aria-label", "Event sources");
+    for (const sourceId of model.sources) {
+      const row = element(doc, "li");
+      const source = model.sourceLinks.get(sourceId);
+      const localTitle = model.localSources.get(sourceId);
+      const title = localTitle || source?.title || actions?.sourceTitle(sourceId);
+      if (actions && title && (localTitle || !source || source.preview)) {
+        const button = element(doc, "button", "occurrence-reader-source-row", title);
+        button.type = "button";
+        button.title = title;
+        button.addEventListener("click", () =>
+          actions.openSource(sourceId, model.sourcePages.get(sourceId)),
         );
-        if (preview) link.setAttribute("aria-label", `Open original: ${source.title} (new tab)`);
+        row.append(button);
+      } else if (source) {
+        const link = element(doc, "a", "occurrence-reader-source-row", title || sourceId);
         link.href = source.url;
         link.target = "_blank";
         link.rel = "noopener noreferrer";
-        citations.append(link);
+        link.title = title || sourceId;
+        row.append(link);
+      } else {
+        const label = element(doc, "span", "occurrence-reader-source-row", title || sourceId);
+        label.title = title || sourceId;
+        row.append(label);
       }
+      list.append(row);
     }
+    citations.append(list);
     body.append(citations);
   }
 }

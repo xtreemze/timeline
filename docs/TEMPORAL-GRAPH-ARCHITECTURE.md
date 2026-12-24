@@ -46,6 +46,10 @@ Capability order:
 
 Haptics never block interaction and unsupported/rejected effects are ignored.
 
+The anchored viewport date fields also emit a single small calendar detent (`date`, 4 ms browser vibration) when a previously visible value changes during trusted, direct timeline navigation. Both edges and multiple calendar units share one pulse, with a 140 ms refractory interval and no queued playback. Initial fields, newly displayed hierarchy units, unchanged fields, programmatic restoration, playback, and the inertial continuation of a gesture are silent. A pinch-scale tick or touch-drag start takes priority when the same input produces both. The date detent does not rumble unrelated connected gamepads. Reduced motion changes animations, not the semantic date feedback; unsupported vibration is a no-op.
+
+The native macOS pilot (#1461) remains separate from the public web runtime. When integrating it, admit `date` as a trusted semantic event through its existing versioned native bridge, map it to the AppKit level-change performer, respect system settings and native throttling, and use only one transport. An ordinary browser/PWA cannot invoke AppKit directly; physical trackpad feedback needs native-host certification.
+
 ## Ambient temporal typography
 
 Months containing one to three visible chronology segments may be promoted into an ambient `MMM YYYY` accent. The accent is:
