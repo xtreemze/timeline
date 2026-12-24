@@ -22,6 +22,32 @@ export function normalizeHostedWorkspace(raw: string): string | null {
   }
 }
 
+type FooterWorkspaceMode =
+  "local" | "embedded" | "hosted-pending" | "hosted-verified" | "hosted-unavailable";
+
+/** Presentation only: callers supply the actual reader/session boundary. A remembered
+ * workspace address, reachability or browser authentication never claims a project grant. */
+export function setFooterWorkspaceStatus(mode: FooterWorkspaceMode): void {
+  const slot = document.querySelector<HTMLElement>("#workspace-account-slot");
+  const button = document.querySelector<HTMLButtonElement>("#workspace-account-open");
+  const status = document.querySelector<HTMLElement>("#workspace-account-status");
+  if (!(slot && button && status)) return;
+  slot.hidden = false;
+  button.hidden = mode !== "local";
+  status.hidden = false;
+  const messages = {
+    local: ["Local project", "Local project, no online workspace connected"],
+    embedded: ["Embedded project", "Embedded project, no private workspace account claimed"],
+    "hosted-pending": ["Verifying workspace", "Waiting for a verified private workspace snapshot"],
+    "hosted-verified": ["Private workspace", "Verified private workspace, read-only snapshot"],
+    "hosted-unavailable": ["Workspace unavailable", "Private workspace could not be verified"],
+  } as const;
+  const [label, description] = messages[mode];
+  status.textContent = label;
+  status.setAttribute("aria-label", description);
+  status.title = description;
+}
+
 export function wireHostedAccount(
   closeProjectMenu: () => void,
   returnFocus: () => void,
@@ -53,7 +79,11 @@ export function wireHostedAccount(
   };
 
   group.hidden = false;
-  opener.addEventListener("click", () => {
+  const footerOpener = document.querySelector<HTMLButtonElement>("#workspace-account-open");
+  let restoreFocus = returnFocus;
+  const openAccount = (source: HTMLButtonElement) => {
+    restoreFocus =
+      source === footerOpener ? () => source.focus({ preventScroll: true }) : returnFocus;
     let saved: string | null = null;
     try {
       saved = normalizeHostedWorkspace(getStorage()?.getItem(addressKey) ?? "");
@@ -66,16 +96,21 @@ export function wireHostedAccount(
     clearError();
     closeProjectMenu();
     dialog.open = true;
-  });
+  };
+  opener.addEventListener("click", () => openAccount(opener));
+  if (footerOpener) {
+    footerOpener.addEventListener("click", () => openAccount(footerOpener));
+    setFooterWorkspaceStatus("local");
+  }
   address.addEventListener("input", clearError);
   const closeDialog = () => {
     dialog.open = false;
-    returnFocus();
+    restoreFocus();
   };
   close.addEventListener("click", closeDialog);
   // Escape, a press outside or Android's back gesture closed it.
   dialog.addEventListener("openchangecomplete", (event) => {
-    if (!event.detail.value) returnFocus();
+    if (!event.detail.value) restoreFocus();
   });
   forget.addEventListener("click", () => {
     save(null);

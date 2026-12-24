@@ -235,6 +235,11 @@ try {
     await page.locator("#sign-in").click();
     const frame = page.frameLocator("#interactive-reader");
     await expect(frame.locator("#story-strip")).toBeVisible();
+    await expect(frame.locator("#workspace-account-open")).toBeHidden();
+    await expect(frame.locator("#workspace-account-status")).toHaveText("Private workspace");
+    await expect(frame.locator("#workspace-account-status")).toHaveAccessibleName(
+      "Verified private workspace, read-only snapshot",
+    );
     const browse = frame.getByRole("button", { name: "Browse timeline", exact: true });
     await expect(frame.locator("#app-shell")).toHaveAttribute("data-reading", "true");
     await browse.click();
