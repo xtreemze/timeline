@@ -137,7 +137,7 @@ interface LocationMapControllerOptions {
   clearButton?: HTMLElement;
 }
 
-let leafletLoading: Promise<any> | null = null;
+let leafletLoading: ReturnType<typeof loadLeaflet> | null = null;
 
 /** Leaflet downloads when a map first opens; a failed download can be retried. */
 function loadLeaflet(): Promise<any> {
