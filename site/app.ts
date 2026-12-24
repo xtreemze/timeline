@@ -168,6 +168,7 @@ import {
   reconcileStoryContext,
   storyIdsForItem,
 } from "./story-authoring.js";
+import { bindStoryStripScrollbar } from "./story-strip-scrollbar.ts";
 import {
   createInvestigationWorkspace,
   type InvestigationFocusTarget,
@@ -654,6 +655,7 @@ populateSemanticIconSuggestions();
 // Panels the stylesheet tests inside :has() carry data-shown (see site/shown-state.ts).
 mirrorShownState(document);
 mirrorRootFlags(document);
+bindStoryStripScrollbar(els.storyStrip, requiredElement<HTMLElement>("#story-strip-scrollbar"));
 
 const privateReader = location.pathname === "/hosted/interactive/lum/";
 let hostedPort: MessagePort | undefined;

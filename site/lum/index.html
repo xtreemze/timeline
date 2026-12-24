@@ -1411,7 +1411,13 @@
                 <span class="sr-only">Project title</span>
                 <input id="timeline-title" type="text" maxlength="120" autocomplete="off" placeholder="Untitled project" readonly aria-readonly="true" tabindex="-1">
               </label>
-              <nav id="story-strip" class="story-strip" aria-label="Display views" hidden></nav>
+              <div class="story-strip-frame">
+                <nav id="story-strip" class="story-strip" aria-label="Display views" hidden></nav>
+                <div id="story-strip-scrollbar" class="story-strip-scrollbar" role="scrollbar" aria-label="Scroll display views" aria-controls="story-strip" aria-orientation="horizontal" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true" tabindex="-1">
+                  <div class="story-strip-scroll-segments" aria-hidden="true"></div>
+                  <span class="story-strip-scroll-thumb" aria-hidden="true"></span>
+                </div>
+              </div>
               <div id="story-focus" class="story-focus story-focus-header" aria-live="polite" hidden>
                 <div class="story-focus-copy">
                   <strong id="story-focus-title"></strong>

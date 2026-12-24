@@ -79,8 +79,10 @@ async function placeTouchTarget(page: import("@playwright/test").Page, zoom = 6,
   );
 }
 
-async function gotoHarness(page: import("@playwright/test").Page) {
-  await page.goto("/world-perf-harness.html");
+async function gotoHarness(page: import("@playwright/test").Page, nativeTransitionClock = false) {
+  await page.goto(
+    `/world-perf-harness.html${nativeTransitionClock ? "?nativeTransitionClock=1" : ""}`,
+  );
   await page.waitForFunction(() => window.__worldPerfHarness?.ready === true);
   const webgl2 = await page.evaluate(() => {
     try {
@@ -318,7 +320,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       isMobile,
       "Mobile projects exercise the same controller through trusted touch swipes.",
     );
-    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    test.skip(!(await gotoHarness(page, true)), "WebGL2 unavailable in this environment.");
 
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("WorldSurface drag certification requires a viewport.");
@@ -336,7 +338,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       y: Math.round(viewport.height * 0.5),
     };
     const distance = Math.min(180, Math.round(viewport.width * 0.22));
-    type CameraSample = { camera: typeof startCamera; time: number };
+    type CameraSample = { camera: typeof startCamera; time: number; nativeTime: number | null };
     type ReleaseTrace = {
       moves: number[];
       pointerUp: number | null;
@@ -384,7 +386,11 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       );
       container.addEventListener("worldviewportchange", (event) => {
         const camera = (event as CustomEvent<{ camera: typeof startCamera }>).detail.camera;
-        const sample = { camera, time: performance.now() };
+        const sample = {
+          camera,
+          time: performance.now(),
+          nativeTime: window.__worldPerfHarness.getNativeTransitionTime(),
+        };
         if (held) trace.held.push(sample);
         else if (trace.pointerUp !== null) trace.released.push(sample);
       });
@@ -456,26 +462,47 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       cameraDistance(held.camera, transitionStart.camera),
       "the first interpolated frame must start at the held camera",
     ).toBeLessThan(0.00001);
-    const pointerUp = trace.pointerUp;
-    // The animation clock may already have advanced by the time the initial
-    // interpolated frame is published at t=0. Physical release velocity is
-    // measured from the real pointer-up timestamp, never that delayed frame.
-    const early = trace.released.slice(2).find((frame) => frame.time - pointerUp >= 32);
-    if (!early) throw new Error("No actual early transition frame was observed.");
-    const releaseElapsed = early.time - pointerUp;
+    // A native channel starts at the most recent luma animation tick, which
+    // is not synchronized to the physical pointer-up timestamp. The forced
+    // initial frame has nativeTime=0; later frames report actual channel time.
+    expect(transitionStart.nativeTime).toBe(0);
+    const frames = trace.released.slice(2).filter((frame) => frame.nativeTime !== null);
+    for (const frame of frames.filter((frame) => frame.nativeTime === 0)) {
+      expect(
+        cameraDistance(held.camera, frame.camera),
+        "zero-time animation must remain at held camera",
+      ).toBeLessThan(0.00001);
+    }
+    const first = frames.find((frame) => (frame.nativeTime ?? -1) > 0);
+    const early = frames.find((frame) => (frame.nativeTime ?? -1) >= 32);
+    if (
+      !first ||
+      first.nativeTime === null ||
+      first.nativeTime <= 0 ||
+      !early ||
+      early.nativeTime === null
+    )
+      throw new Error("Missing actual native progressing camera frames.");
     expect(
-      releaseElapsed,
+      early.nativeTime,
       "early interpolation frame must be inside the release lifecycle",
     ).toBeLessThanOrEqual(INERTIA_TAU_MS);
-    const releaseVelocity = cameraDistance(transitionStart.camera, early.camera) / releaseElapsed;
-    expect(
-      releaseVelocity,
-      "release inertia should continue rather than stall immediately",
-    ).toBeGreaterThan(directVelocity * 0.35);
-    expect(
-      releaseVelocity,
-      "pointer-up must not accelerate the globe above the held drag velocity",
-    ).toBeLessThan(directVelocity * 1.35);
+    // Independently bound the very first actual movement, so a later average
+    // cannot hide a launch spike. Compare unchanged velocity bounds on the
+    // initial and early accumulating intervals using the renderer's clock.
+    for (const [label, frame, elapsed] of [
+      ["first", first, first.nativeTime],
+      ["early", early, early.nativeTime],
+    ] as const) {
+      const releaseVelocity = cameraDistance(transitionStart.camera, frame.camera) / elapsed;
+      expect(releaseVelocity, `${label} release inertia must continue`).toBeGreaterThan(
+        directVelocity * 0.35,
+      );
+      expect(
+        releaseVelocity,
+        `${label} pointer-up must not accelerate the globe above held drag velocity`,
+      ).toBeLessThan(directVelocity * 1.35);
+    }
 
     const settled = trace.released.at(-1);
     if (!settled) throw new Error("No settled inertia frame.");
