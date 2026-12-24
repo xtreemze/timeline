@@ -581,3 +581,30 @@ test("duplicate review preserves distinct participation capacities and does not 
     ["copy"],
   );
 });
+
+test("detailed and media-backed moments are flagged for editorial review without losing evidence", () => {
+  const parent = occ("parent", span("2020-03-01", "2020-03-03"), {
+    attributes: {
+      moments: [
+        { id: "plain", name: "First visit", time: at("2020-03-01"), sourceIds: ["s1"] },
+        { id: "long", name: "A substantially longer archival entry title", time: at("2020-03-02") },
+        {
+          id: "detail",
+          name: "Follow-up",
+          description: "The complete details need their own card.",
+          time: at("2020-03-02"),
+        },
+        { id: "photo", name: "Photograph", time: at("2020-03-03") },
+      ],
+      media: [{ src: "https://example.test/recording.jpg", momentId: "photo" }],
+    },
+  });
+  const before = structuredClone(parent);
+  const findings = auditEventComposition([parent]).filter((f) => f.kind === "moment-event-review");
+  assert.deepEqual(
+    findings.map(({ related }) => related),
+    [["long"], ["detail"], ["photo"]],
+  );
+  assert.ok(findings.every(({ severity, id }) => severity === "warning" && id === "parent"));
+  assert.deepEqual(parent, before);
+});

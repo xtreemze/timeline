@@ -200,6 +200,109 @@ test("a first-visit hint explains how to read, and stays dismissed", async ({ pa
   await expect(hint).toBeHidden();
 });
 
+test("event metadata stays compact without hiding tags or source names", async ({
+  page,
+}, testInfo) => {
+  const title = "A deliberately long synthetic archival source title ".repeat(3).trim();
+  const url = "https://example.org/citation";
+  if (testInfo.project.name === "Mobile Chrome") {
+    await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  }
+  await openFixture(page, {
+    version: 4,
+    title: "Synthetic compact reader",
+    categories: [{ id: "c", name: "Meetings", color: "#64748B" }],
+    items: [
+      {
+        id: "e1",
+        kind: "range",
+        start: "2026-01-01",
+        end: "2026-01-03",
+        title: "Working session",
+        description: "A material event description.",
+        categoryId: "c",
+        tags: Array.from({ length: 14 }, (_, index) => ({ label: `Project tag ${index + 1}` })),
+        evidenceIds: ["web", "local"],
+      },
+      { id: "e2", kind: "event", start: "2026-01-10", title: "Follow-up", categoryId: "c" },
+    ],
+    evidence: [
+      { id: "web", type: "note", title, url },
+      { id: "local", type: "note", title: "Internal entry" },
+    ],
+  });
+  await terminal(page, "e1").evaluate((button: HTMLButtonElement) => button.click());
+  const reader = page.getByRole("complementary", { name: "Event details" });
+  await expect(reader).toContainText("A material event description.");
+  await expect(reader.getByText("Spans a period")).toHaveCount(0);
+  const tags = reader.getByRole("list", { name: "Category and tags" });
+  await expect(tags.getByRole("listitem")).toHaveCount(15);
+  await tags.focus();
+  await expect(tags).toBeFocused();
+  expect(
+    await tags.evaluate((list) => {
+      const tops = new Set([...list.children].map((chip) => chip.getBoundingClientRect().top));
+      list.scrollLeft = list.scrollWidth;
+      return { rows: tops.size, canScroll: list.scrollLeft > 0 };
+    }),
+  ).toEqual({ rows: 1, canScroll: true });
+
+  await tags.evaluate((list) => {
+    list.scrollLeft = 0;
+  });
+  await tags.press("ArrowRight");
+  await expect(reader.getByRole("heading", { name: "Working session" })).toBeVisible();
+  await expect.poll(() => tags.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+  if (testInfo.project.use.hasTouch) {
+    await tags.evaluate((list) => {
+      list.scrollLeft = 0;
+    });
+    const bounds = await tags.boundingBox();
+    if (!bounds) throw new Error("Missing tag strip bounds");
+    const cdp = await page.context().newCDPSession(page);
+    const y = Math.round(bounds.y + 10);
+    const x = Math.round(bounds.x + bounds.width - 30);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let step = 1; step <= 6; step += 1) {
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x - step * 25, y }],
+      });
+    }
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await cdp.detach();
+    await expect(reader.getByRole("heading", { name: "Working session" })).toBeVisible();
+    await expect.poll(() => tags.evaluate((list) => list.scrollLeft)).toBeGreaterThan(0);
+  }
+
+  const sources = reader.getByRole("list", { name: "Event sources" });
+  await expect(sources.getByRole("listitem")).toHaveCount(2);
+  const link = sources.getByRole("link", { name: title, exact: true });
+  const button = sources.getByRole("button", { name: "Internal entry" });
+  await expect(link).toHaveAttribute("href", url);
+  await expect(link).toHaveAttribute("title", title);
+  expect(
+    await link.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [
+        style.whiteSpace,
+        style.textOverflow,
+        style.textDecorationLine,
+        node.scrollWidth > node.clientWidth,
+      ];
+    }),
+  ).toEqual(["nowrap", "ellipsis", "none", true]);
+  expect(
+    await button.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.whiteSpace, style.textOverflow, style.textDecorationLine];
+    }),
+  ).toEqual(["nowrap", "ellipsis", "none"]);
+  if (testInfo.project.name === "Mobile Chrome") {
+    await page.screenshot({ path: testInfo.outputPath("compact-event-reader-dark.png") });
+  }
+});
+
 test("reader presents relationship sources beside the corresponding fact", async ({ page }) => {
   await openFixture(page, {
     version: 4,
@@ -244,13 +347,7 @@ test("reader presents relationship sources beside the corresponding fact", async
   await expect(reader.locator('[data-relationship-id="r-b"]')).toContainText(
     "No relationship source attached",
   );
-  // Named metadata remains actionable and retains its exact evidence ID.
-  const source = reader.locator(".occurrence-reader-sources");
-  await expect(source).toHaveText("Event sources: Event note");
-  await expect(source.getByRole("button", { name: "Event note" })).toHaveAttribute(
-    "title",
-    "event-source",
-  );
+  await expect(reader.getByRole("list", { name: "Event sources" })).toHaveText("Event note");
 });
 
 test("readers can open cited PDFs and images from the occurrence", async ({
@@ -287,21 +384,28 @@ test("readers can open cited PDFs and images from the occurrence", async ({
   const citations = page
     .getByRole("complementary", { name: "Event details" })
     .locator(".occurrence-reader-sources");
-  await expect(citations.getByRole("button", { name: "Filed exhibit" })).toBeVisible();
-  await expect(citations.getByRole("button", { name: "Original scan" })).toBeVisible();
-  const pdfLink = citations.getByRole("link", { name: /Filed exhibit/ });
-  await expect(pdfLink).toHaveAttribute("href", pdf.href);
-  await expect(pdfLink).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(citations.getByRole("link", { name: /Original scan/ })).toHaveAttribute(
-    "href",
-    image.href,
+  await page.route("**/synthetic-exhibit.pdf", (route) =>
+    route.fulfill({ contentType: "application/pdf", body: testPdf() }),
   );
-  await expect(citations.getByRole("button", { name: "Metadata without a file" })).toHaveAttribute(
-    "title",
-    "unresolved",
+  await page.route("**/synthetic-exhibit.png", (route) =>
+    route.fulfill({
+      contentType: "image/png",
+      body: Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC9sAAAAASUVORK5CYII=",
+        "base64",
+      ),
+    }),
   );
-  await expect(citations.getByRole("link")).toHaveCount(2);
-  await pdfLink.click({ trial: true });
+  await expect(citations.getByRole("listitem")).toHaveCount(3);
+  await citations.getByRole("button", { name: "Filed exhibit" }).click();
+  const pdfViewer = page.getByRole("dialog", { name: "Filed exhibit" });
+  await expect(pdfViewer.getByRole("img", { name: "Filed exhibit — page 2" })).toBeVisible();
+  await pdfViewer.getByRole("button", { name: "Close viewer" }).click();
+  await citations.getByRole("button", { name: "Original scan" }).click();
+  const imageViewer = page.getByRole("dialog", { name: "Original scan" });
+  await expect(imageViewer.getByRole("img", { name: "Original scan" })).toBeVisible();
+  await imageViewer.getByRole("button", { name: "Close viewer" }).click();
+  await expect(citations.getByRole("button", { name: "Metadata without a file" })).toBeVisible();
   if (testInfo.project.name === "Mobile Chrome") {
     await page.screenshot({ path: testInfo.outputPath("evidence-links-dark.png") });
   }
