@@ -1040,6 +1040,114 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     expect(snapshot.selection).toEqual({ kind: "entity", id: result.entityId });
   });
 
+  test("slight globe rotations preserve the settled arrangement through projection refresh", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Globe arrangement certification requires a viewport.");
+    const initial = await page.evaluate(async () => {
+      const path = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection } = await import(path);
+      const { surface } = window.__worldPerfHarness;
+      const instances = [0, 150_000].map((visualAltitude, index) =>
+        createProjectedWorldInstance({
+          id: `rotation-${index}::stack`,
+          canonicalId: `rotation-${index}`,
+          occurrenceId: "stack",
+          geographicAnchors: [{ placeId: "stack", longitude: 12, latitude: 30, influence: 1 }],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+          visualAltitude,
+        }),
+      );
+      surface.setCamera({ longitude: 12, latitude: 30, zoom: 5, bearing: 0, pitch: 0 });
+      surface.setProjection(createWorldProjection({ instances, edges: [] }));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      return {
+        camera: surface.getCamera(),
+        samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+          id,
+          position: sample.position,
+          point: surface.project(sample.position),
+        })),
+        displaced: surface.getPlacementDiagnostics().displaced,
+      };
+    });
+    expect(initial.samples).toHaveLength(2);
+    expect(initial.displaced).toBeGreaterThan(0);
+    for (const sample of initial.samples) expect(sample.point).not.toBeNull();
+    const start = { x: Math.round(viewport.width * 0.2), y: Math.round(viewport.height * 0.4) };
+    const snapshot = async (refresh: boolean) =>
+      page.evaluate(
+        async ({ samples, refresh }) => {
+          const { surface } = window.__worldPerfHarness;
+          if (refresh) {
+            const path = "/world-test-helpers.mjs";
+            const { createWorldProjection } = await import(path);
+            const projection = window.__worldPerfHarness.getProjection();
+            surface.previewProjection(createWorldProjection({ ...projection }));
+          }
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          return {
+            camera: surface.getCamera(),
+            selection: surface.getAccessibleSnapshot().selection,
+            samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => {
+              const prior = samples.find((item) => item.id === id);
+              if (!prior) throw new Error(`Unexpected rendered marker: ${id}`);
+              return {
+                id,
+                point: surface.project(sample.position),
+                expected: surface.project(prior.position),
+              };
+            }),
+          };
+        },
+        { samples: initial.samples, refresh },
+      );
+    const assertArrangement = (state: Awaited<ReturnType<typeof snapshot>>) => {
+      expect(state.samples.map(({ id }) => id)).toEqual(initial.samples.map(({ id }) => id));
+      expect(state.selection).toBeNull();
+      expect(state.camera.zoom).toBeCloseTo(initial.camera.zoom, 3);
+      for (const { id, point, expected } of state.samples) {
+        if (!point || !expected) throw new Error(`Missing projected marker: ${id}`);
+        // Reproject the *original* settled geographic position under the new
+        // actual camera. Rotation must move the screen point, not re-solve it.
+        expect(Math.hypot(point.x - expected.x, point.y - expected.y), id).toBeLessThanOrEqual(1);
+      }
+    };
+    // These are tiny movements relative to the viewport, but large enough to
+    // enter the real pointer/touch pan recognizer. Reverse the direction too.
+    for (const delta of [16, -16, 16]) {
+      const preceding = await snapshot(false);
+      const touch = testInfo.project.use.hasTouch ? await touchscreen(page) : null;
+      if (touch) await touch.move([start]);
+      else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+      }
+      for (let i = 1; i <= 4; i++) {
+        const point = { x: start.x + (delta * i) / 4, y: start.y };
+        if (touch) await touch.move([point]);
+        else await page.mouse.move(point.x, point.y);
+        await page.waitForTimeout(20);
+      }
+      const held = await snapshot(true);
+      expect(Math.abs(held.camera.longitude - preceding.camera.longitude)).toBeGreaterThan(0.001);
+      assertArrangement(held);
+      if (touch) await touch.end();
+      else await page.mouse.up();
+      assertArrangement(await snapshot(true));
+      await page.waitForTimeout(500);
+      assertArrangement(await snapshot(false));
+    }
+  });
+
   test("single pointer selection retains the rendered node and camera position", async ({
     page,
   }, testInfo) => {

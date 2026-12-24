@@ -6888,6 +6888,50 @@ export class DeckWorldSurface implements WorldSurface {
       return this.#spreadCache.offsets;
     }
 
+    const previous = this.#spreadCache;
+    const sameGeometry =
+      previous &&
+      (previous.projection === projection ||
+        (previous.projection.instances.length === projection.instances.length &&
+          JSON.stringify(previous.projection.placeAnchors ?? []) ===
+            JSON.stringify(projection.placeAnchors ?? []) &&
+          previous.projection.edges.length === projection.edges.length &&
+          previous.projection.edges.every((edge, index) => {
+            const current = projection.edges[index];
+            return (
+              current &&
+              edge.id === current.id &&
+              edge.sourceInstanceId === current.sourceInstanceId &&
+              edge.targetInstanceId === current.targetInstanceId &&
+              edge.visible === current.visible
+            );
+          }) &&
+          previous.projection.instances.every((prior) => {
+            const current = this.#topologyIndex.instanceById.get(prior.id);
+            if (
+              !current ||
+              current.canonicalId !== prior.canonicalId ||
+              current.kind !== prior.kind ||
+              current.visualWeight !== prior.visualWeight ||
+              current.retained !== prior.retained ||
+              current.visualAltitude !== prior.visualAltitude ||
+              JSON.stringify(current.geographicAnchors) !==
+                JSON.stringify(prior.geographicAnchors) ||
+              JSON.stringify(current.localOffset) !== JSON.stringify(prior.localOffset) ||
+              !styleEqual(current.style, prior.style)
+            )
+              return false;
+            const before = anchorPosition(prior);
+            const after = anchorPosition(current);
+            return before && after ? positionEquals(before, after) : before === after;
+          })));
+    // A replacement with identical geometry in the same camera cell needs
+    // neither a cold solve nor a warm solve. Adopt the new projection identity.
+    if (previous && sameGeometry && previous.key === key) {
+      this.#spreadCache = { ...previous, projection };
+      return previous.offsets;
+    }
+
     interface Candidate {
       readonly instance: ProjectedWorldInstance;
       readonly base: WorldRenderPosition;
@@ -6961,10 +7005,15 @@ export class DeckWorldSurface implements WorldSurface {
     const byId = new Map(candidates.map((candidate) => [String(candidate.instance.id), candidate]));
     // Warm start: the previous deltas, re-measured at the current zoom.
     const initial = new Map<string, { dx: number; dy: number }>();
-    if (cached) {
+    if (previous && sameGeometry) {
       for (const candidate of candidates) {
-        const prior = cached.offsets.get(candidate.instance.id);
-        if (!prior) continue;
+        const prior = previous.offsets.get(candidate.instance.id);
+        const anchor = anchorPosition(candidate.instance);
+        const priorAnchor = previous.anchors.get(candidate.instance.id);
+        // A new projection object may represent the same geometry after a
+        // timeline refresh during a camera gesture. Seed its settled solve
+        // with the last arrangement, never offsets for a changed anchor.
+        if (!prior || !anchor || !priorAnchor || !positionEquals(priorAnchor, anchor)) continue;
         const moved = viewport.project([
           candidate.base[0] + prior[0],
           candidate.base[1] + prior[1],

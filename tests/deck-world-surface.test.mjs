@@ -5227,6 +5227,49 @@ test("spacing offsets stay fixed while the camera pans within one zoom band", ()
   assert.deepEqual(after, before, "panning must not re-solve or move any marker geographically");
 });
 
+test("settled spacing reuses only unchanged geometry across projection replacements", () => {
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const zoom = 7.5;
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = pileInstances(2, center.longitude, center.latitude);
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  const before = markerPixels(calls, view);
+  assert.equal(surface.getPlacementDiagnostics().displaced, 2);
+  surface.previewProjection(createWorldProjection({ instances, edges: [] }));
+  assert.deepEqual(markerPixels(calls, view), before);
+
+  const moved = createProjectedWorldInstance({
+    ...instances[0],
+    geographicAnchors: [{ ...instances[0].geographicAnchors[0], longitude: 18.5 }],
+  });
+  const separated = createWorldProjection({ instances: [moved, instances[1]], edges: [] });
+  surface.setProjection(separated);
+  const cold = mercatorViewportHarness(zoom, center);
+  const coldSurface = new DeckWorldSurface({}, cold.runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  coldSurface.setProjection(separated);
+  assert.deepEqual(
+    markerPixels(calls, view).find(({ id }) => id === moved.id),
+    markerPixels(cold.calls, cold.view).find(({ id }) => id === moved.id),
+    "the changed marker must reflow like a cold solve",
+  );
+  coldSurface.destroy();
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  assert.equal(surface.getPlacementDiagnostics().displaced, 2);
+  surface.setProjection(createWorldProjection({ instances: [instances[1]], edges: [] }));
+  assert.deepEqual([...surface.getRenderedInstancePositions().keys()], [instances[1].id]);
+  assert.equal(
+    surface.getRenderedInstancePositions().get(instances[1].id).longitude,
+    instances[1].geographicAnchors[0].longitude,
+  );
+  surface.destroy();
+});
+
 test("selection changes emphasis without moving settled spread markers or re-solving placement", () => {
   const zoom = 7.5;
   const center = { longitude: 18.0686, latitude: 59.3293 };
