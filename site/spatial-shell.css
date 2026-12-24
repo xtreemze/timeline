@@ -656,14 +656,19 @@
   min-inline-size: 54px;
   max-inline-size: none;
   padding-inline: 0.24rem;
+  justify-content: center;
   font-size: var(--text-2xs);
   cursor: default;
 }
 
 .app-footer-bar .toolbar-number-control input {
-  inline-size: 2.35rem;
-  min-inline-size: 0;
+  inline-size: auto;
+  min-inline-size: 2ch;
   min-block-size: 32px;
+  /* The field is as wide as its digits, so "10 s" is centred in the control. The steppers would
+     reserve room beside them, so they go; arrow keys and the number keyboard still step it. */
+  field-sizing: content;
+  appearance: textfield;
   padding: 0.2rem 0.24rem;
   border: 0;
   outline: 0;
@@ -672,6 +677,12 @@
   font: 700 var(--text-xs) / 1 var(--font-figure);
   font-variant-numeric: tabular-nums;
   text-align: end;
+}
+
+.app-footer-bar .toolbar-number-control input::-webkit-inner-spin-button,
+.app-footer-bar .toolbar-number-control input::-webkit-outer-spin-button {
+  display: none;
+  appearance: none;
 }
 
 .app-footer-bar .toolbar-number-control > span[aria-hidden="true"] {
@@ -692,10 +703,6 @@
   .app-footer-bar .toolbar-control-value {
     min-inline-size: 58px;
     padding-inline: 0.34rem;
-  }
-
-  .app-footer-bar .toolbar-number-control input {
-    inline-size: 2.6rem;
   }
 }
 
@@ -1036,7 +1043,7 @@
 
 #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-time {
   margin-block-start: 0.08rem;
-  font-size: clamp(0.66rem, 2.5cqi, 0.78rem);
+  font-size: clamp(var(--text-2xs), 2.5cqi, var(--text-xs));
   line-height: 1.25;
 }
 
@@ -1056,7 +1063,7 @@
 
 #app-shell.is-event-focused .timeline-focus-description {
   max-inline-size: none;
-  font-size: clamp(0.84rem, 2.7cqi, 0.96rem);
+  font-size: clamp(var(--text-sm), 2.7cqi, var(--text-md));
   line-height: 1.48;
 }
 
@@ -1156,7 +1163,7 @@
   }
 
   #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-title {
-    font-size: clamp(1.12rem, 7cqi, 1.55rem);
+    font-size: clamp(var(--text-md), 7cqi, 1.55rem);
   }
 
   #app-shell.is-event-focused #presentation-stage > .timeline-focus-sidebar .timeline-focus-header {

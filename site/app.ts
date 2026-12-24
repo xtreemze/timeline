@@ -29,10 +29,6 @@ import {
 } from "../src/application/selection.ts";
 import { standaloneOccurrencePlacement } from "../src/application/standalone-occurrence-placement.ts";
 import { describeTemporalExtent } from "../src/application/temporal-notation.ts";
-import {
-  createViewerGraphSearch,
-  type ViewerGraphHit,
-} from "../src/application/viewer-graph-search.ts";
 import { surfaceKeyboardTargetIsEditable } from "../src/interaction/surface-input-policy.ts";
 import {
   composerKeyboardInsetPx,
@@ -64,16 +60,17 @@ import {
 import {
   previewPlaybackStops,
   type StoryPlaybackMap,
+  type StoryPlaybackTrail,
   storyPlaybackMap,
   storyPlaybackPosition,
   storyPlaybackStop,
+  storyPlaybackTrail,
 } from "../src/projection/story-playback-map.ts";
 import { type RouteCoordinate, storyRoutes } from "../src/projection/story-routes.ts";
 import {
   guidedTimelinePlayback,
   PLAYBACK_DWELL_FRACTION,
   type PlaybackInterval,
-  type PlaybackPoint,
   type PlaybackStep,
   playbackEase,
   playbackIntervals,
@@ -82,6 +79,13 @@ import {
   timelinePlayback,
 } from "../src/projection/timeline-playback.ts";
 import { projectTimelineOccurrences } from "../src/projection/timeline-projection.ts";
+import { evidenceFileKind, openEvidenceSource } from "./evidence-source-opener.ts";
+import { renderInferenceProposal } from "./inference-draft-view.ts";
+import {
+  collectPortableEvidenceEntries,
+  reconcilePortableEvidence,
+} from "./portable-project-evidence.ts";
+import { renderProjectImportReview } from "./project-import-review-view.ts";
 import {
   type ReaderView,
   readView,
@@ -89,7 +93,10 @@ import {
   viewKey,
   viewPrefix,
 } from "./reader-view-link.ts";
+import { renderTimelineItemCard } from "./timeline-item-card.ts";
+import { authoredPlaybackMoments, playbackOccurrences } from "./timeline-playback-data.ts";
 import { setFormError as setError } from "./ui/form-error.ts";
+import { createViewerGraphSearchPanel } from "./viewer-graph-search-panel.ts";
 import "./components/occurrence-composer.ts";
 import "./components/edit-request-sheet-element.ts";
 import {
@@ -148,7 +155,6 @@ import {
   supportsNativeProjectOpen,
 } from "./platform-capabilities.ts";
 import {
-  assertPortableSourceChecksum,
   createPortableProjectFile,
   PORTABLE_PROJECT_MIME,
   readPortableProjectFile,
@@ -201,6 +207,31 @@ import { occurrenceReaderModel, renderOccurrenceReader } from "./occurrence-read
 import { readingModeEnabled, setEditingEnabled } from "./reading-mode.ts";
 import { createSurfaceHistory, type SurfaceHistoryController } from "./surface-history.ts";
 import { TimelineTemporal } from "./temporal-standards.ts";
+import { clone, newId } from "./timeline-state/ids.ts";
+import {
+  DEFAULT_CATEGORIES,
+  normalizeTimeline,
+  VERSION,
+} from "./timeline-state/normalize-timeline.ts";
+import type {
+  AutoAdvanceState,
+  CategoryRecord,
+  EvidenceRecord,
+  MediaRecord,
+  NavigationControllerBundle,
+  PlaceRecord,
+  PresentationCommandMeta,
+  PresentationMapController,
+  ProjectionOccurrenceRecord,
+  RelationChangeRecord,
+  RelationshipRecord,
+  StoryRecord,
+  TagRecord,
+  TemporalExtent,
+  TimelineInputRecord,
+  TimelineItemRecord,
+  TimelineState,
+} from "./timeline-state/types.ts";
 import { TimelineView } from "./timeline-view.ts";
 import { type LumMenuElement, onMenuOpenChange } from "./ui/lum-menu.ts";
 import { type LumTabsElement, onTabSelect } from "./ui/lum-tabs.ts";
@@ -243,266 +274,9 @@ function getSample() {
   return globalThis.TimelineSampleCase || null;
 }
 
-type TemporalExtent = NonNullable<ReturnType<typeof TimelineTemporal.normalizeExtent>>;
-type EvidenceRecord = ReturnType<typeof TimelineEvidence.normalizeRecords>[number];
-type CustodyAction = ReturnType<typeof TimelineEvidence.normalizeCustodyActions>[number];
-
-interface CategoryRecord {
-  id: string;
-  name: string;
-  color: string;
-  extensions?: Record<string, unknown>;
-}
-
-interface MediaRecord {
-  src: string;
-  alt?: string;
-  caption?: string;
-  momentId?: string;
-}
-
-interface TagRecord {
-  label: string;
-  icon?: string;
-  hue?: number;
-}
-
-interface ItemPresentationRecord {
-  variant: string;
-  terminalShape: string;
-  connectorStyle: string;
-  connectorRouting: string;
-  connectorWeight: string;
-  connectorEndpoint: string;
-  lane: number | null;
-}
-
-interface RelationChangeRecord {
-  relationshipId: string;
-  operation: string;
-  predicate?: string;
-  role?: string;
-  properties?: Record<string, unknown>;
-}
-
-interface TimelineItemRecord {
-  id: string;
-  kind: "event" | "range";
-  start: string;
-  end: string | null;
-  time: TemporalExtent;
-  title: string;
-  description: string;
-  categoryId: string;
-  categoryIds?: string[];
-  media?: MediaRecord[];
-  tags?: TagRecord[];
-  /** Why the date is what it is, from the project file; shown in the event reader. */
-  dateNote?: string;
-  /** Hypotheses, investigations, findings and outcomes; never facts (docs/EVENT-ASSESSMENTS.md). */
-  assessments?: Record<string, unknown>[];
-  presentation: ItemPresentationRecord;
-  relationChanges: RelationChangeRecord[];
-  evidenceIds: string[];
-  extensions?: Record<string, unknown>;
-  location?: Record<string, unknown>;
-}
-
-interface StoryRecord {
-  id: string;
-  title: string;
-  description: string;
-  itemIds: string[];
-  placeIds: string[];
-  extensions?: Record<string, unknown>;
-}
-
-interface EntityRecord {
-  id: string;
-  name: string;
-  type?: string;
-  alternateNames?: string[];
-  identityResolution?: "identified" | "unresolved" | "disputed";
-  identifiers?: unknown[];
-  appellations?: unknown[];
-  semanticMappings?: unknown[];
-  sourceIds?: string[];
-  attributes?: Record<string, unknown>;
-}
-
-type PlaceRecord = NonNullable<ReturnType<typeof TimelineSpatial.placeFromForm>>;
-
-interface RelationshipRecord {
-  id: string;
-  subjectId: string;
-  objectId: string;
-  predicate: string;
-  role?: string;
-  occurrenceType?: string;
-  subjectContext?: Record<string, unknown>;
-  objectContext?: Record<string, unknown>;
-  semanticMappings?: unknown[];
-  placeId?: string;
-  itemIds?: string[];
-  initialState?: "active" | "inactive";
-  time?: TemporalExtent | null;
-  sourceIds?: string[];
-  confidence?: number | null;
-  attributes?: Record<string, unknown>;
-}
-
-interface ProjectionOccurrenceRecord {
-  id: string;
-  title: string;
-  time: TemporalExtent;
-  placeId?: string;
-  participantContexts: Array<{ entityId: string }>;
-  relationshipIds: string[];
-  confidence: number | null;
-  attributes: Record<string, unknown>;
-  start: number;
-  end: number;
-}
-
-interface PresentationMapController {
-  refresh?(): void;
-  destroy?(): void;
-}
-
-interface AutoAdvanceState {
-  running: boolean;
-  paused: boolean;
-  intervalMs: number;
-  pauseReason: string;
-  progress: number;
-}
-
-interface AutoAdvanceController {
-  readonly intervalMs: number;
-  running: boolean;
-  paused: boolean;
-  state(): AutoAdvanceState;
-  toggle(): void;
-  resume(): void;
-  pause(reason?: string): void;
-  stop(): void;
-  setIntervalMs(value: number): void;
-}
-
-interface NavigationControllerBundle {
-  auto: AutoAdvanceController;
-}
-
-interface PresentationCommandMeta {
-  source?: string;
-  event?: KeyboardEvent;
-}
-
-interface TimelineState {
-  version: number;
-  title: string;
-  categories: CategoryRecord[];
-  items: TimelineItemRecord[];
-  stories: StoryRecord[];
-  entities: EntityRecord[];
-  places: PlaceRecord[];
-  relationships: RelationshipRecord[];
-  evidence: EvidenceRecord[];
-  custodyActions: CustodyAction[];
-  reasoning: unknown;
-  extensions?: Record<string, unknown>;
-}
-
-interface CategoryInputRecord {
-  id?: unknown;
-  name?: unknown;
-  color?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface TimelineItemInputRecord {
-  id?: unknown;
-  kind?: unknown;
-  start?: unknown;
-  end?: unknown;
-  time?: {
-    start?: { value?: unknown };
-    end?: { value?: unknown };
-    [key: string]: unknown;
-  };
-  title?: unknown;
-  description?: unknown;
-  categoryId?: unknown;
-  categoryIds?: unknown;
-  category?: unknown;
-  media?: unknown;
-  tags?: unknown;
-  presentation?: {
-    variant?: unknown;
-    terminalShape?: unknown;
-    connectorStyle?: unknown;
-    connectorRouting?: unknown;
-    connectorWeight?: unknown;
-    connectorEndpoint?: unknown;
-    lane?: unknown;
-    [key: string]: unknown;
-  };
-  relationChanges?: unknown;
-  evidenceIds?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface LegacyEventInputRecord {
-  id?: unknown;
-  date?: unknown;
-  title?: unknown;
-  description?: unknown;
-  category?: unknown;
-}
-
-interface StoryInputRecord {
-  id?: unknown;
-  title?: unknown;
-  description?: unknown;
-  itemIds?: unknown;
-  placeIds?: unknown;
-  extensions?: unknown;
-  [key: string]: unknown;
-}
-
-interface TimelineInputRecord {
-  title?: unknown;
-  categories?: Array<CategoryInputRecord | CategoryRecord>;
-  items?: Array<TimelineItemInputRecord | TimelineItemRecord>;
-  events?: LegacyEventInputRecord[];
-  stories?: Array<StoryInputRecord | StoryRecord>;
-  evidence?: unknown;
-  custodyActions?: unknown;
-  reasoning?: unknown;
-  extensions?: unknown;
-  entities?: unknown[];
-  places?: unknown[];
-  relationships?: unknown[];
-  [key: string]: unknown;
-}
-
 // Application version constant
-const VERSION = 2;
 const STORAGE_KEY = "timeline:v2";
 const LEGACY_STORAGE_KEY = "timeline:v1";
-const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
-const DEFAULT_CATEGORIES: ReadonlyArray<CategoryRecord> = Object.freeze([
-  { id: "incident", name: "Incident", color: "#b42318" },
-  { id: "witness", name: "Witness / Interview", color: "#7a5af8" },
-  { id: "communication", name: "Communication", color: "#2563eb" },
-  { id: "evidence", name: "Evidence", color: "#027a48" },
-  { id: "document", name: "Document / Record", color: "#667085" },
-  { id: "decision", name: "Decision / Action", color: "#b54708" },
-  { id: "transaction", name: "Transaction", color: "#0e7090" },
-  { id: "observation", name: "Observation", color: "#475467" },
-]);
 
 type EvidenceExtractionDraft = NonNullable<
   ReturnType<(typeof TimelineEvidence)["normalizeExtraction"]>
@@ -886,7 +660,6 @@ let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
 let state = await loadState();
-let viewerGraphSearch: ReturnType<typeof createViewerGraphSearch> | undefined;
 let pendingProjectImportReview: StagedProjectImport<TimelineState> | null = null;
 let storyDraftIds: string[] = [];
 let storyDraftPlaceIds: string[] = [];
@@ -906,6 +679,7 @@ let playback: {
   readonly map: StoryPlaybackMap;
   readonly stops: readonly (RouteCoordinate | undefined)[];
   initialMapZoom?: number;
+  trail?: StoryPlaybackTrail | null;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
 } | null = null;
@@ -1531,18 +1305,6 @@ const locationMap =
     clearButton: els.itemLocationClear,
   }) || null;
 
-function newId(prefix = "id") {
-  const random =
-    globalThis.crypto && typeof globalThis.crypto.randomUUID === "function"
-      ? globalThis.crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  return `${prefix}-${random}`;
-}
-
-function clone<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
 function parseJsonObject(value: unknown, label = "Properties"): Record<string, unknown> {
   const source = String(value || "").trim();
   if (!source) return {};
@@ -1583,15 +1345,6 @@ function parseLineList(
         .filter(Boolean),
     ),
   ].slice(0, maxItems);
-}
-
-function normalizeExtensions(value: unknown): Record<string, unknown> | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  try {
-    return clone(value as Record<string, unknown>);
-  } catch {
-    return undefined;
-  }
 }
 
 /** Ids of events that have parts, so a parent leads the group of its parts. */
@@ -1732,325 +1485,6 @@ function recordedBoundary(
   fallback?: string | null,
 ): string | undefined {
   return [point?.value || fallback, point?.certainty].filter(Boolean).join(" · ") || undefined;
-}
-
-function normalizeColor(value, fallback = "#667085") {
-  return typeof value === "string" && COLOR_PATTERN.test(value) ? value.toLowerCase() : fallback;
-}
-
-function categoryLabelFromId(id) {
-  return String(id || "Category")
-    .replace(/[-_]+/g, " ")
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
-    .slice(0, 60);
-}
-
-function normalizedChoice(value: unknown, allowed: readonly string[], fallback: string): string {
-  return typeof value === "string" && allowed.includes(value) ? value : fallback;
-}
-
-function normalizeTimeline(
-  input: TimelineInputRecord | TimelineState,
-  { strictGraph = false }: { strictGraph?: boolean } = {},
-): TimelineState {
-  if (!input || typeof input !== "object") throw new Error("Expected a timeline object.");
-  const retainedMigrationExtensions = migration.extensionsWithRetainedV2(input);
-  input = graph.migrateLegacySpatialModel(input, spatial) as TimelineInputRecord;
-
-  const categories: CategoryRecord[] = [];
-  const categoryIds = new Set<string>();
-  const sourceCategories: readonly (CategoryInputRecord | CategoryRecord)[] =
-    Array.isArray(input.categories) && input.categories.length
-      ? input.categories
-      : DEFAULT_CATEGORIES;
-
-  sourceCategories.forEach((raw, index) => {
-    if (!raw || typeof raw !== "object") return;
-    const fallbackId = `category-${index + 1}`;
-    const id =
-      String(raw.id || fallbackId)
-        .trim()
-        .slice(0, 80) || fallbackId;
-    if (categoryIds.has(id)) return;
-    const name =
-      String(raw.name || categoryLabelFromId(id))
-        .trim()
-        .slice(0, 60) || categoryLabelFromId(id);
-    const category: CategoryRecord = { id, name, color: normalizeColor(raw.color) };
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) category.extensions = extensions;
-    categories.push(category);
-    categoryIds.add(id);
-  });
-
-  if (!categories.length) {
-    for (const category of DEFAULT_CATEGORIES) {
-      categories.push({ ...category });
-      categoryIds.add(category.id);
-    }
-  }
-
-  const defaultCategory = categories[0];
-  if (!defaultCategory) {
-    throw new Error("Timeline normalization requires at least one category.");
-  }
-
-  const ensureCategory = (rawId: unknown): string => {
-    const candidate =
-      String(rawId || defaultCategory.id)
-        .trim()
-        .slice(0, 80) || defaultCategory.id;
-    if (!categoryIds.has(candidate)) {
-      categories.push({ id: candidate, name: categoryLabelFromId(candidate), color: "#667085" });
-      categoryIds.add(candidate);
-    }
-    return candidate;
-  };
-
-  const evidence = evidenceStore.normalizeRecords(input.evidence);
-  const evidenceIds = new Set(evidence.map((record) => record.id));
-  const custodyActions = evidenceStore.normalizeCustodyActions(input.custodyActions);
-  const reasoning = caseReasoning.normalizeReasoning(input.reasoning);
-
-  const sourceItems: Array<TimelineItemInputRecord | TimelineItemRecord> = Array.isArray(
-    input.items,
-  )
-    ? input.items
-    : Array.isArray(input.events)
-      ? input.events.map(
-          (legacy): TimelineItemInputRecord => ({
-            id: legacy.id,
-            kind: "event",
-            start: legacy.date,
-            end: null,
-            title: legacy.title,
-            description: legacy.description,
-            categoryId: legacy.category,
-          }),
-        )
-      : [];
-
-  const items: TimelineItemRecord[] = sourceItems.map((raw, index): TimelineItemRecord => {
-    if (!raw || typeof raw !== "object") throw new Error(`Item ${index + 1} is not an object.`);
-    const kind = raw.kind === "range" ? "range" : "event";
-    const rawStart = raw.time?.start?.value ?? raw.start;
-    const rawEnd = kind === "range" ? (raw.time?.end?.value ?? raw.end) : null;
-    const start = typeof rawStart === "string" ? rawStart.trim() : "";
-    const end = kind === "range" && typeof rawEnd === "string" ? rawEnd.trim() : null;
-    const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
-    const time = temporal.normalizeExtent(raw.time, start, end, kind);
-    if (!time?.start?.value || !Number.isFinite(temporal.sortKey(time.start))) {
-      throw new Error(
-        `Item ${index + 1} requires a known, locatable ISO 8601 start value; open or unbounded-unknown chronology starts cannot be placed on the timeline.`,
-      );
-    }
-    if (!title) throw new Error(`Item ${index + 1} is missing a title.`);
-    if (kind === "range") {
-      if (!time.end?.value || !Number.isFinite(temporal.sortKey(time.end))) {
-        throw new Error(
-          `Range ${index + 1} requires a known, locatable ISO 8601 end value; open or unbounded-unknown chronology ends are not rendered as finite ranges.`,
-        );
-      }
-      if (temporal.sortKey(time.end) < temporal.sortKey(time.start)) {
-        throw new Error(`Range ${index + 1} ends before it starts.`);
-      }
-    }
-
-    const item: TimelineItemRecord = {
-      id: typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 120) : newId("item"),
-      kind,
-      start: time.start.value,
-      end: kind === "range" ? (time.end?.value ?? null) : null,
-      time,
-      title,
-      description: typeof raw.description === "string" ? raw.description.slice(0, 2000) : "",
-      categoryId: ensureCategory(raw.categoryId || ("category" in raw ? raw.category : undefined)),
-      categoryIds: [
-        ...new Set(
-          (Array.isArray(raw.categoryIds)
-            ? raw.categoryIds
-            : [raw.categoryId || ("category" in raw ? raw.category : undefined)]
-          )
-            .filter(
-              (value): value is string | number =>
-                typeof value === "string" || typeof value === "number",
-            )
-            .map((value) => ensureCategory(value)),
-        ),
-      ],
-      presentation: {
-        variant: "hero-split",
-        terminalShape: "rounded",
-        connectorStyle: "solid",
-        connectorRouting: "straight",
-        connectorWeight: "normal",
-        connectorEndpoint: "none",
-        lane: null,
-      },
-      relationChanges: [],
-      evidenceIds: [],
-    };
-    const media = presentation.normalizeMedia(raw.media);
-    const tags = presentation.normalizeTags(raw.tags);
-    if (media.length) item.media = media;
-    if (tags.length) item.tags = tags;
-    if (typeof raw.dateNote === "string" && raw.dateNote.trim()) item.dateNote = raw.dateNote;
-    if (Array.isArray(raw.assessments) && raw.assessments.length) {
-      item.assessments = clone(raw.assessments);
-    }
-    const variant = normalizedChoice(
-      raw.presentation?.variant,
-      ["hero-split", "evidence-dossier", "editorial-mosaic"],
-      "hero-split",
-    );
-    const terminalShape = normalizedChoice(
-      raw.presentation?.terminalShape,
-      ["rounded", "circle", "square", "diamond"],
-      "rounded",
-    );
-    const connectorStyle = normalizedChoice(
-      raw.presentation?.connectorStyle,
-      ["solid", "dashed", "dotted"],
-      "solid",
-    );
-    const connectorRouting = normalizedChoice(
-      raw.presentation?.connectorRouting,
-      ["straight", "orthogonal"],
-      "straight",
-    );
-    const connectorWeight = normalizedChoice(
-      raw.presentation?.connectorWeight,
-      ["fine", "normal", "strong"],
-      "normal",
-    );
-    const connectorEndpoint = normalizedChoice(
-      raw.presentation?.connectorEndpoint,
-      ["none", "dot", "arrow"],
-      "none",
-    );
-    const laneCandidate = raw.presentation?.lane;
-    const lane =
-      laneCandidate === null || laneCandidate === undefined || laneCandidate === ""
-        ? null
-        : Number.isInteger(Number(laneCandidate)) &&
-            Number(laneCandidate) >= 0 &&
-            Number(laneCandidate) <= 31
-          ? Number(laneCandidate)
-          : null;
-    item.presentation = {
-      variant,
-      terminalShape,
-      connectorStyle,
-      connectorRouting,
-      connectorWeight,
-      connectorEndpoint,
-      lane,
-    };
-    item.relationChanges = graph.normalizeRelationChanges(raw.relationChanges);
-    item.evidenceIds = (Array.isArray(raw.evidenceIds) ? raw.evidenceIds : [])
-      .filter((id) => typeof id === "string" && evidenceIds.has(id))
-      .slice(0, 12);
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) item.extensions = extensions;
-    return item;
-  });
-
-  const itemIds = new Set<string>(items.map((item) => item.id));
-  const seenStoryIds = new Set<string>();
-  const storyIdsNeedingPlaceInference = new Set<string>();
-  const stories = (Array.isArray(input.stories) ? input.stories : []).map((raw, index) => {
-    if (!raw || typeof raw !== "object") throw new Error(`Story ${index + 1} is not an object.`);
-    let id =
-      typeof raw.id === "string" && raw.id.trim() ? raw.id.trim().slice(0, 120) : newId("story");
-    if (seenStoryIds.has(id)) id = newId("story");
-    seenStoryIds.add(id);
-    const title = typeof raw.title === "string" ? raw.title.trim().slice(0, 160) : "";
-    if (!title) throw new Error(`Story ${index + 1} is missing a title.`);
-    const uniqueIds: string[] = [];
-    const seenItems = new Set<string>();
-    for (const itemId of Array.isArray(raw.itemIds) ? raw.itemIds : []) {
-      if (typeof itemId === "string" && itemIds.has(itemId) && !seenItems.has(itemId)) {
-        uniqueIds.push(itemId);
-        seenItems.add(itemId);
-      }
-    }
-    const hasExplicitPlaceIds = Array.isArray(raw.placeIds);
-    if (!hasExplicitPlaceIds) storyIdsNeedingPlaceInference.add(id);
-    const story: StoryRecord = {
-      id,
-      title,
-      description: typeof raw.description === "string" ? raw.description.slice(0, 1500) : "",
-      itemIds: uniqueIds,
-      placeIds: hasExplicitPlaceIds
-        ? [
-            ...new Set(
-              (raw.placeIds as unknown[])
-                .filter(
-                  (placeId): placeId is string =>
-                    typeof placeId === "string" && Boolean(placeId.trim()),
-                )
-                .map((placeId) => placeId.trim().slice(0, 120)),
-            ),
-          ]
-        : [],
-    };
-    const extensions = normalizeExtensions(raw.extensions);
-    if (extensions) story.extensions = extensions;
-    return story;
-  });
-
-  const graphErrors = graph.validateGraphInput({ ...input, items });
-  if (strictGraph && graphErrors.length) {
-    throw new Error(`Graph semantics are invalid: ${graphErrors[0]}`);
-  }
-  const graphData = graph.normalizeGraphData(input, temporal);
-  const normalizedPlaceIds = new Set(graphData.places.map((place) => String(place.id)));
-  for (const story of stories) {
-    const inferredPlaceIds = storyIdsNeedingPlaceInference.has(story.id)
-      ? graphData.places
-          .filter((place) => String(place.attributes?.storyId || "") === story.id)
-          .map((place) => String(place.id))
-      : [];
-    story.placeIds = [...new Set([...(story.placeIds || []), ...inferredPlaceIds])].filter(
-      (placeId) => normalizedPlaceIds.has(String(placeId)),
-    );
-  }
-  for (const relationship of graphData.relationships) {
-    relationship.itemIds = (relationship.itemIds || []).filter((id) => itemIds.has(String(id)));
-  }
-  const graphEndpointIds = new Set(graphData.entities.map((entity) => entity.id));
-  graphData.relationships = graphData.relationships.filter(
-    (relationship) =>
-      graphEndpointIds.has(relationship.subjectId) && graphEndpointIds.has(relationship.objectId),
-  );
-  // relationship.itemIds[] remains a v2 compatibility link for chronology/presentation
-  // context. It does not prove that the linked item is a one-to-one temporal projection
-  // of the relationship occurrence, so strict graph normalization must not require their
-  // time extents to match. Authored occurrence edits keep true linked projections in sync
-  // through occurrence-authoring.ts; explicit projection identity can enforce this again
-  // once it is modeled independently from legacy itemIds[].
-  const relationshipIds = new Set(graphData.relationships.map((relationship) => relationship.id));
-  for (const item of items) {
-    item.relationChanges = (item.relationChanges || []).filter((change) =>
-      relationshipIds.has(change.relationshipId),
-    );
-  }
-  const normalized: TimelineState = {
-    version: VERSION,
-    title: typeof input.title === "string" ? input.title.slice(0, 120) : "",
-    categories,
-    items,
-    stories,
-    entities: graphData.entities,
-    places: graphData.places,
-    relationships: graphData.relationships,
-    evidence,
-    custodyActions,
-    reasoning,
-  };
-  const extensions = normalizeExtensions(retainedMigrationExtensions || input.extensions);
-  if (extensions) normalized.extensions = extensions;
-  return normalized;
 }
 
 function blankTimeline(): TimelineState {
@@ -3511,18 +2945,21 @@ function fitTimelineOverview(): void {
 }
 
 function closeGuide(): void {
+  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
+  const exitingWaypoint = panel?.currentIndex != null || guideUi.currentEventId !== null;
   guideUi.open = false;
   guideUi.currentEventId = null;
   guideUi.returnFromStory = false;
-  const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
   if (panel) {
     panel.currentIndex = null;
     panel.chaptersOpen = true;
   }
   syncGuide();
-  clearNavigationFocus();
-  syncGuideRoutes();
-  fitTimelineOverview();
+  if (exitingWaypoint) {
+    clearNavigationFocus();
+    syncGuideRoutes();
+    fitTimelineOverview();
+  }
   document.querySelector<HTMLElement>("#guide-toggle")?.focus({ preventScroll: true });
 }
 
@@ -4071,124 +3508,14 @@ function renderTimeline() {
 }
 
 function renderItem(item, activeStory) {
-  const category = getCategory(item.categoryId);
-  const li = document.createElement("li");
-  li.className = `timeline-item${item.kind === "range" ? " is-range" : ""}`;
-  li.dataset.id = item.id;
-  li.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-
-  let storyIndex = -1;
-  if (activeStory) {
-    storyIndex = activeStory.itemIds.indexOf(item.id);
-    const currentId = activeStory.itemIds[ui.storyCursor];
-    li.classList.toggle("is-current", item.id === currentId);
-    li.classList.toggle("story-dimmed", item.id !== currentId);
-  }
-
-  const dateWrap = document.createElement("div");
-  dateWrap.className = "timeline-date";
-  const start = formatDateParts(item.start);
-  const startDate = document.createElement("strong");
-  startDate.textContent = start.date;
-  dateWrap.append(startDate);
-  const detail = document.createElement("span");
-  if (item.kind === "range") {
-    detail.textContent = `${start.time ? `${start.time} · ` : ""}→ ${formatDateInline(item.end)}`;
-    detail.className = "range-end";
-  } else {
-    detail.textContent = start.time;
-  }
-  if (detail.textContent) dateWrap.append(detail);
-
-  const marker = document.createElement("div");
-  marker.className = "timeline-marker";
-  marker.setAttribute("aria-hidden", "true");
-
-  const card = document.createElement("article");
-  card.className = "timeline-card";
-
-  const top = document.createElement("div");
-  top.className = "timeline-card-top";
-  const heading = document.createElement("h3");
-  heading.textContent = item.title;
-  const actions = document.createElement("div");
-  actions.className = "card-actions";
-
-  if (activeStory && storyIndex !== ui.storyCursor) {
-    const focus = actionButton("Focus", "story-focus", `Focus ${item.title}`);
-    focus.dataset.storyIndex = String(storyIndex);
-    actions.append(focus);
-  }
-  actions.append(actionButton("Focus", "focus-item", `Focus ${item.title}`));
-  top.append(heading, actions);
-
-  const firstMedia = item.media?.[0];
-  if (firstMedia) {
-    const thumb = document.createElement("img");
-    thumb.className = "timeline-card-media";
-    thumb.src = firstMedia.src;
-    thumb.alt = firstMedia.alt || "";
-    thumb.loading = "lazy";
-    card.append(thumb);
-  }
-  card.append(top);
-
-  if (item.description) {
-    const description = document.createElement("p");
-    description.textContent = item.description;
-    card.append(description);
-  }
-
-  const meta = document.createElement("div");
-  meta.className = "card-meta";
-  const categoryBadge = document.createElement("span");
-  categoryBadge.className = "category";
-  categoryBadge.style.setProperty("--category-color", semanticColorCss(category.color, "ambient"));
-  categoryBadge.textContent = category.name;
-  const kindBadge = document.createElement("span");
-  kindBadge.className = "kind-badge";
-  kindBadge.textContent = item.kind;
-  meta.append(categoryBadge, kindBadge);
-
-  const itemPlace = placeForItem(item.id);
-  const locationLabel = itemPlace?.name || itemPlace?.geographicIdentifier;
-  if (locationLabel) {
-    const placeBadge = document.createElement("span");
-    placeBadge.className = "location-badge";
-    placeBadge.textContent = locationLabel;
-    meta.append(placeBadge);
-  }
-
-  for (const tag of item.tags || []) {
-    const tagElement = presentation.createTag(tag);
-    if (tagElement) meta.append(tagElement);
-  }
-
-  const evidenceCount = item.evidenceIds?.length || 0;
-  if (evidenceCount) {
-    const evidenceBadge = document.createElement("span");
-    evidenceBadge.className = "evidence-count-badge";
-    evidenceBadge.textContent = `${evidenceCount} ${evidenceCount === 1 ? "source" : "sources"}`;
-    meta.append(evidenceBadge);
-  }
-
-  if (activeStory && storyIndex >= 0) {
-    const step = document.createElement("span");
-    step.className = "story-step";
-    step.textContent = `Story step ${storyIndex + 1}`;
-    meta.append(step);
-  } else {
-    const memberships = storyMembershipCount(item.id);
-    if (memberships) {
-      const membership = document.createElement("span");
-      membership.className = "story-membership";
-      membership.textContent = `In ${memberships} ${memberships === 1 ? "story" : "stories"}`;
-      meta.append(membership);
-    }
-  }
-  card.append(meta);
-  li.append(dateWrap, marker, card);
-  return li;
+  return renderTimelineItemCard(item, activeStory, ui.storyCursor, {
+    getCategory,
+    placeForItem,
+    storyMembershipCount,
+    formatDateParts,
+    formatDateInline,
+    actionButton,
+  });
 }
 
 function actionButton(label, action, ariaLabel, extraClass = "") {
@@ -4471,18 +3798,6 @@ function evidenceRowParts(row) {
     extractionPreview: row.querySelector(".evidence-extraction-preview"),
     extractionText: row.querySelector(".evidence-extraction-preview pre"),
   };
-}
-
-function evidenceFileKind(file) {
-  if (!file) return null;
-  const mime = String(file.type || "").toLowerCase();
-  const name = "name" in file ? String(file.name || "").toLowerCase() : "";
-  if (mime === "application/pdf" || /\.pdf$/i.test(name)) return "pdf";
-  if (mime.startsWith("image/") || /\.(?:png|jpe?g|webp|gif|avif)$/i.test(name)) return "image";
-  if (mime.startsWith("audio/") || /\.(?:mp3|m4a|aac|wav|ogg|oga|flac|opus)$/i.test(name))
-    return "audio";
-  if (mime.startsWith("video/") || /\.(?:mp4|webm|ogv|mov|m4v)$/i.test(name)) return "video";
-  return null;
 }
 
 function extractableEvidenceFile(file) {
@@ -4861,148 +4176,10 @@ function clearInferenceDraft({ keepAvailability = false } = {}) {
   if (!keepAvailability && !privateReader) void syncInferenceAvailability();
 }
 
-function inferenceMeta(parts) {
-  const meta = document.createElement("span");
-  meta.className = "inference-candidate-meta";
-  meta.textContent = parts.filter(Boolean).join(" · ");
-  return meta;
-}
-
-function inferenceSources(sourceRefs) {
-  const refs = Array.isArray(sourceRefs) ? sourceRefs : [];
-  return refs.length ? `Sources: ${refs.join(", ")}` : "No source reference returned";
-}
-
 function renderInferenceDraft() {
   const proposal = itemInferenceDraft?.proposal;
-  if (!proposal || !els.itemInferenceResults) return;
-  const elements: HTMLElement[] = [];
-
-  const summary = document.createElement("p");
-  summary.className = "inference-summary";
-  summary.textContent = `${proposal.entities.length} entities · ${proposal.places.length} places · ${proposal.relationships.length} actions`;
-  elements.push(summary);
-
-  if (proposal.entities.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Entities";
-    elements.push(heading);
-    for (const candidate of proposal.entities) {
-      const row = document.createElement("div");
-      row.className = "inference-candidate";
-      const title = document.createElement("strong");
-      title.textContent = candidate.name;
-      row.append(
-        title,
-        inferenceMeta([
-          candidate.status === "existing" ? "Existing node" : "New node",
-          candidate.type,
-          `${Math.round(candidate.confidence * 100)}% confidence`,
-        ]),
-      );
-      if (candidate.semanticIconSuggestion) {
-        const semanticIcon = document.createElement("span");
-        semanticIcon.className = "inference-semantic-icon-suggestion";
-        semanticIcon.append(
-          presentation.createIcon(candidate.semanticIconSuggestion.icon, { size: 16 }),
-          document.createTextNode(
-            `Suggested semantic icon: ${candidate.semanticIconSuggestion.icon} · inferred · high confidence`,
-          ),
-        );
-        semanticIcon.title = `Advisory presentation suggestion (${candidate.semanticIconSuggestion.reason}); it is not committed automatically.`;
-        row.append(semanticIcon);
-      }
-      const support = document.createElement("small");
-      support.textContent = `${inferenceSources(candidate.sourceRefs)}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      row.append(support);
-      elements.push(row);
-    }
-  }
-
-  if (proposal.places.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Places";
-    elements.push(heading);
-    for (const candidate of proposal.places) {
-      const row = document.createElement("div");
-      row.className = "inference-candidate";
-      const title = document.createElement("strong");
-      title.textContent = candidate.name;
-      const status =
-        candidate.status === "existing"
-          ? "Existing place"
-          : candidate.status === "new"
-            ? "New place with explicit coordinates"
-            : "Needs coordinates before it can become a canonical place";
-      row.append(
-        title,
-        inferenceMeta([status, `${Math.round(candidate.confidence * 100)}% confidence`]),
-      );
-      const support = document.createElement("small");
-      support.textContent = `${[candidate.geographicIdentifier, candidate.address].filter(Boolean).join(" · ")}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      row.append(support);
-      elements.push(row);
-    }
-  }
-
-  if (proposal.relationships.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Actions to apply on save";
-    elements.push(heading);
-    const entityByKey = new Map<string, (typeof proposal.entities)[number]>(
-      proposal.entities.map((candidate): [string, (typeof proposal.entities)[number]] => [
-        String(candidate.key),
-        candidate,
-      ]),
-    );
-    for (const candidate of proposal.relationships) {
-      const label = document.createElement("label");
-      label.className = "inference-action-candidate";
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.dataset.inferenceRelationship = candidate.key;
-      checkbox.checked = Boolean(candidate.selectedByDefault);
-      checkbox.disabled = candidate.status === "mirrored";
-      const copy = document.createElement("span");
-      const title = document.createElement("strong");
-      const subject = entityByKey.get(candidate.subjectKey)?.name || candidate.subjectKey;
-      const object = entityByKey.get(candidate.objectKey)?.name || candidate.objectKey;
-      title.textContent = `${subject} —${candidate.predicate}→ ${object}`;
-      const status =
-        candidate.status === "merge"
-          ? "Merge context into existing action"
-          : candidate.status === "mirrored"
-            ? "Rejected mirrored action"
-            : "New action";
-      copy.append(
-        title,
-        inferenceMeta([status, `${Math.round(candidate.confidence * 100)}% confidence`]),
-      );
-      const support = document.createElement("small");
-      support.textContent = `${inferenceSources(candidate.sourceRefs)}${candidate.rationale ? ` · ${candidate.rationale}` : ""}`;
-      copy.append(support);
-      label.append(checkbox, copy);
-      elements.push(label);
-    }
-  }
-
-  if (proposal.unresolved.length) {
-    const heading = document.createElement("h4");
-    heading.textContent = "Needs review";
-    elements.push(heading);
-    const list = document.createElement("ul");
-    list.className = "inference-unresolved";
-    for (const entry of proposal.unresolved) {
-      const item = document.createElement("li");
-      item.textContent = `${entry.label || entry.kind}: ${entry.reason}`;
-      list.append(item);
-    }
-    elements.push(list);
-  }
-
-  els.itemInferenceResults.replaceChildren(...elements);
-  if (els.itemInferenceDetails) els.itemInferenceDetails.open = true;
-  if (els.itemInferenceClear) els.itemInferenceClear.hidden = false;
+  if (!proposal) return;
+  renderInferenceProposal(proposal, els);
 }
 
 function selectedInferenceRelationshipKeys() {
@@ -6474,7 +5651,7 @@ function retainCurrentApplicationSelection(): void {
 function renderAll() {
   applicationEmphasis.reset();
   retainCurrentApplicationSelection();
-  viewerGraphSearch = undefined;
+  viewerGraphSearchPanel.invalidate();
   els.viewerSearchQuery.value = "";
   renderViewerGraphSearch();
   renderProjectMeta();
@@ -6625,7 +5802,7 @@ function syncJourneyRoutes(story: StoryRecord | null): void {
     estimated: "Estimated route",
     schematic: "Airport endpoints",
     missed: "Scheduled, missed",
-    observed: "Recorded aircraft positions",
+    observed: "Recorded positions",
   };
   const routeLabels = routes.map((route) => `${route.name} · ${labels[route.status]}`);
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
@@ -6652,19 +5829,6 @@ function playbackScope(): string {
   ]);
 }
 
-function playbackPoint(value: unknown): PlaybackPoint | null {
-  if (!value || typeof value !== "object" || !("value" in value) || typeof value.value !== "string")
-    return null;
-  const point = value as PlaybackPoint;
-  return { ...point, sortKey: temporal.sortKey(value) };
-}
-
-function authoredPlaybackMoments(item: TimelineItemRecord): unknown[] {
-  const composition = item.extensions?.eventComposition;
-  if (!composition || typeof composition !== "object" || !("moments" in composition)) return [];
-  return Array.isArray(composition.moments) ? composition.moments : [];
-}
-
 function prepareTimelinePlayback(): boolean {
   const activeStory = getStory(ui.activeStoryId);
   const selectedId = timelineView?.focusedItemId();
@@ -6689,28 +5853,7 @@ function prepareTimelinePlayback(): boolean {
   if (!activeStory && !waypoints?.length && selected && authoredPlaybackMoments(selected).length)
     items = [selected];
 
-  const occurrences = items.flatMap((item) => {
-    const point = playbackPoint(item.time?.start);
-    if (!point) return [];
-    const moments = authoredPlaybackMoments(item).flatMap((moment) => {
-      if (
-        !moment ||
-        typeof moment !== "object" ||
-        !("time" in moment) ||
-        !("id" in moment) ||
-        !("name" in moment)
-      )
-        return [];
-      const start =
-        moment.time && typeof moment.time === "object" && "start" in moment.time
-          ? playbackPoint(moment.time.start)
-          : null;
-      return start && typeof moment.id === "string" && typeof moment.name === "string"
-        ? [{ id: moment.id, name: moment.name, point: start }]
-        : [];
-    });
-    return [{ id: item.id, title: item.title, point, moments }];
-  });
+  const occurrences = playbackOccurrences(items);
   const steps = waypoints?.length
     ? guidedTimelinePlayback(occurrences, waypoints)
     : timelinePlayback(occurrences);
@@ -6925,7 +6068,8 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
 
     const reducedMotion = playbackReducedMotion.matches;
     const mapInstant = reducedMotion ? current.instant : (candidateTime ?? current.instant);
-    const authoredPosition = storyPlaybackPosition(session.map, mapInstant);
+    session.trail = storyPlaybackTrail(session.map, mapInstant, session.trail ?? null);
+    const authoredPosition = storyPlaybackPosition(session.map, mapInstant, session.trail);
     const position =
       authoredPosition ??
       previewPlaybackStops(
@@ -6944,12 +6088,18 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
                 ...position,
                 opening: { zoom: session.initialMapZoom, progress: progressFraction },
               },
+          session.trail,
         );
       } else {
-        temporalGraphView?.setStoryPlaybackPosition?.(position);
+        temporalGraphView?.setStoryPlaybackPosition?.(position, session.trail);
       }
     }
-    const mapStatus = authoredPosition?.mode === "gap" ? "Track coverage gap" : "";
+    const mapStatus =
+      authoredPosition?.mode === "gap"
+        ? "Track coverage gap"
+        : session.trail?.paths.length
+          ? "Recorded track so far"
+          : "";
     if (els.playbackMapStatus.textContent !== mapStatus)
       els.playbackMapStatus.textContent = mapStatus;
     els.playbackMapStatus.hidden = !mapStatus;
@@ -6963,7 +6113,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   paint(autoState);
   if (!autoState.running || autoState.paused) {
     timelineView?.finishPlaybackPreview();
-    temporalGraphView?.setStoryPlaybackPosition?.(null);
+    temporalGraphView?.setStoryPlaybackPosition?.(null, session.trail);
     return;
   }
   if (!next) return;
@@ -8049,81 +7199,22 @@ els.categoryList.addEventListener("click", (event) => {
   if (button.dataset.action === "delete-category") removeCategory(row.dataset.id);
 });
 
+const viewerGraphSearchPanel = createViewerGraphSearchPanel({
+  els,
+  getState: () => state,
+  getItem,
+  select: (selection) => applicationSelection.select(selection, "app"),
+  openItemReader: (itemId) => {
+    // Keep one overlay in history throughout the handoff so closing the reader
+    // does not traverse past this workspace.
+    openOccurrenceReader(itemId, { readOnly: true });
+    setBrowserSurfaceOpen(false);
+    els.occurrenceReaderClose.focus({ preventScroll: true });
+  },
+});
+
 function renderViewerGraphSearch(): void {
-  const query = els.viewerSearchQuery.value.trim();
-  const results = els.viewerSearchResults;
-  const status = els.viewerSearchStatus;
-  const openEvent = els.viewerSearchOpenEvent;
-  results.replaceChildren();
-  results.hidden = true;
-  status.hidden = !query;
-  openEvent.hidden = true;
-  openEvent.onclick = null;
-  openEvent.textContent = "";
-  if (!query) {
-    status.textContent = "";
-    return;
-  }
-  if (query.length < 2) {
-    status.textContent = "Type at least two characters.";
-    return;
-  }
-  viewerGraphSearch ??= createViewerGraphSearch(state);
-  const hits = viewerGraphSearch(query);
-  results.hidden = !hits.length;
-  status.textContent = hits.length
-    ? `Top matches · ${hits.length} shown`
-    : "No matching nodes or edges in this project.";
-
-  function select(hit: ViewerGraphHit, control: HTMLButtonElement): void {
-    const relationship =
-      hit.kind === "relationship" ? state.relationships.find(({ id }) => id === hit.id) : undefined;
-    const itemId = relationship
-      ? timelineItemIdForRelationshipSelection(relationship, state.items)
-      : null;
-    applicationSelection.select(
-      { kind: hit.kind, id: hit.id, ...(itemId ? { itemId } : {}) },
-      "app",
-    );
-    results.querySelector('[aria-current="true"]')?.removeAttribute("aria-current");
-    control.setAttribute("aria-current", "true");
-    const item = itemId ? getItem(itemId) : null;
-    openEvent.hidden = !item;
-    openEvent.onclick = null;
-    if (item) {
-      openEvent.textContent = `View ${item.title}`;
-      openEvent.onclick = () => {
-        // Keep one overlay in history throughout the handoff so closing the reader
-        // does not traverse past this workspace.
-        openOccurrenceReader(item.id, { readOnly: true });
-        setBrowserSurfaceOpen(false);
-        els.occurrenceReaderClose.focus({ preventScroll: true });
-      };
-    }
-  }
-
-  for (const hit of hits) {
-    const row = document.createElement("li");
-    const control = document.createElement("button");
-    control.type = "button";
-    control.className = "browser-story-card viewer-graph-hit";
-    const text = document.createElement("span");
-    const label = document.createElement("strong");
-    label.textContent = hit.label;
-    text.append(label);
-    if (hit.caption) {
-      const caption = document.createElement("span");
-      caption.className = "browser-story-meta";
-      caption.textContent = hit.caption;
-      text.append(caption);
-    }
-    const kind = document.createElement("small");
-    kind.textContent = hit.kind === "entity" ? "Node" : "Edge";
-    control.append(text, kind);
-    control.addEventListener("click", () => select(hit, control));
-    row.append(control);
-    results.append(row);
-  }
+  viewerGraphSearchPanel.render();
 }
 
 els.viewerSearchQuery.addEventListener("input", (event) => {
@@ -9257,58 +8348,15 @@ async function openEvidenceRecord(id: string, page?: number) {
     showStatus(`Evidence ${id} is not available in this project.`);
     return;
   }
-  if (record.file?.blobKey) {
-    try {
-      const blob = await evidenceStore.getBlob(record.file.blobKey);
-      if (!blob) {
-        showStatus("The local evidence file is not available in this browser.");
-        return;
-      }
-      const kind = evidenceFileKind({
-        type: record.file.mimeType || blob.type,
-        name: record.file.name,
-      });
-      if (kind === "pdf" || kind === "image") {
-        openMediaExplorer({
-          kind,
-          blob,
-          title: record.title,
-          fileName: record.file.name,
-          ...(page ? { initialPage: page } : {}),
-        });
-        return;
-      }
-      const url = URL.createObjectURL(blob);
-      const locator = page && record.file.mimeType === "application/pdf" ? `#page=${page}` : "";
-      window.open(url + locator, "_blank", "noopener,noreferrer");
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      return;
-    } catch (error) {
-      console.warn("Could not open local evidence:", error);
-      showStatus("Could not open the local evidence file.");
-      return;
-    }
-  }
-  if (record.url) {
-    const kind =
-      record.type === "pdf" || record.type === "image"
-        ? record.type
-        : evidenceFileKind({ name: new URL(record.url).pathname });
-    if (kind === "pdf" || kind === "image") {
-      openMediaExplorer({ kind, src: record.url, title: record.title });
-      return;
-    }
-    window.open(record.url, "_blank", "noopener,noreferrer");
-    return;
-  }
-  const linkedItem = state.items.find((item) => item.evidenceIds?.includes(id));
-  if (linkedItem) {
-    setInvestigationSurfaceOpen(false);
-    timelineView?.focusItem(linkedItem.id);
-    showStatus(`Focused ${linkedItem.title || linkedItem.id} for source ${record.title}.`);
-    return;
-  }
-  showStatus(`Source ${record.title} has metadata only; no local file or URL is available.`);
+  await openEvidenceSource(record, page, {
+    getBlob: (blobKey) => evidenceStore.getBlob(blobKey),
+    showStatus,
+    findLinkedItem: () => state.items.find((item) => item.evidenceIds?.includes(id)),
+    focusLinkedItem: (item) => {
+      setInvestigationSurfaceOpen(false);
+      timelineView?.focusItem(item.id);
+    },
+  });
 }
 
 els.timelineViewRoot.addEventListener("timelineevidenceopen", async (event) => {
@@ -9368,64 +8416,6 @@ function stageVerificationRequiredProjectImport(
   return stageProjectImportReview<TimelineState>(input, projectImportReviewDependencies());
 }
 
-function reviewListItem(text: string, className = ""): HTMLLIElement {
-  const item = document.createElement("li");
-  item.textContent = text;
-  if (className) item.className = className;
-  return item;
-}
-
-function renderProjectImportReview(review: StagedProjectImport<TimelineState>): void {
-  const summary = review.summary;
-  els.projectImportReviewStatus.textContent =
-    review.status === "ready-for-user-verification"
-      ? "This generated project has passed structural checks but still requires your verification."
-      : "This generated project cannot be approved until the reported errors are repaired.";
-  els.projectImportReviewSummary.textContent = `${summary.items} items · ${summary.stories} stories · ${summary.entities} entities · ${summary.relationships} relationships · ${summary.places} places · ${summary.evidence} evidence records · ${summary.sources} sources`;
-  els.projectImportReviewFingerprint.textContent = review.fingerprint;
-
-  const sourceItems = review.sources.map((source) => {
-    const id = String(source.id ?? "source");
-    const title = String(source.title ?? id);
-    const locator = String(source.locator ?? "").trim();
-    return reviewListItem(locator ? `${title} · ${locator}` : title);
-  });
-  els.projectImportReviewSources.replaceChildren(
-    ...(sourceItems.length ? sourceItems : [reviewListItem("No source manifest supplied.")]),
-  );
-
-  els.projectImportReviewUnresolved.replaceChildren(
-    ...(review.unresolved.length
-      ? review.unresolved.map((entry) => reviewListItem(entry))
-      : [reviewListItem("No unresolved facts were reported.")]),
-  );
-
-  const findings = [
-    ...review.errors.map((entry) =>
-      reviewListItem(`Error: ${entry}`, "project-import-review-findings-error"),
-    ),
-    ...review.warnings.map((entry) => reviewListItem(`Warning: ${entry}`)),
-  ];
-  els.projectImportReviewFindings.replaceChildren(
-    ...(findings.length ? findings : [reviewListItem("No validation findings.")]),
-  );
-
-  els.projectImportReviewNotes.textContent =
-    review.generationNotes || "No generation notes were supplied.";
-  els.projectImportReviewInstructions.replaceChildren(
-    ...(review.verificationInstructions.length
-      ? review.verificationInstructions.map((entry) => reviewListItem(entry))
-      : [
-          reviewListItem(
-            "Inspect the sources, evidence, chronology, entities, relationships, dates, and places before approval.",
-          ),
-        ]),
-  );
-
-  els.projectImportReviewApprove.disabled =
-    review.status !== "ready-for-user-verification" || review.errors.length > 0;
-}
-
 function setProjectImportReviewOpen(open: boolean): void {
   ui.importReviewOpen = Boolean(open);
   if (ui.importReviewOpen) {
@@ -9472,7 +8462,8 @@ function applyImportedTimeline(imported, statusPrefix = "Imported", warningCount
   persist();
   renderAll();
   timelineView?.resetViewport?.();
-  if (!privateReader) void restoreView();
+  // Restoring clears pending bookmark writes; the canvas no longer resizes to queue one.
+  if (!privateReader) void restoreView().then(queueView);
   const warningText = warningCount
     ? ` · ${warningCount} conversion ${warningCount === 1 ? "warning" : "warnings"}`
     : "";
@@ -9807,7 +8798,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       if (portable) throw new Error("Review the proposed project before packaging its evidence.");
       pendingProjectImportReview = staged;
       const review = pendingProjectImportReview;
-      renderProjectImportReview(review);
+      renderProjectImportReview(review, els);
       setProjectImportReviewOpen(true);
       const issueCount = review.errors.length + review.warnings.length + review.unresolved.length;
       showStatus(
@@ -9836,45 +8827,7 @@ async function importProjectFile(file: File, statusPrefix = "Imported"): Promise
       return false;
     }
     if (portable) {
-      const records = new Map(
-        evidenceStore.normalizeRecords(imported.evidence).map((record) => [record.id, record]),
-      );
-      const blobs = new Map<string, Blob>();
-      for (const asset of portable.assets) {
-        const blobKey = `evidence:sha256:${asset.sha256}`;
-        blobs.set(blobKey, asset.blob);
-        const file = {
-          blobKey,
-          name: asset.name,
-          size: asset.blob.size,
-          mimeType: asset.blob.type,
-          sha256: asset.sha256,
-        };
-        if (!asset.sourceIds.length) {
-          const id = `portable-${asset.sha256}`;
-          if (records.has(id))
-            throw new Error("A portable evidence file conflicts with a project source ID.");
-          const type = file.mimeType.startsWith("image/")
-            ? "image"
-            : file.mimeType === "application/pdf"
-              ? "pdf"
-              : "document";
-          const record = evidenceStore.normalizeRecord({
-            id,
-            title: asset.name || asset.sha256,
-            type,
-            file,
-          });
-          if (record) records.set(id, record);
-        }
-        for (const id of asset.sourceIds) {
-          const record = records.get(id);
-          if (!record)
-            throw new Error(`The portable project references an unknown evidence source (${id}).`);
-          assertPortableSourceChecksum(record, asset.sha256);
-          records.set(id, { ...record, file });
-        }
-      }
+      const { records, blobs } = reconcilePortableEvidence(imported, portable);
       // Validate the graph before writing any package files, then commit the files together.
       const candidate = normalizeTimeline(
         { ...imported, evidence: [...records.values()] },
@@ -9954,18 +8907,9 @@ function canonicalProjectFilename(): string {
 
 async function portableProjectDownload(): Promise<File | null> {
   const project = state;
-  const entries = new Map<string, { blob: Blob; name: string; sourceIds: string[] }>();
-  for (const { id, file } of project.evidence) {
-    if (!file?.blobKey) continue;
-    const existing = entries.get(file.blobKey);
-    if (existing) {
-      existing.sourceIds.push(id);
-      continue;
-    }
-    const blob = await evidenceStore.getBlob(file.blobKey);
-    if (!blob) throw new Error(`The evidence file for ${id} is missing from this browser.`);
-    entries.set(file.blobKey, { blob, name: file.name || id, sourceIds: [id] });
-  }
+  const entries = await collectPortableEvidenceEntries(project.evidence, (key) =>
+    evidenceStore.getBlob(key),
+  );
   if (!entries.size) return null;
   const bytes = await createPortableProjectFile(project, [...entries.values()]);
   return new File([bytes], `${slug(project.title)}.lum`, { type: PORTABLE_PROJECT_MIME });

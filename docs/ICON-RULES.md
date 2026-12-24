@@ -10,12 +10,12 @@ The whole application, every case file and every example use this one icon set. 
 
 The general set (`CORE_SEMANTIC_ICONS`).
 
-- Things and people: `person`, `group`, `child`, `parent`, `organization`, `authority`, `court`, `object`, `vehicle`, `home`.
+- Things and people: `person`, `group`, `child`, `parent`, `organization`, `authority`, `court`, `object`, `vehicle`, `train`, `ship`, `home`.
 - Evidence and records: `evidence`, `note`, `newspaper`, `media`, `statement`, `message`, `call`, `search`, `view`, `question`, `flag`, `decision`, `milestone`, `relation`.
 - Events: `danger`, `coffin`, `detention`, `disguise`, `protection`, `flight`, `money`, `clock`, `road`, `gate`.
 - Places: `place`, `room`, `kitchen`, `forest`, `meadow`, `garden`, `field`, `tower`, `well`, `market`, `castle`, `city`, `town`, `village`, `airport`, `region`.
 
-Everyday words resolve to these through aliases, so an author may write the plain word: `government`, `police` and `ministry` give `authority`; `tribunal` and `judge` give `court`; `killing` and `death` give `coffin`; `kidnapping` and `arrest` give `detention`; `threat` gives `danger`; `fraud` gives `disguise`; `complaint` and `testimony` give `statement`; `email` and `letter` give `message`; `phone` gives `call`; `car` gives `vehicle`; `payment` gives `money`; `asylum` gives `protection`; `deadline` gives `clock`; `hypothesis` gives `question`; `finding` gives `flag`.
+Everyday words resolve to these through aliases, so an author may write the plain word: `government`, `police` and `ministry` give `authority`; `tribunal` and `judge` give `court`; `killing` and `death` give `coffin`; `kidnapping` and `arrest` give `detention`; `threat` gives `danger`; `fraud` gives `disguise`; `complaint` and `testimony` give `statement`; `email` and `letter` give `message`; `phone` gives `call`; `car` gives `vehicle`, `railway` gives `train`, and `ferry` gives `ship`; `payment` gives `money`; `asylum` gives `protection`; `deadline` gives `clock`; `hypothesis` gives `question`; `finding` gives `flag`.
 
 ### Place kinds
 
@@ -69,6 +69,15 @@ Before adding or changing an icon:
 4. Does it sit well in dark and light colour schemes (it takes its colour from the container)?
 5. Is its name a noun for the thing shown, registered in `SEMANTIC_ICON_NAMES`, with a label?
 6. Do `tests/semantic-icons.test.mjs` and `tests/semantic-icon-rules.test.mjs` pass?
+
+## Small-size review
+
+- Start with a familiar silhouette and one distinguishing cue. Remove details that do not help distinguish the glyph at its smallest actual size. Compare close alternatives side by side (for travel: road, car, train, ship and flight), in monochrome and without labels first.
+- Check 16 CSS px at normal zoom and 1× density before judging the large version. Also check the rendered glyph at 48 px, with the shared 1, 2 and 3 grid-unit strokes, on both theme backgrounds. At 16 px and the default stroke, aim for at least 1 CSS px of open space between unrelated strokes: a 4-unit centerline gap on the 24-unit grid gives about 1.33 CSS px. This is a review heuristic, not a reason to separate strokes that intentionally join.
+- Balance the visible ink and surrounding space against neighboring glyphs. Optical centering can differ from geometric centering. Use size or position to tune balance without giving a single glyph a special stroke weight. If a distinction still needs explanation, use a visible label; give icon-only controls an accessible action name. Do not equate glyph size with target size.
+- In case authoring, choose from this shared set and match what the record actually describes. Use a generic route glyph or text if the mode is unspecified. An icon never supplies missing facts or distinguishes alleged, corroborated and adjudicated claims; the record's text and evidence-status treatment do that. Request any reusable additions here rather than drawing a case-only variant.
+
+Further reading: [Apple Human Interface Guidelines: Icons](https://developer.apple.com/design/human-interface-guidelines/icons) on recognizability and optical centering; [IBM Design Language: UI icons](https://www.ibm.com/design/language/iconography/ui-icons/usage/) on small sizes and alignment.
 
 ## Preserve Lūm’s drawing style
 
