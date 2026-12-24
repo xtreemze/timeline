@@ -1,6 +1,9 @@
 import type { ApplicationSelection } from "../src/application/selection.ts";
 import type { WorldCameraState, WorldFocusFraming } from "../src/layout/world-surface.ts";
-import type { StoryPlaybackCamera } from "../src/projection/story-playback-map.ts";
+import type {
+  StoryPlaybackCamera,
+  StoryPlaybackTrail,
+} from "../src/projection/story-playback-map.ts";
 import type { StoryRoute } from "../src/projection/story-routes.ts";
 
 type RestoredCamera = Pick<WorldCameraState, "longitude" | "latitude" | "zoom">;
@@ -9,7 +12,10 @@ export interface DeferredSpatialView {
   setModel(model: unknown): void;
   setStoryRoutes?(routes: readonly StoryRoute[]): void;
   fitStoryRoutes?(): void;
-  setStoryPlaybackPosition?(position: StoryPlaybackCamera | null): void;
+  setStoryPlaybackPosition?(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void;
   getCamera?(): WorldCameraState | undefined;
   restoreCamera?(camera: RestoredCamera): void;
   setWindow(viewport: unknown): void;
@@ -69,6 +75,7 @@ export function createDeferredSpatialViewFactory(
       let destroyed = false;
       let routes: readonly StoryRoute[] = [];
       let playbackPosition: StoryPlaybackCamera | null = null;
+      let playbackTrail: StoryPlaybackTrail | null = null;
       let hasModel = false;
       let model: unknown;
       let hasWindow = false;
@@ -103,7 +110,8 @@ export function createDeferredSpatialViewFactory(
         if (hasPresentationMode) delegate.setPresentationMode?.(presentationMode);
         if (refreshPending) delegate.refreshLayout?.();
         if (fitPending) delegate.fitToContent?.();
-        if (playbackPosition) delegate.setStoryPlaybackPosition?.(playbackPosition);
+        if (playbackPosition || playbackTrail)
+          delegate.setStoryPlaybackPosition?.(playbackPosition, playbackTrail);
         // Initial model, focus and layout can all move the camera. Restore last.
         if (pendingCamera) delegate.restoreCamera?.(pendingCamera);
         pendingCamera = undefined;
@@ -139,9 +147,13 @@ export function createDeferredSpatialViewFactory(
         fitStoryRoutes(): void {
           delegate?.fitStoryRoutes?.();
         },
-        setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+        setStoryPlaybackPosition(
+          position: StoryPlaybackCamera | null,
+          trail?: StoryPlaybackTrail | null,
+        ): void {
           playbackPosition = position;
-          delegate?.setStoryPlaybackPosition?.(position);
+          playbackTrail = trail ?? null;
+          delegate?.setStoryPlaybackPosition?.(position, playbackTrail);
         },
         restoreCamera(camera: RestoredCamera): void {
           if (delegate) delegate.restoreCamera?.(camera);

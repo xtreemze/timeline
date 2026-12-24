@@ -5482,6 +5482,41 @@ test("selected story lines reach deck.gl without adding pickable historical occu
   surface.destroy();
 });
 
+test("recorded journey trail uses a separate non-pickable layer without joining gaps", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime);
+  const paths = [
+    [
+      [4, 50],
+      [5, 50],
+    ],
+    [
+      [8, 50],
+      [9, 50],
+    ],
+  ];
+  surface.setStoryRoutes([{ id: "track", name: "Track", status: "observed", paths }]);
+  const trail = { paths };
+  surface.setStoryPlaybackPosition(null, trail);
+  const layer = calls.pathLayers.findLast(
+    ({ props }) => props.id === DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+  );
+  assert.equal(layer.props.data, paths);
+  assert.equal(layer.props.getPath(paths[0]), paths[0]);
+  assert.equal(layer.props.pickable, false);
+  assert.equal(layer.props.wrapLongitude, true);
+  const renders = calls.setProps.length;
+  surface.setStoryPlaybackPosition(null, trail);
+  assert.equal(calls.setProps.length, renders, "unchanged samples do not rebuild deck layers");
+  surface.setStoryPlaybackPosition(null);
+  assert.ok(
+    calls.setProps
+      .at(-1)
+      .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.recordedJourneyTrail),
+  );
+  surface.destroy();
+});
+
 function overviewProjection() {
   const base = projection().instances[0];
   const instances = Array.from({ length: 10 }, (_, index) =>

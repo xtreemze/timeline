@@ -60,9 +60,11 @@ import {
 import {
   previewPlaybackStops,
   type StoryPlaybackMap,
+  type StoryPlaybackTrail,
   storyPlaybackMap,
   storyPlaybackPosition,
   storyPlaybackStop,
+  storyPlaybackTrail,
 } from "../src/projection/story-playback-map.ts";
 import { type RouteCoordinate, storyRoutes } from "../src/projection/story-routes.ts";
 import {
@@ -677,6 +679,7 @@ let playback: {
   readonly map: StoryPlaybackMap;
   readonly stops: readonly (RouteCoordinate | undefined)[];
   initialMapZoom?: number;
+  trail?: StoryPlaybackTrail | null;
   index: number;
   viewportTransition?: { from: { start: number; end: number }; to: { start: number; end: number } };
 } | null = null;
@@ -5799,7 +5802,7 @@ function syncJourneyRoutes(story: StoryRecord | null): void {
     estimated: "Estimated route",
     schematic: "Airport endpoints",
     missed: "Scheduled, missed",
-    observed: "Recorded aircraft positions",
+    observed: "Recorded positions",
   };
   const routeLabels = routes.map((route) => `${route.name} · ${labels[route.status]}`);
   const panel = document.querySelector<GuidedOverviewElement>("#guide-panel");
@@ -6065,7 +6068,8 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
 
     const reducedMotion = playbackReducedMotion.matches;
     const mapInstant = reducedMotion ? current.instant : (candidateTime ?? current.instant);
-    const authoredPosition = storyPlaybackPosition(session.map, mapInstant);
+    session.trail = storyPlaybackTrail(session.map, mapInstant, session.trail ?? null);
+    const authoredPosition = storyPlaybackPosition(session.map, mapInstant, session.trail);
     const position =
       authoredPosition ??
       previewPlaybackStops(
@@ -6084,12 +6088,18 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
                 ...position,
                 opening: { zoom: session.initialMapZoom, progress: progressFraction },
               },
+          session.trail,
         );
       } else {
-        temporalGraphView?.setStoryPlaybackPosition?.(position);
+        temporalGraphView?.setStoryPlaybackPosition?.(position, session.trail);
       }
     }
-    const mapStatus = authoredPosition?.mode === "gap" ? "Track coverage gap" : "";
+    const mapStatus =
+      authoredPosition?.mode === "gap"
+        ? "Track coverage gap"
+        : session.trail?.paths.length
+          ? "Recorded track so far"
+          : "";
     if (els.playbackMapStatus.textContent !== mapStatus)
       els.playbackMapStatus.textContent = mapStatus;
     els.playbackMapStatus.hidden = !mapStatus;
@@ -6103,7 +6113,7 @@ function renderPlaybackMotion(autoState: AutoAdvanceState): void {
   paint(autoState);
   if (!autoState.running || autoState.paused) {
     timelineView?.finishPlaybackPreview();
-    temporalGraphView?.setStoryPlaybackPosition?.(null);
+    temporalGraphView?.setStoryPlaybackPosition?.(null, session.trail);
     return;
   }
   if (!next) return;
