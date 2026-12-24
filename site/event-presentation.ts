@@ -410,7 +410,7 @@ interface Tag {
 export function normalizeTags(value: unknown): Tag[] {
   const source = Array.isArray(value) ? value : [];
   const tags: Tag[] = [];
-  for (const raw of source.slice(0, MAX_TAGS)) {
+  for (const raw of source) {
     if (!raw || typeof raw !== "object") continue;
     const label =
       typeof (raw as any).label === "string" ? (raw as any).label.trim().slice(0, 48) : "";

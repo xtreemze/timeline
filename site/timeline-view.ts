@@ -700,7 +700,7 @@ export class TimelineViewController {
         timelineOccurrenceTarget ||
         (interactiveTarget instanceof HTMLElement &&
         interactiveTarget.matches(
-          ".timeline-cluster-terminal, .timeline-detail-tick, .timeline-moment-tick",
+          ".timeline-cluster-terminal, .timeline-detail-tick, .timeline-moment-tick, .timeline-relation-segment",
         )
           ? interactiveTarget
           : null);

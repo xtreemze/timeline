@@ -71,7 +71,18 @@ export async function openEvidenceSource(
         ? record.type
         : evidenceFileKind({ name: new URL(record.url).pathname });
     if (kind === "pdf" || kind === "image") {
-      openMediaExplorer({ kind, src: record.url, title: record.title });
+      const fragmentPage = Number(
+        new URLSearchParams(new URL(record.url).hash.slice(1)).get("page"),
+      );
+      const initialPage = page ?? fragmentPage;
+      openMediaExplorer({
+        kind,
+        src: record.url,
+        title: record.title,
+        ...(kind === "pdf" && Number.isSafeInteger(initialPage) && initialPage > 0
+          ? { initialPage }
+          : {}),
+      });
       return;
     }
     window.open(record.url, "_blank", "noopener,noreferrer");

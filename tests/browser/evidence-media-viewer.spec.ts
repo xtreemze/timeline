@@ -196,7 +196,7 @@ test("reading-mode evidence opens in an isolated interactive viewer", async ({
   await manipulate(page, viewport, dialog.locator("img"), hasTouch);
   await dialog.getByRole("button", { name: "Close viewer" }).click();
   await expect(dialog).toBeHidden();
-  await expect(reader.getByRole("heading")).toHaveText("Document received");
+  await expect(reader.getByRole("heading", { level: 2 })).toHaveText("Document received");
   await reader.getByRole("button", { name: "Two-page document" }).click();
   const pdfDialog = page.getByRole("dialog", { name: "Two-page document" });
   await expect(pdfDialog).toBeVisible();
@@ -206,7 +206,7 @@ test("reading-mode evidence opens in an isolated interactive viewer", async ({
   await expect(pdfDialog.locator("canvas")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("evidence-viewer.png") });
   await pdfDialog.getByRole("button", { name: "Close viewer" }).click();
-  await expect(reader.getByRole("heading")).toHaveText("Document received");
+  await expect(reader.getByRole("heading", { level: 2 })).toHaveText("Document received");
 });
 
 test("the occurrence media deck can open a PDF without navigating away", async ({ page }) => {
