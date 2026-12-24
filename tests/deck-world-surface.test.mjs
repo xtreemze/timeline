@@ -2313,6 +2313,7 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
     };
 
     const { calls, runtime } = harness();
+    runtime.createTextLayer = (props) => ({ type: "text", props });
     const surface = new DeckWorldSurface(
       { style: {}, clientWidth: 360, clientHeight: 780 },
       runtime,
@@ -2332,6 +2333,25 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
       (datum) => datum.kind === "cluster" && (datum.placeIds?.length ?? 0) > 1,
     );
     assert.ok(aggregate, "mobile fixture begins as a multi-place aggregate");
+
+    const assertOnlyCenteredCount = () => {
+      const counts = renderedLayer(calls, DECK_WORLD_LAYER_IDS.clusterCounts).props;
+      const count = counts.data.find((datum) => datum.clusterId === aggregate.clusterId);
+      assert.ok(count, "the aggregate keeps its centered member count");
+      assert.equal(counts.getText(count), String(aggregate.clusterMembers.length));
+      const labels = renderedLayers(calls).find(
+        (layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels,
+      );
+      assert.ok(
+        !labels?.props.data.some(
+          (datum) => datum.kind === "cluster-label" && datum.clusterId === aggregate.clusterId,
+        ),
+        "a multi-place aggregate must not repeat its count in an outside label",
+      );
+    };
+    assertOnlyCenteredCount();
+    calls.deckProps.onHover({ object: aggregate });
+    assertOnlyCenteredCount();
 
     calls.deckProps.onClick({ object: aggregate });
 

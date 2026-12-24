@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { TimelineMotion } from "../../site/timeline-motion.ts";
 import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   WORLD_CAMERA_MAX_ZOOM,
 } from "../../src/layout/world-spatial-mode.ts";
 import { pinch, swipe, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
+
+const { INERTIA_TAU_MS, RELEASE_SAMPLE_WINDOW_MS } = TimelineMotion;
 
 /**
  * Issue #445 Priority 8: real-browser Playwright interaction coverage for
@@ -310,7 +313,7 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
   test("globe release inertia does not accelerate beyond the held drag velocity", async ({
     page,
     isMobile,
-  }) => {
+  }, testInfo) => {
     test.skip(
       isMobile,
       "Mobile projects exercise the same controller through trusted touch swipes.",
@@ -333,45 +336,138 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       y: Math.round(viewport.height * 0.5),
     };
     const distance = Math.min(180, Math.round(viewport.width * 0.22));
-    const sample = () =>
-      page.evaluate(() => ({
-        camera: window.__worldPerfHarness.surface.getCamera(),
-        time: performance.now(),
-      }));
+    type CameraSample = { camera: typeof startCamera; time: number };
+    type ReleaseTrace = {
+      moves: number[];
+      pointerUp: number | null;
+      trusted: boolean;
+      held: CameraSample[];
+      released: CameraSample[];
+    };
+    await page.evaluate(() => {
+      const container = document.getElementById("world-container");
+      if (!container) throw new Error("WorldSurface container missing.");
+      const trace: ReleaseTrace = {
+        moves: [],
+        pointerUp: null,
+        trusted: true,
+        held: [],
+        released: [],
+      };
+      (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace = trace;
+      let held = false;
+      window.addEventListener(
+        "pointerdown",
+        (event) => {
+          held = true;
+          trace.trusted &&= event.isTrusted;
+        },
+        { capture: true, once: true },
+      );
+      window.addEventListener(
+        "pointermove",
+        (event) => {
+          if (!held || event.buttons !== 1) return;
+          trace.trusted &&= event.isTrusted;
+          trace.moves.push(event.timeStamp);
+        },
+        { capture: true },
+      );
+      window.addEventListener(
+        "pointerup",
+        (event) => {
+          held = false;
+          trace.trusted &&= event.isTrusted;
+          trace.pointerUp = event.timeStamp;
+        },
+        { capture: true, once: true },
+      );
+      container.addEventListener("worldviewportchange", (event) => {
+        const camera = (event as CustomEvent<{ camera: typeof startCamera }>).detail.camera;
+        const sample = { camera, time: performance.now() };
+        if (held) trace.held.push(sample);
+        else if (trace.pointerUp !== null) trace.released.push(sample);
+      });
+    });
     const cameraDistance = (from: typeof startCamera, to: typeof startCamera) =>
       Math.hypot(
         (to.longitude - from.longitude) *
           Math.cos((((from.latitude + to.latitude) / 2) * Math.PI) / 180),
         to.latitude - from.latitude,
       );
+    const readTrace = () =>
+      page.evaluate(
+        () => (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace,
+      );
 
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    const heldSamples: Array<Awaited<ReturnType<typeof sample>>> = [];
     for (let step = 1; step <= 12; step += 1) {
       await page.mouse.move(start.x + (distance * step) / 12, start.y);
-      heldSamples.push(await sample());
       if (step < 12) await page.waitForTimeout(20);
     }
-
-    const recent = heldSamples.slice(-5);
+    // Do not insert a remote page.evaluate between the last movement and up:
+    // controller expiry depends on the real input timestamps, not RPC timing.
+    await page.mouse.up();
+    await page.waitForFunction((duration) => {
+      const trace = (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace;
+      return trace?.pointerUp != null && performance.now() - trace.pointerUp > duration;
+    }, INERTIA_TAU_MS + 50);
+    const trace = await readTrace();
+    if (!trace) throw new Error("Missing actual globe input/camera trace.");
+    await testInfo.attach("globe release camera and input timestamps", {
+      body: JSON.stringify(trace),
+      contentType: "application/json",
+    });
+    const lastMove = trace.moves.at(-1);
+    if (lastMove === undefined || trace.pointerUp === null)
+      throw new Error("Missing trusted release input.");
+    expect(trace.trusted).toBe(true);
+    expect(
+      trace.pointerUp - lastMove,
+      "ordinary release must precede deliberate hold expiry",
+    ).toBeLessThanOrEqual(RELEASE_SAMPLE_WINDOW_MS);
+    const recent = trace.held.slice(-5);
     const recentFirst = recent[0];
     const held = recent.at(-1);
-    if (!recentFirst || !held) throw new Error("Expected direct-manipulation camera samples.");
+    if (!recentFirst || !held || recent.length < 5)
+      throw new Error("Expected five real direct-manipulation camera samples.");
     const directElapsed = Math.max(1, held.time - recentFirst.time);
     const directVelocity = cameraDistance(recentFirst.camera, held.camera) / directElapsed;
-
-    await page.mouse.up();
-    await page.waitForTimeout(32);
-    const released = await sample();
-    const releaseElapsed = Math.max(1, released.time - held.time);
-    const releaseVelocity = cameraDistance(held.camera, released.camera) / releaseElapsed;
-
     expect(directVelocity, "the held drag must have measurable camera velocity").toBeGreaterThan(0);
+
     if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-      expect(releaseVelocity).toBeLessThan(directVelocity * 0.05 + 0.00001);
+      expect(trace.released.length).toBeGreaterThan(0);
+      // Do not dilute a possible movement by dividing it by a late readback.
+      const maximumTravel = Math.max(
+        ...trace.released.map((frame) => cameraDistance(held.camera, frame.camera)),
+      );
+      expect(maximumTravel / 32).toBeLessThan(directVelocity * 0.05 + 0.00001);
       return;
     }
+    // deck first publishes the commanded transition target, then the actual
+    // interpolated starting frame. Measure the *rendered* movement, not the
+    // command or the time spent waiting for a Playwright round trip.
+    const command = trace.released[0];
+    const transitionStart = trace.released[1];
+    if (!command || !transitionStart)
+      throw new Error("Ordinary timely release did not start an inertia transition.");
+    expect(
+      cameraDistance(held.camera, transitionStart.camera),
+      "the first interpolated frame must start at the held camera",
+    ).toBeLessThan(0.00001);
+    const pointerUp = trace.pointerUp;
+    // The animation clock may already have advanced by the time the initial
+    // interpolated frame is published at t=0. Physical release velocity is
+    // measured from the real pointer-up timestamp, never that delayed frame.
+    const early = trace.released.slice(2).find((frame) => frame.time - pointerUp >= 32);
+    if (!early) throw new Error("No actual early transition frame was observed.");
+    const releaseElapsed = early.time - pointerUp;
+    expect(
+      releaseElapsed,
+      "early interpolation frame must be inside the release lifecycle",
+    ).toBeLessThanOrEqual(INERTIA_TAU_MS);
+    const releaseVelocity = cameraDistance(transitionStart.camera, early.camera) / releaseElapsed;
     expect(
       releaseVelocity,
       "release inertia should continue rather than stall immediately",
@@ -379,6 +475,23 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
     expect(
       releaseVelocity,
       "pointer-up must not accelerate the globe above the held drag velocity",
+    ).toBeLessThan(directVelocity * 1.35);
+
+    const settled = trace.released.at(-1);
+    if (!settled) throw new Error("No settled inertia frame.");
+    expect(
+      cameraDistance(command.camera, settled.camera),
+      "actual release must reach the commanded destination",
+    ).toBeLessThan(0.00001);
+    // The controller's quadratic release integrates v0 * duration / 2. This
+    // second check catches a wrong command even if an early frame looks fine.
+    const launchVelocity = (2 * cameraDistance(held.camera, settled.camera)) / INERTIA_TAU_MS;
+    expect(launchVelocity, "settled release must retain measured launch momentum").toBeGreaterThan(
+      directVelocity * 0.35,
+    );
+    expect(
+      launchVelocity,
+      "settled release must not hide an excessive launch velocity",
     ).toBeLessThan(directVelocity * 1.35);
   });
 
