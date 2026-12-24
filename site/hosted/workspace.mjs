@@ -24,6 +24,44 @@ let busy = false;
 
 let interactive = false;
 let catalog = null;
+const RESUME_STORAGE = "lum:hosted:device-resume:v1";
+function rememberedProject() {
+  try {
+    const id = localStorage.getItem(RESUME_STORAGE);
+    const match = catalog?.projects.find(({ resumeId }) => resumeId === id);
+    if (id && catalog && !match) localStorage.removeItem(RESUME_STORAGE);
+    return match?.projectKey;
+  } catch {
+    return undefined;
+  }
+}
+function resumeIdFor(key) {
+  return catalog?.projects.find(({ projectKey }) => projectKey === key)?.resumeId;
+}
+function forgetDeniedResume(resumeId, error) {
+  if (
+    !resumeId ||
+    !(error instanceof HostedError) ||
+    (error.status !== 403 && error.status !== 404)
+  )
+    return;
+  try {
+    // Another tab may have saved a different project while the request was pending.
+    if (localStorage.getItem(RESUME_STORAGE) === resumeId) localStorage.removeItem(RESUME_STORAGE);
+  } catch {
+    // Storage may be disabled; access remains denied.
+  }
+}
+function rememberProject(key) {
+  const resumeId = resumeIdFor(key);
+  if (!resumeId) return true;
+  try {
+    localStorage.setItem(RESUME_STORAGE, resumeId);
+    return true;
+  } catch {
+    return false;
+  }
+}
 let frame;
 let channel;
 let monitor;
@@ -89,6 +127,7 @@ async function recheckActive() {
   const active = frame;
   const snapshot = preview;
   if (!active || !snapshot || !auth?.isAuthenticated() || rechecking || busy) return;
+  const resumeId = resumeIdFor(snapshot.projectKey);
   rechecking = true;
   try {
     if (!catalog) {
@@ -112,6 +151,7 @@ async function recheckActive() {
     await action(() => openProject(snapshot.projectKey));
   } catch (error) {
     if (frame !== active) return;
+    forgetDeniedResume(resumeId, error);
     clearTransfer();
     el("project-key").value = "";
     catalog = null;
@@ -132,7 +172,11 @@ async function openProject(key, { remember = false } = {}) {
   const target = interactivePattern.exec(hash);
   const localView = history.state?.lumHostedResumeHash === hash;
   status("Verifying central snapshot…");
-  const snapshot = await transfer.load(key);
+  const resumeId = resumeIdFor(key);
+  const snapshot = await transfer.load(key).catch((error) => {
+    forgetDeniedResume(resumeId, error);
+    throw error;
+  });
   if (target && target[1] !== snapshot.digest && !localView) {
     clearTransfer(true);
     status(
@@ -142,22 +186,9 @@ async function openProject(key, { remember = false } = {}) {
   }
   preview = snapshot;
   el("project-key").value = snapshot.projectKey;
-  // Only an explicit project choice changes account preference, not tab focus or reload.
-  let saved = true;
-  if (remember && catalog && catalog.lastProjectKey !== key) {
-    try {
-      await transfer.rememberProject(key);
-      catalog = { ...catalog, lastProjectKey: key };
-    } catch (error) {
-      if (error instanceof HostedError && [401, 403, 404].includes(error.status)) {
-        clearTransfer();
-        catalog = null;
-        throw error;
-      }
-      saved = false;
-    }
-  }
   if (preview !== snapshot || !auth.isAuthenticated()) return;
+  // Save only an explicit, successfully opened project; never write a server preference.
+  const saved = !remember || rememberProject(key);
   if (target && target[1] !== snapshot.digest) setFragment("");
   if (interactive && !isReadingLink(hash)) {
     pinnedView = Boolean(target && !localView);
@@ -189,7 +220,7 @@ async function afterLogin() {
   }
   if (catalog) {
     const key =
-      catalog.lastProjectKey ??
+      rememberedProject() ??
       (catalog.projects.length === 1 ? catalog.projects[0].projectKey : null);
     if (key) await openProject(key);
     else
@@ -369,7 +400,7 @@ function render() {
   el("saved-project-form").hidden = !signedIn || !catalog?.projects.length;
   el("project-form").hidden = Boolean(catalog);
   const picker = el("saved-project");
-  const selected = preview?.projectKey ?? (picker.value || catalog?.lastProjectKey);
+  const selected = preview?.projectKey ?? (picker.value || rememberedProject());
   picker.replaceChildren();
   if (signedIn && catalog) {
     const prompt = document.createElement("option");
@@ -497,6 +528,11 @@ el("sign-out").addEventListener("click", () =>
     el("project-key").value = "";
     status("Signing out…");
     render();
+    try {
+      localStorage.removeItem(RESUME_STORAGE);
+    } catch {
+      /* Storage unavailable. */
+    }
     await auth.signOut();
     status("Signed out.");
   }),
