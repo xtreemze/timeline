@@ -803,3 +803,140 @@ test("the address restores the guide waypoint and map coordinates", async ({ pag
   await expect(guide).toHaveAttribute("current-index", "0");
   await expect.poll(camera).toBe(saved);
 });
+
+test("Guide visibility preserves the existing World bounds and clears the heading", async ({
+  page,
+}) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  const heading = page.locator(".timeline-project-heading");
+  const world = page.locator(".temporal-graph-canvas canvas");
+  await expect(guide).toBeVisible();
+  await expect(world).toBeVisible();
+  const geometry = () =>
+    world.evaluate((canvas: HTMLCanvasElement) => {
+      const { x, y, width, height } = canvas.getBoundingClientRect();
+      return { x, y, width, height, bufferWidth: canvas.width, bufferHeight: canvas.height };
+    });
+  await expect.poll(async () => (await geometry()).bufferWidth).toBeGreaterThan(0);
+  const opened = await geometry();
+  // The essential navigation controls must already fit, before a click can auto-scroll the Guide.
+  const guideBox = await guide.boundingBox();
+  expect(guideBox).not.toBeNull();
+  if (!guideBox) throw new Error("Guide geometry unavailable");
+  for (const name of ["Start", "Close guide"]) {
+    const button = guide.getByRole("button", { name, exact: true });
+    const control = await button.boundingBox();
+    expect(control).not.toBeNull();
+    if (!control) throw new Error(`${name} geometry unavailable`);
+    expect(control.height).toBeGreaterThanOrEqual(44);
+    expect(control.width).toBeGreaterThanOrEqual(44);
+    expect(control.y).toBeGreaterThanOrEqual(guideBox.y);
+    expect(control.y + control.height).toBeLessThanOrEqual(guideBox.y + guideBox.height);
+    expect(control.x).toBeGreaterThanOrEqual(guideBox.x);
+    expect(control.x + control.width).toBeLessThanOrEqual(guideBox.x + guideBox.width);
+    expect(
+      await button.evaluate((element) => {
+        const rect = element.getBoundingClientRect();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        const shadow = element.getRootNode() as ShadowRoot;
+        const hit = shadow.elementFromPoint(x, y);
+        return (
+          x >= 0 &&
+          x < window.innerWidth &&
+          y >= 0 &&
+          y < window.innerHeight &&
+          hit !== null &&
+          element.contains(hit) &&
+          document.elementFromPoint(x, y) === shadow.host
+        );
+      }),
+    ).toBe(true);
+  }
+
+  await guide.getByRole("button", { name: "Close guide" }).click();
+  await expect(guide).toBeHidden();
+  await expect.poll(geometry).toEqual(opened);
+
+  await page.locator("#guide-toggle").click();
+  await expect(guide).toBeVisible();
+  await expect.poll(geometry).toEqual(opened);
+  const title = await heading.boundingBox();
+  const stage = await page.locator("#presentation-stage").boundingBox();
+  expect(title).not.toBeNull();
+  expect(stage).not.toBeNull();
+  if (!title || !stage) throw new Error("Presentation geometry unavailable");
+  // The overlay clears the heading without reducing the independent World area.
+  expect(guideBox.y).toBeGreaterThanOrEqual(title.y + title.height);
+  expect(Math.abs(opened.y - stage.y)).toBeLessThanOrEqual(3);
+});
+
+test("dismissing the Guide before choosing a step preserves the reader's world zoom", async ({
+  page,
+}) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  await expect(guide).toBeVisible();
+  const zoom = page.getByRole("slider", { name: "World zoom level" });
+  const readerZoom = "8";
+  await zoom.fill(readerZoom);
+  await expect(zoom).toHaveValue(readerZoom);
+  await guide.getByRole("button", { name: "Close guide" }).click();
+  await expect(guide).toBeHidden();
+  await expect(zoom).toHaveValue(readerZoom);
+  await page.locator("#guide-toggle").click();
+  await expect(guide).toBeVisible();
+  await expect(zoom).toHaveValue(readerZoom);
+});
+
+test("Guide controls leave guided playback progress visible", async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.goto("/lum/");
+  await page.waitForFunction(
+    () => typeof (globalThis as { TimelineAgentAPI?: unknown }).TimelineAgentAPI === "object",
+  );
+  await page.locator("#import-json").setInputFiles({
+    name: "guide.lum.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(project)),
+  });
+
+  const guide = page.locator("#guide-panel");
+  await guide.getByRole("button", { name: "Start" }).click();
+  await page.locator("#timeline-auto-toggle").click();
+  const progress = page.locator("#timeline-playback-progress");
+  await expect(progress).toBeVisible();
+  const guideBox = await guide.boundingBox();
+  const playbackBox = await progress.boundingBox();
+  expect(guideBox).not.toBeNull();
+  expect(playbackBox).not.toBeNull();
+  if (guideBox && playbackBox) {
+    const overlaps =
+      guideBox.x < playbackBox.x + playbackBox.width &&
+      playbackBox.x < guideBox.x + guideBox.width &&
+      guideBox.y < playbackBox.y + playbackBox.height &&
+      playbackBox.y < guideBox.y + guideBox.height;
+    expect(overlaps, "Guide controls must not cover playback progress").toBe(false);
+  }
+});
