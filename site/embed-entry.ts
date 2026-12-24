@@ -1,4 +1,4 @@
-export const LUUM_EMBED_VERSION = "0.6.5" as const;
+export const LUUM_EMBED_VERSION = "0.6.6" as const;
 
 import { LuumEmbedGraphElement } from "./components/reusable/embed-graph.ts";
 import { LuumEmbedTimelineElement } from "./components/reusable/embed-timeline.ts";
