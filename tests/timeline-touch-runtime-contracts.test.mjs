@@ -50,7 +50,7 @@ test("card double-tap is identity-bound and centers the occurrence rather than i
   assert.match(source, /const anchorRatio = item \? 0\.5 : ratio/);
   assert.match(
     source,
-    /if \(tap\.occurrenceId\) \{[\s\S]*?this\.activateOccurrence\(id, \{ openReader: false \}\)/,
+    /if \(tap\.occurrenceId\) \{[\s\S]*?this\.activateOccurrence\(id, \{\s*openReader: false,\s*userInitiated: event\.isTrusted,\s*source: "touch",\s*\}\)/,
   );
   assert.match(
     source,

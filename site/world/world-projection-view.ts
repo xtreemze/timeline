@@ -37,7 +37,7 @@ import {
   type TemporalOccurrenceIndex,
 } from "../../src/projection/temporal-occurrence-index.ts";
 import {
-  projectCanonicalWorldOccurrences,
+  createWorldOccurrenceProjector,
   type WorldEntityPresentation,
 } from "../../src/projection/world-occurrence-projection.ts";
 import type { WorldProjection } from "../../src/projection/world-projection.ts";
@@ -398,7 +398,10 @@ export class WorldProjectionView {
   #relationshipById = new Map<RelationshipId, CanonicalRelationship>();
   #occurrences: readonly CanonicalOccurrence[] = Object.freeze([]);
   #occurrenceByStringId = new Map<string, CanonicalOccurrence>();
-  #spatialAnchors = new SpatialAnchorIndex([], []);
+  #projectOccurrences = createWorldOccurrenceProjector(
+    { relationships: [], occurrences: [] },
+    new SpatialAnchorIndex([], []),
+  );
   #temporalIndex: TemporalOccurrenceIndex<CanonicalProjectedOccurrence> =
     createTemporalOccurrenceIndex<CanonicalProjectedOccurrence>([]);
   #timedById: ReadonlyMap<string, CanonicalProjectedOccurrence> = new Map();
@@ -505,7 +508,10 @@ export class WorldProjectionView {
           this.#relationshipById.has(relationshipId(String(id))),
       ),
     );
-    this.#spatialAnchors = new SpatialAnchorIndex(places, this.#relationships, this.#occurrences);
+    this.#projectOccurrences = createWorldOccurrenceProjector(
+      { relationships: this.#relationships, occurrences: this.#occurrences },
+      new SpatialAnchorIndex(places, this.#relationships, this.#occurrences),
+    );
 
     const projected = projectCanonicalOccurrences(
       {
@@ -747,23 +753,15 @@ export class WorldProjectionView {
         );
 
     return Object.freeze({
-      projection: projectCanonicalWorldOccurrences(
-        {
-          relationships: this.#relationships,
-          occurrences: this.#occurrences,
-        },
-        activeIds,
-        this.#spatialAnchors,
-        {
-          entityPresentation: this.#entityPresentationFor(
-            activeIds,
-            pickedRelationshipIds ?? contextualIds,
-          ),
-          temporalWeights: weights,
-          ...(visualWeights ? { visualWeights } : {}),
-          relationshipNodesOnly: true,
-        },
-      ),
+      projection: this.#projectOccurrences(activeIds, {
+        entityPresentation: this.#entityPresentationFor(
+          activeIds,
+          pickedRelationshipIds ?? contextualIds,
+        ),
+        temporalWeights: weights,
+        ...(visualWeights ? { visualWeights } : {}),
+        relationshipNodesOnly: true,
+      }),
       contextualIds: pickedRelationshipIds ?? contextualIds,
     });
   }

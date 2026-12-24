@@ -76,7 +76,7 @@ test("wheel zoom normalizes line and page delta modes before applying pixel sens
 test("direct occurrence and cluster activation preserve mature selection haptics", () => {
   assert.match(
     viewSource,
-    /activateOccurrence\(id: string, \{ openReader = true \} = \{\}\): boolean \{[\s\S]*?if \(this\.focusedId !== id\) \{[\s\S]*?this\.focusItem\(id, \{ moveViewport: false, transition: false \}\);\s*void motion\.pulseHaptic\("selection"\);/,
+    /activateOccurrence\(\s*id: string,\s*\{\s*openReader = true,\s*userInitiated = false,\s*source,\s*\}[\s\S]*?\): boolean \{[\s\S]*?if \(this\.focusedId !== id\) \{[\s\S]*?this\.focusItem\(id, \{ moveViewport: false, transition: false \}\);\s*void motion\.pulseHaptic\("selection", userInitiated, source\);/,
   );
   assert.ok(viewSource.includes('terminal.addEventListener("click", selectOccurrence);'));
   assert.ok(viewSource.includes('range.addEventListener("click", selectOccurrence);'));

@@ -158,7 +158,7 @@ test("timeline points and ranges share zoom gestures and ranges offer an explici
   );
   assert.match(
     view,
-    /activateOccurrence\(id: string, \{ openReader = true \} = \{\}\): boolean[\s\S]*focusItem\(id, \{ moveViewport: false, transition: false \}\)[\s\S]*const selectOccurrence[\s\S]*this\.activateOccurrence\(record\.item\.id\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
+    /activateOccurrence\(\s*id: string,\s*\{\s*openReader = true,\s*userInitiated = false,\s*source,\s*\}:\s*\{\s*openReader\?: boolean;\s*userInitiated\?: boolean;\s*source\?: "touch" \| "pointer" \| "keyboard";\s*\} = \{\},\s*\): boolean[\s\S]*focusItem\(id, \{ moveViewport: false, transition: false \}\)[\s\S]*const selectOccurrence[\s\S]*this\.activateOccurrence\(record\.item\.id, \{\s*userInitiated: event\.isTrusted,\s*source: event\.detail === 0 \? "keyboard" : "pointer",\s*\}\)[\s\S]*terminal\.addEventListener\("click", selectOccurrence\)[\s\S]*range\.addEventListener\("click", selectOccurrence\)/,
   );
   assert.match(view, /borderBoxSize[\s\S]*contentRect\.width[\s\S]*contentRect\.height/);
 });

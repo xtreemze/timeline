@@ -4,6 +4,7 @@
 
 import { semanticColorCss } from "../src/presentation/semantic-color.ts";
 import { TimelinePresentation } from "./event-presentation.ts";
+import { timelinePreviewSource } from "./timeline-preview-source.ts";
 import type { CategoryRecord, StoryRecord, TimelineItemRecord } from "./timeline-state/types.ts";
 
 const presentation = TimelinePresentation;
@@ -88,9 +89,11 @@ export function renderTimelineItemCard(
   if (firstMedia) {
     const thumb = document.createElement("img");
     thumb.className = "timeline-card-media";
-    thumb.src = firstMedia.src;
     thumb.alt = firstMedia.alt || "";
     thumb.loading = "lazy";
+    thumb.decoding = "async";
+    thumb.fetchPriority = "low";
+    thumb.src = timelinePreviewSource(firstMedia.src);
     card.append(thumb);
   }
   card.append(top);

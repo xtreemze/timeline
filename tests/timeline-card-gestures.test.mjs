@@ -50,6 +50,9 @@ function harness() {
     relationshipForItem() {
       return null;
     },
+    setPicked(ids) {
+      this.pickedIds = new Set(ids);
+    },
     focusItem(id, options) {
       this.focusedId = id;
       focusOptions.push(options);
@@ -71,18 +74,20 @@ function harness() {
     commitInteraction() {},
   });
   controller.bind();
-  const emit = (type, target, timeStamp) =>
+  const emit = (type, target, timeStamp, pointerType = "touch", options = {}) =>
     listeners.get(type)({
       type,
       target,
       timeStamp,
       pointerId: 1,
-      pointerType: "touch",
+      pointerType,
+      buttons: type === "pointerup" || type === "pointercancel" ? 0 : 1,
       clientX: 900,
       clientY: 100,
       button: 0,
       isPrimary: true,
       preventDefault() {},
+      ...options,
     });
   function tap(id, time, className) {
     const target = new Target(id, className);
@@ -94,6 +99,7 @@ function harness() {
     activations,
     focusOptions,
     tap,
+    mouse: (type, id, options = {}) => emit(type, new Target(id), 100, "mouse", options),
     cancelTap: (id, time) => {
       const target = new Target(id);
       emit("pointerdown", target, time);
@@ -195,4 +201,45 @@ test("a pending reader cannot replace selection made by another interaction", ()
   controller.focusedId = "b";
   vi.advanceTimersByTime(320);
   assert.deepEqual(activations, []);
+});
+
+test("a stationary desktop card hold picks once and consumes its compatibility click", () => {
+  const { controller, mouse, activations } = harness();
+  controller.focusedId = null;
+  mouse("pointerdown", "a");
+  vi.advanceTimersByTime(479);
+  assert.equal(controller.pickedIds.size, 0);
+  vi.advanceTimersByTime(1);
+  assert.deepEqual([...controller.pickedIds], ["a"]);
+  vi.advanceTimersByTime(1500);
+  mouse("pointerup", "a");
+  assert.ok(controller.suppressClickUntil > performance.now());
+  assert.deepEqual([...controller.pickedIds], ["a"]);
+  assert.deepEqual(activations, []);
+  assert.equal(controller.focusedId, null);
+});
+
+test("a desktop hold does not pick after release, pointer cancel or leaving the surface", () => {
+  const { controller, mouse } = harness();
+  controller.focusedId = null;
+  for (const terminal of ["pointerup", "pointercancel", "pointerleave"]) {
+    mouse("pointerdown", "a");
+    vi.advanceTimersByTime(100);
+    mouse(terminal, "a");
+    vi.advanceTimersByTime(600);
+    assert.equal(controller.pickedIds.size, 0, terminal);
+  }
+});
+
+test("trusted selection requests one native pulse, automated focus requests none", () => {
+  const { controller } = harness();
+  const postMessage = vi.fn(async () => true);
+  vi.stubGlobal("window", { webkit: { messageHandlers: { lumHaptic: { postMessage } } } });
+  controller.focusedId = null;
+  controller.activateOccurrence("a", { openReader: false });
+  assert.equal(postMessage.mock.calls.length, 0);
+  controller.activateOccurrence("b", { openReader: false, userInitiated: true });
+  assert.deepEqual(postMessage.mock.calls, [[{ version: 1, kind: "selection" }]]);
+  controller.activateOccurrence("b", { openReader: false, userInitiated: true });
+  assert.equal(postMessage.mock.calls.length, 1);
 });

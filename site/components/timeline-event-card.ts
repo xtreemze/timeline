@@ -1,5 +1,6 @@
 import { html, LitElement, noChange } from "lit";
 import { createIcon } from "../event-presentation.ts";
+import { timelinePreviewSource } from "../timeline-preview-source.ts";
 
 export interface TimelineEventCardItem {
   id: string;
@@ -121,10 +122,11 @@ export class LuumEventCardElement extends LitElement {
               ? html`
                 <img
                   class="timeline-event-art-image"
-                  src=${media.src}
+                  src=${timelinePreviewSource(media.src)}
                   alt=""
                   decoding="async"
                   loading="lazy"
+                  fetchpriority="low"
                 />
                 <span class="timeline-event-icon-badge" data-timeline-icon=${iconName}></span>
               `

@@ -60,6 +60,7 @@ import {
   tickSceneKey,
   visibleIntervalAnchor,
 } from "../src/projection/temporal-scene.ts";
+import { timelinePreviewSource } from "./timeline-preview-source.ts";
 // Registers <luum-occurrence-deck>, which the focused detail surface renders.
 import "./components/occurrence-media-deck.ts";
 import type { LuumOccurrenceDeckElement } from "./components/occurrence-media-deck.ts";
@@ -237,7 +238,7 @@ export class TimelineViewController {
   pinch: PinchState | null = null;
   touchTap: TouchTapState | null = null;
   /** A mouse press on an event card that becomes a camera drag once it moves. */
-  mousePress: { pointerId: number; startX: number; startY: number } | null = null;
+  mousePress: { pointerId: number; startX: number; startY: number; held: boolean } | null = null;
   longPressTimer = 0;
   /** The window to return to when a second long press leaves the overview. */
   /** log2 of the pinch zoom factor at the last haptic detent. */
@@ -490,10 +491,27 @@ export class TimelineViewController {
       this.longPressTimer = 0;
     };
 
-    const scheduleLongPress = (pointerId: number, target: HTMLElement | null): void => {
+    const scheduleLongPress = (
+      pointerId: number,
+      target: HTMLElement | null,
+      userInitiated: boolean,
+    ): void => {
       cancelLongPress();
+      const targetId = target?.dataset.id;
+      const itemEpoch = this.itemEpoch;
       this.longPressTimer = window.setTimeout(() => {
         this.longPressTimer = 0;
+        if (itemEpoch !== this.itemEpoch || targetId !== target?.dataset.id) return;
+        const press = this.mousePress;
+        if (press?.pointerId === pointerId && !press.held && !this.pinch) {
+          const id = target?.dataset.id;
+          if (!id || !this.items.some((item) => item.id === id)) return;
+          press.held = true;
+          this.togglePick(id);
+          void motion.pulseHaptic("long-press", userInitiated, "pointer");
+          this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+          return;
+        }
         const tap = this.touchTap;
         if (!tap || tap.pointerId !== pointerId || tap.cancelled || this.pinch) return;
         // The press is spent: no tap, double-tap or click follows its release.
@@ -503,10 +521,12 @@ export class TimelineViewController {
         // An empty hold consumes the tap, but the same contact can still pan.
         // A busy renderer can delay the next move past the hold timer.
         if (target && this.pointerDrag?.pointerId === pointerId) this.pointerDrag = null;
-        void motion.pulseHaptic("selection");
         // Hold a card: pick it, without opening its details or moving the view, so events far
         // apart in time can be picked one by one and shown together on the map.
-        if (target?.dataset.id) this.togglePick(target.dataset.id);
+        if (target?.dataset.id && this.items.some((item) => item.id === target.dataset.id)) {
+          this.togglePick(target.dataset.id);
+          void motion.pulseHaptic("long-press", userInitiated, "touch");
+        }
         // Holding empty time does nothing: the view never moves unless the reader moves it.
         // The fit button shows the whole chronology on request.
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
@@ -602,7 +622,11 @@ export class TimelineViewController {
         this.lastTouchTap = null;
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
         zoomTimelineAtClientPoint(point.x, point.y, tap.occurrenceId);
-        if (tap.occurrenceId) this.activateOccurrence(tap.occurrenceId);
+        if (tap.occurrenceId)
+          this.activateOccurrence(tap.occurrenceId, {
+            userInitiated: event.isTrusted,
+            source: "touch",
+          });
         return true;
       }
 
@@ -614,7 +638,14 @@ export class TimelineViewController {
         // on mobile. A second tap can then zoom before opening it exactly once.
         this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
         const id = tap.occurrenceId;
-        if (!this.activateOccurrence(id, { openReader: false })) return false;
+        if (
+          !this.activateOccurrence(id, {
+            openReader: false,
+            userInitiated: event.isTrusted,
+            source: "touch",
+          })
+        )
+          return false;
         window.setTimeout(() => {
           // A new tap, drag, pinch, cancellation or external selection supersedes
           // this pending reader. Never open a stale occurrence asynchronously.
@@ -635,6 +666,8 @@ export class TimelineViewController {
       );
 
       cancelLongPress();
+      if (this.mousePress?.held) this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+      this.mousePress = null;
       this.emptyPress = null;
       this.touchPointers.clear();
       this.pinch = null;
@@ -685,7 +718,13 @@ export class TimelineViewController {
       if (!this.touchPointers.size && !this.pointerDrag && !this.pinch) {
         this.suppressClickUntil = 0;
       }
-      if (event.pointerType !== "touch") this.lastTouchTap = null;
+      if (event.pointerType !== "touch") {
+        this.lastTouchTap = null;
+        if (this.mousePress) {
+          this.mousePress = null;
+          cancelLongPress();
+        }
+      }
       const interactiveTarget =
         event.target instanceof Element
           ? event.target.closest("button, a, input, select, textarea")
@@ -712,6 +751,8 @@ export class TimelineViewController {
           : null;
 
       if (event.pointerType === "touch") {
+        if (this.mousePress) cancelLongPress();
+        this.mousePress = null;
         this.touchPointers.set(event.pointerId, {
           pointerId: event.pointerId,
           x: event.clientX,
@@ -731,15 +772,23 @@ export class TimelineViewController {
           return;
         }
         if (!interactiveTarget || timelineOccurrenceTarget) {
-          scheduleLongPress(event.pointerId, timelineOccurrenceTarget);
+          scheduleLongPress(event.pointerId, timelineOccurrenceTarget, event.isTrusted);
         }
         if (interactiveTarget) return;
       } else if (interactiveTarget) {
         // Cards stay clickable, but a press that moves past the tap tolerance
         // pans the chronology, so dragging works wherever it starts.
         this.mousePress = timelineInteractionTarget
-          ? { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY }
+          ? {
+              pointerId: event.pointerId,
+              startX: event.clientX,
+              startY: event.clientY,
+              held: false,
+            }
           : null;
+        if (timelineOccurrenceTarget && event.isPrimary !== false) {
+          scheduleLongPress(event.pointerId, timelineOccurrenceTarget, event.isTrusted);
+        }
         return;
       }
 
@@ -776,11 +825,14 @@ export class TimelineViewController {
       if (press?.pointerId === event.pointerId && !this.pointerDrag) {
         if ((event.buttons & 1) !== 1) {
           this.mousePress = null;
+          cancelLongPress();
         } else if (
+          !press.held &&
           Math.hypot(event.clientX - press.startX, event.clientY - press.startY) >
-          TOUCH_TAP_MOVE_TOLERANCE_PX
+            TOUCH_TAP_MOVE_TOLERANCE_PX
         ) {
           this.mousePress = null;
+          cancelLongPress();
           this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
           beginSurfaceDrag(event.pointerId, { x: press.startX, y: press.startY });
         }
@@ -866,7 +918,12 @@ export class TimelineViewController {
     });
 
     const finishPointer = (event: PointerEvent): void => {
-      if (this.mousePress?.pointerId === event.pointerId) this.mousePress = null;
+      if (this.mousePress?.pointerId === event.pointerId) {
+        if (this.mousePress.held)
+          this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+        this.mousePress = null;
+        cancelLongPress();
+      }
       if (this.touchTap?.pointerId === event.pointerId) cancelLongPress();
       const wasPinching = Boolean(this.pinch);
       const tap =
@@ -942,6 +999,21 @@ export class TimelineViewController {
       if (!startedInertia && !tapHandled) this.commitInteraction();
     };
 
+    // A desktop pointer is not implicitly captured. Cancel its pending hold
+    // if it leaves the surface, and consume the release after a completed hold.
+    this.surface.addEventListener("pointerleave", (event) => {
+      if (this.mousePress?.pointerId !== event.pointerId || this.mousePress.held) return;
+      this.mousePress = null;
+      cancelLongPress();
+    });
+    const finishDesktopHold = (event: PointerEvent): void => {
+      if (this.mousePress?.pointerId !== event.pointerId) return;
+      if (this.mousePress.held) this.suppressClickUntil = performance.now() + CLICK_SUPPRESSION_MS;
+      this.mousePress = null;
+      cancelLongPress();
+    };
+    window.addEventListener("pointerup", finishDesktopHold, true);
+    window.addEventListener("pointercancel", finishDesktopHold, true);
     this.surface.addEventListener("pointerup", finishPointer);
     this.surface.addEventListener("pointercancel", finishPointer);
     this.surface.addEventListener("lostpointercapture", (event) => {
@@ -3056,10 +3128,11 @@ export class TimelineViewController {
       if (media?.src) {
         const image = document.createElement("img");
         image.className = "timeline-cluster-image";
-        image.src = media.src;
         image.alt = "";
         image.decoding = "async";
         image.loading = "lazy";
+        image.fetchPriority = "low";
+        image.src = timelinePreviewSource(media.src);
         tile.append(image);
         const badge = document.createElement("span");
         badge.className = "timeline-cluster-icon-badge";
@@ -3589,7 +3662,18 @@ export class TimelineViewController {
   }
 
   /** A direct activation must keep the actual card hit-testable for a following tap. */
-  activateOccurrence(id: string, { openReader = true } = {}): boolean {
+  activateOccurrence(
+    id: string,
+    {
+      openReader = true,
+      userInitiated = false,
+      source,
+    }: {
+      openReader?: boolean;
+      userInitiated?: boolean;
+      source?: "touch" | "pointer" | "keyboard";
+    } = {},
+  ): boolean {
     const item = this.items.find((candidate) => candidate.id === id);
     if (!item) return false;
     this.lastActivatedOccurrenceId = id;
@@ -3597,7 +3681,7 @@ export class TimelineViewController {
       // A full-document View Transition replaces the hit-test target with a
       // snapshot. Keep the existing retained card and commit the selection now.
       this.focusItem(id, { moveViewport: false, transition: false });
-      void motion.pulseHaptic("selection");
+      void motion.pulseHaptic("selection", userInitiated, source);
     }
     if (openReader) this.requestOccurrenceReader(id);
     return true;
@@ -3641,7 +3725,10 @@ export class TimelineViewController {
       // Keyboard activation (detail = 0) and a different card stay independent.
       if (event.detail > 1 && this.lastActivatedOccurrenceId === record.item.id) return;
       this.lastTouchTap = null;
-      this.activateOccurrence(record.item.id);
+      this.activateOccurrence(record.item.id, {
+        userInitiated: event.isTrusted,
+        source: event.detail === 0 ? "keyboard" : "pointer",
+      });
     };
     terminal.addEventListener("click", selectOccurrence);
 

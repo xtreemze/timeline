@@ -1,5 +1,5 @@
 import type { CanonicalOccurrenceId, EntityId, RelationshipId } from "../domain/ids.ts";
-import { occurrenceParticipantEntityIds } from "../domain/occurrence.ts";
+import { type CanonicalOccurrence, occurrenceParticipantEntityIds } from "../domain/occurrence.ts";
 import type { CanonicalProject } from "../domain/project.ts";
 import type { CanonicalRelationship } from "../domain/relationship.ts";
 import { relationshipDisplayLabel } from "../presentation/relationship-label.ts";
@@ -141,8 +141,20 @@ export function projectCanonicalWorldOccurrences(
   spatialAnchors: SpatialAnchorIndex,
   options: WorldOccurrenceProjectionOptions<CanonicalOccurrenceId> = {},
 ): WorldProjection {
+  return createWorldOccurrenceProjector(project, spatialAnchors)(activeOccurrenceIds, options);
+}
+
+/** Prepare lookup tables once for the lifetime of an immutable canonical model. */
+export function createWorldOccurrenceProjector(
+  project: Pick<CanonicalProject, "relationships" | "occurrences">,
+  spatialAnchors: SpatialAnchorIndex,
+): (
+  activeOccurrenceIds: readonly CanonicalOccurrenceId[],
+  options?: WorldOccurrenceProjectionOptions<CanonicalOccurrenceId>,
+) => WorldProjection {
+  const { relationships } = project;
   const relationshipsById = new Map<RelationshipId, CanonicalRelationship>();
-  for (const relationship of project.relationships) {
+  for (const relationship of relationships) {
     if (relationshipsById.has(relationship.id)) {
       throw new Error(`Duplicate relationship ID: ${String(relationship.id)}`);
     }
@@ -152,6 +164,25 @@ export function projectCanonicalWorldOccurrences(
   const occurrencesById = new Map(
     (project.occurrences ?? []).map((occurrence) => [String(occurrence.id), occurrence] as const),
   );
+  const lookup = { relationships, relationshipsById, occurrencesById };
+  return (activeOccurrenceIds, options = {}) =>
+    projectIndexedWorldOccurrences(lookup, activeOccurrenceIds, spatialAnchors, options);
+}
+
+function projectIndexedWorldOccurrences(
+  {
+    relationships,
+    relationshipsById,
+    occurrencesById,
+  }: {
+    readonly relationships: readonly CanonicalRelationship[];
+    readonly relationshipsById: ReadonlyMap<RelationshipId, CanonicalRelationship>;
+    readonly occurrencesById: ReadonlyMap<string, CanonicalOccurrence>;
+  },
+  activeOccurrenceIds: readonly CanonicalOccurrenceId[],
+  spatialAnchors: SpatialAnchorIndex,
+  options: WorldOccurrenceProjectionOptions<CanonicalOccurrenceId>,
+): WorldProjection {
   const instancesById = new Map<WorldInstanceId, WorldInstanceAccumulator>();
   const edgesById = new Map<RelationshipId, ProjectedWorldEdge>();
   const placeAnchors: SpatialAnchor[] = [];
@@ -180,7 +211,7 @@ export function projectCanonicalWorldOccurrences(
         : Object.freeze([]);
     const entityIds = new Set(
       standalone && !options.relationshipNodesOnly
-        ? occurrenceParticipantEntityIds(standalone, project.relationships)
+        ? occurrenceParticipantEntityIds(standalone, relationships)
         : [],
     );
     const edgeRelationships = relationshipIds.map((id) => {
