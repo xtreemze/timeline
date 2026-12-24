@@ -123,7 +123,7 @@ import type {
 import { createIcon } from "./event-presentation.ts";
 import { TimelineEvidence } from "./evidence-store.ts";
 import { TimelineGraphInference } from "./graph-inference.ts";
-import { wireHostedAccount } from "./hosted-account-entry.ts";
+import { setFooterWorkspaceStatus, wireHostedAccount } from "./hosted-account-entry.ts";
 import { TimelineInterchangeAdapter } from "./interchange-adapter.ts";
 import { createLocalLlmAgent } from "./local-llm-agent.ts";
 import { createMcpRelayBridge, type McpRelayConnectOptions } from "./mcp-relay.ts";
@@ -654,6 +654,8 @@ mirrorShownState(document);
 mirrorRootFlags(document);
 
 const privateReader = location.pathname === "/hosted/interactive/lum/";
+if (privateReader) setFooterWorkspaceStatus("hosted-pending");
+else if (window.top !== window) setFooterWorkspaceStatus("embedded");
 let hostedPort: MessagePort | undefined;
 let hostedDigest = "";
 const snapshot = editorSnapshot<TimelineState>(() => localStorage, STORAGE_KEY, LEGACY_STORAGE_KEY);
@@ -9105,8 +9107,10 @@ if (privateReader) {
       if (token) history.replaceState(null, "", viewPrefix + token);
       await restoreView();
       if (waitingForProject) throw new Error("Wrong project");
+      setFooterWorkspaceStatus("hosted-verified");
       queueView();
     } catch {
+      setFooterWorkspaceStatus("hosted-unavailable");
       hostedPort.postMessage("failed");
     }
   });
