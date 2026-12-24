@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.6 (2026-12-24)
+
+- Download: the place map library (Leaflet, about 43 KB compressed) loads only when a place map or the location picker first opens, instead of at every start (#1514).
+- Foundations, not yet in the interface: hosted attachment grants are now scoped to their purpose (#1515).
+
 ## 0.6.5 (2026-12-24)
 
 - Download: the WebGPU renderer option and its adapter are gone, since the map uses deck.gl on WebGL only (#1511). The chart layout solvers (about 35 KB compressed) now load only when someone picks an expert layout option (#1512).
