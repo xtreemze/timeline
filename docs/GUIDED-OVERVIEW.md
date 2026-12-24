@@ -9,7 +9,7 @@ A reader who opens a large project should grasp it in a minute and still be able
 3. **Lead event.** The few events that carry a chapter. The stepper walks them from the first chapter to the last, crossing chapter boundaries.
 4. **Detail.** Stepping selects the event and fits the timeline to its precision-aware extent, including the duration of a compound event. The world surface frames the geographic context at country-border scale unless a focused relational hub makes a structure projection more informative. Outside the guide, range-event focus likewise frames the duration rather than its neighbors; instantaneous free-exploration focus retains its local context.
 
-The Close guide icon closes the guide and leaves the selected event and viewport as they are.
+Dismissing the guide before choosing a waypoint leaves the current selection and viewport unchanged. Exiting an active guide waypoint returns to the timeline overview.
 
 Chapter lead ticks jump to their event. Expanded events show interactive moment ticks with names where the timeline has room. Activating a moment opens its context. Closely spaced moments share a tick that opens a list. A preview in either view emphasizes the matching map or timeline features.
 
@@ -50,7 +50,7 @@ This is disposable presentation state: it never adds a chart story or changes th
 ## Design rules
 
 - Facts first. Chapter text states what is recorded; hypotheses and findings stay in their own sections of the event detail.
-- Mobile first: the guide occupies a dedicated layout region above the presentation, or beside it while the chapter list is expanded on short landscape screens. Selecting a chapter collapses the guide into a stepper above the full-width presentation. Controls retain 44px targets; nothing depends on hover.
+- Mobile first: the Guide leaves the existing World and chronology-rail geometry unchanged. The guide and playback status share a bounded overlay clear of the project heading, stacked in portrait or side by side on short landscape screens. Opening or closing the guide does not change canvas geometry. Selecting a chapter collapses the list into a stepper; controls retain 44px targets, with no hover requirement.
 - No animation in the guide itself. Motion belongs to the timeline's focus transition, which the stepper reuses.
 - The component (`site/components/reusable/guided-overview.ts`) is domain-neutral and has a Storybook story with fictional data.
 

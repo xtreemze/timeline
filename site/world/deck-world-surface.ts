@@ -332,6 +332,7 @@ interface DeckWorldRelationshipDatum {
   readonly kind: "relationship";
   readonly relationshipId: RelationshipId;
   readonly label?: string;
+  readonly predicate?: string;
   readonly sourceInstanceId: WorldInstanceId;
   readonly targetInstanceId: WorldInstanceId;
   readonly sourceEntityId: EntityId;
@@ -1886,6 +1887,7 @@ function relationshipDatumUnchanged(
     previous.emphasized === emphasized &&
     previous.temporalWeight === edge.temporalWeight &&
     previous.label === edge.label &&
+    previous.predicate === edge.predicate &&
     previous.sourceInstanceId === edge.sourceInstanceId &&
     previous.targetInstanceId === edge.targetInstanceId &&
     worldPathEquals(previous.path, path)
@@ -2033,6 +2035,7 @@ function relationshipDatums(
             kind: "relationship" as const,
             relationshipId: edge.id,
             ...(edge.label === undefined ? {} : { label: edge.label }),
+            ...(edge.predicate === undefined ? {} : { predicate: edge.predicate }),
             sourceInstanceId: edge.sourceInstanceId,
             targetInstanceId: edge.targetInstanceId,
             sourceEntityId,
@@ -4438,6 +4441,7 @@ export class DeckWorldSurface implements WorldSurface {
 
   #edgeStyle(datum: {
     readonly label?: string;
+    readonly predicate?: string;
     readonly relationshipId: RelationshipId;
     readonly selected: boolean;
     readonly emphasized?: boolean;
@@ -4447,12 +4451,13 @@ export class DeckWorldSurface implements WorldSurface {
       datum.selected ||
       (datum.emphasized === true && this.#contextRelationshipIds.has(datum.relationshipId));
     const subdued = !active && datum.emphasized !== true;
-    const key = `${datum.label ?? ""}|${active}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
+    const predicate = datum.predicate ?? datum.label;
+    const key = `${predicate ?? ""}|${active}|${datum.emphasized === true}|${datum.style ? JSON.stringify(datum.style) : ""}`;
     let style = this.#edgeStyles.get(key);
     if (!style) {
       style = worldEdgeStyle(
         {
-          ...(datum.label === undefined ? {} : { predicate: datum.label }),
+          ...(predicate === undefined ? {} : { predicate }),
           attributes: datum.style ? { style: datum.style } : undefined,
           selected: active,
           emphasized: datum.emphasized,
@@ -6754,6 +6759,8 @@ export class DeckWorldSurface implements WorldSurface {
     readonly key: string;
     readonly projection: WorldProjection;
     readonly offsets: ReadonlyMap<WorldInstanceId, readonly [number, number]>;
+    /** Geographic anchor each offset was solved for; a changed anchor drops its offset during gestures. */
+    readonly anchors: ReadonlyMap<WorldInstanceId, WorldRenderPosition>;
   } | null = null;
 
   /**
@@ -6766,11 +6773,20 @@ export class DeckWorldSurface implements WorldSurface {
     instance: ProjectedWorldInstance,
     position: WorldRenderPosition,
   ) => WorldRenderPosition {
-    const offsets = this.#screenSpreadOffsets();
-    if (offsets.size === 0) return (_instance, position) => position;
+    const holdPlacement = this.#cameraInteractionActive || this.#transitionStartPending;
+    const offsets = holdPlacement ? this.#spreadCache?.offsets : this.#screenSpreadOffsets();
+    if (!offsets?.size) return (_instance, position) => position;
     return (instance, position) => {
       const shift = offsets.get(instance.id);
       if (!shift) return position;
+      // A concurrent projection can remove or replace a marker under the same
+      // canonical ID. Never drag a changed geographic position back to its old
+      // screen-spread location while the camera owns the viewport.
+      if (holdPlacement) {
+        const base = anchorPosition(instance);
+        const placed = this.#spreadCache?.anchors.get(instance.id);
+        if (!base || !placed || !positionEquals(placed, base)) return position;
+      }
       // Offsets are geographic deltas from the marker's own layout position, so
       // they follow it when the zoom-dependent offset scale moves the layout.
       const longitude = ((((position[0] + shift[0] + 180) % 360) + 360) % 360) - 180;
@@ -6803,13 +6819,17 @@ export class DeckWorldSurface implements WorldSurface {
    * adjustment measured with the deck viewport itself, so globe curvature,
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
-   * band, orientation band, selection, drag, projection or roughly half a
-   * screen of panning changes, so ordinary pan/zoom frames cost nothing and
-   * markers never swim during interaction.
+   * band, orientation band, drag, projection or roughly half a screen of
+   * panning changes. Selection is emphasis only. Camera gestures and inertia
+   * reuse settled placement instead of solving against a moving viewport.
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
-    if (projection.instances.length < 2) return new Map();
+    if (projection.instances.length < 2) {
+      // The next camera gesture must not reuse offsets from an older scene.
+      this.#spreadCache = null;
+      return new Map();
+    }
     const viewport = this.#deck.getViewports()[0] as
       | (DeckRuntimeViewport & {
           readonly zoom?: number;
@@ -6837,7 +6857,6 @@ export class DeckWorldSurface implements WorldSurface {
       return this.#spreadCache.offsets;
     }
     const { width, height } = this.#viewportSize();
-    const selectedId = this.#selection?.kind === "entity" ? this.#selection.id : "";
     const cell = Math.max(1e-6, worldPixelsToDegrees(Math.max(width, 1), zoom));
     const key = [
       Math.round(zoom * 4),
@@ -6847,7 +6866,6 @@ export class DeckWorldSurface implements WorldSurface {
       Math.floor(this.#camera.latitude / cell),
       Math.round(width),
       Math.round(height),
-      selectedId,
       this.#activeDragInstanceId ?? "",
       this.#projectionHandoffPresentation.size,
       this.#clusterPhase,
@@ -6911,9 +6929,9 @@ export class DeckWorldSurface implements WorldSurface {
             attributes: instance.style ? { style: instance.style } : undefined,
             visualWeight: instance.visualWeight,
           }),
-        pinned:
-          instance.id === this.#activeDragInstanceId ||
-          (selectedId !== "" && instance.canonicalId === selectedId),
+        // A selected marker keeps its existing rendered position. Only an
+        // acquired drag pin is physical input to the spread solver.
+        pinned: instance.id === this.#activeDragInstanceId,
       });
     }
 
@@ -7004,6 +7022,7 @@ export class DeckWorldSurface implements WorldSurface {
       },
     );
     const offsets = new Map<WorldInstanceId, readonly [number, number]>();
+    const anchors = new Map<WorldInstanceId, WorldRenderPosition>();
     for (const [id, moved] of result.offsets) {
       const candidate = byId.get(id);
       if (!candidate) continue;
@@ -7018,6 +7037,8 @@ export class DeckWorldSurface implements WorldSurface {
       if (dLng > 180) dLng -= 360;
       if (dLng < -180) dLng += 360;
       offsets.set(candidate.instance.id, [dLng, lat - candidate.base[1]]);
+      const geographicBase = anchorPosition(candidate.instance);
+      if (geographicBase) anchors.set(candidate.instance.id, geographicBase);
     }
     this.#placementDiagnostics = Object.freeze({
       participants: candidates.length,
@@ -7027,7 +7048,7 @@ export class DeckWorldSurface implements WorldSurface {
       iterations: result.iterations,
       pairChecks: result.pairChecks,
     });
-    this.#spreadCache = { key, projection, offsets };
+    this.#spreadCache = { key, projection, offsets, anchors };
     return offsets;
   }
 
@@ -7127,6 +7148,7 @@ export class DeckWorldSurface implements WorldSurface {
       if (
         !previous ||
         previous.edge.label !== relationship.label ||
+        previous.edge.predicate !== relationship.predicate ||
         previous.edge.selected !== relationship.selected ||
         previous.edge.emphasized !== relationship.emphasized ||
         !styleEqual(previous.edge.style, relationship.style)
