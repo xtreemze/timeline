@@ -112,13 +112,18 @@ export function playbackEase(progress: number): number {
 
 export const PLAYBACK_DWELL_FRACTION = 0.25;
 
-/** Hold the dated step briefly, then accelerate and decelerate into the next one. */
+/** Auto playback dwells briefly; manual steps use the same easing without dwell. */
 export function playbackTransition(
   from: PlaybackStep,
   to: PlaybackStep,
   progress: number,
+  mode: "auto" | "manual" = "auto",
 ): { ratio: number; instant: number | null } {
-  const ratio = playbackEase((progress - PLAYBACK_DWELL_FRACTION) / (1 - PLAYBACK_DWELL_FRACTION));
+  const phase =
+    mode === "manual"
+      ? progress
+      : (progress - PLAYBACK_DWELL_FRACTION) / (1 - PLAYBACK_DWELL_FRACTION);
+  const ratio = playbackEase(phase);
   const instant =
     hasReferenceClock(from.point) && hasReferenceClock(to.point)
       ? Math.round(from.instant + (to.instant - from.instant) * ratio)
@@ -178,9 +183,18 @@ export function playbackIntervals(
     if (!startUtc || !endUtc) return [];
     const minutes = Math.round((end.instant - start.instant) / 60_000);
     const duration = minutes ? durationLabel(minutes) : "<1m";
-    const placeId = "placeId" in interval && typeof interval.placeId === "string" ? interval.placeId : null;
-    return [{ label: interval.label.trim(), firstStep, lastStep, duration, startUtc, endUtc,
-      ...(placeId ? { placeId } : {}),
-    }];
+    const placeId =
+      "placeId" in interval && typeof interval.placeId === "string" ? interval.placeId : null;
+    return [
+      {
+        label: interval.label.trim(),
+        firstStep,
+        lastStep,
+        duration,
+        startUtc,
+        endUtc,
+        ...(placeId ? { placeId } : {}),
+      },
+    ];
   });
 }
