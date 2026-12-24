@@ -125,7 +125,10 @@ import {
   type WorldTemporalWindow,
   worldSelectionFromHit,
 } from "../../src/layout/world-surface.ts";
-import type { StoryPlaybackCamera } from "../../src/projection/story-playback-map.ts";
+import type {
+  StoryPlaybackCamera,
+  StoryPlaybackTrail,
+} from "../../src/projection/story-playback-map.ts";
 import type { RouteCoordinate, StoryRoute } from "../../src/projection/story-routes.ts";
 import type {
   ProjectedWorldInstance,
@@ -186,6 +189,7 @@ export const DECK_WORLD_LAYER_IDS = Object.freeze({
   coastlines: "lum-world-coastlines",
   borders: "lum-world-borders",
   storyRoutes: "lum-world-story-routes",
+  recordedJourneyTrail: "lum-world-recorded-journey-trail",
 });
 
 interface DeckRuntimeViewState {
@@ -2672,32 +2676,28 @@ function labelDatums(input: {
       clustersAtPlace.set(placeId, (clustersAtPlace.get(placeId) ?? 0) + 1);
     }
   }
-  const clusterLabelText = (cluster: DeckWorldClusterDatum): string => {
+  // The marker's independent centered count is the sole visible numeric summary.
+  // Keep meaningful place/sub-group names, but never emit a second aggregate label.
+  const clusterLabelText = (cluster: DeckWorldClusterDatum): string | undefined => {
     const placeIds = cluster.placeIds ?? [];
-    const memberCount = cluster.clusterMembers.length;
-    const siblingGroup =
-      placeIds.length === 1 && (clustersAtPlace.get(placeIds[0] as PlaceId) ?? 0) > 1;
+    if (placeIds.length !== 1) return undefined;
+    const [placeId] = placeIds;
+    const siblingGroup = (clustersAtPlace.get(placeId as PlaceId) ?? 0) > 1;
     const lead = siblingGroup ? input.clusterLeadLabel?.(cluster) : undefined;
-    // Several sub-groups share one place: name each by its leading member.
-    if (lead) return `${lead} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-    if (placeIds.length === 1) {
-      const [placeId] = placeIds;
-      const place = placeId ? placeById.get(placeId) : undefined;
-      if (place?.label) {
-        return `${place.label} · ${memberCount} node${memberCount === 1 ? "" : "s"}`;
-      }
-    }
-    if (placeIds.length > 1) return `${placeIds.length} places · ${memberCount} nodes`;
-    return `${memberCount} node${memberCount === 1 ? "" : "s"}`;
+    return lead || (placeId ? placeById.get(placeId)?.label : undefined) || undefined;
   };
-  const clusters = selectPrioritizedLabels(input.clusters, {
-    budget,
-    isPinned: () => false,
-    importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
-    key: (cluster) => cluster.clusterId,
-  });
+  const clusters = selectPrioritizedLabels(
+    input.clusters.filter((cluster) => clusterLabelText(cluster)),
+    {
+      budget,
+      isPinned: () => false,
+      importance: (cluster) => cluster.clusterMembers.length + cluster.visualWeight,
+      key: (cluster) => cluster.clusterId,
+    },
+  );
   for (const cluster of clusters) {
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const emphasized = clusterInteracted(cluster);
     const key = `cluster:${cluster.clusterId}`;
     markerRadiusByKey.set(key, input.clusterMarkerRadiusPx(cluster));
@@ -2873,6 +2873,7 @@ function labelDatums(input: {
     const key = `cluster:${cluster.clusterId}`;
     if (placedByKey.has(key)) continue;
     const text = clusterLabelText(cluster);
+    if (!text) continue;
     const prior = input.previous.get(key);
     const datum =
       prior && labelDatumUnchanged(prior, text, cluster.position, true)
@@ -3213,6 +3214,7 @@ export class DeckWorldSurface implements WorldSurface {
   >();
   #storyRoutes: readonly StoryRoutePath[] = [];
   #storyPlaybackFollowing = false;
+  #storyPlaybackTrail: StoryPlaybackTrail | null = null;
   #pathDashExtension: unknown;
   #palette: WorldGraphPalette = WORLD_LIGHT_PALETTE;
   #theme: WorldThemeColors = worldThemeColors(WORLD_LIGHT_PALETTE);
@@ -5398,7 +5400,12 @@ export class DeckWorldSurface implements WorldSurface {
     this.#focusRegion(positions);
   }
 
-  setStoryPlaybackPosition(position: StoryPlaybackCamera | null): void {
+  setStoryPlaybackPosition(
+    position: StoryPlaybackCamera | null,
+    trail?: StoryPlaybackTrail | null,
+  ): void {
+    const trailChanged = this.#storyPlaybackTrail !== (trail ?? null);
+    this.#storyPlaybackTrail = trail ?? null;
     const wasFollowing = this.#storyPlaybackFollowing;
     this.#storyPlaybackFollowing = position !== null;
     if (wasFollowing !== this.#storyPlaybackFollowing && this.#container.dataset) {
@@ -5406,8 +5413,8 @@ export class DeckWorldSurface implements WorldSurface {
     }
     if (wasFollowing !== this.#storyPlaybackFollowing) {
       this.#syncClusterLifecycle();
-      this.#render();
     }
+    if (trailChanged || wasFollowing !== this.#storyPlaybackFollowing) this.#render();
     if (!position) return;
 
     const [longitude, latitude] = position.coordinate;
@@ -6103,6 +6110,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#directionDatumCache = new Map();
     this.#labelDatumCache = new Map();
     this.#storyRoutes = [];
+    this.#storyPlaybackTrail = null;
     this.#playbackStopFrames = new WeakMap();
     this.#overviewGroups = null;
     this.#spreadCache = null;
@@ -6822,9 +6830,9 @@ export class DeckWorldSurface implements WorldSurface {
    * adjustment measured with the deck viewport itself, so globe curvature,
    * bearing, pitch, altitude and the antimeridian are honoured. Results are
    * stored as geographic positions (not pixels), recomputed only when the zoom
-   * band, orientation band, selection, drag, projection or roughly half a
-   * screen of panning changes. Camera gestures and inertia reuse the settled
-   * placement instead of solving against a moving or one-frame-old viewport.
+   * band, orientation band, drag, projection or roughly half a screen of
+   * panning changes. Selection is emphasis only. Camera gestures and inertia
+   * reuse settled placement instead of solving against a moving viewport.
    */
   #screenSpreadOffsets(): ReadonlyMap<WorldInstanceId, readonly [number, number]> {
     const projection = this.#projection;
@@ -6860,7 +6868,6 @@ export class DeckWorldSurface implements WorldSurface {
       return this.#spreadCache.offsets;
     }
     const { width, height } = this.#viewportSize();
-    const selectedId = this.#selection?.kind === "entity" ? this.#selection.id : "";
     const cell = Math.max(1e-6, worldPixelsToDegrees(Math.max(width, 1), zoom));
     const key = [
       Math.round(zoom * 4),
@@ -6870,7 +6877,6 @@ export class DeckWorldSurface implements WorldSurface {
       Math.floor(this.#camera.latitude / cell),
       Math.round(width),
       Math.round(height),
-      selectedId,
       this.#activeDragInstanceId ?? "",
       this.#projectionHandoffPresentation.size,
       this.#clusterPhase,
@@ -6880,6 +6886,50 @@ export class DeckWorldSurface implements WorldSurface {
     ].join("|");
     if (this.#spreadCache?.projection === projection && this.#spreadCache.key === key) {
       return this.#spreadCache.offsets;
+    }
+
+    const previous = this.#spreadCache;
+    const sameGeometry =
+      previous &&
+      (previous.projection === projection ||
+        (previous.projection.instances.length === projection.instances.length &&
+          JSON.stringify(previous.projection.placeAnchors ?? []) ===
+            JSON.stringify(projection.placeAnchors ?? []) &&
+          previous.projection.edges.length === projection.edges.length &&
+          previous.projection.edges.every((edge, index) => {
+            const current = projection.edges[index];
+            return (
+              current &&
+              edge.id === current.id &&
+              edge.sourceInstanceId === current.sourceInstanceId &&
+              edge.targetInstanceId === current.targetInstanceId &&
+              edge.visible === current.visible
+            );
+          }) &&
+          previous.projection.instances.every((prior) => {
+            const current = this.#topologyIndex.instanceById.get(prior.id);
+            if (
+              !current ||
+              current.canonicalId !== prior.canonicalId ||
+              current.kind !== prior.kind ||
+              current.visualWeight !== prior.visualWeight ||
+              current.retained !== prior.retained ||
+              current.visualAltitude !== prior.visualAltitude ||
+              JSON.stringify(current.geographicAnchors) !==
+                JSON.stringify(prior.geographicAnchors) ||
+              JSON.stringify(current.localOffset) !== JSON.stringify(prior.localOffset) ||
+              !styleEqual(current.style, prior.style)
+            )
+              return false;
+            const before = anchorPosition(prior);
+            const after = anchorPosition(current);
+            return before && after ? positionEquals(before, after) : before === after;
+          })));
+    // A replacement with identical geometry in the same camera cell needs
+    // neither a cold solve nor a warm solve. Adopt the new projection identity.
+    if (previous && sameGeometry && previous.key === key) {
+      this.#spreadCache = { ...previous, projection };
+      return previous.offsets;
     }
 
     interface Candidate {
@@ -6934,9 +6984,9 @@ export class DeckWorldSurface implements WorldSurface {
             attributes: instance.style ? { style: instance.style } : undefined,
             visualWeight: instance.visualWeight,
           }),
-        pinned:
-          instance.id === this.#activeDragInstanceId ||
-          (selectedId !== "" && instance.canonicalId === selectedId),
+        // A selected marker keeps its existing rendered position. Only an
+        // acquired drag pin is physical input to the spread solver.
+        pinned: instance.id === this.#activeDragInstanceId,
       });
     }
 
@@ -6955,10 +7005,15 @@ export class DeckWorldSurface implements WorldSurface {
     const byId = new Map(candidates.map((candidate) => [String(candidate.instance.id), candidate]));
     // Warm start: the previous deltas, re-measured at the current zoom.
     const initial = new Map<string, { dx: number; dy: number }>();
-    if (cached) {
+    if (previous && sameGeometry) {
       for (const candidate of candidates) {
-        const prior = cached.offsets.get(candidate.instance.id);
-        if (!prior) continue;
+        const prior = previous.offsets.get(candidate.instance.id);
+        const anchor = anchorPosition(candidate.instance);
+        const priorAnchor = previous.anchors.get(candidate.instance.id);
+        // A new projection object may represent the same geometry after a
+        // timeline refresh during a camera gesture. Seed its settled solve
+        // with the last arrangement, never offsets for a changed anchor.
+        if (!prior || !anchor || !priorAnchor || !positionEquals(priorAnchor, anchor)) continue;
         const moved = viewport.project([
           candidate.base[0] + prior[0],
           candidate.base[1] + prior[1],
@@ -7785,6 +7840,21 @@ export class DeckWorldSurface implements WorldSurface {
                   }
                 : {}),
               updateTriggers: { getColor: this.#palette },
+            }),
+          ]
+        : []),
+      ...(this.#storyPlaybackTrail?.paths.length
+        ? [
+            this.#runtime.createPathLayer({
+              id: DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+              data: this.#storyPlaybackTrail.paths,
+              pickable: false,
+              getPath: (path: readonly RouteCoordinate[]) => path,
+              getColor: worldColorBytes(this.#palette.focus),
+              getWidth: 5,
+              widthUnits: "pixels",
+              positionFormat: "XY",
+              wrapLongitude: true,
             }),
           ]
         : []),

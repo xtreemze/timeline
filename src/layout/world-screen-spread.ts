@@ -33,7 +33,7 @@ export interface WorldSpreadOptions {
   readonly gapPx: number;
   /** Largest allowed distance a marker may be pushed from its true position. */
   readonly maxDisplacementPx: number;
-  /** Markers that must stay where they are (selected / being dragged). */
+  /** Markers physically pinned at their supplied positions (for example during an acquired drag). */
   readonly pinned?: ReadonlySet<string>;
   readonly maxIterations?: number;
   /**

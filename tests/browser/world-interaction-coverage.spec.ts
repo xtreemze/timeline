@@ -1,9 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { TimelineMotion } from "../../site/timeline-motion.ts";
 import {
   DEFAULT_WORLD_SPATIAL_MODE_POLICY,
   WORLD_CAMERA_MAX_ZOOM,
 } from "../../src/layout/world-spatial-mode.ts";
 import { pinch, swipe, touchscreen, waitForQuietMainThread } from "../support/touch-gestures.ts";
+
+const { INERTIA_TAU_MS, RELEASE_SAMPLE_WINDOW_MS } = TimelineMotion;
 
 /**
  * Issue #445 Priority 8: real-browser Playwright interaction coverage for
@@ -76,8 +79,10 @@ async function placeTouchTarget(page: import("@playwright/test").Page, zoom = 6,
   );
 }
 
-async function gotoHarness(page: import("@playwright/test").Page) {
-  await page.goto("/world-perf-harness.html");
+async function gotoHarness(page: import("@playwright/test").Page, nativeTransitionClock = false) {
+  await page.goto(
+    `/world-perf-harness.html${nativeTransitionClock ? "?nativeTransitionClock=1" : ""}`,
+  );
   await page.waitForFunction(() => window.__worldPerfHarness?.ready === true);
   const webgl2 = await page.evaluate(() => {
     try {
@@ -310,12 +315,12 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
   test("globe release inertia does not accelerate beyond the held drag velocity", async ({
     page,
     isMobile,
-  }) => {
+  }, testInfo) => {
     test.skip(
       isMobile,
       "Mobile projects exercise the same controller through trusted touch swipes.",
     );
-    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    test.skip(!(await gotoHarness(page, true)), "WebGL2 unavailable in this environment.");
 
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("WorldSurface drag certification requires a viewport.");
@@ -333,52 +338,187 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       y: Math.round(viewport.height * 0.5),
     };
     const distance = Math.min(180, Math.round(viewport.width * 0.22));
-    const sample = () =>
-      page.evaluate(() => ({
-        camera: window.__worldPerfHarness.surface.getCamera(),
-        time: performance.now(),
-      }));
+    type CameraSample = { camera: typeof startCamera; time: number; nativeTime: number | null };
+    type ReleaseTrace = {
+      moves: number[];
+      pointerUp: number | null;
+      trusted: boolean;
+      held: CameraSample[];
+      released: CameraSample[];
+    };
+    await page.evaluate(() => {
+      const container = document.getElementById("world-container");
+      if (!container) throw new Error("WorldSurface container missing.");
+      const trace: ReleaseTrace = {
+        moves: [],
+        pointerUp: null,
+        trusted: true,
+        held: [],
+        released: [],
+      };
+      (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace = trace;
+      let held = false;
+      window.addEventListener(
+        "pointerdown",
+        (event) => {
+          held = true;
+          trace.trusted &&= event.isTrusted;
+        },
+        { capture: true, once: true },
+      );
+      window.addEventListener(
+        "pointermove",
+        (event) => {
+          if (!held || event.buttons !== 1) return;
+          trace.trusted &&= event.isTrusted;
+          trace.moves.push(event.timeStamp);
+        },
+        { capture: true },
+      );
+      window.addEventListener(
+        "pointerup",
+        (event) => {
+          held = false;
+          trace.trusted &&= event.isTrusted;
+          trace.pointerUp = event.timeStamp;
+        },
+        { capture: true, once: true },
+      );
+      container.addEventListener("worldviewportchange", (event) => {
+        const camera = (event as CustomEvent<{ camera: typeof startCamera }>).detail.camera;
+        const sample = {
+          camera,
+          time: performance.now(),
+          nativeTime: window.__worldPerfHarness.getNativeTransitionTime(),
+        };
+        if (held) trace.held.push(sample);
+        else if (trace.pointerUp !== null) trace.released.push(sample);
+      });
+    });
     const cameraDistance = (from: typeof startCamera, to: typeof startCamera) =>
       Math.hypot(
         (to.longitude - from.longitude) *
           Math.cos((((from.latitude + to.latitude) / 2) * Math.PI) / 180),
         to.latitude - from.latitude,
       );
+    const readTrace = () =>
+      page.evaluate(
+        () => (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace,
+      );
 
     await page.mouse.move(start.x, start.y);
     await page.mouse.down();
-    const heldSamples: Array<Awaited<ReturnType<typeof sample>>> = [];
     for (let step = 1; step <= 12; step += 1) {
       await page.mouse.move(start.x + (distance * step) / 12, start.y);
-      heldSamples.push(await sample());
       if (step < 12) await page.waitForTimeout(20);
     }
-
-    const recent = heldSamples.slice(-5);
+    // Do not insert a remote page.evaluate between the last movement and up:
+    // controller expiry depends on the real input timestamps, not RPC timing.
+    await page.mouse.up();
+    await page.waitForFunction((duration) => {
+      const trace = (globalThis as { __globeReleaseTrace?: ReleaseTrace }).__globeReleaseTrace;
+      return trace?.pointerUp != null && performance.now() - trace.pointerUp > duration;
+    }, INERTIA_TAU_MS + 50);
+    const trace = await readTrace();
+    if (!trace) throw new Error("Missing actual globe input/camera trace.");
+    await testInfo.attach("globe release camera and input timestamps", {
+      body: JSON.stringify(trace),
+      contentType: "application/json",
+    });
+    const lastMove = trace.moves.at(-1);
+    if (lastMove === undefined || trace.pointerUp === null)
+      throw new Error("Missing trusted release input.");
+    expect(trace.trusted).toBe(true);
+    expect(
+      trace.pointerUp - lastMove,
+      "ordinary release must precede deliberate hold expiry",
+    ).toBeLessThanOrEqual(RELEASE_SAMPLE_WINDOW_MS);
+    const recent = trace.held.slice(-5);
     const recentFirst = recent[0];
     const held = recent.at(-1);
-    if (!recentFirst || !held) throw new Error("Expected direct-manipulation camera samples.");
+    if (!recentFirst || !held || recent.length < 5)
+      throw new Error("Expected five real direct-manipulation camera samples.");
     const directElapsed = Math.max(1, held.time - recentFirst.time);
     const directVelocity = cameraDistance(recentFirst.camera, held.camera) / directElapsed;
-
-    await page.mouse.up();
-    await page.waitForTimeout(32);
-    const released = await sample();
-    const releaseElapsed = Math.max(1, released.time - held.time);
-    const releaseVelocity = cameraDistance(held.camera, released.camera) / releaseElapsed;
-
     expect(directVelocity, "the held drag must have measurable camera velocity").toBeGreaterThan(0);
+
     if (await page.evaluate(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) {
-      expect(releaseVelocity).toBeLessThan(directVelocity * 0.05 + 0.00001);
+      expect(trace.released.length).toBeGreaterThan(0);
+      // Do not dilute a possible movement by dividing it by a late readback.
+      const maximumTravel = Math.max(
+        ...trace.released.map((frame) => cameraDistance(held.camera, frame.camera)),
+      );
+      expect(maximumTravel / 32).toBeLessThan(directVelocity * 0.05 + 0.00001);
       return;
     }
+    // deck first publishes the commanded transition target, then the actual
+    // interpolated starting frame. Measure the *rendered* movement, not the
+    // command or the time spent waiting for a Playwright round trip.
+    const command = trace.released[0];
+    const transitionStart = trace.released[1];
+    if (!command || !transitionStart)
+      throw new Error("Ordinary timely release did not start an inertia transition.");
     expect(
-      releaseVelocity,
-      "release inertia should continue rather than stall immediately",
-    ).toBeGreaterThan(directVelocity * 0.35);
+      cameraDistance(held.camera, transitionStart.camera),
+      "the first interpolated frame must start at the held camera",
+    ).toBeLessThan(0.00001);
+    // A native channel starts at the most recent luma animation tick, which
+    // is not synchronized to the physical pointer-up timestamp. The forced
+    // initial frame has nativeTime=0; later frames report actual channel time.
+    expect(transitionStart.nativeTime).toBe(0);
+    const frames = trace.released.slice(2).filter((frame) => frame.nativeTime !== null);
+    for (const frame of frames.filter((frame) => frame.nativeTime === 0)) {
+      expect(
+        cameraDistance(held.camera, frame.camera),
+        "zero-time animation must remain at held camera",
+      ).toBeLessThan(0.00001);
+    }
+    const first = frames.find((frame) => (frame.nativeTime ?? -1) > 0);
+    const early = frames.find((frame) => (frame.nativeTime ?? -1) >= 32);
+    if (
+      !first ||
+      first.nativeTime === null ||
+      first.nativeTime <= 0 ||
+      !early ||
+      early.nativeTime === null
+    )
+      throw new Error("Missing actual native progressing camera frames.");
     expect(
-      releaseVelocity,
-      "pointer-up must not accelerate the globe above the held drag velocity",
+      early.nativeTime,
+      "early interpolation frame must be inside the release lifecycle",
+    ).toBeLessThanOrEqual(INERTIA_TAU_MS);
+    // Independently bound the very first actual movement, so a later average
+    // cannot hide a launch spike. Compare unchanged velocity bounds on the
+    // initial and early accumulating intervals using the renderer's clock.
+    for (const [label, frame, elapsed] of [
+      ["first", first, first.nativeTime],
+      ["early", early, early.nativeTime],
+    ] as const) {
+      const releaseVelocity = cameraDistance(transitionStart.camera, frame.camera) / elapsed;
+      expect(releaseVelocity, `${label} release inertia must continue`).toBeGreaterThan(
+        directVelocity * 0.35,
+      );
+      expect(
+        releaseVelocity,
+        `${label} pointer-up must not accelerate the globe above held drag velocity`,
+      ).toBeLessThan(directVelocity * 1.35);
+    }
+
+    const settled = trace.released.at(-1);
+    if (!settled) throw new Error("No settled inertia frame.");
+    expect(
+      cameraDistance(command.camera, settled.camera),
+      "actual release must reach the commanded destination",
+    ).toBeLessThan(0.00001);
+    // The controller's quadratic release integrates v0 * duration / 2. This
+    // second check catches a wrong command even if an early frame looks fine.
+    const launchVelocity = (2 * cameraDistance(held.camera, settled.camera)) / INERTIA_TAU_MS;
+    expect(launchVelocity, "settled release must retain measured launch momentum").toBeGreaterThan(
+      directVelocity * 0.35,
+    );
+    expect(
+      launchVelocity,
+      "settled release must not hide an excessive launch velocity",
     ).toBeLessThan(directVelocity * 1.35);
   });
 
@@ -925,6 +1065,214 @@ test.describe("world interaction coverage (issue #445 Priority 8)", () => {
       window.__worldPerfHarness.surface.getAccessibleSnapshot(),
     );
     expect(snapshot.selection).toEqual({ kind: "entity", id: result.entityId });
+  });
+
+  test("slight globe rotations preserve the settled arrangement through projection refresh", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Globe arrangement certification requires a viewport.");
+    const initial = await page.evaluate(async () => {
+      const path = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection } = await import(path);
+      const { surface } = window.__worldPerfHarness;
+      const instances = [0, 150_000].map((visualAltitude, index) =>
+        createProjectedWorldInstance({
+          id: `rotation-${index}::stack`,
+          canonicalId: `rotation-${index}`,
+          occurrenceId: "stack",
+          geographicAnchors: [{ placeId: "stack", longitude: 12, latitude: 30, influence: 1 }],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+          visualAltitude,
+        }),
+      );
+      surface.setCamera({ longitude: 12, latitude: 30, zoom: 5, bearing: 0, pitch: 0 });
+      surface.setProjection(createWorldProjection({ instances, edges: [] }));
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      return {
+        camera: surface.getCamera(),
+        samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+          id,
+          position: sample.position,
+          point: surface.project(sample.position),
+        })),
+        displaced: surface.getPlacementDiagnostics().displaced,
+      };
+    });
+    expect(initial.samples).toHaveLength(2);
+    expect(initial.displaced).toBeGreaterThan(0);
+    for (const sample of initial.samples) expect(sample.point).not.toBeNull();
+    const start = { x: Math.round(viewport.width * 0.2), y: Math.round(viewport.height * 0.4) };
+    const snapshot = async (refresh: boolean) =>
+      page.evaluate(
+        async ({ samples, refresh }) => {
+          const { surface } = window.__worldPerfHarness;
+          if (refresh) {
+            const path = "/world-test-helpers.mjs";
+            const { createWorldProjection } = await import(path);
+            const projection = window.__worldPerfHarness.getProjection();
+            surface.previewProjection(createWorldProjection({ ...projection }));
+          }
+          await new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          );
+          return {
+            camera: surface.getCamera(),
+            selection: surface.getAccessibleSnapshot().selection,
+            samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => {
+              const prior = samples.find((item) => item.id === id);
+              if (!prior) throw new Error(`Unexpected rendered marker: ${id}`);
+              return {
+                id,
+                point: surface.project(sample.position),
+                expected: surface.project(prior.position),
+              };
+            }),
+          };
+        },
+        { samples: initial.samples, refresh },
+      );
+    const assertArrangement = (state: Awaited<ReturnType<typeof snapshot>>) => {
+      expect(state.samples.map(({ id }) => id)).toEqual(initial.samples.map(({ id }) => id));
+      expect(state.selection).toBeNull();
+      expect(state.camera.zoom).toBeCloseTo(initial.camera.zoom, 3);
+      for (const { id, point, expected } of state.samples) {
+        if (!point || !expected) throw new Error(`Missing projected marker: ${id}`);
+        // Reproject the *original* settled geographic position under the new
+        // actual camera. Rotation must move the screen point, not re-solve it.
+        expect(Math.hypot(point.x - expected.x, point.y - expected.y), id).toBeLessThanOrEqual(1);
+      }
+    };
+    // These are tiny movements relative to the viewport, but large enough to
+    // enter the real pointer/touch pan recognizer. Reverse the direction too.
+    for (const delta of [16, -16, 16]) {
+      const preceding = await snapshot(false);
+      const touch = testInfo.project.use.hasTouch ? await touchscreen(page) : null;
+      if (touch) await touch.move([start]);
+      else {
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+      }
+      for (let i = 1; i <= 4; i++) {
+        const point = { x: start.x + (delta * i) / 4, y: start.y };
+        if (touch) await touch.move([point]);
+        else await page.mouse.move(point.x, point.y);
+        await page.waitForTimeout(20);
+      }
+      const held = await snapshot(true);
+      expect(Math.abs(held.camera.longitude - preceding.camera.longitude)).toBeGreaterThan(0.001);
+      assertArrangement(held);
+      if (touch) await touch.end();
+      else await page.mouse.up();
+      assertArrangement(await snapshot(true));
+      await page.waitForTimeout(500);
+      assertArrangement(await snapshot(false));
+    }
+  });
+
+  test("single pointer selection retains the rendered node and camera position", async ({
+    page,
+  }, testInfo) => {
+    test.skip(!(await gotoHarness(page)), "WebGL2 unavailable in this environment.");
+    const before = await page.evaluate(async () => {
+      const path = "/world-test-helpers.mjs";
+      const { createProjectedWorldInstance, createWorldProjection } = await import(path);
+      const { surface } = window.__worldPerfHarness;
+      const make = (id: string, visualAltitude: number) =>
+        createProjectedWorldInstance({
+          id: `${id}::stack`,
+          canonicalId: id,
+          occurrenceId: "stack",
+          geographicAnchors: [
+            { placeId: "place-stack", longitude: 12, latitude: 30, influence: 1 },
+          ],
+          temporalWeight: 1,
+          visualWeight: 1,
+          retained: false,
+          visualAltitude,
+        });
+      surface.setCamera({ longitude: 12, latitude: 30, zoom: 5, bearing: 0, pitch: 0 });
+      surface.setProjection(
+        createWorldProjection({
+          instances: [make("a-ground", 0), make("b-elevated", 150_000)],
+          edges: [],
+        }),
+      );
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      );
+      const samples = [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+        id,
+        position: sample.position,
+        point: surface.project(sample.position),
+      }));
+      return {
+        camera: surface.getCamera(),
+        samples,
+        displaced: surface.getPlacementDiagnostics().displaced,
+        selection: surface.getAccessibleSnapshot().selection,
+      };
+    });
+    expect(before.displaced).toBeGreaterThan(0);
+    expect(before.selection).toBeNull();
+    for (const [id, selected] of [
+      ["b-elevated", true],
+      ["a-ground", true],
+      ["a-ground", false],
+    ] as const) {
+      const target = before.samples.find((sample) => sample.id === `${id}::stack`);
+      if (!target?.point) throw new Error("Rendered target point missing");
+      const point = target.point;
+      const hit = await page.evaluate(
+        (point) => window.__worldPerfHarness.surface.pick(point),
+        point,
+      );
+      expect(hit).toMatchObject({ kind: "entity", entityId: id });
+      if (testInfo.project.use.hasTouch) await page.touchscreen.tap(point.x, point.y);
+      else await page.mouse.click(point.x, point.y);
+      await expect
+        .poll(() =>
+          page.evaluate(() => window.__worldPerfHarness.surface.getAccessibleSnapshot().selection),
+        )
+        .toEqual(selected ? { kind: "entity", id } : null);
+      // Allow selection paint to settle; intentionally separate a repeat click
+      // from any native double-click/double-tap focus gesture.
+      await page.waitForTimeout(600);
+      const after = await page.evaluate(() => {
+        const { surface } = window.__worldPerfHarness;
+        return {
+          camera: surface.getCamera(),
+          samples: [...surface.getRenderedInstanceContinuity()].map(([id, sample]) => ({
+            id,
+            position: sample.position,
+            point: surface.project(sample.position),
+          })),
+        };
+      });
+      expect(after.camera).toEqual(before.camera);
+      for (const sample of before.samples) {
+        const next = after.samples.find((item) => item.id === sample.id);
+        if (!sample.point || !next?.point)
+          throw new Error("Rendered marker missing after selection");
+        expect(next.position, `marker ${sample.id} changed geographic render position`).toEqual(
+          sample.position,
+        );
+        expect(
+          Math.hypot(next.point.x - sample.point.x, next.point.y - sample.point.y),
+          `marker ${sample.id} moved during pure selection`,
+        ).toBeLessThanOrEqual(1);
+      }
+      const retainedHit = await page.evaluate(
+        (point) => window.__worldPerfHarness.surface.pick(point),
+        point,
+      );
+      expect(retainedHit).toMatchObject({ kind: "entity", entityId: id });
+    }
   });
 
   test("depth-aware picking distinguishes spread elevated and ground instances on a shared canonical ray", async ({

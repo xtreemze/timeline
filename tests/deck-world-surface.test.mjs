@@ -2313,6 +2313,7 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
     };
 
     const { calls, runtime } = harness();
+    runtime.createTextLayer = (props) => ({ type: "text", props });
     const surface = new DeckWorldSurface(
       { style: {}, clientWidth: 360, clientHeight: 780 },
       runtime,
@@ -2332,6 +2333,25 @@ test("multi-place cluster activation reveals nodes in place and remains disengag
       (datum) => datum.kind === "cluster" && (datum.placeIds?.length ?? 0) > 1,
     );
     assert.ok(aggregate, "mobile fixture begins as a multi-place aggregate");
+
+    const assertOnlyCenteredCount = () => {
+      const counts = renderedLayer(calls, DECK_WORLD_LAYER_IDS.clusterCounts).props;
+      const count = counts.data.find((datum) => datum.clusterId === aggregate.clusterId);
+      assert.ok(count, "the aggregate keeps its centered member count");
+      assert.equal(counts.getText(count), String(aggregate.clusterMembers.length));
+      const labels = renderedLayers(calls).find(
+        (layer) => layer.props.id === DECK_WORLD_LAYER_IDS.labels,
+      );
+      assert.ok(
+        !labels?.props.data.some(
+          (datum) => datum.kind === "cluster-label" && datum.clusterId === aggregate.clusterId,
+        ),
+        "a multi-place aggregate must not repeat its count in an outside label",
+      );
+    };
+    assertOnlyCenteredCount();
+    calls.deckProps.onHover({ object: aggregate });
+    assertOnlyCenteredCount();
 
     calls.deckProps.onClick({ object: aggregate });
 
@@ -5207,18 +5227,75 @@ test("spacing offsets stay fixed while the camera pans within one zoom band", ()
   assert.deepEqual(after, before, "panning must not re-solve or move any marker geographically");
 });
 
-test("a selected marker keeps its true position and reports placement diagnostics", () => {
+test("settled spacing reuses only unchanged geometry across projection replacements", () => {
+  const center = { longitude: 18.0686, latitude: 59.3293 };
+  const zoom = 7.5;
+  const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
+  const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
+  const instances = pileInstances(2, center.longitude, center.latitude);
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  const before = markerPixels(calls, view);
+  assert.equal(surface.getPlacementDiagnostics().displaced, 2);
+  surface.previewProjection(createWorldProjection({ instances, edges: [] }));
+  assert.deepEqual(markerPixels(calls, view), before);
+
+  const moved = createProjectedWorldInstance({
+    ...instances[0],
+    geographicAnchors: [{ ...instances[0].geographicAnchors[0], longitude: 18.5 }],
+  });
+  const separated = createWorldProjection({ instances: [moved, instances[1]], edges: [] });
+  surface.setProjection(separated);
+  const cold = mercatorViewportHarness(zoom, center);
+  const coldSurface = new DeckWorldSurface({}, cold.runtime, {
+    ...center,
+    zoom,
+    bearing: 0,
+    pitch: 0,
+  });
+  coldSurface.setProjection(separated);
+  assert.deepEqual(
+    markerPixels(calls, view).find(({ id }) => id === moved.id),
+    markerPixels(cold.calls, cold.view).find(({ id }) => id === moved.id),
+    "the changed marker must reflow like a cold solve",
+  );
+  coldSurface.destroy();
+  surface.setProjection(createWorldProjection({ instances, edges: [] }));
+  assert.equal(surface.getPlacementDiagnostics().displaced, 2);
+  surface.setProjection(createWorldProjection({ instances: [instances[1]], edges: [] }));
+  assert.deepEqual([...surface.getRenderedInstancePositions().keys()], [instances[1].id]);
+  assert.equal(
+    surface.getRenderedInstancePositions().get(instances[1].id).longitude,
+    instances[1].geographicAnchors[0].longitude,
+  );
+  surface.destroy();
+});
+
+test("selection changes emphasis without moving settled spread markers or re-solving placement", () => {
   const zoom = 7.5;
   const center = { longitude: 18.0686, latitude: 59.3293 };
   const { calls, runtime, view } = mercatorViewportHarness(zoom, center);
   const surface = new DeckWorldSurface({}, runtime, { ...center, zoom, bearing: 0, pitch: 0 });
   const instances = pileInstances(12, 18.0686, 59.3293);
   surface.setProjection(createWorldProjection({ instances, edges: [] }));
-  surface.setSelection({ kind: "entity", id: "e0" });
-  const e0 = markerPixels(calls, view).find((m) => m.id === instances[0].id);
-  const truth = view.project([18.0686, 59.3293, 0]);
-  assert.ok(Math.hypot(e0.px[0] - truth[0], e0.px[1] - truth[1]) < 1e-6);
+  const before = markerPixels(calls, view);
   const diagnostics = surface.getPlacementDiagnostics();
+  const e0 = before.find((m) => m.id === instances[0].id);
+  const truth = view.project([18.0686, 59.3293, 0]);
+  assert.ok(Math.hypot(e0.px[0] - truth[0], e0.px[1] - truth[1]) > 1, "fixture must be spread");
+  for (const selection of [{ kind: "entity", id: "e0" }, { kind: "entity", id: "e1" }, null]) {
+    surface.setSelection(selection);
+    assert.deepEqual(surface.getAccessibleSnapshot().selection, selection);
+    assert.deepEqual(
+      markerPixels(calls, view),
+      before,
+      "pure selection must not move any settled marker",
+    );
+    assert.strictEqual(
+      surface.getPlacementDiagnostics(),
+      diagnostics,
+      "pure selection must reuse placement",
+    );
+  }
   assert.equal(diagnostics.participants, 12);
   assert.equal(typeof diagnostics.truncated, "boolean");
 });
@@ -5464,6 +5541,41 @@ test("selected story lines reach deck.gl without adding pickable historical occu
     calls.setProps
       .at(-1)
       .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.storyRoutes),
+  );
+  surface.destroy();
+});
+
+test("recorded journey trail uses a separate non-pickable layer without joining gaps", () => {
+  const { calls, runtime } = harness();
+  const surface = new DeckWorldSurface({}, runtime);
+  const paths = [
+    [
+      [4, 50],
+      [5, 50],
+    ],
+    [
+      [8, 50],
+      [9, 50],
+    ],
+  ];
+  surface.setStoryRoutes([{ id: "track", name: "Track", status: "observed", paths }]);
+  const trail = { paths };
+  surface.setStoryPlaybackPosition(null, trail);
+  const layer = calls.pathLayers.findLast(
+    ({ props }) => props.id === DECK_WORLD_LAYER_IDS.recordedJourneyTrail,
+  );
+  assert.equal(layer.props.data, paths);
+  assert.equal(layer.props.getPath(paths[0]), paths[0]);
+  assert.equal(layer.props.pickable, false);
+  assert.equal(layer.props.wrapLongitude, true);
+  const renders = calls.setProps.length;
+  surface.setStoryPlaybackPosition(null, trail);
+  assert.equal(calls.setProps.length, renders, "unchanged samples do not rebuild deck layers");
+  surface.setStoryPlaybackPosition(null);
+  assert.ok(
+    calls.setProps
+      .at(-1)
+      .layers.every(({ props }) => props.id !== DECK_WORLD_LAYER_IDS.recordedJourneyTrail),
   );
   surface.destroy();
 });
