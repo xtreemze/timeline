@@ -31,6 +31,8 @@ declare global {
     __worldPerfHarness: {
       surface: DeckWorldSurface;
       ready: boolean;
+      /** Native transition clock during a synchronous camera callback, never a wall-clock estimate. */
+      getNativeTransitionTime(): number | null;
       /** Test-only readback of the exact projection last passed to
        * setProjection, so a Playwright spec can distinguish canonical
        * geographic anchors from presentation-only derived offsets applied
@@ -52,7 +54,32 @@ declare global {
 const container = document.getElementById("world-container");
 if (!container) throw new Error("world-perf-harness: missing #world-container");
 
-const runtime = createDeckWorldRuntime(realDeckWorldBindings);
+// Observe the real controller without modifying its input, easing or output.
+// deck's luma timeline may be one render frame ahead of pointer-up wall time.
+let nativeTransitionTime: number | null = null;
+const GlobeController =
+  realDeckWorldBindings.globeControllerType?.() as typeof import("@deck.gl/core")._GlobeController;
+class ObservedGlobeController extends GlobeController {
+  constructor(options: ConstructorParameters<typeof GlobeController>[0]) {
+    super(options);
+    const publish = this.onViewStateChange;
+    this.onViewStateChange = (parameters) => {
+      const previous = nativeTransitionTime;
+      const transition = this.transitionManager.transition;
+      nativeTransitionTime = transition.inProgress ? transition.time : null;
+      try {
+        publish(parameters);
+      } finally {
+        nativeTransitionTime = previous;
+      }
+    };
+  }
+}
+const runtime = createDeckWorldRuntime(
+  new URLSearchParams(location.search).has("nativeTransitionClock")
+    ? { ...realDeckWorldBindings, globeControllerType: () => ObservedGlobeController }
+    : realDeckWorldBindings,
+);
 const surface = new DeckWorldSurface(
   container,
   runtime,
@@ -172,6 +199,7 @@ const testDragSink: DeckWorldNodeDragSink = {
 surface.setNodeDragSink(testDragSink);
 
 window.__worldPerfHarness = {
+  getNativeTransitionTime: () => nativeTransitionTime,
   surface,
   ready: true,
   getProjection: currentProjection,
