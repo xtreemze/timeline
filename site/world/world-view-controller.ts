@@ -10,12 +10,14 @@ import {
 } from "../../src/interaction/world-node-drag-controller.ts";
 import {
   DEFAULT_WORLD_DAG_EDGE_STYLE,
+  onWorldDagExpertEngineLoaded,
   type WorldDagCoordinateStrategy,
   type WorldDagEdgeStyle,
   type WorldDagLayoutAlgorithm,
   type WorldDagLayoutOrientation,
   type WorldDagLayoutPlaceOverride,
   type WorldDagLayoutStrategy,
+  worldDagExpertFallbackCount,
 } from "../../src/layout/world-dag-layout.ts";
 import {
   applyWorldForceLayoutUpdate,
@@ -127,6 +129,7 @@ export class WorldViewRuntimeController {
   #sinceLayoutPush = Number.POSITIVE_INFINITY;
   #cameraInteractionActive = false;
   #destroyed = false;
+  #stopExpertEngineWatch: (() => void) | null = null;
 
   constructor(options: WorldViewRuntimeOptions) {
     if (options.layoutReadback && options.gpuLayoutBridge) {
@@ -147,6 +150,13 @@ export class WorldViewRuntimeController {
     this.#forcePolicy = options.forcePolicy;
     this.#layoutReadback = options.layoutReadback;
     this.#gpuLayoutBridge = options.gpuLayoutBridge;
+    // An expert layout operator (or the automatic dense family) loads on
+    // demand. Layouts requested before it arrived used the default path, so
+    // arrange again once it is available.
+    this.#stopExpertEngineWatch = onWorldDagExpertEngineLoaded(() => {
+      if (this.#destroyed || !this.#sourceProjection || worldDagExpertFallbackCount() === 0) return;
+      this.reorganizeDag();
+    });
   }
 
   setProjection(projection: WorldProjection, temporal = false): void {
@@ -646,6 +656,8 @@ export class WorldViewRuntimeController {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#stopExpertEngineWatch?.();
+    this.#stopExpertEngineWatch = null;
     this.#simulation.clear();
     this.#gpuLayoutBridge?.destroy();
     this.#sourceInstances.clear();

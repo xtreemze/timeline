@@ -64,7 +64,7 @@ function visit(record) {
 visit(entry);
 
 const heavyweightInitialChunks = [...staticFiles].filter((file) =>
-  /(?:pdf-runtime|world-rendering|webgpu-adapter)/.test(file),
+  /(?:pdf-runtime|world-rendering|leaflet)/.test(file),
 );
 if (heavyweightInitialChunks.length > 0) {
   throw new Error(

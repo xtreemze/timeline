@@ -133,11 +133,7 @@ test("production entrypoints keep PDF and deck/luma behind dynamic imports", asy
 
   assert.doesNotMatch(worldShim, /from\s+["']\.\/world\/deck-world-bindings\.ts["']/);
   assert.match(worldShim, /import\(["']\.\/world\/deck-world-bindings\.ts["']\)/);
-  assert.doesNotMatch(
-    worldBindings,
-    /import\s+\{\s*webgpuAdapter\s*\}\s+from\s+["']@luma\.gl\/webgpu["']/,
-  );
-  assert.match(worldBindings, /import\(["']@luma\.gl\/webgpu["']\)/);
+  assert.doesNotMatch(worldBindings, /@luma\.gl\/webgpu/);
   assert.match(app, /import\(["']\.\/temporal-graph-view\.ts["']\)/);
 });
 
@@ -148,7 +144,7 @@ test("Vite keeps the 500 kB warning meaningful instead of raising its threshold"
   assert.match(config, /maxSize:\s*400_000/);
 });
 
-test("Vite keeps deck.gl layers splittable without disabling the WebGPU build", async () => {
+test("Vite keeps deck.gl layers splittable", async () => {
   const config = await readFile(new URL("../vite.config.ts", import.meta.url), "utf8");
   assert.match(config, /@deck\.gl\/layers\/src\/index\.ts/);
   assert.doesNotMatch(config, /visgl:webgl-only/);

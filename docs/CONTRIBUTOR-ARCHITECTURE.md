@@ -88,15 +88,11 @@ Depth picking and renderer-specific drag/zoom APIs remain behind adapters; appli
 
 ## Renderer certification
 
-WebGL2 is the production default. The mandatory Timeline view workflow retains
-production world visibility, renderer health, interactions, and performance
-checks. Native WebGPU is experimental and can be requested explicitly via
-`?renderer=webgpu`. Its independent [certification workflow](../.github/workflows/experimental-webgpu.yml)
-runs on demand and weekly. The native canvas probe, world pixel checks and
-fallback recovery checks remain fatal within that workflow, with screenshots
-preserved on failure. Its result is not a mandatory PR gate and successful
-WebGL2 fallback does not certify native WebGPU. Do not promote WebGPU to the
-default until native rendering and interaction parity are demonstrated.
+WebGL2 through deck.gl is the only world renderer (Carlos, 22 Dec 2026). WebGPU
+is experimental upstream and was removed with its adapter, certification
+workflow and `?renderer=webgpu` option. The mandatory Timeline view workflow
+retains production world visibility, renderer health, interactions and
+performance checks.
 
 ## Responsive/mobile rules
 
@@ -156,3 +152,17 @@ A PR touching architecture should answer:
 Every behavior change follows test first: RED → GREEN → REFACTOR. Add or modify the smallest executable invariant/characterization test first, run it, and observe it fail for the intended reason before changing production code. Then make the minimum implementation change that turns it green, and refactor only while the relevant suite remains green. A recurring failure always receives its regression test before its implementation fix.
 
 Prefer small PRs that turn a named failing contract green. Do not weaken tests, broaden suppressions, increase timeouts, or add source-string exceptions to bypass a failing architectural rule.
+
+## Chart layout engine
+
+`src/layout/layered-dag.ts` is Lūm's own layered layout (longest-path layering,
+median and adjacent-swap crossing reduction, bounded exact search for tiny
+graphs, greedy coordinates). It serves the default chart path and the automatic
+"longest path + optimal decross" candidate. The optional d3-dag operators
+(simplex layering, simplex/quadratic/centred coordinates, Zherebko, grid) live
+in `src/layout/world-dag-expert.ts` and load on demand through
+`loadWorldDagExpertEngine()`; their LP and QP solvers are never part of the
+default download. A layout that asks for an expert operator before the engine
+arrives uses the default path, and `WorldViewRuntimeController` arranges again
+when the engine has loaded. Expert choices are session-only inspector settings,
+never stored in a project.

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 
-import { createWorldDagLayout } from "../src/layout/world-dag-layout.ts";
+import { createWorldDagLayout, loadWorldDagExpertEngine } from "../src/layout/world-dag-layout.ts";
 import {
   createProjectedWorldEdge,
   createProjectedWorldInstance,
   createWorldProjection,
   worldInstanceId,
 } from "../src/projection/world-projection.ts";
+
+// Expert operators (Zherebko, grid, simplex) and the automatic dense family load on demand.
+await loadWorldDagExpertEngine();
 
 const place = {
   placeId: "place",

@@ -184,9 +184,6 @@ importers:
       '@luma.gl/webgl':
         specifier: 9.4.2
         version: 9.4.2(@luma.gl/core@9.4.2)
-      '@luma.gl/webgpu':
-        specifier: 9.4.2
-        version: 9.4.2(@luma.gl/core@9.4.2)(@luma.gl/shadertools@9.4.2(@luma.gl/core@9.4.2))
       '@ui-sdk/core':
         specifier: 0.1.0-beta.25
         version: 0.1.0-beta.25
@@ -245,9 +242,6 @@ importers:
       '@types/topojson-specification':
         specifier: 1.0.5
         version: 1.0.5
-      '@webgpu/types':
-        specifier: 0.1.74
-        version: 0.1.74
       storybook:
         specifier: ^11.0.5
         version: 11.0.5(@types/react@19.3.3)(react@19.3.1)

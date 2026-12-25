@@ -1,6 +1,5 @@
 import { surfacePointerMayStartDirectManipulation } from "../src/interaction/surface-input-policy.ts";
 import { WORLD_ENTITY_MIN_HIT_RADIUS_PX } from "../src/layout/world-graph-style.ts";
-import { Leaflet } from "../src/leaflet-entry.js";
 import {
   type SemanticColorState,
   type SemanticColorTheme,
@@ -138,8 +137,18 @@ interface LocationMapControllerOptions {
   clearButton?: HTMLElement;
 }
 
+let leafletLoading: ReturnType<typeof loadLeaflet> | null = null;
+
+/** Leaflet downloads when a map first opens; a failed download can be retried. */
 function loadLeaflet(): Promise<any> {
-  return Promise.resolve(Leaflet);
+  leafletLoading ??= import("../src/leaflet-entry.js").then(
+    ({ Leaflet }) => Leaflet,
+    (error) => {
+      leafletLoading = null;
+      throw error;
+    },
+  );
+  return leafletLoading;
 }
 
 function tileProviders(): MapProvider[] {

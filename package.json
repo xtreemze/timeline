@@ -1,7 +1,7 @@
 {
   "name": "lum",
   "private": true,
-  "version": "0.6.4",
+  "version": "0.6.6",
   "type": "module",
   "engines": {
     "node": ">=24.0.0",
@@ -144,7 +144,6 @@
     "@types/node": "^26.6.12",
     "@types/topojson-client": "3.1.5",
     "@types/topojson-specification": "1.0.5",
-    "@webgpu/types": "0.1.74",
     "storybook": "^11.0.5",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
@@ -157,7 +156,6 @@
     "@deck.gl/layers": "9.4.2",
     "@luma.gl/core": "9.4.2",
     "@luma.gl/webgl": "9.4.2",
-    "@luma.gl/webgpu": "9.4.2",
     "@ui-sdk/core": "0.1.0-beta.25",
     "@ui-sdk/web": "0.1.0-beta.25",
     "d3-dag": "2.0.0",
