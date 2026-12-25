@@ -125,6 +125,7 @@ import {
   type WorldTemporalWindow,
   worldSelectionFromHit,
 } from "../../src/layout/world-surface.ts";
+import { WorldTemporalVisibility } from "../../src/layout/world-temporal-visibility.ts";
 import type {
   StoryPlaybackCamera,
   StoryPlaybackTrail,
@@ -364,6 +365,8 @@ interface DeckWorldTemporalRelationshipDatum {
 interface DeckWorldTemporalRelationshipState {
   readonly edge: DeckWorldRelationshipDatum;
 }
+
+const WORLD_TEMPORAL_TRANSITION_LIMIT = 512;
 
 interface DeckWorldTether {
   readonly worldInstanceId: WorldInstanceId;
@@ -3241,6 +3244,38 @@ export class DeckWorldSurface implements WorldSurface {
     edges: Object.freeze([]),
   });
   #temporalPreviewActive = false;
+  #temporalCommit = false;
+  // Reduced motion removes exits immediately. Remember only poses during a
+  // scrub so a reversal through an empty frame can still restore placement.
+  #scrubPoses = new Map<WorldInstanceId, WorldRenderContinuitySample>();
+  #hasProjection = false;
+  #temporalNodes = new WorldTemporalVisibility<WorldInstanceId>(190, 0, 40);
+  #temporalEdges = new WorldTemporalVisibility<RelationshipId>(150, 45, 0);
+  #departingNodes = new Map<
+    WorldInstanceId,
+    {
+      datum: DeckWorldEntityDatum;
+      sample: WorldRenderContinuitySample;
+      label?: DeckWorldLabelDatum;
+      tether?: DeckWorldTether;
+    }
+  >();
+  #departingEdges = new Map<
+    RelationshipId,
+    {
+      datum: DeckWorldRelationshipDatum;
+      alpha: number;
+      arrow?: DeckWorldDirectionDatum;
+      label?: DeckWorldLabelDatum;
+    }
+  >();
+  #lastVisibleRelationships: readonly DeckWorldTemporalRelationshipDatum[] = [];
+  #temporalVisibleEdges = new Set<RelationshipId>();
+  #temporalLabels = new Map<string, DeckWorldLabelDatum>();
+  #temporalVisibleNodes = new Set<WorldInstanceId>();
+  #temporalBaseLayers: readonly unknown[] | null = null;
+  #temporalFrame: number | null = null;
+  #temporalVisualRevision = 0;
   readonly #topologyIndex = new WorldRenderTopologyIndex(this.#projection);
   #relationshipRouteHints: ReadonlyMap<RelationshipId, WorldRelationshipRouteHint> = new Map();
   #selection: WorldSelection | null = null;
@@ -3814,14 +3849,7 @@ export class DeckWorldSurface implements WorldSurface {
   }
 
   #selectionFromPickingInfo(info: DeckRuntimePickingInfo): WorldSelection | null {
-    const hit = worldHitFromPicking(info);
-    if (
-      hit?.kind === "relationship" &&
-      !this.#projection.edges.some((edge) => edge.id === hit.relationshipId)
-    ) {
-      return null;
-    }
-    return worldSelectionFromHit(hit);
+    return worldSelectionFromHit(this.#validatedPickedHit(info));
   }
 
   readonly #handleDeckHover = (info: DeckRuntimePickingInfo): void => {
@@ -4165,7 +4193,7 @@ export class DeckWorldSurface implements WorldSurface {
             this.#startupFlightTarget = null;
           }
           this.#startupFlightPending = false;
-          this.#discardProjectionHandoffPresentation();
+          if (!this.#temporalPreviewActive) this.#discardProjectionHandoffPresentation();
           this.#cameraOwned = true;
           this.#autoFitted = false;
           this.#camera = next;
@@ -5476,8 +5504,13 @@ export class DeckWorldSurface implements WorldSurface {
     if (!this.#temporalRelationshipSlots.size) this.#nextTemporalRelationshipSlot = 0;
   }
 
-  setProjection(projection: WorldProjection): void {
+  setProjection(projection: WorldProjection, temporal?: boolean): void {
     this.#assertAlive();
+    this.#hasProjection = true;
+    this.#temporalCommit = temporal ?? this.#temporalPreviewActive;
+    if (this.#temporalCommit) this.#retargetTemporalProjection(projection);
+    else if (temporal === false) this.#clearTemporalAnimation();
+    this.#scrubPoses.clear();
     this.#temporalPreviewActive = false;
     this.#projection = projection;
     this.#topologyIndex.replace(projection);
@@ -5490,6 +5523,8 @@ export class DeckWorldSurface implements WorldSurface {
 
   previewProjection(projection: WorldProjection): void {
     this.#assertAlive();
+    this.#retargetTemporalProjection(projection);
+    this.#hasProjection = true;
     this.#temporalPreviewActive = true;
     // Timeline travel owns only transient presentation here. Keep camera fit,
     // clustering/force coordination and projection-handoff convergence on the
@@ -5500,8 +5535,309 @@ export class DeckWorldSurface implements WorldSurface {
     this.#render();
   }
 
+  #temporalNow(): number {
+    return (
+      this.#container.ownerDocument?.defaultView?.performance?.now() ?? globalThis.performance.now()
+    );
+  }
+
+  #retargetTemporalProjection(next: WorldProjection): void {
+    const view = this.#container.ownerDocument?.defaultView;
+    if (prefersReducedMotion()) {
+      this.#clearTemporalAnimation();
+      for (const [id, sample] of this.#projectionHandoffPresentation) {
+        if (this.#scrubPoses.size >= WORLD_TEMPORAL_TRANSITION_LIMIT) break;
+        this.#scrubPoses.set(id, sample);
+      }
+      for (const { id } of next.instances) {
+        const pose = this.#scrubPoses.get(id);
+        if (pose && !this.#projectionHandoffPresentation.has(id)) {
+          this.#projectionHandoffPresentation.set(id, pose);
+        }
+      }
+      return;
+    }
+    if (!(view?.requestAnimationFrame ?? globalThis.requestAnimationFrame)) {
+      this.#clearTemporalAnimation();
+      return;
+    }
+
+    const now = this.#temporalNow();
+    const paintedLabels = new Map(this.#visibleLabelCache.map((label) => [label.key, label]));
+    const futureNodes = new Set(next.instances.map((node) => node.id));
+    const futureEdges = new Set(next.edges.filter((edge) => edge.visible).map((edge) => edge.id));
+    const previousEdges = new Set(
+      this.#projection.edges.filter((edge) => edge.visible).map((edge) => edge.id),
+    );
+    let changed = false;
+
+    for (const datum of this.#visibleEntityCache) {
+      const id = datum.worldInstanceId;
+      if (
+        futureNodes.has(id) ||
+        (!this.#temporalNodes.has(id) &&
+          this.#temporalNodes.size >= WORLD_TEMPORAL_TRANSITION_LIMIT)
+      )
+        continue;
+      const instance = this.#topologyIndex.instanceById.get(id);
+      if (!instance) continue;
+      const label = paintedLabels.get(`entity:${id}`);
+      const tether = this.#tetherCache.get(datum);
+      this.#departingNodes.set(id, {
+        datum,
+        sample: this.#continuitySample(instance, datum),
+        ...(label ? { label } : {}),
+        ...(tether ? { tether } : {}),
+      });
+      this.#temporalNodes.retarget(id, false, now);
+      changed = true;
+    }
+    for (const { relationshipId: id } of this.#lastVisibleRelationships) {
+      if (
+        !previousEdges.has(id) ||
+        futureEdges.has(id) ||
+        (!this.#temporalEdges.has(id) &&
+          this.#temporalEdges.size >= WORLD_TEMPORAL_TRANSITION_LIMIT)
+      )
+        continue;
+      const datum = this.#relationshipDatumCache.get(id);
+      if (!datum) continue;
+      const arrow = this.#directionDatumCache.get(id);
+      const label = paintedLabels.get(`relationship:${id}`);
+      this.#departingEdges.set(id, {
+        datum,
+        alpha: this.#edgePaintAlpha(datum),
+        ...(arrow ? { arrow } : {}),
+        ...(label ? { label } : {}),
+      });
+      this.#temporalEdges.retarget(id, false, now);
+      changed = true;
+    }
+    for (const id of futureNodes) {
+      if (this.#topologyIndex.instanceById.has(id)) continue;
+      if (
+        this.#departingNodes.delete(id) ||
+        this.#temporalNodes.size < WORLD_TEMPORAL_TRANSITION_LIMIT
+      ) {
+        this.#temporalNodes.retarget(id, true, now);
+        changed = true;
+      }
+    }
+    for (const id of futureEdges) {
+      if (previousEdges.has(id)) continue;
+      if (
+        this.#departingEdges.delete(id) ||
+        this.#temporalEdges.size < WORLD_TEMPORAL_TRANSITION_LIMIT
+      ) {
+        this.#temporalEdges.retarget(id, true, now);
+        changed = true;
+      }
+    }
+    if (changed) this.#temporalVisualRevision += 1;
+  }
+
+  #clearTemporalAnimation(): void {
+    if (this.#temporalNodes.size || this.#temporalEdges.size) this.#temporalVisualRevision += 1;
+    this.#temporalNodes.clear();
+    this.#temporalEdges.clear();
+    this.#departingNodes.clear();
+    this.#departingEdges.clear();
+    this.#temporalBaseLayers = null;
+    if (this.#temporalFrame === null) return;
+    const view = this.#container.ownerDocument?.defaultView;
+    const cancel =
+      view?.cancelAnimationFrame?.bind(view) ?? globalThis.cancelAnimationFrame?.bind(globalThis);
+    cancel?.(this.#temporalFrame);
+    this.#temporalFrame = null;
+  }
+
+  #temporalOverlay(now: number): readonly unknown[] {
+    const markers: { datum: DeckWorldEntityDatum; opacity: number }[] = [];
+    const paths: {
+      relationshipId?: RelationshipId;
+      path: readonly WorldRenderPosition[];
+      color: Rgba;
+      width: number;
+    }[] = [];
+    const labels: { datum: DeckWorldLabelDatum; color: Rgba }[] = [];
+    for (const id of this.#temporalNodes.keys()) {
+      const departing = this.#departingNodes.get(id);
+      const datum =
+        departing?.datum ??
+        (this.#temporalVisibleNodes.has(id) ? this.#entityDatumCache.get(id) : undefined);
+      if (!datum) continue;
+      const phase = this.#temporalNodes.opacity(id, now);
+      const opacity = phase * this.#cameraFacingOpacity(datum.position);
+      markers.push({ datum, opacity });
+      const tether = departing?.tether ?? this.#tetherCache.get(datum);
+      if (tether)
+        paths.push({
+          path: tether.path,
+          color: scaleAlpha(this.#theme.tether, opacity),
+          width: WORLD_TETHER_WIDTH_PX,
+        });
+      const label = departing?.label ?? this.#temporalLabels.get(`entity:${id}`);
+      if (label) labels.push({ datum: label, color: scaleAlpha(this.#theme.labelPlace, opacity) });
+    }
+
+    for (const id of this.#temporalEdges.keys()) {
+      const departing = this.#departingEdges.get(id);
+      const datum =
+        departing?.datum ??
+        (this.#temporalVisibleEdges.has(id) ? this.#relationshipDatumCache.get(id) : undefined);
+      if (!datum) continue;
+      const source =
+        this.#entityDatumCache.get(datum.sourceInstanceId) ??
+        this.#departingNodes.get(datum.sourceInstanceId)?.datum;
+      const target =
+        this.#entityDatumCache.get(datum.targetInstanceId) ??
+        this.#departingNodes.get(datum.targetInstanceId)?.datum;
+      // Surviving endpoints can move under the solver while the edge fades.
+      // Share their current pose, and retain the path for the departed part.
+      const from = source?.position ?? datum.path[0];
+      const to = target?.position ?? datum.path.at(-1);
+      if (!from || !to) continue;
+      const phase = this.#temporalEdges.opacity(id, now);
+      const opacity =
+        phase * Math.min(this.#cameraFacingOpacity(from), this.#cameraFacingOpacity(to));
+      const style = this.#edgeStyle(datum);
+      const color = worldColorBytes(
+        style.color,
+        Math.round((departing?.alpha ?? this.#edgePaintAlpha(datum)) * opacity),
+      );
+      const path = departing ? [from, ...datum.path.slice(1, -1), to] : datum.path;
+      paths.push({ relationshipId: id, path, color, width: style.width });
+      const arrow = departing?.arrow ?? this.#directionDatumCache.get(id);
+      if (arrow && style.arrow) {
+        const arrowPath = departing
+          ? directedEdgePathArrowhead(path, arrow.arrowLengthDegrees, arrow.targetClearanceDegrees)
+          : arrow.path;
+        if (arrowPath) paths.push({ path: arrowPath, color, width: worldArrowStrokeWidthPx() });
+      }
+      const label = departing?.label ?? this.#temporalLabels.get(`relationship:${id}`);
+      if (label)
+        labels.push({
+          datum: departing ? { ...label, position: edgePathMidpoint(path) } : label,
+          color: scaleAlpha(worldColorBytes(style.color), opacity),
+        });
+    }
+
+    const markerStyle = (row: (typeof markers)[number]) => this.#entityStyle(row.datum);
+    const markerSize = (row: (typeof markers)[number]) => worldNodeMarker(markerStyle(row)).size;
+    return [
+      ...(paths.length
+        ? [
+            deckGraphPath(this.#runtime, {
+              id: "lum-world-temporal-paths",
+              data: paths,
+              pickable: false,
+              getPath: (row: (typeof paths)[number]) => row.path,
+              getColor: (row: (typeof paths)[number]) => row.color,
+              getWidth: (row: (typeof paths)[number]) => row.width,
+            }),
+          ]
+        : []),
+      ...(markers.length
+        ? [
+            this.#runtime.createIconLayer
+              ? deckGraphMarker(this.#runtime, {
+                  id: "lum-world-temporal-markers",
+                  data: markers,
+                  parameters: { cullMode: "none", depthCompare: "always" },
+                  pickable: false,
+                  getPosition: (row: (typeof markers)[number]) => row.datum.position,
+                  getIcon: (row: (typeof markers)[number]) => worldNodeMarker(markerStyle(row)),
+                  getSize: markerSize,
+                  getColor: (row: (typeof markers)[number]) => [
+                    255,
+                    255,
+                    255,
+                    Math.round(
+                      deckGraphMarkerAlpha(row.datum.selected, row.datum.emphasized) * row.opacity,
+                    ),
+                  ],
+                })
+              : this.#runtime.createScatterplotLayer({
+                  id: "lum-world-temporal-markers",
+                  data: markers,
+                  parameters: { cullMode: "none", depthCompare: "always" },
+                  pickable: false,
+                  radiusUnits: "pixels",
+                  getPosition: (row: (typeof markers)[number]) => row.datum.position,
+                  getRadius: (row: (typeof markers)[number]) => markerSize(row) / 2,
+                  getFillColor: (row: (typeof markers)[number]) =>
+                    scaleAlpha(worldColorBytes(markerStyle(row).fill), row.opacity),
+                }),
+          ]
+        : []),
+      ...(labels.length && this.#runtime.createTextLayer
+        ? [
+            deckGraphLabel(this.#runtime, {
+              id: "lum-world-temporal-labels",
+              data: labels,
+              fontFamily: this.#labelFontFamily,
+              // deck's outline has a shared alpha, so it cannot fade per glyph row.
+              outlineWidth: 0,
+              getPosition: (row: (typeof labels)[number]) => row.datum.position,
+              getText: (row: (typeof labels)[number]) => row.datum.text,
+              getSize: (row: (typeof labels)[number]) => worldGraphLabelSize(row.datum),
+              getPixelOffset: (row: (typeof labels)[number]) => labelPixelOffset(row.datum),
+              getColor: (row: (typeof labels)[number]) => row.color,
+              getTextAnchor: "middle",
+              getAlignmentBaseline: "center",
+            }),
+          ]
+        : []),
+    ];
+  }
+
+  #edgePaintAlpha(edge: DeckWorldRelationshipDatum): number {
+    return !edge.selected &&
+      edge.emphasized &&
+      this.#contextRelationshipIds.has(edge.relationshipId)
+      ? 242
+      : deckGraphEdgeAlpha(edge.selected, edge.emphasized);
+  }
+
+  #scheduleTemporalFrame(): void {
+    if (this.#temporalFrame !== null || !this.#temporalBaseLayers) return;
+    const view = this.#container.ownerDocument?.defaultView;
+    const request =
+      view?.requestAnimationFrame?.bind(view) ?? globalThis.requestAnimationFrame?.bind(globalThis);
+    if (!request) return;
+    this.#temporalFrame = request((timestamp) => {
+      this.#temporalFrame = null;
+      if (this.#destroyed || !this.#temporalBaseLayers) return;
+      if (prefersReducedMotion()) {
+        this.#clearTemporalAnimation();
+        this.#render();
+        return;
+      }
+      const finishedNodes = this.#temporalNodes.finish(timestamp);
+      const finishedEdges = this.#temporalEdges.finish(timestamp);
+      for (const id of finishedNodes) this.#departingNodes.delete(id);
+      for (const id of finishedEdges) this.#departingEdges.delete(id);
+      if (
+        (this.#temporalNodes.size === 0 && this.#temporalEdges.size === 0) ||
+        finishedNodes.some((id) => this.#topologyIndex.instanceById.has(id)) ||
+        finishedEdges.some((id) => this.#temporalVisibleEdges.has(id))
+      ) {
+        this.#temporalVisualRevision += 1;
+        this.#render();
+        return;
+      }
+      // Only the changed rows are uploaded on an animation tick. The layer
+      // instances for surviving geometry, labels and the basemap are reused.
+      this.#deck.setProps({
+        layers: [...this.#temporalBaseLayers, ...this.#temporalOverlay(timestamp)],
+      });
+      this.#scheduleTemporalFrame();
+    });
+  }
+
   applyProjectionDelta(delta: WorldProjectionDelta): void {
     this.#assertAlive();
+    this.#temporalCommit = false;
     this.#projection = applyWorldProjectionDelta(this.#projection, delta);
     this.#topologyIndex.applyDelta(delta, this.#projection);
     this.#pruneRevealedClusterPlaces();
@@ -5619,20 +5955,32 @@ export class DeckWorldSurface implements WorldSurface {
     for (const [instanceId, datum] of this.#entityDatumCache) {
       const instance = byId.get(instanceId);
       if (!instance) continue;
-      samples.set(
-        instanceId,
-        Object.freeze({
-          position: Object.freeze({
-            longitude: datum.position[0],
-            latitude: datum.position[1],
-            altitudeMeters: datum.position[2],
-          }),
-          offsetScale: this.#offsetScaleForInstance(instance),
-          floatMeters: this.#floatMetersForInstance(instance),
-        }),
-      );
+      samples.set(instanceId, this.#continuitySample(instance, datum));
     }
     return samples;
+  }
+
+  getTemporalRenderContinuity(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample> {
+    const active = this.getRenderedInstanceContinuity();
+    if (this.#departingNodes.size === 0) return active;
+    const samples = new Map(active);
+    for (const [id, departing] of this.#departingNodes) samples.set(id, departing.sample);
+    return samples;
+  }
+
+  #continuitySample(
+    instance: ProjectedWorldInstance,
+    datum: DeckWorldEntityDatum,
+  ): WorldRenderContinuitySample {
+    return Object.freeze({
+      position: Object.freeze({
+        longitude: datum.position[0],
+        latitude: datum.position[1],
+        altitudeMeters: datum.position[2],
+      }),
+      offsetScale: this.#offsetScaleForInstance(instance),
+      floatMeters: this.#floatMetersForInstance(instance),
+    });
   }
 
   getRenderedInstancePositions(): ReadonlyMap<WorldInstanceId, WorldSpatialPosition> {
@@ -5700,7 +6048,7 @@ export class DeckWorldSurface implements WorldSurface {
     this.#unlockReleasedDragCamera();
     this.#startupFlightPending = false;
     this.#startupFlightTarget = null;
-    this.#discardProjectionHandoffPresentation();
+    if (!this.#temporalPreviewActive) this.#discardProjectionHandoffPresentation();
     this.#cameraOwned = true;
     this.#autoFitted = false;
     this.#camera = bounded;
@@ -5901,6 +6249,13 @@ export class DeckWorldSurface implements WorldSurface {
 
   #validatedPickedHit(picked: DeckRuntimePickingInfo | null): WorldHit | null {
     const hit = worldHitFromPicking(picked);
+    // A synchronous GPU pick can still describe the frame before the scrub.
+    if (
+      hit?.kind === "entity" &&
+      this.#hasProjection &&
+      !this.#topologyIndex.instanceById.has(hit.worldInstanceId)
+    )
+      return null;
     if (
       hit?.kind === "relationship" &&
       !this.#projection.edges.some((edge) => edge.id === hit.relationshipId)
@@ -6099,8 +6454,14 @@ export class DeckWorldSurface implements WorldSurface {
     this.#nodeStyles.clear();
     this.#edgeStyles.clear();
     this.#lineClipCache.clear();
+    this.#scrubPoses.clear();
+    this.#lastVisibleRelationships = [];
+    this.#temporalLabels.clear();
     this.#visibleLabelCache = [];
     this.#visiblePlaceCache = [];
+    this.#clearTemporalAnimation();
+    this.#temporalVisibleEdges.clear();
+    this.#temporalVisibleNodes.clear();
     this.#visibleEntityCache = [];
     this.#placeDatumCache = new Map();
     this.#entityDatumCache = new Map();
@@ -6786,9 +7147,16 @@ export class DeckWorldSurface implements WorldSurface {
   ) => WorldRenderPosition {
     const holdPlacement = this.#cameraInteractionActive || this.#transitionStartPending;
     const offsets = holdPlacement ? this.#spreadCache?.offsets : this.#screenSpreadOffsets();
-    if (!offsets?.size) return (_instance, position) => position;
+    const temporal = this.#temporalPreviewActive || this.#temporalCommit;
+    if (!offsets?.size && !temporal) return (_instance, position) => position;
     return (instance, position) => {
-      const shift = offsets.get(instance.id);
+      // Continuity samples already include screen spread. Applying the new
+      // membership's spread again would move survivors on each reversal.
+      if (temporal && instance.id !== this.#activeDragInstanceId) {
+        const pose = this.#projectionHandoffPresentation.get(instance.id)?.position;
+        if (pose) return [pose.longitude, pose.latitude, pose.altitudeMeters];
+      }
+      const shift = offsets?.get(instance.id);
       if (!shift) return position;
       // A concurrent projection can remove or replace a marker under the same
       // canonical ID. Never drag a changed geographic position back to its old
@@ -6986,7 +7354,10 @@ export class DeckWorldSurface implements WorldSurface {
           }),
         // A selected marker keeps its existing rendered position. Only an
         // acquired drag pin is physical input to the spread solver.
-        pinned: instance.id === this.#activeDragInstanceId,
+        pinned:
+          instance.id === this.#activeDragInstanceId ||
+          ((this.#temporalPreviewActive || this.#temporalCommit) &&
+            this.#projectionHandoffPresentation.has(instance.id)),
       });
     }
 
@@ -7547,6 +7918,15 @@ export class DeckWorldSurface implements WorldSurface {
     const activeTemporalRelationships = clusterEligibleTemporalRelationships.filter((datum) =>
       edgeHasVisibleEndpoints(this.#temporalRelationshipStateFor(datum).edge),
     );
+    this.#temporalVisibleNodes = visibleNodeInstanceIds;
+    this.#lastVisibleRelationships = activeTemporalRelationships;
+    this.#temporalVisibleEdges.clear();
+    if (this.#temporalEdges.size) {
+      for (const row of activeTemporalRelationships) {
+        if (this.#temporalEdges.has(row.relationshipId))
+          this.#temporalVisibleEdges.add(row.relationshipId);
+      }
+    }
     const releasingRelationships = clusterReleasingRelationships.filter(edgeHasVisibleEndpoints);
     const releasingSegments = releasingRelationshipSegments(releasingRelationships);
 
@@ -7755,6 +8135,19 @@ export class DeckWorldSurface implements WorldSurface {
         : entityResult.datums;
     const tethers = this.#tethers(tetherEntities);
     this.#pathDashExtension ??= this.#runtime.createPathDashExtension?.();
+    this.#temporalLabels.clear();
+    if (this.#temporalNodes.size || this.#temporalEdges.size) {
+      for (const label of visibleLabels) this.#temporalLabels.set(label.key, label);
+    }
+    const steadyLabels =
+      this.#temporalNodes.size || this.#temporalEdges.size
+        ? visibleLabels.filter(
+            (datum) =>
+              (datum.kind !== "entity-label" || !this.#temporalNodes.has(datum.worldInstanceId)) &&
+              (datum.kind !== "relationship-label" ||
+                !this.#temporalEdges.has(datum.relationshipId)),
+          )
+        : visibleLabels;
     const layers = [
       // Earth base: orientation on light and dark hosts, and depth-occludes
       // the far side of the globe. Never pickable.
@@ -7952,7 +8345,7 @@ export class DeckWorldSurface implements WorldSurface {
         },
         getColor: (datum: DeckWorldTemporalRelationshipDatum) => {
           const state = this.#temporalRelationshipState.get(datum.relationshipId);
-          if (!state) return [0, 0, 0, 0];
+          if (!state || this.#temporalEdges.has(datum.relationshipId)) return [0, 0, 0, 0];
           return worldColorBytes(
             this.#edgeStyle(state.edge).color,
             Math.round(edgeAlpha(state.edge) * edgeExpansion(state.edge)),
@@ -7970,6 +8363,7 @@ export class DeckWorldSurface implements WorldSurface {
           ],
           getColor: [
             this.#palette,
+            this.#temporalVisualRevision,
             this.#temporalRelationshipRevision,
             this.#relationshipStyleRevision,
             this.#contextRelationshipIds,
@@ -8078,7 +8472,9 @@ export class DeckWorldSurface implements WorldSurface {
         ? [
             this.#runtime.createPathLayer({
               id: DECK_WORLD_LAYER_IDS.tethers,
-              data: tethers,
+              data: this.#temporalNodes.size
+                ? tethers.filter((row) => !this.#temporalNodes.has(row.worldInstanceId))
+                : tethers,
               dataComparator: sameDatumSequence,
               pickable: false,
               widthUnits: "pixels",
@@ -8126,7 +8522,9 @@ export class DeckWorldSurface implements WorldSurface {
                   255,
                   255,
                   255,
-                  Math.round(emphasisAlpha * this.#cameraFacingOpacity(datum.position)),
+                  this.#temporalNodes.has(datum.worldInstanceId)
+                    ? 0
+                    : Math.round(emphasisAlpha * this.#cameraFacingOpacity(datum.position)),
                 ] as Rgba;
               },
               updateTriggers: {
@@ -8138,7 +8536,11 @@ export class DeckWorldSurface implements WorldSurface {
                   clusterPhase,
                   this.#dragPresentationRevision,
                 ],
-                getColor: [clusterPhase, cameraFacingStep(this.#camera)],
+                getColor: [
+                  clusterPhase,
+                  cameraFacingStep(this.#camera),
+                  this.#temporalVisualRevision,
+                ],
               },
               // GlobeView culls back faces; billboarded icon quads vanish
               // without this (same as the label TextLayer). Markers draw
@@ -8160,7 +8562,11 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
       deckGraphDirection(this.#runtime, {
         id: DECK_WORLD_LAYER_IDS.relationshipDirections,
-        data: directionResult.datums.filter((datum) => this.#edgeStyle(datum.edge).arrow),
+        data: directionResult.datums.filter(
+          (datum) =>
+            !this.#temporalEdges.has(datum.edge.relationshipId) &&
+            this.#edgeStyle(datum.edge).arrow,
+        ),
         dataComparator: sameDatumSequence,
         pickable: true,
         widthUnits: "pixels",
@@ -8185,7 +8591,7 @@ export class DeckWorldSurface implements WorldSurface {
         ? [
             deckGraphLabel(this.#runtime, {
               id: DECK_WORLD_LAYER_IDS.labels,
-              data: visibleLabels,
+              data: steadyLabels,
               dataComparator: sameDatumSequence,
               pickable: false,
               billboard: true,
@@ -8290,9 +8696,17 @@ export class DeckWorldSurface implements WorldSurface {
         : []),
     ];
 
+    this.#temporalBaseLayers = this.#temporalNodes.size || this.#temporalEdges.size ? layers : null;
+    const composedLayers = this.#temporalBaseLayers
+      ? [...layers, ...this.#temporalOverlay(this.#temporalNow())]
+      : layers;
     this.#deck.setProps(
-      withCamera ? { layers, viewState: deckViewState(this.#camera) } : { layers },
+      withCamera
+        ? { layers: composedLayers, viewState: deckViewState(this.#camera) }
+        : { layers: composedLayers },
     );
+    this.#scheduleTemporalFrame();
+
     this.#warmUpPicking();
     this.#updateLiveRegion();
   }
@@ -8534,6 +8948,18 @@ export class DeckWorldSurface implements WorldSurface {
     const accepted = this.#groupBackBox();
     const result: DeckWorldLabelDatum[] = [];
     for (const datum of [...added, ...datums]) {
+      if (
+        (this.#temporalPreviewActive || this.#temporalCommit) &&
+        datum.kind === "entity-label" &&
+        this.#selection?.kind === "entity" &&
+        this.#selection.id === datum.entityId
+      ) {
+        const prior = this.#visibleLabelCache.find((label) => label.key === datum.key);
+        if (prior) {
+          result.push(withLabelPixelOffset(datum, labelPixelOffset(prior)));
+          continue;
+        }
+      }
       if (datum.emphasized || datum.kind === "relationship-label") {
         result.push(datum);
         continue;

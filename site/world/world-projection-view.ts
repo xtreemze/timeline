@@ -44,7 +44,7 @@ import type { WorldProjection } from "../../src/projection/world-projection.ts";
 import { TimelineTemporal } from "../temporal-standards.ts";
 
 export interface WorldProjectionRuntime {
-  setProjection(projection: WorldProjection): void;
+  setProjection(projection: WorldProjection, temporal?: boolean): void;
   pruneRelationshipRows?(ids: ReadonlySet<RelationshipId>): void;
   previewProjection?(projection: WorldProjection): void;
   setTemporalWindow(window: WorldViewViewport): void;
@@ -604,7 +604,7 @@ export class WorldProjectionView {
     this.#sharedActiveIds = nextActiveIds;
     this.#previewActiveIds =
       nextActiveIds !== null && nextActiveIds.length > 0 ? nextActiveIds : null;
-    this.#render();
+    this.#render(true);
     return true;
   }
 
@@ -766,13 +766,13 @@ export class WorldProjectionView {
     });
   }
 
-  #render(): void {
+  #render(temporal = false): void {
     const { projection, contextualIds } = this.#projectionFor(
       this.#viewport,
       this.#sharedActiveIds,
     );
 
-    this.#runtime.setProjection(projection);
+    this.#runtime.setProjection(projection, temporal);
     this.#runtime.setContextRelationships?.(contextualIds ?? Object.freeze([]));
     if (this.#viewport) this.#runtime.setTemporalWindow(this.#viewport);
     this.#focusCurrent();

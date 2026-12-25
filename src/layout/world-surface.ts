@@ -78,7 +78,7 @@ export interface WorldSurfaceCapabilities {
 }
 
 export interface WorldSurface {
-  setProjection(projection: WorldProjection): void;
+  setProjection(projection: WorldProjection, temporal?: boolean): void;
   /** Release presentation rows for relationships removed from the canonical model.
    * Inactive-but-still-authored relationships retain their stable row identities. */
   pruneRelationshipRows?(ids: ReadonlySet<RelationshipId>): void;
@@ -105,6 +105,7 @@ export interface WorldSurface {
    * Implementations return the exact visible position together with the
    * presentation transform that produced it.
    */
+  getTemporalRenderContinuity?(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>;
   getRenderedInstanceContinuity?(): ReadonlyMap<WorldInstanceId, WorldRenderContinuitySample>;
 
   /**
