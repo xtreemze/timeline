@@ -63,6 +63,9 @@ test("composer and result scrolling respect the current motion preference", asyn
   for (const target of ["els.itemForm.", "element?."]) {
     const call = app.split(target + "scrollIntoView(")[1]?.split(");")[0];
     assert.ok(call, target);
-    assert.match(call, /behavior:\s*playbackReducedMotion\.matches\s*\?\s*"instant"\s*:\s*"smooth"/);
+    assert.match(
+      call,
+      /behavior:\s*playbackReducedMotion\.matches\s*\?\s*"instant"\s*:\s*"smooth"/,
+    );
   }
 });
