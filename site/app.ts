@@ -4546,7 +4546,10 @@ function beginItemEdit(id) {
   els.deleteItemEdit.hidden = false;
   setError(els.itemFormError);
   els.itemTitle.focus();
-  els.itemForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  els.itemForm.scrollIntoView({
+    behavior: playbackReducedMotion.matches ? "instant" : "smooth",
+    block: "nearest",
+  });
 }
 
 function removeItem(id) {
@@ -4848,7 +4851,10 @@ function focusCurrentStoryItem(openFocus = false, options: { direction?: number 
   }
   requestAnimationFrame(() => {
     const element = els.list.querySelector(`[data-id="${CSS.escape(currentId)}"]`);
-    element?.scrollIntoView({ behavior: "smooth", block: "center" });
+    element?.scrollIntoView({
+      behavior: playbackReducedMotion.matches ? "instant" : "smooth",
+      block: "center",
+    });
   });
 }
 
