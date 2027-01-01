@@ -57,3 +57,12 @@ test("card focus retains the temporal anchor without engaging the old workspace 
   assert.match(app, /classList\.toggle\("is-event-focused", focused && !cardFocused\)/);
   assert.match(app, /recenterGraph: !cardFocused/);
 });
+
+test("composer and result scrolling respect the current motion preference", async () => {
+  const app = await readFile(new URL("../site/app.ts", import.meta.url), "utf8");
+  for (const target of ["els.itemForm.", "element?."]) {
+    const call = app.split(target + "scrollIntoView(")[1]?.split(");")[0];
+    assert.ok(call, target);
+    assert.match(call, /behavior:\s*playbackReducedMotion\.matches\s*\?\s*"instant"\s*:\s*"smooth"/);
+  }
+});
