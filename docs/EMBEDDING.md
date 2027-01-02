@@ -51,6 +51,10 @@ graph.edges = [
 ];
 ```
 
+Use a unique, stable node ID even when labels match. Assign `graph.selectedId` to synchronize a plan, list, or controller with the graph. Host assignments are silent. Activating a different current node updates the property and emits one `luum-embed-select` with `{ kind: "graph", id }`. The host can echo that ID or replace it. If the ID is absent from the current nodes, the graph shows no pressed button and leaves the property available for the host to reconcile.
+
+Graph edges are visual. To inspect connections, provide a host-owned list or plan with edge labels and status, keyed by edge ID and its endpoint IDs. Keep this available when the embed cannot load.
+
 ## Using a Lūm file
 
 A Lūm project remains the source of truth. Embeds are projections; they must not mutate canonical entity, occurrence, place, evidence, or story records. A host that loads a Lūm project should project the active records into the small public embed contracts above.

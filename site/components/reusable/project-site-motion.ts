@@ -1,11 +1,11 @@
 type ScopedTransition = {
+  readonly ready: Promise<void>;
+  readonly updateCallbackDone: Promise<void>;
   readonly finished: Promise<void>;
 };
 
 type ScopedTransitionRoot = HTMLElement & {
-  startViewTransition?: (
-    updateCallback: () => void | Promise<void>,
-  ) => ScopedTransition;
+  startViewTransition?: (updateCallback: () => void | Promise<void>) => ScopedTransition;
 };
 
 function prefersReducedMotion(): boolean {
@@ -17,8 +17,8 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Progressively enhances a bounded presentation update with an element-scoped
- * View Transition. The update remains authoritative; transition support and
- * completion never become application state.
+ * View Transition. Wait for the DOM update so later renders can proceed
+ * while the animation is still running.
  */
 export async function runScopedViewTransition(
   root: HTMLElement | null,
@@ -31,5 +31,7 @@ export async function runScopedViewTransition(
   }
 
   const transition = scopedRoot.startViewTransition(update);
-  await transition.finished.catch(() => undefined);
+  void transition.ready.catch(() => undefined);
+  void transition.finished.catch(() => undefined);
+  await transition.updateCallbackDone;
 }
