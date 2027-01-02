@@ -52,10 +52,12 @@ jobs:
           mkdir -p "$stage"
           cp dist/embed/luum-embed.js "$stage/luum-embed.js"
           cp site/embed-public.d.ts "$stage/luum-embed.d.ts"
+          cp dist-geographic/luum-embed-geographic.js "$stage/luum-embed-geographic.js"
+          cp site/embed-geographic-public.d.ts "$stage/luum-embed-geographic.d.ts"
           cp docs/EMBEDDING.md "$stage/README.md"
           (
             cd "$stage"
-            sha256sum luum-embed.js luum-embed.d.ts README.md > SHA256SUMS
+            sha256sum luum-embed.js luum-embed.d.ts luum-embed-geographic.js luum-embed-geographic.d.ts README.md > SHA256SUMS
           )
           tar -C release -czf "release/luum-embed-$VERSION.tar.gz" "luum-embed-$VERSION"
           (

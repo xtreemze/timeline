@@ -27,7 +27,7 @@ export interface LuumEmbedSelectDetail {
   readonly id: string;
 }
 
-export declare const LUUM_EMBED_VERSION: "0.6.6";
+export declare const LUUM_EMBED_VERSION: "0.6.7";
 
 export declare class LuumEmbedTimelineElement extends HTMLElement {
   items: readonly EmbedTimelineItem[];
@@ -90,5 +90,29 @@ declare global {
     "xt-project-graph": ProjectGraphElement;
     "xt-project-media-viewer": ProjectMediaViewerElement;
     "xt-project-capability": ProjectCapabilityHostElement;
+  }
+}
+
+export type EmbedChipTone = "neutral" | "positive" | "warning" | "critical" | "unknown";
+export interface EmbedChipItem {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly tone?: EmbedChipTone;
+  readonly kind?: "action" | "status";
+  readonly disabled?: boolean;
+}
+export interface EmbedChipToggleDetail {
+  readonly id: string;
+  readonly selected: boolean;
+}
+export declare class LuumEmbedChipsElement extends HTMLElement {
+  items: readonly EmbedChipItem[];
+  selectedIds: readonly string[];
+  ariaLabel: string;
+}
+declare global {
+  interface HTMLElementTagNameMap {
+    "luum-embed-chips": LuumEmbedChipsElement;
   }
 }

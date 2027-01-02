@@ -20,3 +20,4 @@
 /packages/scene/dist
 /packages/ui/node_modules
 dist-storybook/
+dist-geographic/

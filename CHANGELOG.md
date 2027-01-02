@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7 (unreleased)
+
+- Add an optional network-free geographic projection embed with host-owned observation replay and linked timeline selection. Retain the existing embed and project-site dependency boundaries.
+- Reuse canonical Lūm chip geometry for standalone host-owned selection and status chips, independent of maps.
+
 ## 0.6.6 (2026-12-24)
 
 - Download: the place map library (Leaflet, about 43 KB compressed) loads only when a place map or the location picker first opens, instead of at every start (#1514).

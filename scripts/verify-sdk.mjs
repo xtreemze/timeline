@@ -9,8 +9,13 @@ const kit = read("site/project-site-entry.ts").match(/PROJECT_SITE_KIT_VERSION =
 for (const value of [version, kit]) assert.match(value, /^\d+\.\d+\.\d+$/);
 const embed = "site/embed-public.d.ts";
 const project = "site/project-site-public.d.ts";
+const geographic = "site/embed-geographic-public.d.ts";
 assert.ok(read("site/embed-entry.ts").includes(`LUUM_EMBED_VERSION = "${version}"`));
 assert.ok(read(embed).includes(`LUUM_EMBED_VERSION: "${version}"`));
+assert.ok(
+  read("site/embed-geographic-entry.ts").includes(`LUUM_GEOGRAPHIC_EMBED_VERSION = "${version}"`),
+);
+assert.ok(read(geographic).includes(`LUUM_GEOGRAPHIC_EMBED_VERSION: "${version}"`));
 for (const file of [embed, project]) {
   assert.ok(read(file).includes(`PROJECT_SITE_KIT_VERSION: "${kit}"`));
 }
