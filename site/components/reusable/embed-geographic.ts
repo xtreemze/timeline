@@ -146,6 +146,7 @@ export class LuumEmbedGeographicElement extends LitElement {
   private contextExtent: GeographicExtent | undefined;
   private retained = new Map<string, RetainedLayer>();
   private framed = false;
+  private fitFrame: number | null = null;
   private lastExtent: GeographicExtent | undefined;
   private lifecycle = 0;
 
@@ -169,6 +170,8 @@ export class LuumEmbedGeographicElement extends LitElement {
 
   override disconnectedCallback(): void {
     this.lifecycle++;
+    if (this.fitFrame !== null) cancelAnimationFrame(this.fitFrame);
+    this.fitFrame = null;
     this.observer?.disconnect();
     this.observer = null;
     this.map?.remove();
@@ -242,6 +245,9 @@ export class LuumEmbedGeographicElement extends LitElement {
 
   private fit(): void {
     if (!this.map || this.retained.size === 0) return;
+    const container = this.map.getContainer();
+    if (!(container.clientWidth > 0 && container.clientHeight > 0)) return;
+    this.map.invalidateSize({ pan: false, animate: false });
     const bounds = L.latLngBounds([]);
     for (const item of this.retained.values())
       bounds.extend(item.marker ? item.marker.getLatLng() : item.layer.getBounds());
@@ -249,6 +255,17 @@ export class LuumEmbedGeographicElement extends LitElement {
       this.map.fitBounds(bounds, { padding: [30, 30], maxZoom: 16, animate: false });
       this.framed = true;
     }
+  }
+
+  /** Fit the latest host projection after nested host/component updates settle.
+   * A pending empty extent remains unframed until canonical geometry arrives. */
+  private scheduleFit(): void {
+    if (this.framed || this.fitFrame !== null) return;
+    const generation = this.lifecycle;
+    this.fitFrame = requestAnimationFrame(() => {
+      this.fitFrame = null;
+      if (this.isConnected && this.lifecycle === generation && !this.framed) this.fit();
+    });
   }
 
   private syncBasemap(map: ReturnType<typeof L.map>, extent: GeographicExtent): void {
@@ -300,9 +317,10 @@ export class LuumEmbedGeographicElement extends LitElement {
         fadeAnimation: false,
       }).setView([0, 0], 2);
       // The embed deliberately never attaches tile layers or public geo services.
-      this.observer = new ResizeObserver(() =>
-        this.map?.invalidateSize({ pan: false, animate: false }),
-      );
+      this.observer = new ResizeObserver(() => {
+        this.map?.invalidateSize({ pan: false, animate: false });
+        this.scheduleFit();
+      });
       this.observer.observe(surface);
     }
     const map = this.map;
@@ -384,7 +402,7 @@ export class LuumEmbedGeographicElement extends LitElement {
         retained.layer.setStyle(this.stylePath(row.id === this.selectedId));
       }
     }
-    if (!this.framed) this.fit();
+    this.scheduleFit();
   }
 
   protected override render() {

@@ -449,3 +449,128 @@ test("host basemap context remains decorative through updates and extent changes
   await expect(marker).toHaveCount(1);
   expect(outbound).toEqual([]);
 });
+
+test("host atomic geographic extent and visible layer changes fit once without refitting ordinary updates", async ({
+  page,
+}) => {
+  await page.route("/geo-extent-fixture.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><luum-embed-geographic></luum-embed-geographic><script type="module" src="/embed-geographic-entry.ts"></script>',
+    }),
+  );
+  await page.goto("/geo-extent-fixture.html");
+  const geo = page.locator("luum-embed-geographic");
+  await geo.evaluate(async (element: LuumEmbedGeographicElement) => {
+    await customElements.whenDefined("luum-embed-geographic");
+    element.model = {
+      layers: [
+        { id: "local", label: "Local" },
+        { id: "regional", label: "Rail" },
+      ],
+      features: [
+        {
+          id: "local1",
+          layerId: "local",
+          label: "Local one",
+          geometry: { type: "Point", coordinates: [0, 0] },
+        },
+        {
+          id: "local2",
+          layerId: "local",
+          label: "Local two",
+          geometry: { type: "Point", coordinates: [0.001, 0.001] },
+        },
+        ...[
+          [2, 1],
+          [3, 2],
+          [4, 3],
+          [5, 4],
+          [6, 5],
+        ].map((coordinates, index) => ({
+          id: "rail" + index,
+          layerId: "regional",
+          label: "Regional " + index,
+          kind: "rail-station" as const,
+          extent: "regional" as const,
+          geometry: {
+            type: "Point" as const,
+            coordinates: [coordinates[0] ?? 0, coordinates[1] ?? 0] as const,
+          },
+        })),
+      ],
+      observations: [],
+    };
+    element.view = {
+      mode: "history",
+      extent: "nearby",
+      at: 0,
+      range: { start: 0, end: 10 },
+      visibleLayerIds: ["local"],
+    };
+    await element.updateComplete;
+  });
+  const markers = geo.locator(".luum-geo-marker");
+  await expect(markers).toHaveCount(2);
+  const visible = async () =>
+    geo.evaluate((element: LuumEmbedGeographicElement) => {
+      const map = element.shadowRoot?.querySelector('[part="map"]');
+      if (!map) throw new Error("No map");
+      const b = map.getBoundingClientRect();
+      return [...map.querySelectorAll(".luum-geo-marker")].every((m) => {
+        const r = m.getBoundingClientRect();
+        return (
+          r.left >= b.left - 1 &&
+          r.top >= b.top - 1 &&
+          r.right <= b.right + 1 &&
+          r.bottom <= b.bottom + 1
+        );
+      });
+    });
+  await expect.poll(visible).toBe(true);
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.view = { ...el.view, extent: "regional", visibleLayerIds: ["regional"] };
+    await el.updateComplete;
+  });
+  await expect(markers).toHaveCount(5);
+  await expect.poll(visible).toBe(true);
+  await geo.locator(".leaflet-control-zoom-in").click();
+  const positions = await markers.evaluateAll((elements) =>
+    elements.map((el) => el.getAttribute("style")),
+  );
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.view = { ...el.view, at: 1 };
+    await el.updateComplete;
+  });
+  expect(
+    await markers.evaluateAll((elements) => elements.map((el) => el.getAttribute("style"))),
+  ).toEqual(positions);
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.view = { ...el.view, extent: "nearby", visibleLayerIds: [] };
+    await el.updateComplete;
+  });
+  await expect(markers).toHaveCount(0);
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.view = { ...el.view, visibleLayerIds: ["local"] };
+    await el.updateComplete;
+  });
+  await expect(markers).toHaveCount(2);
+  await expect.poll(visible).toBe(true);
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.addEventListener("luum-embed-geographic-extent", () => {
+      queueMicrotask(() => {
+        el.view = { ...el.view, visibleLayerIds: ["regional"] };
+      });
+    });
+  });
+  await geo.getByRole("button", { name: "Regional", exact: true }).click();
+  await expect(markers).toHaveCount(5);
+  await expect.poll(visible).toBe(true);
+  await geo.evaluate(async (el: LuumEmbedGeographicElement) => {
+    el.view = { ...el.view, extent: "nearby", visibleLayerIds: ["local"] };
+    el.view = { ...el.view, extent: "regional", visibleLayerIds: ["regional"] };
+    await el.updateComplete;
+  });
+  await expect(markers).toHaveCount(5);
+  await expect.poll(visible).toBe(true);
+});
