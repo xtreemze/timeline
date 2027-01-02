@@ -25,7 +25,7 @@ export class LuumEmbedChipsElement extends LitElement {
     embedThemeStyles,
     unsafeCSS(chipGeometry),
     css`
-    :host { display:block; min-inline-size:0; color:var(--luum-embed-ink, #211d14); }
+    :host { display:block; min-inline-size:0; color:var(--_luum-ink); }
     [part="surface"] { display:flex; flex-wrap:wrap; gap:.375rem; align-items:flex-start; min-inline-size:0; }
     .luum-embed-chip {
       --chip-size: max(44px,var(--size-chip-l,2.75rem));
@@ -34,7 +34,7 @@ export class LuumEmbedChipsElement extends LitElement {
       display:inline-flex; align-items:center; gap:.375rem; flex:none;
       border:1px solid color-mix(in srgb,var(--chip-accent) 45%,var(--_luum-line));
       background:color-mix(in srgb,var(--chip-accent) 10%,var(--_luum-paper));
-      color:inherit; font:inherit; font-size:.85rem; text-align:start;
+      color:inherit; font:inherit; font-size:var(--text-sm, .875rem); text-align:start;
       overflow-wrap:anywhere; min-inline-size:0;
     }
     button.luum-embed-chip { cursor:pointer; }
@@ -49,7 +49,7 @@ export class LuumEmbedChipsElement extends LitElement {
     .semantic-icon { display:grid; place-items:center; color:var(--chip-accent); }
     .semantic-icon svg { inline-size:100%; block-size:100%; fill:currentColor; }
     [part="copy"] { min-inline-size:0; display:grid; gap:.1rem; }
-    [part="detail"] { font-size:.75rem; color:var(--_luum-muted); }
+    [part="detail"] { font-size:var(--text-xs, .75rem); color:var(--_luum-muted); }
   `,
   ];
   declare items: readonly EmbedChipItem[];

@@ -61,6 +61,14 @@ for (const colorScheme of ["light", "dark"] as const) {
     const chips = page.locator("luum-embed-chips"),
       timeline = page.locator("luum-embed-timeline");
     const daily = chips.getByRole("button", { name: "Daily" });
+    await expect(daily).toHaveCSS("font-size", "14px");
+    const ink = colorScheme === "dark" ? "rgb(243, 245, 247)" : "rgb(33, 29, 20)";
+    await expect(daily).toHaveCSS("color", ink);
+    // Host typography tokens override standalone defaults without changing hit geometry.
+    await chips.evaluate((el) => el.style.setProperty("--text-sm", "16px"));
+    await expect(daily).toHaveCSS("font-size", "16px");
+    await chips.evaluate((el) => el.style.removeProperty("--text-sm"));
+    await expect(daily).toHaveCSS("font-size", "14px");
     await expect(chips.getByRole("button", { name: "Unavailable" })).toBeDisabled();
     await expect(chips.getByRole("button", { name: "Sensor unknown" })).toHaveCount(0);
     if (testInfo.project.use.hasTouch) await daily.tap();

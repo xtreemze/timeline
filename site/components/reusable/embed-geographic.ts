@@ -107,27 +107,27 @@ export class LuumEmbedGeographicElement extends LitElement {
     unsafeCSS(leafletCss),
     unsafeCSS(chipGeometry),
     css`
-      :host { display:block; min-inline-size:0; color:var(--luum-embed-ink, #211d14); }
+      :host { display:block; min-inline-size:0; color:var(--_luum-ink); }
       [part="surface"] { min-inline-size:0; border:2px solid var(--_luum-line); border-radius:var(--_luum-radius); background:var(--_luum-paper); color:inherit; }
       [part="controls"] { display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem; padding:0.65rem; }
       button { min-block-size:44px; padding:0.45rem 0.65rem; border:2px solid var(--_luum-line); border-radius:var(--_luum-radius); background:var(--_luum-paper); color:inherit; cursor:pointer; }
       button.luum-embed-chip { --chip-size:max(44px,var(--size-chip-l,2.75rem)); display:inline-flex; align-items:center; gap:.375rem; border-width:1px; border-radius:calc(var(--chip-size) / 2); padding-block:0; padding-inline:var(--chip-inset) calc(var(--chip-size) * .36); }
-      .luum-embed-chip .semantic-icon { display:grid; place-items:center; color:var(--_luum-accent); font-size:.75rem; }
+      .luum-embed-chip .semantic-icon { display:grid; place-items:center; color:var(--_luum-accent); font-size:var(--text-xs, .75rem); }
       button[aria-pressed="true"] { border-color:var(--_luum-accent); box-shadow:inset 0 3px 0 var(--_luum-accent); }
-      [part="cursor"] { display:grid; gap:0.25rem; flex:1 1 11rem; min-inline-size:0; font-size:0.85rem; }
+      [part="cursor"] { display:grid; gap:0.25rem; flex:1 1 11rem; min-inline-size:0; font-size:var(--text-sm, .875rem); }
       input[type=range] { inline-size:100%; min-block-size:44px; margin:0; accent-color:var(--_luum-accent); }
       [part="map"] { position:relative; isolation:isolate; block-size:var(--luum-embed-geographic-height,22rem); min-block-size:12rem; background:var(--_luum-panel); color:inherit; font:inherit; }
       .leaflet-container a { color:var(--_luum-accent); }
-      .leaflet-bar a { min-inline-size:44px; min-block-size:44px; line-height:44px; background:var(--_luum-paper); color:var(--luum-embed-ink, #211d14); border-color:var(--_luum-line); }
+      .leaflet-bar a { min-inline-size:44px; min-block-size:44px; line-height:44px; background:var(--_luum-paper); color:var(--_luum-ink); border-color:var(--_luum-line); }
       .leaflet-container .leaflet-control-zoom a:focus-visible { outline:3px solid var(--_luum-focus); outline-offset:-3px; }
-      .luum-geo-marker { display:grid; place-items:center; border-radius:50%; border:2px solid var(--_luum-line); background:var(--_luum-paper); color:var(--luum-embed-ink, #211d14); font-size:0.8rem; font-weight:800; box-sizing:border-box; }
+      .luum-geo-marker { display:grid; place-items:center; border-radius:50%; border:2px solid var(--_luum-line); background:var(--_luum-paper); color:var(--_luum-ink); font-size:var(--text-xs, .75rem); font-weight:800; box-sizing:border-box; }
       .luum-geo-marker > span { display:grid; justify-items:center; align-items:center; gap:0; line-height:1; }
       .luum-geo-marker svg { inline-size:21px; block-size:21px; }
       .luum-geo-marker[data-selected="true"] { border:4px solid var(--_luum-accent); }
       .luum-geo-marker:focus-visible { outline:3px solid var(--_luum-focus); outline-offset:3px; }
       [part="layers"], [part="features"] { display:flex; gap:0.5rem; flex-wrap:wrap; align-items:stretch; padding:0.65rem; }
       [part="feature"] { flex:1 1 10rem; min-inline-size:0; max-inline-size:100%; text-align:start; display:grid; gap:0.2rem; overflow-wrap:anywhere; }
-      [part="detail"], [part="note"] { font-size:0.8rem; color:var(--_luum-muted); overflow-wrap:anywhere; }
+      [part="detail"], [part="note"] { font-size:var(--text-xs, .75rem); color:var(--_luum-muted); overflow-wrap:anywhere; }
       [part="note"] { padding:0.65rem; margin:0; }
     `,
   ];
@@ -294,8 +294,8 @@ export class LuumEmbedGeographicElement extends LitElement {
           fill: area,
           fillColor:
             shape.kind === "water"
-              ? "var(--luum-embed-geographic-water, #8aaec0)"
-              : "var(--luum-embed-geographic-land, #a9ad91)",
+              ? "var(--_luum-geographic-water)"
+              : "var(--_luum-geographic-land)",
           fillOpacity: 0.24,
         },
       }).addTo(this.contextLayer);

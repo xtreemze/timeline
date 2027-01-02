@@ -2,7 +2,7 @@ import { css } from "lit";
 
 export const embedThemeStyles = css`
   :host {
-    color: var(--luum-embed-ink, #211d14);
+    color: var(--_luum-ink);
     font-family: var(
       --luum-embed-font,
       "Avenir Next",
@@ -10,7 +10,10 @@ export const embedThemeStyles = css`
       system-ui,
       sans-serif
     );
+    --_luum-ink: var(--luum-embed-ink, #211d14);
     --_luum-paper: var(--luum-embed-paper, #fff9e4);
+    --_luum-geographic-land: var(--luum-embed-geographic-land, #a9ad91);
+    --_luum-geographic-water: var(--luum-embed-geographic-water, #8aaec0);
     --_luum-panel: var(--luum-embed-panel, #f6df8f);
     --_luum-line: var(--luum-embed-line, #211d14);
     --_luum-muted: var(--luum-embed-muted, #655f50);
