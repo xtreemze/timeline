@@ -1,4 +1,5 @@
-import { css, html, LitElement, nothing, svg } from "lit";
+import { css, html, LitElement, nothing, type PropertyValues, svg } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { embedThemeStyles } from "./embed-theme.ts";
 import { runScopedViewTransition } from "./project-site-motion.ts";
 
@@ -131,6 +132,7 @@ export class LuumEmbedGraphElement extends LitElement {
   declare ariaLabel: string;
   declare private size: Readonly<{ width: number; height: number }>;
   private observer: ResizeObserver | null = null;
+  private animateSelection = false;
 
   constructor() {
     super();
@@ -174,18 +176,45 @@ export class LuumEmbedGraphElement extends LitElement {
   }
 
   private selectNode(id: string): void {
+    if (!this.isConnected || id === this.selectedId || !this.nodes.some((node) => node.id === id)) {
+      return;
+    }
+
+    this.animateSelection = true;
+    this.selectedId = id;
+    this.dispatchEvent(
+      new CustomEvent("luum-embed-select", {
+        bubbles: true,
+        composed: true,
+        detail: Object.freeze({ kind: "graph", id }),
+      }),
+    );
+  }
+
+  protected override scheduleUpdate(): void | Promise<unknown> {
+    if (!this.animateSelection) return super.scheduleUpdate();
+    this.animateSelection = false;
+
+    // Only the render is deferred. Its snapshot uses the latest host properties.
     const surface = this.renderRoot.querySelector<HTMLElement>('[part="surface"]');
-    void runScopedViewTransition(surface, async () => {
-      this.selectedId = id;
-      this.dispatchEvent(
-        new CustomEvent("luum-embed-select", {
-          bubbles: true,
-          composed: true,
-          detail: Object.freeze({ kind: "graph", id }),
-        }),
-      );
-      await this.updateComplete;
+    return runScopedViewTransition(surface, async () => {
+      await super.scheduleUpdate();
     });
+  }
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("nodes") ? this.shadowRoot?.activeElement : null;
+    super.update(changed);
+
+    // Moving a keyed button can blur it. Restore focus only if that button survived
+    // and focus fell back to the document, so host-directed focus still wins.
+    if (
+      focused instanceof HTMLButtonElement &&
+      focused.isConnected &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    ) {
+      focused.focus({ preventScroll: true });
+    }
   }
 
   protected override render() {
@@ -225,7 +254,9 @@ export class LuumEmbedGraphElement extends LitElement {
             `;
           })}
         </svg>
-        ${resolved.map(
+        ${repeat(
+          resolved,
+          (node) => node.id,
           (node) => html`
             <button
               part="node"
