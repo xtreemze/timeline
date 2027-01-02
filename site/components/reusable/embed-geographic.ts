@@ -4,11 +4,13 @@ import { css, html, LitElement, nothing, unsafeCSS } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { Leaflet as L } from "../../../src/leaflet-entry.js";
 import {
+  type GeographicBasemapShape,
   type GeographicExtent,
   type GeographicMarkerKind,
   type GeographicReplayModel,
   type GeographicReplayRow,
   type GeographicReplayView,
+  projectGeographicBasemap,
   projectGeographicReplay,
 } from "../../../src/projection/geographic-replay.ts";
 // biome-ignore lint/correctness/noUnresolvedImports: Vite inline CSS is a default string for the shadow root.
@@ -94,6 +96,8 @@ interface RetainedLayer {
 export class LuumEmbedGeographicElement extends LitElement {
   static properties = {
     model: { attribute: false },
+    basemap: { attribute: false },
+    basemapAttribution: { type: String, attribute: "basemap-attribution" },
     view: { attribute: false },
     selectedId: { type: String, attribute: "selected-id" },
     ariaLabel: { type: String, attribute: "aria-label" },
@@ -128,12 +132,18 @@ export class LuumEmbedGeographicElement extends LitElement {
     `,
   ];
   declare model: GeographicReplayModel;
+  declare basemap: readonly GeographicBasemapShape[];
+  declare basemapAttribution: string;
   declare view: GeographicReplayView;
   declare selectedId: string;
   declare ariaLabel: string;
 
   private map: ReturnType<typeof L.map> | null = null;
   private observer: ResizeObserver | null = null;
+  private contextLayer: ReturnType<typeof L.layerGroup> | null = null;
+  private contextRenderer: ReturnType<typeof L.svg> | null = null;
+  private lastBasemap: readonly GeographicBasemapShape[] | undefined;
+  private contextExtent: GeographicExtent | undefined;
   private retained = new Map<string, RetainedLayer>();
   private framed = false;
   private lastExtent: GeographicExtent | undefined;
@@ -142,6 +152,8 @@ export class LuumEmbedGeographicElement extends LitElement {
   constructor() {
     super();
     this.model = EMPTY_MODEL;
+    this.basemap = [];
+    this.basemapAttribution = "";
     this.view = EMPTY_VIEW;
     this.selectedId = "";
     this.ariaLabel = "Geographic replay";
@@ -162,6 +174,10 @@ export class LuumEmbedGeographicElement extends LitElement {
     this.map?.remove();
     this.map = null;
     this.retained.clear();
+    this.contextLayer = null;
+    this.contextRenderer = null;
+    this.lastBasemap = undefined;
+    this.contextExtent = undefined;
     this.framed = false;
     this.lastExtent = undefined;
     super.disconnectedCallback();
@@ -235,6 +251,40 @@ export class LuumEmbedGeographicElement extends LitElement {
     }
   }
 
+  private syncBasemap(map: ReturnType<typeof L.map>, extent: GeographicExtent): void {
+    if (this.lastBasemap === this.basemap && this.contextExtent === extent) return;
+    this.lastBasemap = this.basemap;
+    this.contextExtent = extent;
+    if (!this.contextLayer) {
+      const pane = map.createPane("luum-basemap");
+      pane.style.zIndex = "350";
+      pane.style.pointerEvents = "none";
+      pane.setAttribute("aria-hidden", "true");
+      this.contextRenderer = L.svg({ pane: "luum-basemap" });
+      this.contextLayer = L.layerGroup().addTo(map);
+    }
+    this.contextLayer.clearLayers();
+    for (const shape of projectGeographicBasemap(this.basemap, extent)) {
+      const area = shape.geometry.type === "Polygon" || shape.geometry.type === "MultiPolygon";
+      L.geoJSON(shape.geometry, {
+        pane: "luum-basemap",
+        renderer: this.contextRenderer ?? undefined,
+        interactive: false,
+        style: {
+          color: "var(--_luum-muted)",
+          weight: area ? 1 : 1.5,
+          opacity: area ? 0.45 : 0.55,
+          fill: area,
+          fillColor:
+            shape.kind === "water"
+              ? "var(--luum-embed-geographic-water, #8aaec0)"
+              : "var(--luum-embed-geographic-land, #a9ad91)",
+          fillOpacity: 0.24,
+        },
+      }).addTo(this.contextLayer);
+    }
+  }
+
   private syncMap(): void {
     if (!this.isConnected) return;
     const surface = this.renderRoot.querySelector<HTMLElement>('[part="map"]');
@@ -257,6 +307,7 @@ export class LuumEmbedGeographicElement extends LitElement {
     }
     const map = this.map;
     const extent = this.view.extent ?? "nearby";
+    this.syncBasemap(map, extent);
     if (extent !== this.lastExtent) {
       this.framed = false;
       this.lastExtent = extent;
@@ -362,7 +413,7 @@ export class LuumEmbedGeographicElement extends LitElement {
           )}
         </div>
         <div part="map" role="region" aria-label="Geographic map"></div>
-        <p part="note">Source geometry only. No basemap loaded. Historical positions are last known observations, never interpolated.</p>
+        <p part="note">Source geometry and optional host-supplied decorative context. Historical positions are last known observations, never interpolated. ${typeof this.basemapAttribution === "string" && this.basemapAttribution.length <= 500 ? this.basemapAttribution : nothing}</p>
         <div part="features" role="group" aria-label="Map features">
           ${
             rows.length

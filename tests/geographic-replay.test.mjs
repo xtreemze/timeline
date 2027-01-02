@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "vite-plus/test";
 import {
   geographicReplayTimeline,
+  projectGeographicBasemap,
   projectGeographicReplay,
 } from "../src/projection/geographic-replay.ts";
 
@@ -219,4 +220,72 @@ test("nearby default preserves local detail; regional intent adds fixed rail and
       ["airport", "airport"],
     ],
   );
+});
+
+test("decorative basemap is bounded, extent-specific and never canonical", () => {
+  const line = {
+    type: "LineString",
+    coordinates: [
+      [0, 0],
+      [1, 1],
+    ],
+  };
+  const area = {
+    type: "Polygon",
+    coordinates: [
+      [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 0],
+      ],
+    ],
+  };
+  const nearby = { extents: ["nearby"], geometry: line, kind: "road" };
+  const regional = { extents: ["regional"], geometry: area, kind: "land" };
+  const both = { extents: ["nearby", "regional"], geometry: line };
+  const invalid = [
+    null,
+    { extents: [], geometry: line },
+    { extents: ["other"], geometry: line },
+    { extents: ["nearby", "nearby"], geometry: line },
+    { extents: ["nearby"], geometry: { ...line, coordinates: Array(2) } },
+    { extents: ["nearby"], geometry: { ...line, coordinates: [[0, 0], Array(2)] } },
+    { extents: ["nearby"], geometry: point([0, 0]) },
+    {
+      extents: ["nearby"],
+      geometry: {
+        ...line,
+        coordinates: [
+          [0, 0],
+          [181, 0],
+        ],
+      },
+    },
+    {
+      extents: ["nearby"],
+      geometry: {
+        ...area,
+        coordinates: [
+          [
+            [0, 0],
+            [1, 0],
+            [1, 1],
+            [0, 1],
+          ],
+        ],
+      },
+    },
+    { extents: ["nearby"], geometry: { ...line, coordinates: Array(10001).fill([0, 0]) } },
+    { extents: ["nearby"], geometry: line, kind: "<script>" },
+  ];
+  const shapes = [nearby, regional, both, ...invalid];
+  assert.deepEqual(projectGeographicBasemap(shapes, "nearby"), [nearby, both]);
+  assert.deepEqual(projectGeographicBasemap(shapes, "regional"), [regional, both]);
+  assert.deepEqual(projectGeographicBasemap(Array(4097).fill(nearby), "nearby"), []);
+  const large = {
+    extents: ["nearby"],
+    geometry: { ...line, coordinates: Array(10000).fill([0, 0]) },
+  };
+  assert.deepEqual(projectGeographicBasemap(Array(11).fill(large), "nearby"), []);
 });

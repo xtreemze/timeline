@@ -251,3 +251,15 @@ its own selection without mounting a map or another application's state store.
   });
 </script>
 ```
+
+Optional decorative map context is host-owned and independent of the model:
+
+```js
+geo.basemap = [
+  { extents: ["nearby"], kind: "road", geometry: { type: "LineString", coordinates: [[0, 0], [1, 1]] } },
+  { extents: ["regional"], kind: "land", geometry: { type: "Polygon", coordinates: [[[0,0], [1,0], [1,1], [0,0]]] } },
+];
+geo.basemapAttribution = "Synthetic example";
+```
+
+Use explicit `extents` (`nearby`, `regional`, or both), optional `kind` (`road`, `land`, `water`, `boundary`), and WGS84 GeoJSON line/polygon or multi-line/multi-polygon shapes. Replace the array for changes; clock/cursor updates retain the existing context layer. Malformed shapes are omitted; excessive input fails closed at 4096 shapes, 10,000 positions per shape, and 100,000 positions total. Context has no canonical IDs or events, cannot receive selections, creates no markers or timeline rows, and never modifies fit bounds. The host supplies any necessary source credits via `basemapAttribution` (plain text, maximum 500 characters); the embed does not fetch basemap data or tiles. Theme hosts may set `--luum-embed-geographic-land` and `--luum-embed-geographic-water`.

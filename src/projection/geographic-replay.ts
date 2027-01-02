@@ -233,3 +233,80 @@ export function geographicReplayTimeline(
     .filter((moment) => moment.at >= range.start && moment.at <= range.end)
     .sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
+
+/** Decorative host context is not a feature, observation or timeline row. */
+export interface GeographicBasemapShape {
+  readonly extents: readonly GeographicExtent[];
+  readonly geometry: Exclude<CanonicalSpatialGeometry, { readonly type: "Point" }>;
+  readonly kind?: "road" | "land" | "water" | "boundary";
+}
+const BASEMAP_SHAPE_LIMIT = 4096;
+const BASEMAP_POSITION_LIMIT = 100_000;
+const BASEMAP_SHAPE_POSITION_LIMIT = 10_000;
+
+/** Reject malformed geometry and fail closed for excessive input; never flatten arbitrary nesting. */
+export function projectGeographicBasemap(
+  input: unknown,
+  extent: GeographicExtent,
+): readonly GeographicBasemapShape[] {
+  if (!Array.isArray(input) || input.length > BASEMAP_SHAPE_LIMIT) return [];
+  let total = 0;
+  let totalNodes = 0;
+  const visible: GeographicBasemapShape[] = [];
+  for (const shape of input) {
+    if (
+      !shape ||
+      typeof shape !== "object" ||
+      !Array.isArray(shape.extents) ||
+      shape.extents.length < 1 ||
+      shape.extents.length > 2 ||
+      !shape.extents.every((value: unknown) => value === "nearby" || value === "regional") ||
+      new Set(shape.extents).size !== shape.extents.length
+    )
+      continue;
+    if (shape.kind !== undefined && !["road", "land", "water", "boundary"].includes(shape.kind))
+      continue;
+    const geometry = shape.geometry;
+    if (!geometry || typeof geometry !== "object") continue;
+    const depth =
+      geometry.type === "LineString"
+        ? 1
+        : geometry.type === "Polygon" || geometry.type === "MultiLineString"
+          ? 2
+          : geometry.type === "MultiPolygon"
+            ? 3
+            : 0;
+    if (!depth) continue;
+    let positions = 0;
+    let nodes = 0;
+    function bounded(value: unknown, level: number): boolean {
+      if (
+        !Array.isArray(value) ||
+        ++nodes > BASEMAP_SHAPE_POSITION_LIMIT * 4 ||
+        ++totalNodes > BASEMAP_POSITION_LIMIT * 4 ||
+        value.length > BASEMAP_SHAPE_POSITION_LIMIT
+      )
+        return false;
+      if (level === 0) {
+        return (
+          ++positions <= BASEMAP_SHAPE_POSITION_LIMIT &&
+          ++total <= BASEMAP_POSITION_LIMIT &&
+          value.length >= 2 &&
+          value.length <= 3 &&
+          Array.from(value).every(
+            (coordinate: unknown) => typeof coordinate === "number" && Number.isFinite(coordinate),
+          )
+        );
+      }
+      return (
+        value.length > 0 && Array.from(value).every((child: unknown) => bounded(child, level - 1))
+      );
+    }
+    const withinBudget = bounded(geometry.coordinates, depth);
+    if (total > BASEMAP_POSITION_LIMIT || totalNodes > BASEMAP_POSITION_LIMIT * 4) return [];
+    if (!(withinBudget && validGeometry(geometry))) continue;
+
+    if (shape.extents.includes(extent)) visible.push(shape);
+  }
+  return Object.freeze(visible);
+}

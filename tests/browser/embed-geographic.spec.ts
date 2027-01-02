@@ -313,3 +313,139 @@ test("geographic and timeline surfaces share exact host cursor; no invented posi
   await expect(page.locator("output")).toHaveText(priorLog ?? "");
   expect(outbound).toEqual([]);
 });
+
+test("host basemap context remains decorative through updates and extent changes", async ({
+  page,
+}) => {
+  const outbound: string[] = [];
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname !== "localhost") {
+      outbound.push(url.hostname);
+      return route.abort();
+    }
+    if (url.pathname === "/geo-decorative-fixture.html")
+      return route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><luum-embed-geographic></luum-embed-geographic><script type="module" src="/embed-geographic-entry.ts"></script>',
+      });
+    return route.continue();
+  });
+  await page.goto("/geo-decorative-fixture.html");
+  const geo = page.locator("luum-embed-geographic");
+  await geo.evaluate(async (element: LuumEmbedGeographicElement) => {
+    await customElements.whenDefined("luum-embed-geographic");
+    element.model = {
+      layers: [{ id: "places", label: "Places" }],
+      features: [
+        {
+          id: "fixed",
+          layerId: "places",
+          label: "Fixed place",
+          geometry: { type: "Point", coordinates: [0, 0] },
+        },
+      ],
+      observations: [],
+    };
+    element.view = {
+      mode: "history",
+      at: 0,
+      range: { start: 0, end: 1 },
+      visibleLayerIds: ["places"],
+    };
+    await element.updateComplete;
+  });
+  const marker = geo.locator('[data-feature-id="fixed"]');
+  await expect(marker).toHaveCount(1);
+  const original = await marker.getAttribute("style");
+  if (!original) throw new Error("Missing marker position");
+  const pane = geo.locator(".leaflet-luum-basemap-pane");
+  await geo.evaluate(async (element: LuumEmbedGeographicElement) => {
+    element.basemapAttribution = "Synthetic data credit";
+    element.basemap = [
+      {
+        extents: ["nearby"],
+        kind: "road",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [-0.002, 0],
+            [0.002, 0],
+          ],
+        },
+      },
+      {
+        extents: ["regional"],
+        kind: "land",
+        geometry: {
+          type: "Polygon",
+          coordinates: [
+            [
+              [-0.001, -0.001],
+              [0.001, -0.001],
+              [0.001, 0.001],
+              [-0.001, -0.001],
+            ],
+          ],
+        },
+      },
+      {
+        extents: ["nearby", "regional"],
+        kind: "boundary",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [-160, -80],
+            [160, 80],
+          ],
+        },
+      },
+      {
+        extents: ["nearby"],
+        kind: "road",
+        geometry: {
+          type: "LineString",
+          coordinates: [
+            [181, 0],
+            [0, 0],
+          ],
+        },
+      },
+    ];
+    await element.updateComplete;
+  });
+  await expect(pane).toHaveAttribute("aria-hidden", "true");
+  await expect(pane.locator("path")).toHaveCount(2);
+  await expect(pane.locator(".leaflet-interactive")).toHaveCount(0);
+  await expect(pane).toHaveCSS("pointer-events", "none");
+  await expect(marker).toHaveAttribute("style", original);
+  await expect(geo.locator('[part="feature"]')).toHaveCount(1);
+  await expect(geo.getByText("Synthetic data credit", { exact: false })).toBeVisible();
+  const result = await geo.evaluate(async (element: LuumEmbedGeographicElement) => {
+    const events: unknown[] = [];
+    element.addEventListener("luum-embed-select", (e) => events.push((e as CustomEvent).detail));
+    const path = element.shadowRoot?.querySelector(".leaflet-luum-basemap-pane path");
+    path?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    const old = path;
+    element.view = { ...element.view, at: 1 };
+    await element.updateComplete;
+    return {
+      events,
+      retained: old === element.shadowRoot?.querySelector(".leaflet-luum-basemap-pane path"),
+    };
+  });
+  expect(result).toEqual({ events: [], retained: true });
+  await geo.getByRole("button", { name: "Regional", exact: true }).click();
+  await expect(pane.locator("path")).toHaveCount(2);
+  await expect(pane.locator('path[fill]:not([fill="none"])')).toHaveCount(1);
+  await expect(marker).toHaveAttribute("style", original);
+  await geo.getByRole("button", { name: "Fit map", exact: true }).click();
+  await expect(marker).toHaveAttribute("style", original);
+  await geo.evaluate(async (element: LuumEmbedGeographicElement) => {
+    element.basemap = [];
+    await element.updateComplete;
+  });
+  await expect(pane.locator("path")).toHaveCount(0);
+  await expect(marker).toHaveCount(1);
+  expect(outbound).toEqual([]);
+});

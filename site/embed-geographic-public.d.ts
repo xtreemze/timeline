@@ -16,6 +16,15 @@ export interface GeographicReplayLayer {
 }
 export type GeographicMarkerKind = "place" | "bus" | "bike-station" | "rail-station" | "airport";
 export type GeographicExtent = "nearby" | "regional";
+export interface GeographicBasemapShape {
+  readonly extents: readonly GeographicExtent[];
+  readonly geometry: Exclude<CanonicalSpatialGeometry, { readonly type: "Point" }>;
+  readonly kind?: "road" | "land" | "water" | "boundary";
+}
+export declare function projectGeographicBasemap(
+  input: unknown,
+  extent: GeographicExtent,
+): readonly GeographicBasemapShape[];
 export interface GeographicReplayFeature {
   readonly id: string;
   readonly layerId: string;
@@ -108,6 +117,8 @@ export interface GeographicExtentDetail {
 }
 export declare class LuumEmbedGeographicElement extends HTMLElement {
   model: GeographicReplayModel;
+  basemap: readonly GeographicBasemapShape[];
+  basemapAttribution: string;
   view: GeographicReplayView;
   selectedId: string;
   ariaLabel: string;
