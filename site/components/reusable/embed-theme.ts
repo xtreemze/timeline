@@ -2,7 +2,7 @@ import { css } from "lit";
 
 export const embedThemeStyles = css`
   :host {
-    color: var(--_luum-ink);
+    color: var(--luum-embed-ink, var(--_luum-ink));
     font-family: var(
       --luum-embed-font,
       "Avenir Next",
