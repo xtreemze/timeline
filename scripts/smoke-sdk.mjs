@@ -35,6 +35,29 @@ try {
     }, tag);
     assert.deepEqual(result, [true, "0.7.0", bundle === "luum-embed" ? version : null]);
     console.log(`${bundle} loaded without external modules`);
+    if (bundle === "luum-embed") {
+      const geographic = await readFile(
+        join(process.argv[2], `luum-embed-${version}`, "luum-embed-geographic.js"),
+      );
+      await page.route("**/geographic.js", (route) =>
+        route.fulfill({ contentType: "text/javascript", body: geographic }),
+      );
+      const result = await page.evaluate(async () => {
+        if (customElements.get("luum-embed-geographic"))
+          throw new Error("Geographic dependency leaked into default embed");
+        const sdk = await import("/geographic.js");
+        const map = document.createElement("luum-embed-geographic");
+        document.body.append(map);
+        await map.updateComplete;
+        return [
+          Boolean(customElements.get("luum-embed-geographic")),
+          sdk.LUUM_GEOGRAPHIC_EMBED_VERSION,
+          Boolean(map.shadowRoot?.querySelector(".leaflet-map-pane")),
+        ];
+      });
+      assert.deepEqual(result, [true, version, true]);
+      console.log("luum geographic loaded separately without external modules");
+    }
     await page.close();
   }
 } finally {

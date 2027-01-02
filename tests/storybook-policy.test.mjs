@@ -12,6 +12,8 @@ const CATALOGUED = {
   "edit-request-sheet": "edit-request-sheet",
   "embed-timeline": "embed-timeline",
   "embed-graph": "embed-graph",
+  "embed-chips": "embed-chips",
+  "embed-geographic": "embed-geographic",
   "guided-overview": "guided-overview",
 };
 

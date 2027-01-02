@@ -127,6 +127,8 @@ const READING_CHROME = [
   "#journey-routes",
   ".timeline-cluster-members",
   ".world-renderer-notice",
+  "luum-embed-geographic",
+  "luum-embed-chips",
 ].join(", ");
 
 for (const colorScheme of ["light", "dark"] as const) {

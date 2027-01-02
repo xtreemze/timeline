@@ -1,4 +1,5 @@
-import { css, html, LitElement, nothing } from "lit";
+import { css, html, LitElement, nothing, type PropertyValues } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { embedThemeStyles } from "./embed-theme.ts";
 import { runScopedViewTransition } from "./project-site-motion.ts";
 
@@ -125,6 +126,7 @@ export class LuumEmbedTimelineElement extends LitElement {
     `,
   ];
 
+  private animateSelection = false;
   declare items: readonly EmbedTimelineItem[];
   declare selectedId: string;
   declare ariaLabel: string;
@@ -137,18 +139,37 @@ export class LuumEmbedTimelineElement extends LitElement {
   }
 
   private selectItem(id: string): void {
+    if (!this.isConnected || id === this.selectedId || !this.items.some((item) => item.id === id))
+      return;
+    this.animateSelection = true;
+    this.selectedId = id;
+    this.dispatchEvent(
+      new CustomEvent("luum-embed-select", {
+        bubbles: true,
+        composed: true,
+        detail: Object.freeze({ kind: "timeline", id }),
+      }),
+    );
+  }
+
+  protected override scheduleUpdate(): void | Promise<unknown> {
+    if (!this.animateSelection) return super.scheduleUpdate();
+    this.animateSelection = false;
     const surface = this.renderRoot.querySelector<HTMLElement>('[part="surface"]');
-    void runScopedViewTransition(surface, async () => {
-      this.selectedId = id;
-      this.dispatchEvent(
-        new CustomEvent("luum-embed-select", {
-          bubbles: true,
-          composed: true,
-          detail: Object.freeze({ kind: "timeline", id }),
-        }),
-      );
-      await this.updateComplete;
+    return runScopedViewTransition(surface, async () => {
+      await super.scheduleUpdate();
     });
+  }
+
+  protected override update(changed: PropertyValues<this>): void {
+    const focused = changed.has("items") ? this.shadowRoot?.activeElement : null;
+    super.update(changed);
+    if (
+      focused instanceof HTMLButtonElement &&
+      focused.isConnected &&
+      this.ownerDocument.activeElement === this.ownerDocument.body
+    )
+      focused.focus({ preventScroll: true });
   }
 
   protected override render() {
@@ -166,7 +187,9 @@ export class LuumEmbedTimelineElement extends LitElement {
         style=${`--luum-embed-item-count:${String(count)}`}
       >
         <div part="rail" role="group" aria-label="Timeline items">
-          ${this.items.map(
+          ${repeat(
+            this.items,
+            (item) => item.id,
             (item) => html`
               <button
                 part="item"
